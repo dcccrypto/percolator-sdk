@@ -34,7 +34,7 @@ interface Layout { name?: string | Uint8Array; symbol?: string | Uint8Array; uri
 /** MetadataV1 ending exactly at is_mutable (no trailing edition_nonce / token_standard / ...). */
 function metadataV1(l: Layout = {}): Uint8Array {
   const pad = l.pad ?? false;
-  const parts = [
+  const parts: Uint8Array[] = [
     Uint8Array.of(4), UA, MINT,
     str(l.name ?? "Percolator Earn SOL 9xQeWv", pad ? 32 : 0),
     str(l.symbol ?? "peSOL", pad ? 10 : 0),
