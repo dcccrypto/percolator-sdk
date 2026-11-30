@@ -75,8 +75,9 @@ const POOL_U64_OFF: Record<keyof typeof POOL_U64, number> = {
 };
 // _reserved fields, relative to the _reserved start R (288 on v1, 320 on v2+).
 const RES_U64 = {
-  epochHighWaterTvl: { rel: 16, v: u64(0x0b) },
-  hwmLastEpoch: { rel: 24, v: u64(0x0c) },
+  // Byte 1 >= 0x80: it is the top byte of the aliased v1..v3 cooldown reads at R+10 / R+18, so those are >= 2^63 too.
+  epochHighWaterTvl: { rel: 16, v: u64(0x0b) | 0x8000n },
+  hwmLastEpoch: { rel: 24, v: u64(0x0c) | 0x8000n },
   juniorBalance: { rel: 33, v: u64(0x0d) },
   juniorTotalLp: { rel: 41, v: u64(0x0e) },
   realizedJuniorLoss: { rel: 51, v: u64(0x0f) },
@@ -209,6 +210,7 @@ describe("stake pool decode: every field non-zero and distinct", () => {
         const pending = u64At(d, R + 10);
         const proposed = u64At(d, R + 18);
         expect(pending).not.toBe(proposed);
+        expect(pending >= TWO_63 && proposed >= TWO_63).toBe(true);
         expect(p.pendingCooldownSlots).toBe(pending);
         expect(p.cooldownProposedAtSlot).toBe(proposed);
       }
@@ -218,24 +220,20 @@ describe("stake pool decode: every field non-zero and distinct", () => {
     });
   }
 
-  it("treats only a flag byte of exactly 1 as true (2, 3, 4, 5, 6, 7, 0xff all decode false)", () => {
-    for (const v of [1, 2, 3, 4, 5] as Version[]) {
-      const p = decodeStakePool(richPool(v, [2, 3, 4, 5, 6, 7, 0xff]));
-      expect(p.isInitialized, `v${v} isInitialized`).toBe(false);
-      expect(p.adminTransferred, `v${v} adminTransferred`).toBe(false);
-      expect(p.marketResolved, `v${v} marketResolved`).toBe(false);
-      expect(p.hwmEnabled, `v${v} hwmEnabled`).toBe(false);
-      expect(p.trancheEnabled, `v${v} trancheEnabled`).toBe(false);
-      expect(p.assetAdminBurned, `v${v} assetAdminBurned`).toBe(false);
-      expect(p.feeAttributionArmed, `v${v} feeAttributionArmed`).toBe(false);
-    }
-  });
-
-  it("reads market_resolved at _reserved[9], not the version byte at [8]", () => {
-    for (const v of [2, 3, 4] as Version[]) {
-      const d = richPool(v);
-      d[resStart(v) + 9] = 0;
-      expect(decodeStakePool(d).marketResolved, `v${v}`).toBe(false);
+  it("treats only a flag byte of exactly 1 as true (even and odd bytes >= 2 all decode false)", () => {
+    // Even bytes catch a `!== 0` read; odd bytes catch a low-bit `& 1` read.
+    for (const flags of [[2, 4, 6, 8, 10, 12, 0xfe], [3, 5, 7, 9, 11, 13, 0xff]]) {
+      for (const v of [1, 2, 3, 4, 5] as Version[]) {
+        const p = decodeStakePool(richPool(v, flags));
+        const at = `v${v} flags ${flags[0]}`;
+        expect(p.isInitialized, `${at} isInitialized`).toBe(false);
+        expect(p.adminTransferred, `${at} adminTransferred`).toBe(false);
+        expect(p.marketResolved, `${at} marketResolved`).toBe(false);
+        expect(p.hwmEnabled, `${at} hwmEnabled`).toBe(false);
+        expect(p.trancheEnabled, `${at} trancheEnabled`).toBe(false);
+        expect(p.assetAdminBurned, `${at} assetAdminBurned`).toBe(false);
+        expect(p.feeAttributionArmed, `${at} feeAttributionArmed`).toBe(false);
+      }
     }
   });
 
@@ -252,6 +250,10 @@ describe("stake pool decode: every field non-zero and distinct", () => {
       d[resStart(v) + 8] = 5;
       expect(() => decodeStakePool(d), `${LEN[v]} B`).toThrow(/StakePool unsupported version: 5/);
     }
+    const d479 = filled(479);
+    d479.set(richPool(4), 0);
+    d479[320 + 8] = 5;
+    expect(() => decodeStakePool(d479), "479 B").toThrow(/StakePool unsupported version: 5/);
   });
 
   it("refuses a v1 pool one byte short, and a v1 pool whose discriminator sits at 320", () => {
