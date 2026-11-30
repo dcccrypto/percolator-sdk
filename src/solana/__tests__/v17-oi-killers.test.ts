@@ -92,8 +92,8 @@ describe("parseMarketGroupV17OI killers: a partial trailing slot is not counted"
   // (strictLength: false); if the reader starts rejecting a partial tail, this case should become a throw test.
   it("OI bytes in a cut-off slot after the last whole slot are ignored", () => {
     // The tail holds slot 1's OI fields (wrapper + 305 + 16 = 1345 bytes) but is shorter than a whole slot.
-    // The tail must reach shortOff + 16 exactly: one byte shorter and the reader's truncation break fires, so the
-    // mutants would survive without this test noticing.
+    // The tail must reach slot 1's shortOff + 16: that is the shortest tail the reader's truncation break lets through,
+    // so it is the only length at which M20/M31 read the tail. Pinned here so a refactor of market() cannot move it.
     const buf = market(V18, [[10n, 20n]], { tailBytes: WRAPPER_SLOT + OI_SHORT + 16, tailOi: [999n, 888n] });
     expect(buf.length).toBe(GROUP_OFF + V18.groupLen + V18.stride + WRAPPER_SLOT + OI_SHORT + 16);
     const oi = parseMarketGroupV17OI(buf);
