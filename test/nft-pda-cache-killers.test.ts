@@ -75,7 +75,7 @@ describe("nft PDA memo: deterministic cache killers", () => {
     expect(new Set(got.map((t) => t.split("/")[0])).size).toBe(ids.length);
   });
 
-  it("K28b: number and bigint market ids share an entry; a neighbouring id does not", () => {
+  it("K28b: number and bigint market ids give the same PDA; a neighbouring id does not", () => {
     const portfolio = fixedKey(5);
     const a = deriveNftPda(portfolio, 9, PROGRAM);
     const b = deriveNftPda(portfolio, 9n, PROGRAM);
