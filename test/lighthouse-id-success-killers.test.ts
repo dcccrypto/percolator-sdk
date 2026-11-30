@@ -12,9 +12,10 @@
  *
  * Accepted survivors (not tested on purpose):
  * - P1, P3, P4, P5 only change behaviour for a program id that shares the
- *   Lighthouse id's prefix. A base58 id sharing 4-8 leading chars with
- *   L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 would need a grinded keypair
- *   and still appear in the same tx as Lighthouse; not a real-world input.
+ *   Lighthouse id's prefix (4-8 leading chars, or the full id plus extra
+ *   chars). Grinding such a prefix is cheap, but the lookalike program would
+ *   also have to run in the same failing tx as the wallet's guard. Accepted
+ *   as unlikely.
  * - P2, D6, D7 are equivalent mutants (P2: every later check uses the exact
  *   id; D6/D7: the depth counter in isLighthouseFailureInLogs is never read).
  */
@@ -75,6 +76,8 @@ describe("another program failing with 0x1900 after the guard passed (S7, S8)", 
   });
 });
 
+// Wallets add Lighthouse as top-level ixs; the depth [2] call here is
+// synthetic, and only exists to reach the "invoke [n]" counter for n > 1.
 describe("Lighthouse invoked by CPI and cut before success (D8)", () => {
   it("unfinished Lighthouse invoke [2] counts as unfinished -> Lighthouse", () => {
     const logs = [
