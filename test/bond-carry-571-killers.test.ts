@@ -30,7 +30,7 @@ const tranche = (o: Partial<M.BondCouponTakeStateV22> = {}): M.BondCouponTakeSta
 describe("coupon_settle overflow guards (fail closed with 15)", () => {
   it("M04: K * rate past u128 is None even at dslots = 0", () => {
     // checked_mul(rate)? on min(K, V) = 2^127 -> None. Without that guard dt = 0 gives num = rem and, with K == U
-    // (funded 0, cap 0), a [0, rem] settlement.
+    // (funded 0, cap 0), a [0, rem] = [0n, 0n] settlement.
     const h = 1n << 127n;
     expect(M.couponSettleV22(h, h, 0n, 800, 0n, true, h)).toBeNull();
   });
@@ -45,8 +45,9 @@ describe("coupon_settle overflow guards (fail closed with 15)", () => {
 });
 
 describe("coupon meters at their edges", () => {
-  it("M23: deposit into K = 0 leaves the meter U as it is (the receivable outlives the last bond)", () => {
-    // coupon_meter_after_deposit: `if bond_claim == 0 { return Some(unfunded) }`
+  it("M23: deposit into K = 0 returns the meter U unchanged", () => {
+    // coupon_meter_after_deposit: `if bond_claim == 0 { return Some(unfunded) }`. On chain U is 0 at genesis; U = 77
+    // is off-state, pinned at the function level so a "reset to 0" is caught.
     expect(M.couponMeterAfterDepositV22(77n, 0n, 5n)).toBe(77n);
   });
   it("M27: redeeming more shares than exist is None, even with U = 0", () => {
