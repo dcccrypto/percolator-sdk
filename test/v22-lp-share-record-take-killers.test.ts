@@ -11,9 +11,9 @@
  * the end cannot be hidden by spare bytes in the backing store.
  *
  * M23 (:121 seller-fee `take(2)` result ignored) and M27 (:130 primary_sale `take(1)` result ignored) are equivalent
- * mutants: when those takes fail, fewer than 2 (resp. 0) bytes remain, and the reads that must follow
- * (creators tag + primary_sale + is_mutable = 3 bytes, resp. is_mutable = 1 byte) cannot succeed, so the function
- * still returns null. The prefix sweep below pins that outcome (null, no throw) for every truncation point.
+ * mutants. A failed take does not advance the cursor. M23: the seller-fee take fails only when 0 or 1 bytes remain, and
+ * the reads that must follow (creators tag + primary_sale + is_mutable) need 3, so the result is still null. M27: the
+ * primary_sale take fails only when 0 bytes remain, so the is_mutable take fails and the result is still null. The prefix sweep below pins that outcome (null, no throw) for every truncation point.
  */
 import { describe, expect, it } from "vitest";
 import { parseLpShareMetadataRecordV22 as P } from "../src/abi/v22-lp-share.js";
@@ -69,11 +69,12 @@ describe("parseLpShareMetadataRecordV22: exact-length and one-byte-short Metadat
       expect(r).not.toBeNull();
       expect(r!.name).toBe(new TextDecoder().decode(bytes(l.name ?? "Percolator Earn SOL 9xQeWv")));
       expect(r!.symbol).toBe(new TextDecoder().decode(bytes(l.symbol ?? "peSOL")));
+      expect(r!.uri).toBe(new TextDecoder().decode(bytes(l.uri ?? "https://play.percolator.trade/api/earn-share/9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin")));
       expect(r!.isMutable).toBe(true);
       expect(r!.mint.toBytes()).toEqual(MINT);
       expect(r!.updateAuthority.toBytes()).toEqual(UA);
 
-      // one byte short: is_mutable missing
+      // one byte short: is_mutable missing (baseline; M10 itself is killed by the sweep below)
       const short = exact(full, full.length - 1);
       expect(short.buffer.byteLength).toBe(full.length - 1);
       expect(() => P(short)).not.toThrow();
@@ -108,10 +109,9 @@ describe("parseLpShareMetadataRecordV22: exact-length and one-byte-short Metadat
 describe("parseLpShareMetadataRecordV22: an over-limit name stops the parse (M35)", () => {
   it("a 40-byte name whose body is laid out as symbol + uri + tail is null, not a record with attacker-chosen symbol/uri", () => {
     const smuggled = cat(str("pSOL"), str("https://evil/x"), Uint8Array.of(0, 0, 0, 1, 1));
-    expect(smuggled.length).toBeLessThanOrEqual(40);
     const body = new Uint8Array(40);
     body.set(smuggled);
-    // the name's 40-byte body is everything after its length; nothing follows it
+    // the name declares 40 bytes (over the 32 limit); its body is the smuggled bytes, unpadded here and 40-padded below
     const buf = exact(cat(Uint8Array.of(4), UA, MINT, u32(40), smuggled));
     expect(P(buf)).toBeNull();
     const padded = exact(cat(Uint8Array.of(4), UA, MINT, u32(40), body));
