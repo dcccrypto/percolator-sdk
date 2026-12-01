@@ -200,14 +200,32 @@ function readField(b: Uint8Array, f: FieldRow): bigint | Uint8Array {
   return v;
 }
 
-function checkHeaderAndLen(b: Uint8Array, row: PayloadRow): void {
-  expect(b.length).toBe(row.len);
-  expect(b[0]).toBe(RUST_TAG_LEV_GUARD);
-  expect(b[1]).toBe(row.op);
+/**
+ * Fuzz-loop checker. A vitest `expect()` costs ~50-100 us (setState + chai flag cloning), so ~20 per iteration x 2,000
+ * iterations dominated these cases (cpu-prof hot frame: expect `setState`). Inside the 2,000-iteration loops the same
+ * comparisons run as plain `Object.is` / throw checks that record a message, and ONE `expect(t.errs).toEqual([])` per case
+ * reports every mismatch. Same checks, same failures; only the per-iteration matcher overhead is gone.
+ */
+class Tally {
+  errs: string[] = [];
+  is(got: unknown, want: unknown, msg: string): void {
+    if (!Object.is(got, want)) this.errs.push(`${msg}: got ${String(got)} want ${String(want)}`);
+  }
+  throws(fn: () => unknown, msg: string, ctor?: new (...a: never[]) => Error): void {
+    try { fn(); } catch (e) { if (!ctor || e instanceof ctor) return; }
+    this.errs.push(`${msg}: did not throw${ctor ? ` ${ctor.name}` : ""}`);
+  }
+  done(): void { expect(this.errs).toEqual([]); }
+}
+
+function checkHeaderAndLen(b: Uint8Array, row: PayloadRow, t: Tally, i: number): void {
+  t.is(b.length, row.len, `#${i} len`);
+  t.is(b[0], RUST_TAG_LEV_GUARD, `#${i} tag`);
+  t.is(b[1], row.op, `#${i} op`);
   // The fields tile the payload exactly: no gaps, no overlaps.
   let end = 2;
-  for (const f of row.fields) { expect(f.off).toBe(end); end += f.width; }
-  expect(end).toBe(row.len);
+  for (const f of row.fields) { t.is(f.off, end, `#${i} ${f.name} off`); end += f.width; }
+  t.is(end, row.len, `#${i} tiled len`);
 }
 
 // ============================================================================
@@ -228,14 +246,16 @@ describe("tag 124 constants vs Rust", { timeout: 60_000 }, () => {
   });
 
   it("deriveLevGuardV22 = find_program_address([b\"lev_guard\", market]) (P:8035-8043, L:893) for 64 random markets", () => {
+    const t = new Tally();
     for (let i = 0; i < 64; i++) {
       const programId = new PublicKey(rndBytes(32));
       const market = new PublicKey(rndBytes(32));
       const want = PublicKey.findProgramAddressSync([Buffer.from(RUST_SEEDS.levGuard, "utf8"), market.toBuffer()], programId);
       const got = B.deriveLevGuardV22(programId, market);
-      expect(got[0].equals(want[0])).toBe(true);
-      expect(got[1]).toBe(want[1]);
+      t.is(got[0].equals(want[0]), true, `#${i} pda`);
+      t.is(got[1], want[1], `#${i} bump`);
     }
+    t.done();
   });
 
   it("the other PDAs the builders pass match their Rust seeds (P:7023, P:7162, P:50389)", () => {
@@ -251,69 +271,77 @@ describe("tag 124 constants vs Rust", { timeout: 60_000 }, () => {
 describe("tag 124 payload layout vs Rust, 2,000 fuzz cases per op", { timeout: 60_000 }, () => {
   it("Init: [124, 0, t0 u64 LE] (len 10)", () => {
     const row = RUST_PAYLOAD.Init;
+    const t = new Tally();
     for (let i = 0; i < FUZZ_N; i++) {
       const t0 = rndU64(i);
       const b = G.encodeLevGuardInitV22(t0);
-      checkHeaderAndLen(b, row);
-      expect(readField(b, row.fields[0])).toBe(t0);
+      checkHeaderAndLen(b, row, t, i);
+      t.is(readField(b, row.fields[0]), t0, `#${i} t0 field`);
       const d = rustDecode(b);
-      expect(d.op).toBe(RUST_OP.INIT);
-      expect(d.t0).toBe(t0);
-      expect(hex(rustEncode(d))).toBe(hex(b));
+      t.is(d.op, RUST_OP.INIT, `#${i} op`);
+      t.is(d.t0, t0, `#${i} t0`);
+      t.is(hex(rustEncode(d)), hex(b), `#${i} roundtrip`);
     }
+    t.done();
     // Default t0 = 0 (now) on the wire as eight zero bytes.
     expect(rustDecode(G.encodeLevGuardInitV22()).t0).toBe(0n);
   });
 
   it("SetT0: [124, 6, t0 u64 LE] (len 10); SDK refuses 0 exactly as the handler does (P:46304)", () => {
     const row = RUST_PAYLOAD.SetT0;
+    const t = new Tally();
     for (let i = 0; i < FUZZ_N; i++) {
       const t0 = rndU64(i);
-      if (t0 === 0n) { expect(() => G.encodeLevGuardSetT0V22(t0)).toThrow(); continue; }
+      if (t0 === 0n) { t.throws(() => G.encodeLevGuardSetT0V22(t0), `#${i} t0=0`); continue; }
       const b = G.encodeLevGuardSetT0V22(t0);
-      checkHeaderAndLen(b, row);
-      expect(readField(b, row.fields[0])).toBe(t0);
+      checkHeaderAndLen(b, row, t, i);
+      t.is(readField(b, row.fields[0]), t0, `#${i} t0 field`);
       const d = rustDecode(b);
-      expect(d.op).toBe(RUST_OP.SET_T0);
-      expect(d.t0).toBe(t0);
-      expect(hex(rustEncode(d))).toBe(hex(b));
+      t.is(d.op, RUST_OP.SET_T0, `#${i} op`);
+      t.is(d.t0, t0, `#${i} t0`);
+      t.is(hex(rustEncode(d)), hex(b), `#${i} roundtrip`);
     }
+    t.done();
   });
 
   it("SetRiskKey: [124, 1, key 32 B] (len 34)", () => {
     const row = RUST_PAYLOAD.SetRiskKey;
+    const t = new Tally();
     for (let i = 0; i < FUZZ_N; i++) {
       const key = i === 0 ? new Uint8Array(32) : i === 1 ? new Uint8Array(32).fill(0xff) : rndBytes(32);
       const form = i % 3;
       const b = G.encodeLevGuardSetRiskKeyV22(form === 0 ? key : form === 1 ? new PublicKey(key) : key.every((x) => x === 0) ? null : key);
-      checkHeaderAndLen(b, row);
-      expect(hex(readField(b, row.fields[0]) as Uint8Array)).toBe(hex(key));
+      checkHeaderAndLen(b, row, t, i);
+      t.is(hex(readField(b, row.fields[0]) as Uint8Array), hex(key), `#${i} key field`);
       const d = rustDecode(b);
-      expect(d.op).toBe(RUST_OP.SET_RISK_KEY);
-      expect(hex(d.key)).toBe(hex(key));
-      expect(hex(rustEncode(d))).toBe(hex(b));
+      t.is(d.op, RUST_OP.SET_RISK_KEY, `#${i} op`);
+      t.is(hex(d.key), hex(key), `#${i} key`);
+      t.is(hex(rustEncode(d)), hex(b), `#${i} roundtrip`);
     }
+    t.done();
     expect(rustDecode(G.encodeLevGuardSetRiskKeyV22(null)).key).toEqual(new Uint8Array(32));
   });
 
   it("Report: [124, 2, j u16, m u16, l u16, n u16] LE (len 10); SDK accepts exactly what report_ok accepts (L:105)", () => {
     const row = RUST_PAYLOAD.Report;
     let accepted = 0;
+    const t = new Tally();
     for (let i = 0; i < FUZZ_N; i++) {
       // Half the cases in the valid domain, half over the whole u16 domain.
       const bps = (): number => (i % 2 === 0 ? rnd32() % 10_001 : rndU16());
       const rep = [bps(), bps(), rndU16(), bps()];
       const input = { jDumpBps: rep[0], mIndBps: rep[1], lCapX100: rep[2], nMultBps: rep[3] };
-      if (!rustReportOk(rep)) { expect(() => G.encodeLevGuardReportV22(input)).toThrow(); continue; }
+      if (!rustReportOk(rep)) { t.throws(() => G.encodeLevGuardReportV22(input), `#${i} report_ok refusal`); continue; }
       accepted++;
       const b = G.encodeLevGuardReportV22(input);
-      checkHeaderAndLen(b, row);
-      row.fields.forEach((f, k) => expect(readField(b, f)).toBe(BigInt(rep[k])));
+      checkHeaderAndLen(b, row, t, i);
+      row.fields.forEach((f, k) => t.is(readField(b, f), BigInt(rep[k]), `#${i} ${f.name}`));
       const d = rustDecode(b);
-      expect(d.op).toBe(RUST_OP.REPORT);
-      expect(d.report.join()).toBe(rep.join()); // report[0..4] = j, m, l, n (P:46322-46325)
-      expect(hex(rustEncode(d))).toBe(hex(b));
+      t.is(d.op, RUST_OP.REPORT, `#${i} op`);
+      t.is(d.report.join(), rep.join(), `#${i} report`); // report[0..4] = j, m, l, n (P:46322-46325)
+      t.is(hex(rustEncode(d)), hex(b), `#${i} roundtrip`);
     }
+    t.done();
     // Every even case is valid by construction; the odd cases must hit the refusal path at least once.
     expect(accepted).toBeGreaterThanOrEqual(FUZZ_N / 2);
     expect(accepted).toBeLessThan(FUZZ_N);
@@ -328,17 +356,19 @@ describe("tag 124 payload layout vs Rust, 2,000 fuzz cases per op", { timeout: 6
     it(`${name}: [124, ${RUST_PAYLOAD[name].op}] (len 2, no payload); 2,000 random tails are refused by the Rust decode`, () => {
       const row = RUST_PAYLOAD[name];
       const b = enc();
-      checkHeaderAndLen(b, row);
+      const t = new Tally();
+      checkHeaderAndLen(b, row, t, -1);
       const d = rustDecode(b);
-      expect(d.op).toBe(row.op);
-      expect(hex(rustEncode(d))).toBe(hex(b));
+      t.is(d.op, row.op, "op");
+      t.is(hex(rustEncode(d)), hex(b), "roundtrip");
       for (let i = 0; i < FUZZ_N; i++) {
-        expect(hex(enc())).toBe(hex(b)); // the encoder is constant
+        t.is(hex(enc()), hex(b), `#${i} constant`); // the encoder is constant
         const tail = rndBytes(1 + (rnd32() % 40));
         const bad = new Uint8Array(2 + tail.length);
         bad.set(b); bad.set(tail, 2);
-        expect(() => rustDecode(bad)).toThrow(InvalidInstructionData); // P:10958 trailing bytes
+        t.throws(() => rustDecode(bad), `#${i} trailing tail`, InvalidInstructionData); // P:10958 trailing bytes
       }
+      t.done();
     });
   }
 
@@ -464,21 +494,23 @@ describe("tag 124 accounts vs Rust handler", { timeout: 60_000 }, () => {
   });
 
   it(`every builder's data equals the encoder output (${BUILDER_N} random Init / SetT0 / Report / SetRiskKey payloads via the builder)`, () => {
+    const t = new Tally();
     for (let i = 0; i < BUILDER_N; i++) {
       const which = i % 4;
       if (which === 0) {
         const t0 = rndU64(i);
-        expect(hex(B.buildLevGuardInitIxV22(c, signer, t0).data)).toBe(hex(G.encodeLevGuardInitV22(t0)));
+        t.is(hex(B.buildLevGuardInitIxV22(c, signer, t0).data), hex(G.encodeLevGuardInitV22(t0)), `#${i} Init`);
       } else if (which === 1) {
         const t0 = rndU64(i) || 1n;
-        expect(hex(B.buildLevGuardSetT0IxV22(c, signer, t0).data)).toBe(hex(G.encodeLevGuardSetT0V22(t0)));
+        t.is(hex(B.buildLevGuardSetT0IxV22(c, signer, t0).data), hex(G.encodeLevGuardSetT0V22(t0)), `#${i} SetT0`);
       } else if (which === 2) {
         const r = { jDumpBps: rnd32() % 10_001, mIndBps: rnd32() % 10_001, lCapX100: rndU16(), nMultBps: rnd32() % 10_001 };
-        expect(hex(B.buildLevGuardReportIxV22(c, signer, r).data)).toBe(hex(G.encodeLevGuardReportV22(r)));
+        t.is(hex(B.buildLevGuardReportIxV22(c, signer, r).data), hex(G.encodeLevGuardReportV22(r)), `#${i} Report`);
       } else {
         const key = rndBytes(32);
-        expect(hex(B.buildLevGuardSetRiskKeyIxV22(c, signer, key).data)).toBe(hex(G.encodeLevGuardSetRiskKeyV22(key)));
+        t.is(hex(B.buildLevGuardSetRiskKeyIxV22(c, signer, key).data), hex(G.encodeLevGuardSetRiskKeyV22(key)), `#${i} SetRiskKey`);
       }
     }
+    t.done();
   });
 });
