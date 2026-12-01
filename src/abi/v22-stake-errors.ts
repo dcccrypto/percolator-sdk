@@ -4,7 +4,7 @@
 import type { ErrorInfo } from "./errors.js";
 
 /**
- * StakeError codes 33 to 48 (v5), with the stable Rust variant name and a calm one-line user message.
+ * StakeError codes 33 to 49 (v5), with the stable Rust variant name and a calm one-line user message.
  * Codes 0 to 32 are the v2.1 table (`STAKE_ERRORS`); {@link decodeStakeErrorV5} covers all of them. Note
  * `STAKE_ERRORS[32]` still says "VERSION 18": on a v2.2 stake it pins VERSION 19 (see the PR notes).
  */
@@ -25,6 +25,8 @@ export const STAKE_ERRORS_V5: Readonly<Record<number, ErrorInfo>> = Object.freez
   46: { name: "CreatorAccountRequired", hint: "The market creator's token account is needed to return their insurance seed." },
   47: { name: "InsuranceCustodyNotBound", hint: "The pool must hold the market's insurance authority and operator before the market admin can be burned; bind the pool first." },
   48: { name: "MultiAssetMarketNotSupported", hint: "A staking pool can only bind a single-asset market; this market can no longer take one. Bind before a second asset can be added." },
+  // 49: on the v2.2 integration line (percolator-stake c731b21 src/error.rs:172), not in the deployed 53f54803.
+  49: { name: "PendingCloseoutGrowth", hint: "Deposits into this tranche pool wait while the market's close-out growth is pending; pools without tranches are not affected." },
 }) as Readonly<Record<number, ErrorInfo>>;
 
 /**
