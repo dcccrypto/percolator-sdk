@@ -30,6 +30,7 @@ import { LAYOUT_V21, LAYOUT_V22_VARIANT_B, LAYOUT_V22_VARIANT_C, type LayoutTabl
 import { deriveMarketVaultAccounts } from "../src/solana/pda.js";
 import { getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID } from "../src/solana/spl-token-lite.js";
 import { V17_MAGIC } from "../src/solana/slab.js";
+import { deriveInsuranceUnitsV22, P4_FLAG_INS_UNITS_REQUIRED_V22 } from "../src/abi/v22-wire.js";
 
 // rc23 `Instruction::decode` (v16_program.rs :10298-10327, :10525-10527; trailing bytes rejected :10979-10981).
 const RC23_LEN: Record<number, number> = { 8: 25, 13: 9, 19: 17, 41: 17 };
@@ -134,6 +135,21 @@ for (const [name, L] of [["v22C", LAYOUT_V22_VARIANT_C], ["v22B", LAYOUT_V22_VAR
       : buildAccountMetas(ACCOUNTS_CLOSE_SLAB, { dest: ADMIN, slab: MARKET, vault: v.vaultToken, vaultAuthority: v.vaultAuthority, destAta: adminAta, tokenProgram: TOKEN_PROGRAM_ID });
     check(`${tagLabel} CloseSlab(13)`, () => buildCloseSlabIxV22(PROGRAM_ID, MARKET, ADMIN, s), ref, [[1, EPOCH]]);
   }
+}
+
+// Units market (asset-0 p4 flag INS_UNITS_REQUIRED): tag 41 carries the writable ["ins_units", market] account at [6].
+{
+  const L = LAYOUT_V22_VARIANT_C;
+  const m = makeMarket(L, false);
+  m[L.marketGroupOff + L.marketGroupLen + L.wrapperSlot.oracleProfile + L.wrapperSlot.profileP4Flags] = P4_FLAG_INS_UNITS_REQUIRED_V22;
+  const s = readCloseMarketStateV22(m);
+  const v = deriveMarketVaultAccounts(PROGRAM_ID, MARKET, MINT);
+  const adminAta = getAssociatedTokenAddressSync(MINT, ADMIN);
+  check("v22C+units WithdrawInsurance(41)", () => buildWithdrawInsuranceIxV22(PROGRAM_ID, MARKET, ADMIN, adminAta, s.collateralMint, INSURANCE, s.insuranceUnitsRequired),
+    [...buildAccountMetas(ACCOUNTS_WITHDRAW_INSURANCE, { authority: ADMIN, market: MARKET, destToken: adminAta, vaultToken: v.vaultToken, vaultAuthority: v.vaultAuthority, tokenProgram: TOKEN_PROGRAM_ID }),
+      { pubkey: deriveInsuranceUnitsV22(PROGRAM_ID, MARKET)[0], isSigner: false, isWritable: true }],
+    [[1, INSURANCE], [9, 0n]]);
+  if (readCloseMarketStateV22(makeMarket(L, false)).insuranceUnitsRequired) failures++;
 }
 
 // A funded portfolio is skipped (no ClosePortfolio built), a foreign-market portfolio throws.

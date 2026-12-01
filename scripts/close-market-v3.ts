@@ -58,6 +58,8 @@ import {
 import { deriveCanonicalVaultForAuthority, deriveLpVaultRegistry, deriveVaultAuthority } from "../src/solana/pda.js";
 import { getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID } from "../src/solana/spl-token-lite.js";
 import { isClosedMarketTombstone } from "../src/solana/market-lifecycle.js";
+import { deriveInsuranceUnitsV22, P4_FLAG_INS_UNITS_REQUIRED_V22 } from "../src/abi/v22-wire.js";
+import { withInsuranceUnitsTailV22 } from "../src/solana/v22.js";
 import { readAdminSecretKey, requireAdminKeypairPath, requireRpcUrl } from "./config.mjs";
 
 // ============================================================================
@@ -86,6 +88,8 @@ export interface CloseMarketStateV22 {
   /** null on single-collateral markets. */
   secondaryCollateralMint: PublicKey | null;
   materializedPortfolioCount: bigint;
+  /** Asset-0 profile p4 flag INS_UNITS_REQUIRED: tag 41 then needs the `["ins_units", market]` account (rc23 :39560-39566). */
+  insuranceUnitsRequired: boolean;
 }
 
 /**
@@ -114,6 +118,7 @@ export function readCloseMarketStateV22(data: Uint8Array): CloseMarketStateV22 {
     collateralMint: cfg.collateralMint,
     secondaryCollateralMint: cfg.secondaryCollateralMint.equals(ZERO_KEY) ? null : cfg.secondaryCollateralMint,
     materializedPortfolioCount: u64(g.groupOff + G.materializedPortfolioCount),
+    insuranceUnitsRequired: (data[g.slotOff(0) + g.layout.wrapperSlot.oracleProfile + g.layout.wrapperSlot.profileP4Flags] & P4_FLAG_INS_UNITS_REQUIRED_V22) !== 0,
   };
 }
 
@@ -172,20 +177,26 @@ export function planClosePortfolioV22(
   };
 }
 
-/** WithdrawInsurance (tag 41): 17 B, [authority(sw), market(w), destToken(w), vaultToken(w), vaultAuthority, tokenProgram]. */
+/**
+ * WithdrawInsurance (tag 41): 17 B, [authority(sw), market(w), destToken(w), vaultToken(w), vaultAuthority, tokenProgram],
+ * plus the writable `["ins_units", market]` account on a units market (refused without it, rc23 :39807-39810).
+ * `authority` must be the insurance domain's insurance_authority; the script passes the closer (marketauth).
+ */
 export function buildWithdrawInsuranceIxV22(
   programId: PublicKey, market: PublicKey, authority: PublicKey, destToken: PublicKey, collateralMint: PublicKey, amount: bigint,
+  insuranceUnitsRequired = false,
 ): TransactionInstruction {
   if (amount <= 0n) throw new Error("close-market-v3: WithdrawInsurance amount must be > 0");
   const [vaultAuthority] = deriveVaultAuthority(programId, market);
   const [vaultToken] = deriveCanonicalVaultForAuthority(vaultAuthority, collateralMint);
-  return new TransactionInstruction({
+  const ix = new TransactionInstruction({
     programId,
     keys: buildAccountMetas(ACCOUNTS_WITHDRAW_INSURANCE, {
       authority, market, destToken, vaultToken, vaultAuthority, tokenProgram: TOKEN_PROGRAM_ID,
     }),
     data: Buffer.from(encodeWithdrawInsurance({ amount })),
   });
+  return insuranceUnitsRequired ? withInsuranceUnitsTailV22(ix, deriveInsuranceUnitsV22(programId, market)[0]) : ix;
 }
 
 /**
@@ -213,6 +224,9 @@ export function buildCloseSlabIxV22(
 // ============================================================================
 // CLI (RPC). Only runs when this file is executed directly.
 // ============================================================================
+
+/** Solana devnet genesis hash; --send refuses any other cluster. */
+const DEVNET_GENESIS_HASH = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
 
 /** Portfolios per transaction (each adds one account + 25 B data; keeps the tx well under 1232 B). */
 const PORTFOLIOS_PER_TX = 8;
@@ -270,6 +284,8 @@ async function main() {
   const conn = new Connection(requireRpcUrl(), "confirmed");
   let signer: Keypair | null = null;
   if (args.send) {
+    // DEVNET ONLY: refuse to sign for any other cluster.
+    if ((await conn.getGenesisHash()) !== DEVNET_GENESIS_HASH) throw new Error("--send is devnet only: PERCOLATOR_RPC_URL is not a devnet endpoint");
     signer = Keypair.fromSecretKey(readAdminSecretKey(requireAdminKeypairPath()));
     if (args.authority && !args.authority.equals(signer.publicKey)) throw new Error("--authority does not match the admin keypair");
   }
@@ -342,7 +358,7 @@ async function main() {
     // ones read above; ResolveMarket and ClosePortfolio do not advance them.
     const ixs = [...pre, ...closeIxs.slice(0, PORTFOLIOS_PER_TX)];
     if (args.withdrawInsurance > 0n) {
-      ixs.push(buildWithdrawInsuranceIxV22(programId, market, authority, getAssociatedTokenAddressSync(s.collateralMint, authority, true), s.collateralMint, args.withdrawInsurance));
+      ixs.push(buildWithdrawInsuranceIxV22(programId, market, authority, getAssociatedTokenAddressSync(s.collateralMint, authority, true), s.collateralMint, args.withdrawInsurance, s.insuranceUnitsRequired));
     }
     ixs.push(buildCloseSlabIxV22(programId, market, authority, s));
     await run(`${ixs.map((ix) => ix.data[0]).join(",")} (tags)`, ixs);
@@ -356,7 +372,7 @@ async function main() {
     await run(`ClosePortfolio x${Math.min(PORTFOLIOS_PER_TX, closeIxs.length - i)}`, closeIxs.slice(i, i + PORTFOLIOS_PER_TX));
   }
   if (args.withdrawInsurance > 0n) {
-    await run("WithdrawInsurance", [buildWithdrawInsuranceIxV22(programId, market, authority, getAssociatedTokenAddressSync(s.collateralMint, authority, true), s.collateralMint, args.withdrawInsurance)]);
+    await run("WithdrawInsurance", [buildWithdrawInsuranceIxV22(programId, market, authority, getAssociatedTokenAddressSync(s.collateralMint, authority, true), s.collateralMint, args.withdrawInsurance, s.insuranceUnitsRequired)]);
   }
 
   // 4. CloseSlab, bounded loop: re-read the live authority_epoch before each attempt.
