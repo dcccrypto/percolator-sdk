@@ -6,7 +6,7 @@
  */
 import { readFileSync } from "node:fs";
 import { Keypair, PublicKey } from "@solana/web3.js";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import * as P from "../src/abi/creator-fee-payee-v22.js";
 import * as B from "../src/solana/creator-fee-payee-v22.js";
 import { LAYOUT_V22, UnknownLayoutError } from "../src/abi/layout.js";
@@ -31,6 +31,13 @@ function setEpoch(d: Uint8Array, i: number, epoch: bigint): void {
 }
 
 describe("creator-fee payee killers", () => {
+  // The first ATA build pays one-off lazy init (PDA/ATA derivation, ~200 ms idle, 8.1 s at load ~30 in big related runs),
+  // which blew K-S06's 5 s default. Pay it here, in a hook with its own generous budget, so the test body is warm.
+  beforeAll(() => {
+    const k = pk();
+    B.buildClaimCreatorFeeToPayeeIxsV22({ programId: k, market: k, caller: k, assetIndex: 0, payee: k, vaultMint: k, vaultToken: k, amount: 1n, authorityEpoch: 0n });
+  }, 60_000);
+
   // K-S06: the ATA create is funded by the caller (the signer), never by the payee (not a signer on tag 90).
   it("K-S06: the payee ATA create is paid by the caller, who signs", () => {
     const programId = pk(), mkt = pk(), caller = pk(), payee = pk(), mint = pk(), vaultToken = pk();
