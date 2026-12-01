@@ -1,6 +1,6 @@
 /**
  * percolator-stake v5 (Phase 4 item 6, first-loss insurance staking): wire, accounts, the
- * `StakePool` v5 decoder and the error table for codes 33 to 48.
+ * `StakePool` v5 decoder and the error table for codes 33 to 49.
  *
  * Source: percolator-stake `release/v22-stake` `49e27e7` (PR #304 `feat/v22-stake-v5` head `480fe29`
  * plus the layout PR #306): `src/instruction.rs` (`unpack` at 764..850, docs at 93..172 and 722..759 of that head),

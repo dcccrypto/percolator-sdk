@@ -9,7 +9,7 @@
 //
 // SDK tables under test:
 //   - src/abi/v22-stake-errors.ts   STAKE_ERROR_NAMES (codes 0..32, names)
-//   - src/abi/v22-stake-errors.ts   STAKE_ERRORS_V5   (codes 33..48, names + hints)
+//   - src/abi/v22-stake-errors.ts   STAKE_ERRORS_V5   (codes 33..49, names + hints; 49 is past this enum)
 //   - src/solana/stake-errors.ts    STAKE_ERRORS      (codes 0..32, hint text only)
 //
 // Every code and name is compared both ways: no code missing from the SDK, no extra SDK code, no

@@ -306,7 +306,7 @@ describe("stake v5", () => {
     expect(() => K.decodeStakePoolV5(d)).toThrow(/version/);
     expect(() => K.decodeStakePoolV5(new Uint8Array(408))).toThrow(/too short/);
   });
-  it("errors 33..48 have the Rust names (46 CreatorAccountRequired, S1; 47/48 close-out bind)", () => {
+  it("errors 33..49 have the Rust names (46 CreatorAccountRequired, S1; 47/48 close-out bind; 49 c731b21)", () => {
     const names = ["ConsentRequired", "DeprecatedV5", "InsuranceUnitsInvalid", "LiquidityBufferExhausted", "SyncCooldownActive", "InvalidDeployConfig", "NotProtocolAuthority", "NoPendingDeployTarget", "NotSupportedOnFirstLoss", "AssetAdminNotBurned", "NothingToSync", "InsuranceReadingsDiverged", "InsuranceUnitsMismatch"];
     names.forEach((n, i) => expect(K.decodeStakeErrorV5(33 + i)?.name).toBe(n));
     expect(K.decodeStakeErrorV5(46)?.name).toBe("CreatorAccountRequired");
