@@ -71,6 +71,10 @@ function diffTable(rust: RustVariant[], sdk: Readonly<Record<number, string>>): 
 }
 
 const NO_DIFF: Diff = { missing: [], extra: [], wrongName: [] };
+// The SDK names code 49 (PendingCloseoutGrowth) from the v2.2 integration head c731b21; the deployed
+// 53f54803 enum stops at 48. That one code, and only it, is allowed as an SDK extra here; its name is
+// checked against c731b21 in test/v22-stake-errors-v5-vs-rust.test.ts.
+const AHEAD_OF_DEPLOYED: Diff = { missing: [], extra: [49], wrongName: [] };
 
 const src = fs.readFileSync(FIXTURE, "utf8");
 const rust = parseStakeErrorEnum(src);
@@ -111,8 +115,8 @@ describe("SDK stake error tables vs Rust StakeError (both ways)", () => {
     ]);
   });
 
-  it("STAKE_ERRORS_V5 == Rust codes 33..48: 0 missing, 0 extra, 0 wrong names (exact, no prefix rule)", () => {
-    expect(diffTable(rustV5, v5Names)).toEqual(NO_DIFF);
+  it("STAKE_ERRORS_V5 == Rust codes 33..48: 0 missing, 0 wrong names (exact, no prefix rule), only extra is 49", () => {
+    expect(diffTable(rustV5, v5Names)).toEqual(AHEAD_OF_DEPLOYED);
     for (const v of rustV5) expect(v5Names[v.code]).toBe(v.name);
   });
 
@@ -127,7 +131,7 @@ describe("SDK stake error tables vs Rust StakeError (both ways)", () => {
     const v5 = Object.keys(STAKE_ERRORS_V5).map(Number);
     expect(names.filter((c) => v5.includes(c))).toEqual([]);
     const union: Record<number, string> = { ...STAKE_ERROR_NAMES, ...v5Names };
-    expect(diffTable(rust, union)).toEqual(NO_DIFF);
+    expect(diffTable(rust, union)).toEqual(AHEAD_OF_DEPLOYED);
   });
 });
 
@@ -139,7 +143,7 @@ describe("the diff catches the drift it exists for", () => {
     for (const [c, n] of Object.entries(union)) shifted[Number(c) + 1] = n;
     const d = diffTable(rust, shifted);
     expect(d.missing).toEqual([0]);
-    expect(d.extra).toEqual([49]);
+    expect(d.extra).toEqual([49, 50]);
     expect(d.wrongName).toHaveLength(48);
   });
 
@@ -152,11 +156,11 @@ describe("the diff catches the drift it exists for", () => {
   it("a new Rust variant is reported as missing from the SDK tables", () => {
     const grown = src.replace(
       "    MultiAssetMarketNotSupported = 48,\n",
-      "    MultiAssetMarketNotSupported = 48,\n    NewVariant = 49,\n",
+      "    MultiAssetMarketNotSupported = 48,\n    NewVariant = 50,\n",
     );
     const parsed = parseStakeErrorEnum(grown);
     expect(parsed).toHaveLength(50);
-    expect(diffTable(parsed, union).missing).toEqual([49]);
+    expect(diffTable(parsed, union).missing).toEqual([50]);
   });
 
   it("an enum line without an explicit value is refused, not skipped", () => {

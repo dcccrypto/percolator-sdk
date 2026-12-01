@@ -315,7 +315,8 @@ describe("stake v5", () => {
     expect(K.decodeStakeErrorV5(47)?.name).toBe("InsuranceCustodyNotBound");
     expect(K.decodeStakeErrorV5(48)?.name).toBe("MultiAssetMarketNotSupported");
     expect(K.decodeStakeErrorV5(48)?.hint).toMatch(/single-asset/);
-    expect(K.decodeStakeErrorV5(49)).toBeUndefined();
+    expect(K.decodeStakeErrorV5(49)?.name).toBe("PendingCloseoutGrowth");
+    expect(K.decodeStakeErrorV5(50)).toBeUndefined();
   });
   it("layout row sanity: standalone lengths", () => {
     expect(LAYOUT_V22.accounts.insuranceUnitsBody + 16).toBe(208);
