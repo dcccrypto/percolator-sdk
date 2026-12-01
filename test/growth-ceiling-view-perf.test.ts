@@ -78,6 +78,11 @@ const thrown = (f: () => unknown): string => {
   }
 };
 
+// These two equivalence loops run 200k / 40k bigint calls against the old code too. They take 2-4 s
+// on an idle box and measured 5.47 s (default limit 5 s) at load ~25, so the default limit flaked.
+// A wrong result still fails by value; this only widens the wall-clock allowance.
+const HEAVY_EQUIV_MS = 60_000;
+
 describe("growth-v19 perf change: outputs identical to the old code", () => {
   it("log2Q16: every power of two and its neighbours, the u64 edges, 200k seeded values of every bit length", () => {
     const xs: bigint[] = [-1n, 0n, 1n, 2n, 3n, U64 - 1n, U64, U64 + 1n, 1n << 70n];
@@ -87,7 +92,7 @@ describe("growth-v19 perf change: outputs identical to the old code", () => {
     let bad = 0;
     for (const x of xs) if (log2Q16(x) !== oldLog2Q16(x)) bad++;
     expect(bad).toBe(0);
-  });
+  }, HEAVY_EQUIV_MS);
 
   it("curvePos: 40k seeded depths over 600 threshold sets (more anchors than the 256-entry memo, so it clears and refills)", () => {
     const r = rng(0x5eedn);
@@ -107,7 +112,7 @@ describe("growth-v19 perf change: outputs identical to the old code", () => {
       if (JSON.stringify(curvePos(d < 0n ? 0n : d > U64 ? U64 : d, th)) !== want) bad++;
     }
     expect(bad).toBe(0);
-  });
+ }, HEAVY_EQUIV_MS);
 
   it("wholeTokenAtoms: every decimals value -3..20, +-Infinity, and the same throws for NaN and non-integers", () => {
     const ds = [-Infinity, Infinity, NaN, 6.5, -0.5, 12.0001, -0];
