@@ -198,13 +198,13 @@ export function buildCloseSlabIxV22(
 ): TransactionInstruction {
   const [vaultAuthority] = deriveVaultAuthority(programId, market);
   const [vault] = deriveCanonicalVaultForAuthority(vaultAuthority, s.collateralMint);
-  const destAta = getAssociatedTokenAddressSync(s.collateralMint, closer);
+  const destAta = getAssociatedTokenAddressSync(s.collateralMint, closer, true);
   const base = { dest: closer, slab: market, vault, vaultAuthority, destAta, tokenProgram: TOKEN_PROGRAM_ID };
   const keys = s.secondaryCollateralMint
     ? buildAccountMetas(ACCOUNTS_CLOSE_SLAB_SECONDARY, {
       ...base,
       secondaryVault: deriveCanonicalVaultForAuthority(vaultAuthority, s.secondaryCollateralMint)[0],
-      secondaryDestAta: getAssociatedTokenAddressSync(s.secondaryCollateralMint, closer),
+      secondaryDestAta: getAssociatedTokenAddressSync(s.secondaryCollateralMint, closer, true),
     })
     : buildAccountMetas(ACCOUNTS_CLOSE_SLAB, base);
   return new TransactionInstruction({ programId, keys, data: Buffer.from(encodeCloseSlab(s.authorityEpoch)) });
@@ -307,6 +307,9 @@ async function main() {
   console.log("  insurance atoms:", s.insurance, "| vault atoms:", s.vaultBalance, "| portfolios:", s.materializedPortfolioCount);
   console.log("  marketauth:", s.marketauth.toBase58(), "| closer:", authority.toBase58());
   if (!s.marketauth.equals(authority)) console.log("  WARNING: closer is not the live marketauth; ResolveMarket / CloseSlab will refuse.");
+  if (!PublicKey.isOnCurve(authority.toBytes())) {
+    console.log("  WARNING: closer is a PDA (off-curve); it can only sign through its owning program's CPI, not this script's --send.");
+  }
   if (await conn.getAccountInfo(deriveLpVaultRegistry(programId, market)[0])) {
     console.log("  WARNING: market has an Earn LP vault — CloseSlab can never retire it (dead-share floor); rent is unrecoverable.");
   }
@@ -318,20 +321,28 @@ async function main() {
   else if (s.mode !== MARKET_MODE_RESOLVED) throw new Error(`unexpected market mode ${s.mode}`);
 
   // 2. Empty portfolios.
-  const plans = (await fetchMarketPortfolios(conn, programId, market))
-    .map((p) => planClosePortfolioV22(programId, market, authority, p.pubkey, p.data));
-  for (const p of plans.filter((x) => !x.empty)) {
-    console.log(`  skip non-empty portfolio ${p.portfolio.toBase58()} (owner ${p.owner.toBase58()}): needs CloseResolved first`);
+  const found = await fetchMarketPortfolios(conn, programId, market);
+  const closeIxs: TransactionInstruction[] = [];
+  for (const { pubkey, data: pd } of found) {
+    let p: PortfolioClosePlan;
+    try {
+      p = planClosePortfolioV22(programId, market, authority, pubkey, pd);
+    } catch (e) {
+      // e.g. a portfolio written by an older engine (layout discriminator mismatch): never guess its CAS fields.
+      console.log(`  skip portfolio ${pubkey.toBase58()}: cannot decode (${(e as Error).message})`);
+      continue;
+    }
+    if (p.ix) closeIxs.push(p.ix);
+    else console.log(`  skip non-empty portfolio ${p.portfolio.toBase58()} (owner ${p.owner.toBase58()}): needs CloseResolved first`);
   }
-  const closeIxs = plans.flatMap((p) => (p.ix ? [p.ix] : []));
-  console.log(`  ${closeIxs.length} empty portfolio(s) to close, ${plans.length - closeIxs.length} skipped`);
+  console.log(`  ${closeIxs.length} empty portfolio(s) to close, ${found.length - closeIxs.length} skipped`);
 
   if (!signer) {
     // One simulated pass: [Resolve] + first portfolio batch + [WithdrawInsurance] + CloseSlab. CAS values are the
     // ones read above; ResolveMarket and ClosePortfolio do not advance them.
     const ixs = [...pre, ...closeIxs.slice(0, PORTFOLIOS_PER_TX)];
     if (args.withdrawInsurance > 0n) {
-      ixs.push(buildWithdrawInsuranceIxV22(programId, market, authority, getAssociatedTokenAddressSync(s.collateralMint, authority), s.collateralMint, args.withdrawInsurance));
+      ixs.push(buildWithdrawInsuranceIxV22(programId, market, authority, getAssociatedTokenAddressSync(s.collateralMint, authority, true), s.collateralMint, args.withdrawInsurance));
     }
     ixs.push(buildCloseSlabIxV22(programId, market, authority, s));
     await run(`${ixs.map((ix) => ix.data[0]).join(",")} (tags)`, ixs);
@@ -345,7 +356,7 @@ async function main() {
     await run(`ClosePortfolio x${Math.min(PORTFOLIOS_PER_TX, closeIxs.length - i)}`, closeIxs.slice(i, i + PORTFOLIOS_PER_TX));
   }
   if (args.withdrawInsurance > 0n) {
-    await run("WithdrawInsurance", [buildWithdrawInsuranceIxV22(programId, market, authority, getAssociatedTokenAddressSync(s.collateralMint, authority), s.collateralMint, args.withdrawInsurance)]);
+    await run("WithdrawInsurance", [buildWithdrawInsuranceIxV22(programId, market, authority, getAssociatedTokenAddressSync(s.collateralMint, authority, true), s.collateralMint, args.withdrawInsurance)]);
   }
 
   // 4. CloseSlab, bounded loop: re-read the live authority_epoch before each attempt.
@@ -361,5 +372,5 @@ async function main() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch((e) => { console.error("Fatal:", e instanceof Error ? e.message : e); process.exit(1); });
+  main().catch((e) => { console.error("Fatal:", e instanceof Error ? (e.message || e.name || String(e)) : e); process.exit(1); });
 }
