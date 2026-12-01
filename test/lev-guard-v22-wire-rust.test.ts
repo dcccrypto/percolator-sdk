@@ -213,9 +213,9 @@ class Tally {
   }
   throws(fn: () => unknown, msg: string, ctor?: new (...a: never[]) => Error): void {
     try { fn(); } catch (e) { if (!ctor || e instanceof ctor) return; }
-    this.errs.push(`${msg}: did not throw${ctor ? ` ${ctor.name}` : ""}`);
+    this.errs.push(`${msg}: did not throw${ctor ? ` ${ctor.name}` : ""} (or threw another class)`);
   }
-  done(): void { expect(this.errs).toEqual([]); }
+  done(): void { expect(this.errs.slice(0, 20), `${this.errs.length} mismatches (first 20)`).toEqual([]); }
 }
 
 function checkHeaderAndLen(b: Uint8Array, row: PayloadRow, t: Tally, i: number): void {
