@@ -11,7 +11,12 @@
  *     unrealised positive PnL (passed in; the engine reads these off the
  *     account / source-credit state)
  *   - G5-style netting of opposing legs on the same asset (optional, on
- *     by default): net q is one side, VWAP entry of the surviving side
+ *     by default): net **quantity only** is used for maintenance. Mark PnL
+ *     is always the sum over the raw legs, so realised PnL of the offset
+ *     portion is kept in equity. The engine itself stores at most one
+ *     active leg per asset; netting is for SDK callers who collapse a book.
+ *     `netOpposingLegs: false` sums IM on every leg (pessimistic, no engine
+ *     equivalent).
  *
  * Liquidatable iff `equity < maintenance` at the trial mark, matching the
  * HealthCert trigger (`certified_equity` vs `certified_maintenance_req`).
@@ -19,16 +24,19 @@
  * that predicate. A hedged book can have both a down-crossing and an
  * up-crossing.
  *
- * This is still an off-chain estimate: it does not replay in-flight
- * `source_credit_state` or a_basis rescaling. Callers should pass the
- * already-haircut equity adjustments when they have them.
+ * Mapping an on-chain portfolio: the engine has no entry price and reads
+ * settled `header.pnl` (K/F). `entryPrice` here must be the price at which
+ * that settled PnL is zero, so `q*(P-entry)` is only the un-settled mark
+ * move. Put already-settled K/F in `pendingKf` / `funding` and do not
+ * count the same move twice. This is still an off-chain estimate: it does
+ * not replay in-flight `source_credit_state` or a_basis rescaling.
  */
 import { computeLiqPrice, computeMarkPnl } from "./trading.js";
 
 export const POS_SCALE = 1_000_000n;
 export const MAX_MARGIN_BPS = 10_000n;
-/** Engine `MAX_ORACLE_PRICE` / search cap (u64). */
-export const MAX_ORACLE_PRICE = (1n << 64n) - 1n;
+/** Engine `MAX_ORACLE_PRICE` (`percolator/src/lib.rs`). Default search cap. */
+export const MAX_ORACLE_PRICE = 1_000_000_000_000n;
 
 const cdiv = (a: bigint, b: bigint): bigint => (a + b - 1n) / b;
 
@@ -40,8 +48,8 @@ export function liquidationRiskNotionalCeil(absPosQ: bigint, price: bigint): big
 
 /** Engine `margin_requirement`: ceil(notional * bps / 1e4), then max(floor). */
 export function marginRequirement(notional: bigint, bps: bigint, floor = 0n): bigint {
-  if (notional <= 0n || bps <= 0n) return 0n;
-  const raw = cdiv(notional * bps, MAX_MARGIN_BPS);
+  if (notional <= 0n) return 0n;
+  const raw = bps <= 0n ? 0n : cdiv(notional * bps, MAX_MARGIN_BPS);
   return raw > floor ? raw : floor;
 }
 
@@ -110,14 +118,24 @@ export interface PortfolioLiqInputs {
   /** Fee credits, signed quote units (engine `fee_credits`). */
   feeCredits?: bigint;
   /**
-   * Credit-rate haircut already taken off unrealised positive PnL, quote
-   * units >= 0. Subtracted from equity. The engine derives this from
-   * source-credit state; pass 0 if the book has no claims.
+   * Fixed extra haircut, quote units >= 0, subtracted from equity at every
+   * trial price. Pessimistic when PnL falls; optimistic when PnL rises.
+   * Prefer `creditRate` when the haircut should scale with positive PnL,
+   * matching `kernel_haircut_equity`.
    */
   creditHaircut?: bigint;
-  /** G5-style netting of opposing legs on the same asset. Default true. */
+  /**
+   * Applied to max(markPnl + pendingKf + funding, 0) at the trial price:
+   * support = pnl * num / den, haircut = pnl - support. `den` must be > 0.
+   * num=0, den=1 is fully unbacked (support 0). Combined with `creditHaircut`.
+   */
+  creditRate?: { num: bigint; den: bigint };
+  /**
+   * G5-style netting of opposing legs on the same asset (default true).
+   * Nets quantity for maintenance only; raw-leg mark PnL is always kept.
+   */
   netOpposingLegs?: boolean;
-  /** Upper bound of the price search (default u64 max). */
+  /** Upper bound of the price search (default engine MAX_ORACLE_PRICE = 1e12). */
   maxPrice?: bigint;
 }
 
@@ -131,9 +149,10 @@ export interface PortfolioHealthAtPrice {
 
 export interface PortfolioLiqPrice {
   /**
-   * Convenience price for the UI: the isolated computeLiqPrice of the
-   * net solved leg when the book is a single asset with no extras;
-   * otherwise the crossing closer to a mid-range reference, or 0n.
+   * Convenience UI price: the down-crossing if only that exists, the
+   * up-crossing if only that exists, or the crossing closer to
+   * `isolatedLiqPrice` when both exist. 0n if there is no crossing in
+   * range or if the book is liquidatable at every price in range.
    */
   liqPrice: bigint;
   /** Lowest safe price of the solved asset; 0n if safe all the way down to 1. */
@@ -219,27 +238,37 @@ export function portfolioHealthAtPrice(input: PortfolioLiqInputs, trialPrice: bi
     return { equity: 0n, maintenance: 0n, liquidatable: false, markPnl: 0n };
   }
   const solved = input.solveAssetIndex ?? input.legs[0]?.assetIndex ?? 0;
-  const legs = netLegs(input.legs, input.netOpposingLegs !== false);
+  // Mark PnL is always summed over the raw legs so a default-on G5 net does
+  // not drop the realised PnL of the offset quantity.
+  const rawLegs = netLegs(input.legs, false);
+  const maintLegs = netLegs(input.legs, input.netOpposingLegs !== false);
   let markPnl = 0n;
+  for (const leg of rawLegs) {
+    markPnl += computeMarkPnl(leg.positionSize, leg.entryPrice, priceOf(leg, solved, trialPrice));
+  }
   let maintenance = 0n;
   const mm = input.maintenanceMarginBps;
   const floor = input.minNonzeroMmReq ?? 0n;
-  for (const leg of legs) {
+  for (const leg of maintLegs) {
     const P = priceOf(leg, solved, trialPrice);
     const raw = leg.rawTargetPrice ?? P;
-    markPnl += computeMarkPnl(leg.positionSize, leg.entryPrice, P);
     const side = leg.positionSize > 0n ? "long" : "short";
-    const abs = leg.positionSize < 0n ? -leg.positionSize : leg.positionSize;
-    maintenance += liquidationLegMaintenanceRequirement(abs, side, P, raw, mm, floor);
+    const absQ = leg.positionSize < 0n ? -leg.positionSize : leg.positionSize;
+    maintenance += liquidationLegMaintenanceRequirement(absQ, side, P, raw, mm, floor);
   }
-  const haircut = input.creditHaircut ?? 0n;
-  const equity =
-    input.capital +
-    markPnl +
-    (input.pendingKf ?? 0n) +
-    (input.funding ?? 0n) +
-    (input.feeCredits ?? 0n) -
-    (haircut < 0n ? 0n : haircut);
+  const pending = input.pendingKf ?? 0n;
+  const funding = input.funding ?? 0n;
+  const feeAbs = input.feeCredits === undefined ? 0n : (input.feeCredits < 0n ? -input.feeCredits : input.feeCredits);
+  const fixedCut = input.creditHaircut ?? 0n;
+  const positive = markPnl + pending + funding;
+  let rateCut = 0n;
+  if (input.creditRate && input.creditRate.den > 0n && positive > 0n) {
+    const support = (positive * input.creditRate.num) / input.creditRate.den;
+    rateCut = positive - (support < 0n ? 0n : support);
+    if (rateCut < 0n) rateCut = 0n;
+  }
+  const haircut = (fixedCut < 0n ? 0n : fixedCut) + rateCut;
+  const equity = input.capital + markPnl + pending + funding - feeAbs - haircut;
   return { equity, maintenance, liquidatable: equity < maintenance, markPnl };
 }
 
@@ -351,7 +380,7 @@ export function computePortfolioLiqPrice(input: PortfolioLiqInputs): PortfolioLi
   if (anchor === 0n) {
     // no safe price in range
     return {
-      liqPrice: isolatedLiqPrice,
+      liqPrice: 0n,
       liqPriceDown: 0n,
       liqPriceUp: 0n,
       isolatedLiqPrice,

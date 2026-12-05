@@ -149,3 +149,66 @@ describe("computePortfolioLiqPrice", () => {
     expect(portfolioHealthAtPrice(lagged, tight.liqPriceUp + 1n).liquidatable).toBe(true);
   });
 });
+
+  it("G5 netting keeps realised PnL of the offset legs (unequal entries)", () => {
+    const book: PortfolioLiqInputs = {
+      capital: 20_000_000n,
+      maintenanceMarginBps: 500n,
+      legs: [
+        { positionSize: 2_000_000n, entryPrice: 100_000_000n, assetIndex: 0 },
+        { positionSize: -1_000_000n, entryPrice: 90_000_000n, assetIndex: 0 },
+      ],
+      netOpposingLegs: true,
+      maxPrice: 1_000_000_000_000n,
+    };
+    const at100 = portfolioHealthAtPrice(book, 100_000_000n);
+    // Raw PnL: long 2 * 0 + short 1 * (90-100) = -10, equity = 20-10 = 10. Not 20.
+    expect(at100.equity).toBe(10_000_000n);
+    expect(at100.maintenance).toBe(portfolioHealthAtPrice({
+      capital: 20_000_000n,
+      maintenanceMarginBps: 500n,
+      legs: [{ positionSize: 1_000_000n, entryPrice: 100_000_000n, assetIndex: 0 }],
+    }, 100_000_000n).maintenance);
+    const r = computePortfolioLiqPrice(book);
+    expect(r.liqPriceDown).toBeGreaterThan(90_000_000n);
+    expect(r.liqPriceDown).toBeLessThan(100_000_000n);
+    expect(portfolioHealthAtPrice(book, r.liqPriceDown).liquidatable).toBe(false);
+    expect(portfolioHealthAtPrice(book, r.liqPriceDown - 1n).liquidatable).toBe(true);
+  });
+
+  it("creditRate scales the haircut with positive PnL (unbacked gains get an up-crossing)", () => {
+    const long: PortfolioLiqInputs = {
+      capital: 10_000_000n,
+      maintenanceMarginBps: 500n,
+      legs: [{ positionSize: 1_000_000n, entryPrice: 100_000_000n, assetIndex: 0 }],
+      creditRate: { num: 0n, den: 1n },
+      maxPrice: 1_000_000_000_000n,
+    };
+    const r = computePortfolioLiqPrice(long);
+    expect(r.liqPriceUp).toBeGreaterThan(0n);
+    expect(portfolioHealthAtPrice(long, r.liqPriceUp).liquidatable).toBe(false);
+    expect(portfolioHealthAtPrice(long, r.liqPriceUp + 1n).liquidatable).toBe(true);
+  });
+
+  it("feeCredits are always subtracted and mm floor applies when bps is 0", () => {
+    const base: PortfolioLiqInputs = {
+      capital: 10_000_000n,
+      maintenanceMarginBps: 500n,
+      legs: [{ positionSize: 1_000_000n, entryPrice: 100_000_000n, assetIndex: 0 }],
+      maxPrice: 1_000_000_000_000n,
+    };
+    const withFee = { ...base, feeCredits: 1_000_000n };
+    expect(portfolioHealthAtPrice(withFee, 100_000_000n).equity).toBe(
+      portfolioHealthAtPrice(base, 100_000_000n).equity - 1_000_000n,
+    );
+    expect(portfolioHealthAtPrice({ ...withFee, feeCredits: -1_000_000n }, 100_000_000n).equity).toBe(
+      portfolioHealthAtPrice(withFee, 100_000_000n).equity,
+    );
+    const floored = portfolioHealthAtPrice({
+      capital: 10_000_000n,
+      maintenanceMarginBps: 0n,
+      minNonzeroMmReq: 1_000n,
+      legs: [{ positionSize: 1_000_000n, entryPrice: 100_000_000n, assetIndex: 0 }],
+    }, 100_000_000n);
+    expect(floored.maintenance).toBe(1_000n);
+  });
