@@ -5,7 +5,7 @@ import { Keypair, PublicKey } from "@solana/web3.js";
 import { describe, expect, it, vi } from "vitest";
 import * as Band from "../src/abi/v22-band.js";
 import * as Lot from "../src/abi/v22-lot.js";
-import { LAYOUT_V21, LAYOUT_V22, UnknownLayoutError } from "../src/abi/layout.js";
+import { LAYOUT_V21, LAYOUT_V22, LAYOUT_V22_VARIANT_C, LAYOUT_V22_VARIANT_D, UnknownLayoutError } from "../src/abi/layout.js";
 import { getMarketsByAddress } from "../src/solana/discovery.js";
 import { isV17Account, isV17MarketAccount, knownWrapperVersions, parseLpRedemption, parseLpVaultRegistry, parsePortfolioV17, unknownMarketVersion } from "../src/solana/slab.js";
 import { stampHeader, stampMarket, stampPortfolio } from "./helpers/stamp.js";
@@ -20,15 +20,25 @@ const put = (d: Uint8Array, o: number, v: bigint, bytes = 8) => { for (let i = 0
 
 describe("band / rent offsets == the real crate", () => {
   it("layout row", () => {
-    const B = LAYOUT_V22.bandRent!;
-    expect(B.configLen).toBe(FX.configLen);
-    expect(LAYOUT_V22.assetStateLen).toBe(FX.assetStateLen);
-    expect(B.config).toEqual(FX.config);
-    expect(B.assetState).toEqual(FX.assetState);
-    expect(B.growth).toEqual(FX.growth);
-    expect(B.vaultLp).toEqual(FX.vaultLp);
-    expect(LAYOUT_V22.group.assetSlotCapacity - LAYOUT_V22.group.config).toBe(FX.configLen);
+    // The band crate dump is the 083a0d08 / variant-C header (assetState 627). Variant D keeps the
+    // same config/growth/vaultLp offsets; AssetState fields after oi_eff move +32 (raw_basis_sum).
+    const C = LAYOUT_V22_VARIANT_C.bandRent!;
+    expect(C.configLen).toBe(FX.configLen);
+    expect(LAYOUT_V22_VARIANT_C.assetStateLen).toBe(FX.assetStateLen);
+    expect(C.config).toEqual(FX.config);
+    expect(C.assetState).toEqual(FX.assetState);
+    expect(C.growth).toEqual(FX.growth);
+    expect(C.vaultLp).toEqual(FX.vaultLp);
+    expect(LAYOUT_V22_VARIANT_C.group.assetSlotCapacity - LAYOUT_V22_VARIANT_C.group.config).toBe(FX.configLen);
     expect(LAYOUT_V21.bandRent).toBeNull();
+    const D = LAYOUT_V22.bandRent!;
+    expect(LAYOUT_V22).toBe(LAYOUT_V22_VARIANT_D);
+    expect(LAYOUT_V22.assetStateLen).toBe(659);
+    expect(D.config).toEqual(FX.config);
+    expect(D.growth).toEqual(FX.growth);
+    expect(D.vaultLp).toEqual(FX.vaultLp);
+    expect(D.assetState.storedPosCountLong).toBe(353);
+    expect(D.assetState.bandAnchorPrice).toBe(547);
   });
   it("NEGATIVE CONTROL: a moved offset would not match", () => {
     expect({ ...LAYOUT_V22.bandRent!.config, bandBps: 250 }).not.toEqual(FX.config);

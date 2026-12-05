@@ -349,13 +349,30 @@ const BAND_RENT_V22_C: BandRentOffsets = Object.freeze({
   config: Object.freeze({ maxAccrualDtSlots: 118, maxPriceMoveBpsPerSlot: 142, bandBps: 233, bandMaxEpochSlots: 241, bandMaxPinSlots: 249, rentMaxE9PerSlot: 257, bandMaxPositionsPerSide: 265, bandMinLegNotional: 273 }),
 });
 
+/**
+ * Variant D (engine 514e416d): variant C's 281-byte config, plus `raw_basis_sum_{long,short}_q` (+32)
+ * inserted in AssetState after `oi_eff_short_q` (offset 321). Every later AssetState field moves +32.
+ * `provider_protection_floor_*` are appended last on the engine slot and do not move these offsets.
+ */
+const BAND_RENT_V22_D: BandRentOffsets = Object.freeze({
+  ...BAND_RENT_V22_C,
+  assetState: Object.freeze({
+    bandAnchorPrice: 547, bandAnchorSlot: 555, bandEpoch: 563, bandUncertifiedLong: 571, bandUncertifiedShort: 579,
+    bandLiqPendingLong: 587, bandLiqPendingShort: 595, bandPinSinceSlot: 603, rentIndexLongNum: 611,
+    rentIndexShortNum: 627, rentUnroutedAtoms: 643, storedPosCountLong: 353, storedPosCountShort: 361,
+  }),
+});
+
 function v22Row(o: {
   name: string; source: string; slotStride: number; engineSlotLen: number; portfolioLen: number; legStride: number;
   leg: LegOffsets; receiptOff: number; engineDiscriminator: number;
   /** Engine header without the 16-byte `public_b_chunk_atoms` config field (upstream 083a0d08). */
   noChunkField?: boolean;
+  /** Engine 514e416d / c030aa40: 32-byte raw_basis_sum pair inserted after oi_eff_short_q. */
+  rawBasisSums?: boolean;
 }): LayoutTable {
   const d = o.noChunkField ? 16 : 0;
+  const raw = o.rawBasisSums ? 32 : 0;
   return Object.freeze({
     name: o.name,
     status: "PROVISIONAL" as const,
@@ -369,7 +386,7 @@ function v22Row(o: {
     assetSlotStride: o.slotStride,
     wrapperSlotLen: 1024,
     engineSlotLen: o.engineSlotLen,
-    assetStateLen: 627,
+    assetStateLen: 627 + raw,
     group: Object.freeze({
       config: 32, maxMarketSlotsInConfig: 2, assetSlotCapacity: 329 - d, vault: 333 - d, insurance: 349 - d, cTot: 365 - d,
       sourceInsuranceCreditReservedTotalAtoms: 493 - d, insuranceDomainBudgetRemainingTotal: 509 - d,
@@ -377,9 +394,9 @@ function v22Row(o: {
     }),
     assetState: Object.freeze({ rawOracleTargetPrice: 17, effectivePrice: 25, oiEffLongQ: 289, oiEffShortQ: 305 }),
     engineSlot: Object.freeze({
-      insuranceDomainBudgetLong: 627, insuranceDomainBudgetShort: 643, insuranceDomainSpentLong: 659, insuranceDomainSpentShort: 675,
-      sourceCreditLong: 707, sourceCreditShort: 891, backingLong: 1075, backingShort: 1172,
-      insuranceReservationLong: 1269, insuranceReservationShort: 1341,
+      insuranceDomainBudgetLong: 627 + raw, insuranceDomainBudgetShort: 643 + raw, insuranceDomainSpentLong: 659 + raw, insuranceDomainSpentShort: 675 + raw,
+      sourceCreditLong: 707 + raw, sourceCreditShort: 891 + raw, backingLong: 1075 + raw, backingShort: 1172 + raw,
+      insuranceReservationLong: 1269 + raw, insuranceReservationShort: 1341 + raw,
     }),
     wrapperSlot: WRAPPER_SLOT,
     portfolio: Object.freeze({
@@ -398,7 +415,7 @@ function v22Row(o: {
       leg: Object.freeze(o.leg),
     }),
     accounts: STANDALONE_V22,
-    bandRent: o.noChunkField ? BAND_RENT_V22_C : BAND_RENT_V22,
+    bandRent: o.rawBasisSums ? BAND_RENT_V22_D : o.noChunkField ? BAND_RENT_V22_C : BAND_RENT_V22,
   });
 }
 
@@ -443,29 +460,45 @@ export const LAYOUT_V22_VARIANT_B: LayoutTable = v22Row({
 });
 
 /**
- * Wrapper VERSION 19, VARIANT C: variant B plus Toly's upstream engine 083a0d08 / prog c8ddbb6e, ported to v2.2. The public
- * B chunk is the engine constant `PUBLIC_B_CHUNK_ATOMS` and the 16-byte `public_b_chunk_atoms` config field is gone, so the
- * engine header is 790 B (was 806) and every header field after the config moves -16 (vault 317, insurance 333, mode 658).
- * Slots, portfolios and the wrapper config do not move. VERSION and the engine discriminator do not change, so a variant-B
- * market is told apart only by its length: `resolveMarketGeometry` picks variant B for an account that variant C does
- * not tile (the two lengths never coincide), so markets created before the port still decode.
+ * Wrapper VERSION 19, VARIANT C: variant B plus Toly's upstream engine 083a0d08 header-only port (config -16 B,
+ * header 790). This is the half-updated pin (stride still 2661 → cap-1 market 4043 B) that never existed on chain.
+ * Kept as a named row so a length-based decode can still identify it; not the default. Live pre-migrate markets
+ * are variant B (4059 B). Engine 514e416d / wrapper 30081c90 is variant D (4107 B).
  */
 export const LAYOUT_V22_VARIANT_C: LayoutTable = v22Row({
-  name: "v2.2 variant C (PROVISIONAL, upstream 083a0d08 layout)",
+  name: "v2.2 variant C (PROVISIONAL, 083a0d08 header-only, stride unmoved)",
   source: "percolator-prog agent/1123-layout2-percolator-prog on engine agent/1123-layout2-percolator (upstream 083a0d08 + c8ddbb6e)",
   slotStride: 2661, engineSlotLen: 1637, portfolioLen: 10607, legStride: 217, receiptOff: 10409, engineDiscriminator: 20,
   leg: LAYOUT_V22_VARIANT_B.portfolio.leg,
   noChunkField: true,
 });
 
+/**
+ * Wrapper VERSION 19, VARIANT D: engine 514e416d / wrapper 30081c90 (and feat/v22-rc23 including tag 126).
+ * Variant C's 790-byte header, plus the slot growth that #690 missed: `raw_basis_sum_{long,short}_q` (+32)
+ * after `oi_eff_short_q`, and `provider_protection_floor_{long,short}_num` (+32) appended last. Cap-1 market
+ * is 4107 B (592 + 790 + 2725). AssetState is 659 B; engine slot 1701 B. Portfolio is unchanged (10,607 B,
+ * discriminator 20). VERSION is still 19, so B (4059), C (4043) and D (4107) are told apart only by length;
+ * `resolveMarketGeometry` picks the row that tiles.
+ */
+export const LAYOUT_V22_VARIANT_D: LayoutTable = v22Row({
+  name: "v2.2 variant D (PROVISIONAL, engine 514e416d / 4107-byte cap-1 market)",
+  source: "engine 514e416d, wrapper 30081c90 / feat/v22-rc23-2026-10-22@ed787e6d (tag 126 in tree, not required to decode a fresh InitMarket)",
+  slotStride: 2725, engineSlotLen: 1701, portfolioLen: 10607, legStride: 217, receiptOff: 10409, engineDiscriminator: 20,
+  leg: LAYOUT_V22_VARIANT_B.portfolio.leg,
+  noChunkField: true,
+  rawBasisSums: true,
+});
+
 /** The named v2.2 rows. */
-export const LAYOUT_V22_ROWS = Object.freeze({ stageA: LAYOUT_V22_STAGE_A, variantB: LAYOUT_V22_VARIANT_B, variantC: LAYOUT_V22_VARIANT_C } as const);
+export const LAYOUT_V22_ROWS = Object.freeze({ stageA: LAYOUT_V22_STAGE_A, variantB: LAYOUT_V22_VARIANT_B, variantC: LAYOUT_V22_VARIANT_C, variantD: LAYOUT_V22_VARIANT_D } as const);
 
 /**
- * The v2.2 layout every default uses: variant C (variant B with the 790-byte engine header of upstream 083a0d08, which
- * the v2.2 engine and wrapper now ship). Swap the alias to change the default.
+ * The v2.2 layout every default uses: variant D (engine 514e416d, 790-byte header + 2725-byte slot).
+ * Swap the alias to change the default. Live 4059-byte markets still decode as variant B via
+ * {@link resolveMarketGeometry}.
  */
-export const LAYOUT_V22: LayoutTable = LAYOUT_V22_VARIANT_C;
+export const LAYOUT_V22: LayoutTable = LAYOUT_V22_VARIANT_D;
 
 /** Every layout this SDK can decode, keyed on the wrapper VERSION. */
 export const LAYOUTS_BY_VERSION: ReadonlyMap<number, LayoutTable> = new Map<number, LayoutTable>([
@@ -478,7 +511,7 @@ export const LAYOUTS_BY_VERSION: ReadonlyMap<number, LayoutTable> = new Map<numb
  * {@link resolveMarketGeometry} when the default row does not tile the account. Portfolios are identical across them.
  */
 export const SAME_VERSION_MARKET_ROWS: ReadonlyMap<number, readonly LayoutTable[]> = new Map<number, readonly LayoutTable[]>([
-  [LAYOUT_V22.version, [LAYOUT_V22_VARIANT_B]],
+  [LAYOUT_V22.version, [LAYOUT_V22_VARIANT_B, LAYOUT_V22_VARIANT_C]],
 ]);
 
 /** Wrapper account magic (`"PERCV16\0"` little-endian). */
@@ -642,9 +675,9 @@ export function resolveMarketGeometry(data: Uint8Array, opts: MarketGeometryOpti
     }
     throw e;
   }
-  // VERSION 19 has two market headers (variant B 806 B, variant C 790 B since the upstream 083a0d08 port) and no byte
-  // that tells them apart. Their lengths never coincide (592 + 806 + n x 2661 vs 592 + 790 + m x 2661), so when the
-  // default row does not tile the account exactly, use the same-VERSION row that does. Default registry only.
+  // VERSION 19 has three market lengths (variant B 4059 = 806+2661, variant C 4043 = 790+2661, variant D 4107 =
+  // 790+2725) and no version byte that tells them apart. When the default row does not tile the account exactly,
+  // use the same-VERSION row that does. Default registry only.
   if (opts.registry === undefined) {
     const fits = (t: LayoutTable) => data.length >= t.marketGroupOff + t.marketGroupLen
       && (data.length - t.marketGroupOff - t.marketGroupLen) % t.assetSlotStride === 0;
