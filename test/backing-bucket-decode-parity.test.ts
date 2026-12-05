@@ -38,6 +38,7 @@ describe("parseBackingBucketsV17 decode parity", () => {
   });
 });
 
-// 083a0d08 port: LAYOUT_V22 is now the 790-byte header, so the seeded buffer is 16 B shorter and every slot starts 16 B
-// earlier; the decoder is unchanged. Was 71787f2d... on the 806-byte header.
-const EXPECTED = "ce05dcb91f5f9b03010451d5426a17f84a24608d6d9d09a2ab5bc6a1116b0cd8";
+// 514e416d pin: LAYOUT_V22 is now variant D (790-byte header, 2725-byte slot), so the 8-slot seeded buffer is
+// 8*64 B longer than the 083a0d08 / variant-C pin and slots after asset 0 start 64 B later. Was
+// ce05dcb91f5f... on the 2661-byte slot, and 71787f2d... on the 806-byte header.
+const EXPECTED = "0ff67ed2f79089a2a1de6fbe3c07f8d7edfe44df0e7a5be041b77d08021f42cc";

@@ -2921,7 +2921,9 @@ var STAKE_ERRORS_V5 = Object.freeze({
   45: { name: "InsuranceUnitsMismatch", hint: "The market's insurance record did not update as expected; nothing was changed." },
   46: { name: "CreatorAccountRequired", hint: "The market creator's token account is needed to return their insurance seed." },
   47: { name: "InsuranceCustodyNotBound", hint: "The pool must hold the market's insurance authority and operator before the market admin can be burned; bind the pool first." },
-  48: { name: "MultiAssetMarketNotSupported", hint: "A staking pool can only bind a single-asset market; this market can no longer take one. Bind before a second asset can be added." }
+  48: { name: "MultiAssetMarketNotSupported", hint: "A staking pool can only bind a single-asset market; this market can no longer take one. Bind before a second asset can be added." },
+  // 49: on the v2.2 integration line (percolator-stake c731b21 src/error.rs:172), not in the deployed 53f54803.
+  49: { name: "PendingCloseoutGrowth", hint: "Deposits into this tranche pool wait while the market's close-out growth is pending; pools without tranches are not affected." }
 });
 var STAKE_ERROR_NAMES = Object.freeze({
   0: "AlreadyInitialized",
@@ -4096,15 +4098,67 @@ var POSITION_NFT_MAGIC = 0x504552434e465400n;
 var POSITION_NFT_VERSION = 3;
 var POSITION_NFT_LEGACY_VERSION = 2;
 function readI128FromView(view3, offset) {
-  const lo = view3.getBigUint64(offset, true);
-  const hi = view3.getBigUint64(offset + 8, true);
-  const unsigned = hi << 64n | lo;
-  const SIGN_BIT = 1n << 127n;
-  if (unsigned >= SIGN_BIT) {
-    return unsigned - (1n << 128n);
-  }
-  return unsigned;
+  return view3.getBigInt64(offset + 8, true) << 64n | view3.getBigUint64(offset, true);
 }
+var BN_CTOR;
+function pubkeyAtFast(data, start) {
+  const words = new Array(11);
+  for (let i = 0; i < 11; i++) words[i] = 0;
+  let j = 0;
+  let off = 0;
+  for (let i = start + 31; i >= start; i -= 3) {
+    const w3 = data[i] | data[i - 1] << 8 | (i - 2 >= start ? data[i - 2] << 16 : 0);
+    words[j] |= w3 << off & 67108863;
+    words[j + 1] = w3 >>> 26 - off & 67108863;
+    off += 24;
+    if (off >= 26) {
+      off -= 26;
+      j++;
+    }
+  }
+  let length = 11;
+  while (length > 1 && words[length - 1] === 0) length--;
+  const bn = new BN_CTOR(null);
+  bn.words = words;
+  bn.length = length;
+  const key3 = Object.create(PublicKey5.prototype);
+  key3._bn = bn;
+  return key3;
+}
+function pubkeyAtSlow(data, start) {
+  return new PublicKey5(data.subarray(start, start + 32));
+}
+function fastPubkeyMatchesConstructor() {
+  try {
+    BN_CTOR = PublicKey5.default._bn.constructor;
+    const patterns = [new Uint8Array(32), new Uint8Array(32).fill(255)];
+    for (let s = 1; s <= 6; s++) {
+      const p = new Uint8Array(32);
+      for (let i = 0; i < 32; i++) p[i] = i * 73 + s * 151 & 255;
+      for (let z = 0; z < s * 5 && z < 32; z++) p[z] = 0;
+      patterns.push(p);
+    }
+    const host = new Uint8Array(34);
+    for (const p of patterns) {
+      host.fill(165);
+      host.set(p, 1);
+      const a = pubkeyAtFast(host, 1);
+      const b = new PublicKey5(p);
+      if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
+      if (Object.keys(a).join() !== Object.keys(b).join()) return false;
+      if (Object.getPrototypeOf(a._bn) !== Object.getPrototypeOf(b._bn)) return false;
+      if (Object.keys(a._bn).join() !== Object.keys(b._bn).join()) return false;
+      if (a._bn.length !== b._bn.length || a._bn.negative !== b._bn.negative || a._bn.red !== b._bn.red) return false;
+      if (a._bn.words.length !== b._bn.words.length) return false;
+      for (let i = 0; i < b._bn.words.length; i++) if (a._bn.words[i] !== b._bn.words[i]) return false;
+      if (a.toBase58() !== b.toBase58()) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+var pubkeyAt = fastPubkeyMatchesConstructor() ? pubkeyAtFast : pubkeyAtSlow;
 function parsePositionNftAccount(data) {
   if (data.length < POSITION_NFT_LEGACY_V2_LEN) {
     throw new Error(
@@ -4126,12 +4180,12 @@ function parsePositionNftAccount(data) {
       `PositionNft v3 account too small: ${data.length} < ${POSITION_NFT_STATE_LEN}`
     );
   }
-  const positionOwnerAtMint = new PublicKey5(data.subarray(127, 159));
+  const positionOwnerAtMint = pubkeyAt(data, 127);
   return {
     version,
     bump: data[9],
-    portfolioAccount: new PublicKey5(data.subarray(10, 42)),
-    nftMint: new PublicKey5(data.subarray(42, 74)),
+    portfolioAccount: pubkeyAt(data, 10),
+    nftMint: pubkeyAt(data, 42),
     assetIndex: view3.getUint32(74, true),
     sideAtMint: data[78],
     basisPosQAtMint: readI128FromView(view3, 79),
@@ -4141,8 +4195,8 @@ function parsePositionNftAccount(data) {
     positionOwnerAtMint,
     positionOwner: positionOwnerAtMint,
     mintedAt: view3.getBigInt64(159, true),
-    lastHolder: new PublicKey5(data.subarray(167, 199)),
-    portfolioMarketGroup: isLegacyV2 ? null : new PublicKey5(data.subarray(199, 231)),
+    lastHolder: pubkeyAt(data, 167),
+    portfolioMarketGroup: isLegacyV2 ? null : pubkeyAt(data, 199),
     portfolioIdAtMint: isLegacyV2 ? null : view3.getBigUint64(231, true),
     isLegacyV2
   };
@@ -4871,8 +4925,27 @@ var BAND_RENT_V22_C = Object.freeze({
   configLen: 281,
   config: Object.freeze({ maxAccrualDtSlots: 118, maxPriceMoveBpsPerSlot: 142, bandBps: 233, bandMaxEpochSlots: 241, bandMaxPinSlots: 249, rentMaxE9PerSlot: 257, bandMaxPositionsPerSide: 265, bandMinLegNotional: 273 })
 });
+var BAND_RENT_V22_D = Object.freeze({
+  ...BAND_RENT_V22_C,
+  assetState: Object.freeze({
+    bandAnchorPrice: 547,
+    bandAnchorSlot: 555,
+    bandEpoch: 563,
+    bandUncertifiedLong: 571,
+    bandUncertifiedShort: 579,
+    bandLiqPendingLong: 587,
+    bandLiqPendingShort: 595,
+    bandPinSinceSlot: 603,
+    rentIndexLongNum: 611,
+    rentIndexShortNum: 627,
+    rentUnroutedAtoms: 643,
+    storedPosCountLong: 353,
+    storedPosCountShort: 361
+  })
+});
 function v22Row(o) {
   const d = o.noChunkField ? 16 : 0;
+  const raw = o.rawBasisSums ? 32 : 0;
   return Object.freeze({
     name: o.name,
     status: "PROVISIONAL",
@@ -4886,7 +4959,7 @@ function v22Row(o) {
     assetSlotStride: o.slotStride,
     wrapperSlotLen: 1024,
     engineSlotLen: o.engineSlotLen,
-    assetStateLen: 627,
+    assetStateLen: 627 + raw,
     group: Object.freeze({
       config: 32,
       maxMarketSlotsInConfig: 2,
@@ -4902,16 +4975,16 @@ function v22Row(o) {
     }),
     assetState: Object.freeze({ rawOracleTargetPrice: 17, effectivePrice: 25, oiEffLongQ: 289, oiEffShortQ: 305 }),
     engineSlot: Object.freeze({
-      insuranceDomainBudgetLong: 627,
-      insuranceDomainBudgetShort: 643,
-      insuranceDomainSpentLong: 659,
-      insuranceDomainSpentShort: 675,
-      sourceCreditLong: 707,
-      sourceCreditShort: 891,
-      backingLong: 1075,
-      backingShort: 1172,
-      insuranceReservationLong: 1269,
-      insuranceReservationShort: 1341
+      insuranceDomainBudgetLong: 627 + raw,
+      insuranceDomainBudgetShort: 643 + raw,
+      insuranceDomainSpentLong: 659 + raw,
+      insuranceDomainSpentShort: 675 + raw,
+      sourceCreditLong: 707 + raw,
+      sourceCreditShort: 891 + raw,
+      backingLong: 1075 + raw,
+      backingShort: 1172 + raw,
+      insuranceReservationLong: 1269 + raw,
+      insuranceReservationShort: 1341 + raw
     }),
     wrapperSlot: WRAPPER_SLOT,
     portfolio: Object.freeze({
@@ -4930,7 +5003,7 @@ function v22Row(o) {
       leg: Object.freeze(o.leg)
     }),
     accounts: STANDALONE_V22,
-    bandRent: o.noChunkField ? BAND_RENT_V22_C : BAND_RENT_V22
+    bandRent: o.rawBasisSums ? BAND_RENT_V22_D : o.noChunkField ? BAND_RENT_V22_C : BAND_RENT_V22
   });
 }
 var LEG_V21_PREFIX = { active: 0, assetIndex: 1, marketId: 5, side: 13, basisPosQ: 14, aBasis: 30, kSnap: 46, fSnap: 62 };
@@ -4987,7 +5060,7 @@ var LAYOUT_V22_VARIANT_B = v22Row({
   }
 });
 var LAYOUT_V22_VARIANT_C = v22Row({
-  name: "v2.2 variant C (PROVISIONAL, upstream 083a0d08 layout)",
+  name: "v2.2 variant C (PROVISIONAL, 083a0d08 header-only, stride unmoved)",
   source: "percolator-prog agent/1123-layout2-percolator-prog on engine agent/1123-layout2-percolator (upstream 083a0d08 + c8ddbb6e)",
   slotStride: 2661,
   engineSlotLen: 1637,
@@ -4998,14 +5071,27 @@ var LAYOUT_V22_VARIANT_C = v22Row({
   leg: LAYOUT_V22_VARIANT_B.portfolio.leg,
   noChunkField: true
 });
-var LAYOUT_V22_ROWS = Object.freeze({ stageA: LAYOUT_V22_STAGE_A, variantB: LAYOUT_V22_VARIANT_B, variantC: LAYOUT_V22_VARIANT_C });
-var LAYOUT_V22 = LAYOUT_V22_VARIANT_C;
+var LAYOUT_V22_VARIANT_D = v22Row({
+  name: "v2.2 variant D (PROVISIONAL, engine 514e416d / 4107-byte cap-1 market)",
+  source: "engine 514e416d, wrapper 30081c90 / feat/v22-rc23-2026-10-22@ed787e6d (tag 126 in tree, not required to decode a fresh InitMarket)",
+  slotStride: 2725,
+  engineSlotLen: 1701,
+  portfolioLen: 10607,
+  legStride: 217,
+  receiptOff: 10409,
+  engineDiscriminator: 20,
+  leg: LAYOUT_V22_VARIANT_B.portfolio.leg,
+  noChunkField: true,
+  rawBasisSums: true
+});
+var LAYOUT_V22_ROWS = Object.freeze({ stageA: LAYOUT_V22_STAGE_A, variantB: LAYOUT_V22_VARIANT_B, variantC: LAYOUT_V22_VARIANT_C, variantD: LAYOUT_V22_VARIANT_D });
+var LAYOUT_V22 = LAYOUT_V22_VARIANT_D;
 var LAYOUTS_BY_VERSION = /* @__PURE__ */ new Map([
   [LAYOUT_V21.version, LAYOUT_V21],
   [LAYOUT_V22.version, LAYOUT_V22]
 ]);
 var SAME_VERSION_MARKET_ROWS = /* @__PURE__ */ new Map([
-  [LAYOUT_V22.version, [LAYOUT_V22_VARIANT_B]]
+  [LAYOUT_V22.version, [LAYOUT_V22_VARIANT_B, LAYOUT_V22_VARIANT_C]]
 ]);
 var WRAPPER_ACCOUNT_MAGIC = 0x5045524356313600n;
 var ACCOUNT_KIND = Object.freeze({
@@ -6412,8 +6498,8 @@ function quoteNCapQ(input, g, cM, view3) {
 function usersSideOiQ(oiEffSideQ, vaultLpEffQ, longSide) {
   const onSide = longSide ? vaultLpEffQ > 0n : vaultLpEffQ < 0n;
   if (!onSide) return oiEffSideQ;
-  const abs = vaultLpEffQ < 0n ? -vaultLpEffQ : vaultLpEffQ;
-  return oiEffSideQ > abs ? oiEffSideQ - abs : 0n;
+  const abs2 = vaultLpEffQ < 0n ? -vaultLpEffQ : vaultLpEffQ;
+  return oiEffSideQ > abs2 ? oiEffSideQ - abs2 : 0n;
 }
 function utilisationFeeBps(usersOiAfterQ, nCapQ2, kinkBps, maxFeeBps) {
   if (nCapQ2 === 0n || kinkBps > 1e4) return null;
@@ -6429,11 +6515,11 @@ function utilFeeMaxEffectiveBps(stored) {
   return stored === 0 ? GROWTH_UTIL_FEE_DEFAULT_BPS : stored;
 }
 function openingPartQ(beforeQ, afterQ) {
-  const abs = (x) => x < 0n ? -x : x;
-  const reduces = afterQ === 0n || beforeQ !== 0n && beforeQ > 0n === afterQ > 0n && abs(afterQ) <= abs(beforeQ);
+  const abs2 = (x) => x < 0n ? -x : x;
+  const reduces = afterQ === 0n || beforeQ !== 0n && beforeQ > 0n === afterQ > 0n && abs2(afterQ) <= abs2(beforeQ);
   if (reduces) return 0n;
-  if (beforeQ !== 0n && beforeQ > 0n !== afterQ > 0n) return abs(afterQ);
-  return abs(afterQ - beforeQ);
+  if (beforeQ !== 0n && beforeQ > 0n !== afterQ > 0n) return abs2(afterQ);
+  return abs2(afterQ - beforeQ);
 }
 function previewGrowthOpenFee(input, takerEffQ, sizeQ, tradeFeeBaseBps) {
   const g = input.growth;
@@ -6979,6 +7065,7 @@ function nonboundVaultPricingP2b(own, sibling, feeShareBps) {
   };
 }
 function lpSharesForDepositP2b(amount, totalShares, navAtoms) {
+  if (amount === 0n) return null;
   if (totalShares === 0n) return amount;
   if (navAtoms === 0n) return null;
   const s = amount * totalShares / navAtoms;
@@ -8905,8 +8992,8 @@ function rentRateE9FailClosedV22(usersOiSideQ, nCapQ2, kinkBps, maxE9PerSlot) {
 function usersSideOiQV22(oiSideQ, vaultLpEffQ, longSide) {
   const onSide = longSide ? vaultLpEffQ > 0n : vaultLpEffQ < 0n;
   if (!onSide) return oiSideQ;
-  const abs = vaultLpEffQ < 0n ? -vaultLpEffQ : vaultLpEffQ;
-  return oiSideQ > abs ? oiSideQ - abs : 0n;
+  const abs2 = vaultLpEffQ < 0n ? -vaultLpEffQ : vaultLpEffQ;
+  return oiSideQ > abs2 ? oiSideQ - abs2 : 0n;
 }
 var RENT_OCC_KNEE_BPS_V22 = 8500;
 var RENT_OCC_CAP_DOMAIN_V22 = 1n << 16n;
@@ -8947,8 +9034,8 @@ function bandFloorStuckV22(a) {
 function favourableCloseRefusedV22(a, positionBefore, delta) {
   if (a.bandBps === 0) return false;
   const after = positionBefore + delta;
-  const abs = (x) => x < 0n ? -x : x;
-  const reduces = positionBefore !== 0n && (after === 0n || after > 0n !== positionBefore > 0n || abs(after) < abs(positionBefore));
+  const abs2 = (x) => x < 0n ? -x : x;
+  const reduces = positionBefore !== 0n && (after === 0n || after > 0n !== positionBefore > 0n || abs2(after) < abs2(positionBefore));
   if (!reduces || !assetPriceLaggedV22(a)) return false;
   if (bandFloorStuckV22(a)) return false;
   const favourable = positionBefore > 0n ? a.targetPrice < a.effectivePrice : a.targetPrice > a.effectivePrice;
@@ -12364,8 +12451,8 @@ function premiumFundingRateE9V22(markE6, indexE6, maxAbsRateE9) {
 }
 function skewFundingRateE9V22(lpNetQ, oiSideQ, slopeE9, maxE9) {
   if (slopeE9 === 0n || maxE9 === 0n || lpNetQ === 0n || oiSideQ === 0n) return 0n;
-  const abs = lpNetQ < 0n ? -lpNetQ : lpNetQ;
-  const share = abs > oiSideQ ? oiSideQ : abs;
+  const abs2 = lpNetQ < 0n ? -lpNetQ : lpNetQ;
+  const share = abs2 > oiSideQ ? oiSideQ : abs2;
   const mag = slopeE9 * share / oiSideQ;
   const capped = mag > maxE9 ? maxE9 : mag;
   return lpNetQ < 0n ? capped : -capped;
@@ -20140,10 +20227,10 @@ function computeMarkPnl(positionSize, entryPrice, oraclePrice) {
   if (positionSize === 0n || oraclePrice === 0n) return 0n;
   const absPos = positionSize < 0n ? -positionSize : positionSize;
   const diff = positionSize > 0n ? oraclePrice - entryPrice : entryPrice - oraclePrice;
-  const POS_SCALE = 1000000n;
+  const POS_SCALE2 = 1000000n;
   const num = diff * absPos;
-  const q = num / POS_SCALE;
-  return num < 0n && num % POS_SCALE !== 0n ? q - 1n : q;
+  const q = num / POS_SCALE2;
+  return num < 0n && num % POS_SCALE2 !== 0n ? q - 1n : q;
 }
 function computeLiqPrice(entryPrice, capital, positionSize, maintenanceMarginBps) {
   if (positionSize === 0n || entryPrice === 0n) return 0n;
@@ -20279,6 +20366,231 @@ function computeWarmupMaxPositionSize(initialMarginBps, totalCapital, currentSlo
   );
   if (unlocked <= 0n) return 0n;
   return unlocked * maxLev;
+}
+
+// src/math/portfolio-liq.ts
+var POS_SCALE = 1000000n;
+var MAX_MARGIN_BPS2 = 10000n;
+var MAX_ORACLE_PRICE2 = 1000000000000n;
+var cdiv = (a, b) => (a + b - 1n) / b;
+function liquidationRiskNotionalCeil(absPosQ, price) {
+  if (absPosQ <= 0n || price <= 0n) return 0n;
+  return cdiv(absPosQ * price, POS_SCALE);
+}
+function marginRequirement(notional2, bps, floor = 0n) {
+  if (notional2 <= 0n) return 0n;
+  const raw = bps <= 0n ? 0n : cdiv(notional2 * bps, MAX_MARGIN_BPS2);
+  return raw > floor ? raw : floor;
+}
+function targetLagAdverseDelta(side, effectivePrice, rawTargetPrice) {
+  if (side === "long" && rawTargetPrice < effectivePrice) return effectivePrice - rawTargetPrice;
+  if (side === "short" && rawTargetPrice > effectivePrice) return rawTargetPrice - effectivePrice;
+  return 0n;
+}
+function liquidationLegMaintenanceRequirement(absQ, side, effectivePrice, rawTargetPrice, maintenanceMarginBps, minNonzeroMmReq = 0n) {
+  if (absQ <= 0n) return 0n;
+  const riskNotional = liquidationRiskNotionalCeil(absQ, effectivePrice);
+  const lag = liquidationRiskNotionalCeil(absQ, targetLagAdverseDelta(side, effectivePrice, rawTargetPrice));
+  const base = marginRequirement(riskNotional, maintenanceMarginBps, minNonzeroMmReq);
+  return base + lag;
+}
+function netLegs(legs, netOpposing) {
+  if (!netOpposing) {
+    return legs.filter((l) => l.positionSize !== 0n).map((l) => ({
+      assetIndex: l.assetIndex ?? 0,
+      positionSize: l.positionSize,
+      entryPrice: l.entryPrice,
+      markPrice: l.markPrice,
+      rawTargetPrice: l.rawTargetPrice
+    }));
+  }
+  const by = /* @__PURE__ */ new Map();
+  for (const l of legs) {
+    if (l.positionSize === 0n) continue;
+    const k = l.assetIndex ?? 0;
+    const arr = by.get(k);
+    if (arr) arr.push(l);
+    else by.set(k, [l]);
+  }
+  const out = [];
+  for (const [assetIndex, group] of by) {
+    let net = 0n;
+    let longQ = 0n;
+    let longPxQ = 0n;
+    let shortQ = 0n;
+    let shortPxQ = 0n;
+    let markPrice;
+    let rawTargetPrice;
+    for (const l of group) {
+      net += l.positionSize;
+      if (l.positionSize > 0n) {
+        longQ += l.positionSize;
+        longPxQ += l.entryPrice * l.positionSize;
+      } else {
+        const a = -l.positionSize;
+        shortQ += a;
+        shortPxQ += l.entryPrice * a;
+      }
+      if (l.markPrice !== void 0) markPrice = l.markPrice;
+      if (l.rawTargetPrice !== void 0) rawTargetPrice = l.rawTargetPrice;
+    }
+    if (net === 0n) continue;
+    const entryPrice = net > 0n ? longQ === 0n ? 0n : longPxQ / longQ : shortQ === 0n ? 0n : shortPxQ / shortQ;
+    out.push({ assetIndex, positionSize: net, entryPrice, markPrice, rawTargetPrice });
+  }
+  return out;
+}
+function priceOf(leg, solvedAsset, trial) {
+  if (leg.assetIndex === solvedAsset) return trial;
+  if (leg.markPrice === void 0 || leg.markPrice <= 0n) {
+    throw new Error(`portfolio liq: leg on asset ${leg.assetIndex} needs a markPrice`);
+  }
+  return leg.markPrice;
+}
+function portfolioHealthAtPrice(input, trialPrice) {
+  if (trialPrice <= 0n) {
+    return { equity: 0n, maintenance: 0n, liquidatable: false, markPnl: 0n };
+  }
+  const solved = input.solveAssetIndex ?? input.legs[0]?.assetIndex ?? 0;
+  const rawLegs = netLegs(input.legs, false);
+  const maintLegs = netLegs(input.legs, input.netOpposingLegs !== false);
+  let markPnl = 0n;
+  for (const leg of rawLegs) {
+    markPnl += computeMarkPnl(leg.positionSize, leg.entryPrice, priceOf(leg, solved, trialPrice));
+  }
+  let maintenance = 0n;
+  const mm = input.maintenanceMarginBps;
+  const floor = input.minNonzeroMmReq ?? 0n;
+  for (const leg of maintLegs) {
+    const P = priceOf(leg, solved, trialPrice);
+    const raw = leg.rawTargetPrice ?? P;
+    const side = leg.positionSize > 0n ? "long" : "short";
+    const absQ = leg.positionSize < 0n ? -leg.positionSize : leg.positionSize;
+    maintenance += liquidationLegMaintenanceRequirement(absQ, side, P, raw, mm, floor);
+  }
+  const pending = input.pendingKf ?? 0n;
+  const funding = input.funding ?? 0n;
+  const feeAbs = input.feeCredits === void 0 ? 0n : input.feeCredits < 0n ? -input.feeCredits : input.feeCredits;
+  const fixedCut = input.creditHaircut ?? 0n;
+  const positive = markPnl + pending + funding;
+  let rateCut = 0n;
+  if (input.creditRate && input.creditRate.den > 0n && positive > 0n) {
+    const support = positive * input.creditRate.num / input.creditRate.den;
+    rateCut = positive - (support < 0n ? 0n : support);
+    if (rateCut < 0n) rateCut = 0n;
+  }
+  const haircut = (fixedCut < 0n ? 0n : fixedCut) + rateCut;
+  const equity = input.capital + markPnl + pending + funding - feeAbs - haircut;
+  return { equity, maintenance, liquidatable: equity < maintenance, markPnl };
+}
+function isolatedOf(input, legs, solved) {
+  const net = legs.filter((l) => l.assetIndex === solved).reduce((s, l) => s + l.positionSize, 0n);
+  if (net === 0n) return 0n;
+  const entry = (() => {
+    const same = legs.filter((l) => l.assetIndex === solved && l.positionSize !== 0n);
+    if (same.length === 1) return same[0].entryPrice;
+    let q = 0n;
+    let px = 0n;
+    for (const l of same) {
+      const a = l.positionSize < 0n ? -l.positionSize : l.positionSize;
+      q += a;
+      px += l.entryPrice * a;
+    }
+    return q === 0n ? 0n : px / q;
+  })();
+  return computeLiqPrice(entry, input.capital, net, input.maintenanceMarginBps);
+}
+function score(input, P) {
+  const h = portfolioHealthAtPrice(input, P);
+  return h.equity - h.maintenance;
+}
+function findSafePrice(input, lo, hi) {
+  if (lo <= 0n) lo = 1n;
+  if (lo > hi) return 0n;
+  if (!portfolioHealthAtPrice(input, lo).liquidatable) return lo;
+  if (!portfolioHealthAtPrice(input, hi).liquidatable) return hi;
+  let a = lo;
+  let b = hi;
+  while (b - a > 3n) {
+    const third = (b - a) / 3n;
+    const l = a + third;
+    const r3 = b - third;
+    if (score(input, l) < score(input, r3)) a = l;
+    else b = r3;
+  }
+  let bestP = a;
+  let best = score(input, a);
+  for (let P = a + 1n; P <= b; P++) {
+    const s = score(input, P);
+    if (s > best) {
+      best = s;
+      bestP = P;
+    }
+  }
+  return portfolioHealthAtPrice(input, bestP).liquidatable ? 0n : bestP;
+}
+function minSafe(input, lo, hi, anchor) {
+  let a = lo;
+  let b = anchor < hi ? anchor : hi;
+  let found = 0n;
+  while (a <= b) {
+    const mid = (a + b) / 2n;
+    if (!portfolioHealthAtPrice(input, mid).liquidatable) {
+      found = mid;
+      b = mid - 1n;
+    } else {
+      a = mid + 1n;
+    }
+  }
+  return found;
+}
+function maxSafe(input, lo, hi, anchor) {
+  let a = anchor > lo ? anchor : lo;
+  let b = hi;
+  let found = 0n;
+  while (a <= b) {
+    const mid = (a + b) / 2n;
+    if (!portfolioHealthAtPrice(input, mid).liquidatable) {
+      found = mid;
+      a = mid + 1n;
+    } else {
+      b = mid - 1n;
+    }
+  }
+  return found;
+}
+function computePortfolioLiqPrice(input) {
+  const solved = input.solveAssetIndex ?? input.legs[0]?.assetIndex ?? 0;
+  const legs = netLegs(input.legs, input.netOpposingLegs !== false);
+  const isolatedLiqPrice = isolatedOf(input, legs, solved);
+  if (legs.length === 0) {
+    return { liqPrice: 0n, liqPriceDown: 0n, liqPriceUp: 0n, isolatedLiqPrice: 0n };
+  }
+  const maxPrice = input.maxPrice ?? MAX_ORACLE_PRICE2;
+  const anchor = findSafePrice(input, 1n, maxPrice);
+  if (anchor === 0n) {
+    return {
+      liqPrice: 0n,
+      liqPriceDown: 0n,
+      liqPriceUp: 0n,
+      isolatedLiqPrice,
+      alreadyLiquidatableAt: 1n
+    };
+  }
+  const safeLow = minSafe(input, 1n, maxPrice, anchor);
+  const safeHigh = maxSafe(input, 1n, maxPrice, anchor);
+  const liqPriceDown = safeLow > 1n ? safeLow : 0n;
+  const liqPriceUp = safeHigh > 0n && safeHigh < maxPrice ? safeHigh : 0n;
+  let liqPrice = 0n;
+  if (liqPriceDown !== 0n && liqPriceUp !== 0n) {
+    liqPrice = isolatedLiqPrice !== 0n ? abs(isolatedLiqPrice - liqPriceDown) <= abs(isolatedLiqPrice - liqPriceUp) ? liqPriceDown : liqPriceUp : liqPriceDown;
+  } else {
+    liqPrice = liqPriceDown !== 0n ? liqPriceDown : liqPriceUp;
+  }
+  return { liqPrice, liqPriceDown, liqPriceUp, isolatedLiqPrice };
+}
+function abs(x) {
+  return x < 0n ? -x : x;
 }
 
 // src/oracle/price-router.ts
@@ -20945,6 +21257,7 @@ export {
   LAYOUT_V22_STAGE_A,
   LAYOUT_V22_VARIANT_B,
   LAYOUT_V22_VARIANT_C,
+  LAYOUT_V22_VARIANT_D,
   LEV_ABNORMAL_SIGMA_MULT,
   LEV_AGE_DAY_SLOTS_V22,
   LEV_AGE_MONTH_SLOTS_V22,
@@ -21079,10 +21392,12 @@ export {
   MAX_EXEC_BAND_BPS_P1,
   MAX_INSURANCE_WITHDRAW_COOLDOWN_SLOTS,
   MAX_LP_EXPOSURE_K_BPS_P1,
+  MAX_MARGIN_BPS2 as MAX_MARGIN_BPS,
   MAX_OBSERVES_PER_TX_V22,
   MAX_OBSERVES_WITH_REFRESH_V22,
   MAX_OI_SIDE_Q_P1,
   MAX_ORACLE_EXPO_ABS_V22,
+  MAX_ORACLE_PRICE2 as MAX_ORACLE_PRICE,
   MAX_ORACLE_PRICE_V22,
   MAX_PRIORITY_FEE_LAMPORTS,
   MAX_RENT_E9_PER_SLOT_V22,
@@ -21123,6 +21438,7 @@ export {
   POOL_CLAIM_SEED_V22,
   POSITION_NFT_LEGACY_V2_LEN,
   POSITION_NFT_STATE_LEN,
+  POS_SCALE,
   POS_SCALE_P3,
   POS_SCALE_V22,
   PROGRAM_IDS,
@@ -21488,6 +21804,7 @@ export {
   computeMaxLeverage,
   computeMaxLeverageFloor,
   computePnlPercent,
+  computePortfolioLiqPrice,
   computePreTradeLiqPrice,
   computeRequiredMargin,
   computeTradeFeeBpsToSignV22,
@@ -22007,6 +22324,8 @@ export {
   levShortUsersCapNotionalV22,
   levW1RoundLiveV22,
   leverageX100ForImrBps,
+  liquidationLegMaintenanceRequirement,
+  liquidationRiskNotionalCeil,
   liquidityNotionalE6,
   listOpenResolvedReceiptsP3,
   liveBoundPrincipalPortionP2b,
@@ -22022,6 +22341,7 @@ export {
   lpShareIdentityV22,
   lpShareTickerFromSymbolV22,
   lpSharesForDepositP2b,
+  marginRequirement,
   markExtV3TakerReducing,
   matcherConfigureOwnerProofAccounts,
   matcherFeeWorstCaseBpsV22,
@@ -22083,6 +22403,7 @@ export {
   plus2PctDepthE6,
   portfolioAccountLenV22,
   portfolioFilterForLayout,
+  portfolioHealthAtPrice,
   potPhysicalNetAtomsP2b,
   premiumFundingRateE9V22,
   previewGrowthOpenFee,
@@ -22175,6 +22496,7 @@ export {
   stripLighthouseFromTransaction,
   stripLighthouseInstructions,
   targetCeilingX100,
+  targetLagAdverseDelta,
   tierConfigOk,
   tierLeverage,
   tierRampU64,

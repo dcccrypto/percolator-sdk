@@ -89,7 +89,7 @@ import {
   decodeAssetRiskLimitsP1,
 } from "../src/abi/risk-limits-p1.js";
 import type { SetAssetRiskLimitsArgsP1 } from "../src/abi/risk-limits-p1.js";
-import { LAYOUT_V21, LAYOUT_V22 } from "../src/abi/layout.js";
+import { LAYOUT_V21, LAYOUT_V22, LAYOUT_V22_VARIANT_C, LAYOUT_V22_VARIANT_D } from "../src/abi/layout.js";
 import type { LayoutTable } from "../src/abi/layout.js";
 import { stampMarket } from "./helpers/stamp.js";
 
@@ -215,7 +215,8 @@ function rustAssetRiskLimitsStart(g: RustGeom, dataLen: number, assetIndex: numb
 const FX = JSON.parse(readFileSync(new URL("./fixtures/v22-parity.json", import.meta.url), "utf8")) as {
   layout: { marketGroupOff: number; marketGroupLen: number; assetSlotStride: number; riskLimitsSlotOff: number; wrapperVersion: number };
 };
-const RUST_V19: RustGeom = { marketGroupOff: FX.layout.marketGroupOff, marketGroupLen: FX.layout.marketGroupLen, slotLen: FX.layout.assetSlotStride };
+const RUST_V19_C: RustGeom = { marketGroupOff: FX.layout.marketGroupOff, marketGroupLen: FX.layout.marketGroupLen, slotLen: FX.layout.assetSlotStride };
+const RUST_V19_D: RustGeom = { marketGroupOff: 592, marketGroupLen: 790, slotLen: 2725 };
 // VERSION 18 (v2.1, frozen): the constants the v2.1 decoders were pinned to (test/risk-limits-p1.test.ts: 592 + 758 + 2325·i).
 const RUST_V18: RustGeom = { marketGroupOff: 592, marketGroupLen: 758, slotLen: 2325 };
 
@@ -407,7 +408,8 @@ describe("AssetRiskLimitsV17 record vs the Rust struct", () => {
 describe("record account offset for asset 0..max vs asset_risk_limits_range", () => {
   const ROWS: Array<[string, LayoutTable, RustGeom, number]> = [
     ["VERSION 18 / LAYOUT_V21", LAYOUT_V21, RUST_V18, 18],
-    ["VERSION 19 / LAYOUT_V22 (Rust-printed geometry)", LAYOUT_V22, RUST_V19, 19],
+    ["VERSION 19 / LAYOUT_V22_VARIANT_C (083a0d08 crate dump)", LAYOUT_V22_VARIANT_C, RUST_V19_C, 19],
+    ["VERSION 19 / LAYOUT_V22 (engine 514e416d / 2725-byte slot)", LAYOUT_V22, RUST_V19_D, 19],
   ];
   for (const [name, layout, g, version] of ROWS) {
     it(`${name}: SDK geometry = Rust geometry`, () => {
@@ -453,7 +455,7 @@ describe("record account offset for asset 0..max vs asset_risk_limits_range", ()
 
   it("default layout of assetRiskLimitsAccountOffsetP1 is LAYOUT_V21 (asset 0 = 1958); decodeAssetRiskLimitsP1 picks the layout from VERSION", () => {
     expect(assetRiskLimitsAccountOffsetP1(0)).toBe(1958);
-    expect(assetRiskLimitsAccountOffsetP1(0, LAYOUT_V22)).toBe(RUST_V19.marketGroupOff + RUST_V19.marketGroupLen + 608);
+    expect(assetRiskLimitsAccountOffsetP1(0, LAYOUT_V22)).toBe(RUST_V19_D.marketGroupOff + RUST_V19_D.marketGroupLen + 608);
   });
 
   it("bad asset index is refused before any read", () => {
@@ -464,7 +466,7 @@ describe("record account offset for asset 0..max vs asset_risk_limits_range", ()
     // Rust refuses a mis-sized ACCOUNT (market_slot_capacity: InvalidConfig), but the program never creates one;
     // the SDK decoder runs with strictLength:false so a truncated RPC read still decodes the bytes it has, at the
     // same offset Rust uses for that asset in the full account.
-    const g = RUST_V19, full = g.marketGroupOff + g.marketGroupLen + 2 * g.slotLen;
+    const g = RUST_V19_D, full = g.marketGroupOff + g.marketGroupLen + 2 * g.slotLen;
     const cut = rustAssetRiskLimitsStart(g, full, 1) + 64;
     const m = stampMarket(new Uint8Array(cut), 19);
     m.set(rustRecordBytes({

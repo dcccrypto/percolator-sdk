@@ -253,23 +253,32 @@ export declare const LAYOUT_V22_STAGE_A: LayoutTable;
  */
 export declare const LAYOUT_V22_VARIANT_B: LayoutTable;
 /**
- * Wrapper VERSION 19, VARIANT C: variant B plus Toly's upstream engine 083a0d08 / prog c8ddbb6e, ported to v2.2. The public
- * B chunk is the engine constant `PUBLIC_B_CHUNK_ATOMS` and the 16-byte `public_b_chunk_atoms` config field is gone, so the
- * engine header is 790 B (was 806) and every header field after the config moves -16 (vault 317, insurance 333, mode 658).
- * Slots, portfolios and the wrapper config do not move. VERSION and the engine discriminator do not change, so a variant-B
- * market is told apart only by its length: `resolveMarketGeometry` picks variant B for an account that variant C does
- * not tile (the two lengths never coincide), so markets created before the port still decode.
+ * Wrapper VERSION 19, VARIANT C: variant B plus Toly's upstream engine 083a0d08 header-only port (config -16 B,
+ * header 790). This is the half-updated pin (stride still 2661 → cap-1 market 4043 B) that never existed on chain.
+ * Kept as a named row so a length-based decode can still identify it; not the default. Live pre-migrate markets
+ * are variant B (4059 B). Engine 514e416d / wrapper 30081c90 is variant D (4107 B).
  */
 export declare const LAYOUT_V22_VARIANT_C: LayoutTable;
+/**
+ * Wrapper VERSION 19, VARIANT D: engine 514e416d / wrapper 30081c90 (and feat/v22-rc23 including tag 126).
+ * Variant C's 790-byte header, plus the slot growth that #690 missed: `raw_basis_sum_{long,short}_q` (+32)
+ * after `oi_eff_short_q`, and `provider_protection_floor_{long,short}_num` (+32) appended last. Cap-1 market
+ * is 4107 B (592 + 790 + 2725). AssetState is 659 B; engine slot 1701 B. Portfolio is unchanged (10,607 B,
+ * discriminator 20). VERSION is still 19, so B (4059), C (4043) and D (4107) are told apart only by length;
+ * `resolveMarketGeometry` picks the row that tiles.
+ */
+export declare const LAYOUT_V22_VARIANT_D: LayoutTable;
 /** The named v2.2 rows. */
 export declare const LAYOUT_V22_ROWS: Readonly<{
     readonly stageA: LayoutTable;
     readonly variantB: LayoutTable;
     readonly variantC: LayoutTable;
+    readonly variantD: LayoutTable;
 }>;
 /**
- * The v2.2 layout every default uses: variant C (variant B with the 790-byte engine header of upstream 083a0d08, which
- * the v2.2 engine and wrapper now ship). Swap the alias to change the default.
+ * The v2.2 layout every default uses: variant D (engine 514e416d, 790-byte header + 2725-byte slot).
+ * Swap the alias to change the default. Live 4059-byte markets still decode as variant B via
+ * {@link resolveMarketGeometry}.
  */
 export declare const LAYOUT_V22: LayoutTable;
 /** Every layout this SDK can decode, keyed on the wrapper VERSION. */

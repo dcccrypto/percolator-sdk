@@ -1,6 +1,6 @@
 import type { ErrorInfo } from "./errors.js";
 /**
- * StakeError codes 33 to 48 (v5), with the stable Rust variant name and a calm one-line user message.
+ * StakeError codes 33 to 49 (v5), with the stable Rust variant name and a calm one-line user message.
  * Codes 0 to 32 are the v2.1 table (`STAKE_ERRORS`); {@link decodeStakeErrorV5} covers all of them. Note
  * `STAKE_ERRORS[32]` still says "VERSION 18": on a v2.2 stake it pins VERSION 19 (see the PR notes).
  */
