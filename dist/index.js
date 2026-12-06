@@ -1055,12 +1055,12 @@ async function derivePythPriceUpdateAccount(feedId, shardId = 0) {
   if (!Number.isInteger(shardId) || shardId < 0 || shardId > 65535) {
     throw new Error(`derivePythPriceUpdateAccount: shardId must be a u16, got ${shardId}`);
   }
-  const { PublicKey: PublicKey37 } = await import("@solana/web3.js");
+  const { PublicKey: PublicKey38 } = await import("@solana/web3.js");
   const shardBuf = new Uint8Array(2);
   new DataView(shardBuf.buffer).setUint16(0, shardId, true);
-  const [pda] = PublicKey37.findProgramAddressSync(
+  const [pda] = PublicKey38.findProgramAddressSync(
     [shardBuf, feedId],
-    new PublicKey37(PYTH_RECEIVER_PROGRAM_ID)
+    new PublicKey38(PYTH_RECEIVER_PROGRAM_ID)
   );
   return pda.toBase58();
 }
@@ -2519,6 +2519,12 @@ var ACCOUNTS_LP_VAULT_CRANK_FEES = [
   { name: "siblingLedger", signer: false, writable: true },
   { name: "systemProgram", signer: false, writable: false }
 ];
+var ACCOUNTS_CLOSE_LP_VAULT = [
+  { name: "admin", signer: true, writable: true },
+  { name: "market", signer: false, writable: true },
+  { name: "registry", signer: false, writable: true },
+  { name: "lpMint", signer: false, writable: false }
+];
 var ACCOUNTS_REBALANCE_LP_VAULT_BACKING = [
   { name: "cranker", signer: true, writable: true },
   { name: "market", signer: false, writable: true },
@@ -3672,6 +3678,11 @@ var PERCOLATOR_ERRORS = {
   136: {
     name: "CreatorFeePayeeInvalid",
     hint: "The creator fee payee was refused: only the live asset admin can set it, to a new non-zero wallet that is not the market vault; a payout must go to the recorded payee's own token account for the market's collateral, with no delegate or close authority."
+  },
+  // prog #816 (6814fad9, sync-1ec11db F1): CloseSlab while an aux PDA recorded in asset 0's marker was not passed.
+  137: {
+    name: "CloseSlabAuxRentOpen",
+    hint: "This market still has extra accounts holding rent (insurance units, Earn vault registry or creator fee payee). Pass them at the end of the close so their rent comes back to you. Update the app and retry."
   },
   // P2b E7 (percolator-prog #525, engine #276): explicit discriminants 120..=122; each was Custom(21).
   120: {
@@ -12000,7 +12011,12 @@ function parseAssetOracleProfileV17(data, profileOff) {
     // bytes [458, 464) are `_padding1: [u8; 6]`, always zero, not decoded.
     terminalSlabScanProgress: readU128LE(data, b + 464),
     nextPortfolioId: readU64LE(data, b + 480),
-    // bytes [488, 496) are `_padding2: [u8; 8]`, always zero, not decoded.
+    // bytes [488, 496) are `_padding2: [u8; 8]`: asset 0's aux-rent marker (prog #816); bytes 5..8 stay zero.
+    auxRentMarker: {
+      insUnitsOpen: (readU8(data, b + 488) & 1) !== 0,
+      lpVaultRegistryOpen: (readU8(data, b + 488) & 2) !== 0,
+      creatorFeePayeeOpen: readU32LE(data, b + 489)
+    },
     insuranceTopUp: readU64LE(data, b + 496),
     backingTopUp: readU64LE(data, b + 504)
   };
@@ -16108,7 +16124,8 @@ function adminCloseSlabAccounts(a) {
     { pubkey: assertClassicTokenProgram(a.tokenProgram ?? TOKEN_PROGRAM_ID), isSigner: false, isWritable: false },
     { pubkey: a.collateralMint, isSigner: false, isWritable: true },
     { pubkey: a.poolVault, isSigner: false, isWritable: true },
-    { pubkey: a.wrapperProgram, isSigner: false, isWritable: false }
+    { pubkey: a.wrapperProgram, isSigner: false, isWritable: false },
+    ...(a.auxAccounts ?? []).map((x) => ({ pubkey: x instanceof PublicKey22 ? x : x.pubkey, isSigner: false, isWritable: true }))
   ];
 }
 
@@ -16902,7 +16919,7 @@ var _internal = {
 };
 
 // src/solana/market-lifecycle.ts
-import { TransactionInstruction as TransactionInstruction8 } from "@solana/web3.js";
+import { PublicKey as PublicKey24, TransactionInstruction as TransactionInstruction8 } from "@solana/web3.js";
 
 // src/solana/creator-fee-payee-v22.ts
 import { SystemProgram as SystemProgram6, TransactionInstruction as TransactionInstruction7 } from "@solana/web3.js";
@@ -17111,6 +17128,9 @@ function planCloseSlabAttempt(a) {
   }
   if (a.residueMint) closeKeys.push({ pubkey: a.residueMint, isSigner: false, isWritable: true });
   if (a.residueEscheatDest) closeKeys.push({ pubkey: a.residueEscheatDest, isSigner: false, isWritable: true });
+  for (const x of a.auxAccounts ?? []) {
+    closeKeys.push({ pubkey: x instanceof PublicKey24 ? x : x.pubkey, isSigner: false, isWritable: true });
+  }
   ixs.push(new TransactionInstruction8({
     programId: a.programId,
     keys: closeKeys,
@@ -17140,11 +17160,90 @@ function planPayeeGraceCloseSequenceV22(a) {
   return [tx1, tx2];
 }
 
+// src/solana/close-slab-aux-v22.ts
+import { TransactionInstruction as TransactionInstruction9 } from "@solana/web3.js";
+var AUX_RENT_MARKER_PROFILE_OFF_V22 = 488;
+var AUX_RENT_INS_UNITS_BIT_V22 = 1 << 0;
+var AUX_RENT_LP_VAULT_REGISTRY_BIT_V22 = 1 << 1;
+var CLOSE_SLAB_AUX_RENT_OPEN_ERROR_V22 = 137;
+function decodeAuxRentMarkerV22(b) {
+  if (b.length !== 8) throw new Error(`decodeAuxRentMarkerV22: need 8 bytes, got ${b.length}`);
+  return {
+    insUnitsOpen: (b[0] & AUX_RENT_INS_UNITS_BIT_V22) !== 0,
+    lpVaultRegistryOpen: (b[0] & AUX_RENT_LP_VAULT_REGISTRY_BIT_V22) !== 0,
+    creatorFeePayeeOpen: new DataView(b.buffer, b.byteOffset + 1, 4).getUint32(0, true)
+  };
+}
+function isAuxRentMarkerEmptyV22(m) {
+  return !m.insUnitsOpen && !m.lpVaultRegistryOpen && m.creatorFeePayeeOpen === 0;
+}
+function readAuxRentMarkerV22(marketData) {
+  const g = resolveMarketGeometry(marketData, { parser: "readAuxRentMarkerV22", strictLength: false });
+  if (g.slotCount < 1) throw new Error("readAuxRentMarkerV22: market has no asset slot");
+  const off = g.slotOff(0) + g.layout.wrapperSlot.oracleProfile + AUX_RENT_MARKER_PROFILE_OFF_V22;
+  return decodeAuxRentMarkerV22(marketData.subarray(off, off + 8));
+}
+function closeSlabAuxAccountsV22(programId, market, marketData) {
+  const g = resolveMarketGeometry(marketData, { parser: "closeSlabAuxAccountsV22", strictLength: false });
+  const out = [deriveInsuranceUnitsV22(programId, market)[0], deriveLpVaultRegistry(programId, market)[0]];
+  for (let i = 0; i < Math.min(g.slotCount, 65535); i++) out.push(deriveCreatorFeePayeeV22(programId, market, i)[0]);
+  return out;
+}
+function selectCloseSlabAuxTailV22(a) {
+  const marker = readAuxRentMarkerV22(a.marketData);
+  const metas = [];
+  const w3 = (pubkey) => ({ pubkey, isSigner: false, isWritable: true });
+  if (marker.insUnitsOpen) metas.push(w3(deriveInsuranceUnitsV22(a.programId, a.market)[0]));
+  if (marker.lpVaultRegistryOpen) metas.push(w3(deriveLpVaultRegistry(a.programId, a.market)[0]));
+  let found = 0;
+  if (marker.creatorFeePayeeOpen > 0) {
+    const g = resolveMarketGeometry(a.marketData, { parser: "selectCloseSlabAuxTailV22", strictLength: false });
+    const n = Math.min(g.slotCount, a.creatorFeePayees.length, 65535);
+    for (let i = 0; i < n; i++) {
+      const info = a.creatorFeePayees[i];
+      if (!info || info.lamports <= 0 || !info.owner.equals(a.programId)) continue;
+      metas.push(w3(deriveCreatorFeePayeeV22(a.programId, a.market, i)[0]));
+      found++;
+    }
+  }
+  return { metas, marker, missingCreatorFeePayees: Math.max(0, marker.creatorFeePayeeOpen - found) };
+}
+async function fetchCloseSlabAuxTailV22(connection, programId, market, opts = {}) {
+  let marketData = opts.marketData;
+  if (!marketData) {
+    const info = await connection.getAccountInfo(market, opts.commitment);
+    if (!info) throw new Error(`fetchCloseSlabAuxTailV22: market ${market.toBase58()} not found`);
+    marketData = new Uint8Array(info.data);
+  }
+  const marker = readAuxRentMarkerV22(marketData);
+  let creatorFeePayees = [];
+  if (marker.creatorFeePayeeOpen > 0) {
+    const keys = closeSlabAuxAccountsV22(programId, market, marketData).slice(2);
+    for (let i = 0; i < keys.length; i += 100) {
+      const got = await connection.getMultipleAccountsInfo(keys.slice(i, i + 100), opts.commitment);
+      creatorFeePayees = creatorFeePayees.concat(got.map((x) => x ? { owner: x.owner, lamports: x.lamports } : null));
+    }
+  }
+  return selectCloseSlabAuxTailV22({ programId, market, marketData, creatorFeePayees });
+}
+function buildCloseLpVaultIxV22(a) {
+  return new TransactionInstruction9({
+    programId: a.programId,
+    keys: buildAccountMetas(ACCOUNTS_CLOSE_LP_VAULT, {
+      admin: a.admin,
+      market: a.market,
+      registry: deriveLpVaultRegistry(a.programId, a.market)[0],
+      lpMint: a.lpMint
+    }),
+    data: Buffer.from(encodeCloseLpVault())
+  });
+}
+
 // src/solana/p3-vault-lp.ts
-import { PublicKey as PublicKey26, SystemProgram as SystemProgram7, TransactionInstruction as TransactionInstruction9 } from "@solana/web3.js";
+import { PublicKey as PublicKey27, SystemProgram as SystemProgram7, TransactionInstruction as TransactionInstruction10 } from "@solana/web3.js";
 
 // src/validation.ts
-import { PublicKey as PublicKey25 } from "@solana/web3.js";
+import { PublicKey as PublicKey26 } from "@solana/web3.js";
 var U16_MAX4 = 65535;
 var U64_MAX7 = BigInt("18446744073709551615");
 var I64_MIN = BigInt("-9223372036854775808");
@@ -17185,7 +17284,7 @@ function safeBigInt(val, caller) {
 }
 function validatePublicKey(value, field) {
   try {
-    return new PublicKey25(value);
+    return new PublicKey26(value);
   } catch {
     throw new ValidationError(
       field,
@@ -17411,7 +17510,7 @@ function i1284(v, o) {
   return x >= 1n << 127n ? x - (1n << 128n) : x;
 }
 function key2(d, o) {
-  return new PublicKey26(d.subarray(o, o + 32));
+  return new PublicKey27(d.subarray(o, o + 32));
 }
 function decodeVaultLpStateP3(data) {
   if (data.length < VAULT_LP_STATE_ACCOUNT_LEN_P3) throw new Error(`VaultLpStateV18: need ${VAULT_LP_STATE_ACCOUNT_LEN_P3} bytes, got ${data.length}`);
@@ -17494,11 +17593,11 @@ function isLpVaultRegistryBoundP3(registryData) {
   return b === 1;
 }
 function deriveVaultLpStateP3(programId, market) {
-  return PublicKey26.findProgramAddressSync([new TextEncoder().encode("vault_lp"), market.toBytes()], programId);
+  return PublicKey27.findProgramAddressSync([new TextEncoder().encode("vault_lp"), market.toBytes()], programId);
 }
-var BPF_LOADER_UPGRADEABLE_ID_P3 = new PublicKey26("BPFLoaderUpgradeab1e11111111111111111111111");
+var BPF_LOADER_UPGRADEABLE_ID_P3 = new PublicKey27("BPFLoaderUpgradeab1e11111111111111111111111");
 function deriveProgramDataAddressP3(programId) {
-  return PublicKey26.findProgramAddressSync([programId.toBytes()], BPF_LOADER_UPGRADEABLE_ID_P3);
+  return PublicKey27.findProgramAddressSync([programId.toBytes()], BPF_LOADER_UPGRADEABLE_ID_P3);
 }
 function ledgers(programId, market, registryDomain) {
   return {
@@ -17507,14 +17606,14 @@ function ledgers(programId, market, registryDomain) {
   };
 }
 function ix(programId, spec, keys, data, extra = []) {
-  return new TransactionInstruction9({ programId, keys: [...buildAccountMetas(spec, keys), ...extra], data: Buffer.from(data) });
+  return new TransactionInstruction10({ programId, keys: [...buildAccountMetas(spec, keys), ...extra], data: Buffer.from(data) });
 }
 var VAULT_LP_MATCHER_CTX_LEN_P3 = 320;
-function buildCreateVaultLpMatcherCtxIxP3(payer, matcherCtx, lamports, matcherProgram = new PublicKey26(CANONICAL_VAULT_LP_MATCHER_PROGRAM_DEVNET_P3)) {
+function buildCreateVaultLpMatcherCtxIxP3(payer, matcherCtx, lamports, matcherProgram = new PublicKey27(CANONICAL_VAULT_LP_MATCHER_PROGRAM_DEVNET_P3)) {
   assertUintNumber("lamports", lamports);
   return SystemProgram7.createAccount({ fromPubkey: payer, newAccountPubkey: matcherCtx, lamports, space: VAULT_LP_MATCHER_CTX_LEN_P3, programId: matcherProgram });
 }
-function buildInitVaultLpIxP3(m, marketauth, juniorFloorBps, matcherCtx, matcherProgram = new PublicKey26(CANONICAL_VAULT_LP_MATCHER_PROGRAM_DEVNET_P3), opts = {}) {
+function buildInitVaultLpIxP3(m, marketauth, juniorFloorBps, matcherCtx, matcherProgram = new PublicKey27(CANONICAL_VAULT_LP_MATCHER_PROGRAM_DEVNET_P3), opts = {}) {
   const [registry] = deriveLpVaultRegistry(m.programId, m.market);
   const [matcherDelegate] = deriveMatcherDelegate(m.programId, m.market, m.lpPortfolio, registry, matcherProgram, matcherCtx);
   const withExt = opts.withVaultLpExt !== false;
@@ -17531,7 +17630,7 @@ function buildInitVaultLpIxP3(m, marketauth, juniorFloorBps, matcherCtx, matcher
     matcherProgram,
     matcherCtx,
     matcherDelegate,
-    ...withExt ? { vaultLpExt: PublicKey26.findProgramAddressSync([new TextEncoder().encode(VAULT_LP_EXT_SEED_P2B), m.market.toBytes()], m.programId)[0] } : {}
+    ...withExt ? { vaultLpExt: PublicKey27.findProgramAddressSync([new TextEncoder().encode(VAULT_LP_EXT_SEED_P2B), m.market.toBytes()], m.programId)[0] } : {}
   }, data);
 }
 function buildVaultLpSetMatcherIxP3(m, upgradeAuthority, matcherProgram, matcherCtx, args) {
@@ -17645,14 +17744,14 @@ function withBoundVaultLpTailP3(base, vaultLpState, lpPortfolio, opts = {}) {
     keys.push({ pubkey: opts.vaultLpExt, isSigner: false, isWritable: true });
     keys.push({ pubkey: lpPortfolio, isSigner: false, isWritable: true });
   }
-  return new TransactionInstruction9({ programId: base.programId, keys, data: base.data });
+  return new TransactionInstruction10({ programId: base.programId, keys, data: base.data });
 }
 function buildExecuteRedemptionIxP3(m, cranker, redeemer, redeemerDest, vaultToken, sourceDomain, opts = {}) {
   const [registry] = deriveLpVaultRegistry(m.programId, m.market);
   const { ledger, siblingLedger } = ledgers(m.programId, m.market, m.registryDomain);
   const w3 = (pubkey, isSigner = false) => ({ pubkey, isSigner, isWritable: true });
   const r3 = (pubkey) => ({ pubkey, isSigner: false, isWritable: false });
-  const base = new TransactionInstruction9({
+  const base = new TransactionInstruction10({
     programId: m.programId,
     data: Buffer.from(encodeExecuteRedemption({ domain: sourceDomain })),
     keys: [
@@ -17676,7 +17775,7 @@ function buildExecuteRedemptionIxP3(m, cranker, redeemer, redeemerDest, vaultTok
 function buildVaultLpRefreshCrankIxP3(a) {
   const want = a.observations.reduce((s, o) => s + o.oracleAccounts, 0);
   if (want !== a.oracleAccounts.length) throw new Error(`observations name ${want} oracle accounts, got ${a.oracleAccounts.length}`);
-  return new TransactionInstruction9({
+  return new TransactionInstruction10({
     programId: a.programId,
     keys: [
       { pubkey: a.cranker, isSigner: true, isWritable: true },
@@ -17811,7 +17910,7 @@ function buildClaimResolvedPayoutTopupIxP3(a) {
     keys[0] = { pubkey: a.owner, isSigner: false, isWritable: false };
     keys.push({ pubkey: deriveNftRegistry(a.programId, a.market)[0], isSigner: false, isWritable: false });
   }
-  return new TransactionInstruction9({ programId: a.programId, keys, data: Buffer.from([46]) });
+  return new TransactionInstruction10({ programId: a.programId, keys, data: Buffer.from([46]) });
 }
 async function listOpenResolvedReceiptsP3(conn, programId, market, layout) {
   const layouts = layout ? [layout] : [LAYOUT_V21, LAYOUT_V22];
@@ -17839,14 +17938,14 @@ async function listOpenResolvedReceiptsP3(conn, programId, market, layout) {
       if (detected.version !== row.version || detected.engineDiscriminator !== row.engineDiscriminator) continue;
       const receipt = decodeResolvedPayoutReceiptP3(data);
       if (!receipt.open) continue;
-      const owner = new PublicKey26(data.subarray(80, 112));
+      const owner = new PublicKey27(data.subarray(80, 112));
       seen.add(id);
       out.push({
         portfolio: pubkey,
         owner,
         receipt,
         isVaultLp: owner.equals(registry),
-        needsHolder: !PublicKey26.isOnCurve(owner.toBytes()) && !owner.equals(registry)
+        needsHolder: !PublicKey27.isOnCurve(owner.toBytes()) && !owner.equals(registry)
       });
     }
   }
@@ -17854,7 +17953,7 @@ async function listOpenResolvedReceiptsP3(conn, programId, market, layout) {
 }
 function buildCloseResolvedUnsignedIxP3(a) {
   const ix3 = buildClaimResolvedPayoutTopupIxP3(a);
-  return new TransactionInstruction9({ programId: a.programId, keys: ix3.keys, data: Buffer.alloc(17, 0).fill(30, 0, 1) });
+  return new TransactionInstruction10({ programId: a.programId, keys: ix3.keys, data: Buffer.alloc(17, 0).fill(30, 0, 1) });
 }
 function planResolvedReceiptRevisitP3(a) {
   const steps = [];
@@ -17873,7 +17972,7 @@ function planResolvedReceiptRevisitP3(a) {
 }
 
 // src/solana/stake-wind-down.ts
-import { TransactionInstruction as TransactionInstruction10 } from "@solana/web3.js";
+import { TransactionInstruction as TransactionInstruction11 } from "@solana/web3.js";
 var MARKET_GROUP_HEADER_OFF_V18 = Object.freeze({
   vault: 285,
   insurance: 301,
@@ -17962,14 +18061,14 @@ function decodeTerminalInsuranceCapacity(marketData, assetIndex = 0) {
   };
 }
 function buildRecoverTerminalInsuranceIx(a, amount) {
-  return new TransactionInstruction10({
+  return new TransactionInstruction11({
     programId: a.stakeProgram,
     keys: recoverTerminalInsuranceAccounts(a),
     data: Buffer.from(encodeStakeRecoverTerminalInsurance(amount))
   });
 }
 function buildAdminCloseSlabIx(a) {
-  return new TransactionInstruction10({
+  return new TransactionInstruction11({
     programId: a.stakeProgram,
     keys: adminCloseSlabAccounts(a),
     data: Buffer.from(encodeStakeAdminCloseSlab())
@@ -18015,7 +18114,7 @@ function planStakeWindDown(a) {
     ix: buildRecoverTerminalInsuranceIx({ ...base, stray: a.stray }, 0n),
     onCustomError: Object.freeze({ 31: "done" })
   });
-  const claim = a.protocolFee ? new TransactionInstruction10({
+  const claim = a.protocolFee ? new TransactionInstruction11({
     programId: a.wrapperProgram,
     keys: buildAccountMetas(ACCOUNTS_WITHDRAW_PROTOCOL_FEE, {
       authority: a.protocolFee.authority,
@@ -18049,9 +18148,9 @@ function planStakeWindDown(a) {
 }
 
 // src/solana/p2b-earn.ts
-import { PublicKey as PublicKey28, SystemProgram as SystemProgram8, TransactionInstruction as TransactionInstruction11 } from "@solana/web3.js";
+import { PublicKey as PublicKey29, SystemProgram as SystemProgram8, TransactionInstruction as TransactionInstruction12 } from "@solana/web3.js";
 function deriveVaultLpExtP2b(programId, market) {
-  return PublicKey28.findProgramAddressSync([new TextEncoder().encode(VAULT_LP_EXT_SEED_P2B), market.toBytes()], programId);
+  return PublicKey29.findProgramAddressSync([new TextEncoder().encode(VAULT_LP_EXT_SEED_P2B), market.toBytes()], programId);
 }
 function isLpVaultRegistryExtP2b(registryData) {
   if (registryData.length <= LP_VAULT_REGISTRY_EXT_FLAG_OFF_P2B) throw new Error("registry account too short for the ext flag");
@@ -18084,7 +18183,7 @@ function decodeVaultLpExtV19(data) {
   if (data[V17_KIND_OFF] !== KIND_VAULT_LP_EXT_P2B) throw new Error(`VaultLpExtV19: kind ${data[V17_KIND_OFF]} != ${KIND_VAULT_LP_EXT_P2B}`);
   const B = 16;
   const F = VAULT_LP_EXT_FIELD_OFF_P2B;
-  const marketGroup = new PublicKey28(data.subarray(B + F.marketGroup, B + F.marketGroup + 32));
+  const marketGroup = new PublicKey29(data.subarray(B + F.marketGroup, B + F.marketGroup + 32));
   const out = {
     marketGroup,
     allocatedAtoms: u128At2(v, B + F.allocatedAtoms),
@@ -18101,7 +18200,7 @@ function decodeVaultLpExtV19(data) {
     otherInAtoms: uLeAt(data, B + VAULT_LP_EXT_OTHER_FLOW_OFF_P2B.in, VAULT_LP_EXT_OTHER_FLOW_BYTES_P2B),
     otherOutAtoms: uLeAt(data, B + VAULT_LP_EXT_OTHER_FLOW_OFF_P2B.out, VAULT_LP_EXT_OTHER_FLOW_BYTES_P2B)
   };
-  if (out.version !== VAULT_LP_EXT_VERSION_P2B || marketGroup.equals(PublicKey28.default) || out.allocAlphaBps > ALLOC_ALPHA_MAX_BAND_BPS_P2B || out.allocBufferBps < ALLOC_BUFFER_MIN_BPS_P2B || out.allocBufferBps > 1e4 || out.cushionTargetBps > 1e4 || out.cushionShareBps > 1e4 || out.cushionTargetBps === 0 !== (out.cushionShareBps === 0)) {
+  if (out.version !== VAULT_LP_EXT_VERSION_P2B || marketGroup.equals(PublicKey29.default) || out.allocAlphaBps > ALLOC_ALPHA_MAX_BAND_BPS_P2B || out.allocBufferBps < ALLOC_BUFFER_MIN_BPS_P2B || out.allocBufferBps > 1e4 || out.cushionTargetBps > 1e4 || out.cushionShareBps > 1e4 || out.cushionTargetBps === 0 !== (out.cushionShareBps === 0)) {
     throw new Error("VaultLpExtV19: invalid record \u2014 the program would reject it too");
   }
   return out;
@@ -18113,7 +18212,7 @@ async function fetchVaultLpExtP2b(conn, programId, market) {
 }
 function buildVaultLpAllocateIxP2b(m, cranker, amount = U128_MAX_P2B, opts = {}) {
   const bond = opts.bondTranche === true;
-  return new TransactionInstruction11({
+  return new TransactionInstruction12({
     programId: m.programId,
     keys: buildAccountMetas(bond ? ACCOUNTS_VAULT_LP_ALLOCATE_BOND_P2B : ACCOUNTS_VAULT_LP_ALLOCATE_P2B, {
       cranker,
@@ -18131,7 +18230,7 @@ function buildVaultLpAllocateIxP2b(m, cranker, amount = U128_MAX_P2B, opts = {})
   });
 }
 function buildSetVaultLpRiskV19IxP2b(programId, market, upgradeAuthority, args) {
-  return new TransactionInstruction11({
+  return new TransactionInstruction12({
     programId,
     keys: buildAccountMetas(ACCOUNTS_SET_VAULT_LP_RISK_V19_P2B, {
       upgradeAuthority,
@@ -18151,7 +18250,7 @@ function buildExecuteRedemptionIxNonBoundP2b(m, cranker, redeemer, redeemerDest,
   const [registry] = deriveLpVaultRegistry(m.programId, m.market);
   const w3 = (pubkey, isSigner = false) => ({ pubkey, isSigner, isWritable: true });
   const r3 = (pubkey) => ({ pubkey, isSigner: false, isWritable: false });
-  return new TransactionInstruction11({
+  return new TransactionInstruction12({
     programId: m.programId,
     data: Buffer.from(encodeExecuteRedemption({ domain: sourceDomain })),
     keys: [
@@ -18179,9 +18278,9 @@ function decodeBackingDomainLedgerP2b(data) {
   if (data[V17_KIND_OFF] !== KIND_BACKING_DOMAIN_LEDGER_P2B) throw new Error(`BackingDomainLedger: kind ${data[V17_KIND_OFF]} != ${KIND_BACKING_DOMAIN_LEDGER_P2B}`);
   const B = 16;
   const F = BACKING_DOMAIN_LEDGER_FIELD_OFF_P2B;
-  const marketGroup = new PublicKey28(data.subarray(B + F.marketGroup, B + F.marketGroup + 32));
-  const authority = new PublicKey28(data.subarray(B + F.authority, B + F.authority + 32));
-  if (marketGroup.equals(PublicKey28.default) || authority.equals(PublicKey28.default) || !data.subarray(B + F.padding, B + F.padding + 6).every((b) => b === 0)) {
+  const marketGroup = new PublicKey29(data.subarray(B + F.marketGroup, B + F.marketGroup + 32));
+  const authority = new PublicKey29(data.subarray(B + F.authority, B + F.authority + 32));
+  if (marketGroup.equals(PublicKey29.default) || authority.equals(PublicKey29.default) || !data.subarray(B + F.padding, B + F.padding + 6).every((b) => b === 0)) {
     throw new Error("BackingDomainLedger: invalid record \u2014 the program would reject it too");
   }
   return {
@@ -18246,11 +18345,11 @@ function nonboundVaultPricingFromAccountsP2b(a) {
 }
 
 // src/solana/v22.ts
-import { SystemProgram as SystemProgram11, TransactionInstruction as TransactionInstruction16 } from "@solana/web3.js";
+import { SystemProgram as SystemProgram11, TransactionInstruction as TransactionInstruction17 } from "@solana/web3.js";
 
 // src/runtime/tx.ts
 import {
-  TransactionInstruction as TransactionInstruction12,
+  TransactionInstruction as TransactionInstruction13,
   Transaction,
   ComputeBudgetProgram
 } from "@solana/web3.js";
@@ -18280,7 +18379,7 @@ function meetsCommitment(observed, required2) {
   return CONFIRMATION_RANK[observed] >= requiredConfirmationRank(required2);
 }
 function buildIx(params) {
-  return new TransactionInstruction12({
+  return new TransactionInstruction13({
     programId: params.programId,
     keys: params.keys,
     // TransactionInstruction types expect Buffer, but Uint8Array works at runtime.
@@ -18574,24 +18673,24 @@ function formatResult(result, jsonMode) {
 }
 
 // src/solana/v22-nav-flow.ts
-import { SystemProgram as SystemProgram10, TransactionInstruction as TransactionInstruction14 } from "@solana/web3.js";
+import { SystemProgram as SystemProgram10, TransactionInstruction as TransactionInstruction15 } from "@solana/web3.js";
 
 // src/solana/lev-guard-v22.ts
-import { PublicKey as PublicKey30, SystemProgram as SystemProgram9, TransactionInstruction as TransactionInstruction13 } from "@solana/web3.js";
+import { PublicKey as PublicKey31, SystemProgram as SystemProgram9, TransactionInstruction as TransactionInstruction14 } from "@solana/web3.js";
 var enc = new TextEncoder();
 var w = (pubkey) => ({ pubkey, isSigner: false, isWritable: true });
 var r = (pubkey) => ({ pubkey, isSigner: false, isWritable: false });
 function deriveLevGuardV22(programId, market) {
-  return PublicKey30.findProgramAddressSync([enc.encode(LEV_GUARD_SEEDS_V22.guard), market.toBytes()], programId);
+  return PublicKey31.findProgramAddressSync([enc.encode(LEV_GUARD_SEEDS_V22.guard), market.toBytes()], programId);
 }
 function deriveVaultLpStateV22(programId, market) {
-  return PublicKey30.findProgramAddressSync([enc.encode(LEV_GUARD_SEEDS_V22.vaultLpState), market.toBytes()], programId);
+  return PublicKey31.findProgramAddressSync([enc.encode(LEV_GUARD_SEEDS_V22.vaultLpState), market.toBytes()], programId);
 }
 function deriveVaultLpExtV22(programId, market) {
-  return PublicKey30.findProgramAddressSync([enc.encode(LEV_GUARD_SEEDS_V22.vaultLpExt), market.toBytes()], programId);
+  return PublicKey31.findProgramAddressSync([enc.encode(LEV_GUARD_SEEDS_V22.vaultLpExt), market.toBytes()], programId);
 }
 function deriveProgramDataV22(programId) {
-  return PublicKey30.findProgramAddressSync([programId.toBytes()], BPF_LOADER_UPGRADEABLE_ID_P3);
+  return PublicKey31.findProgramAddressSync([programId.toBytes()], BPF_LOADER_UPGRADEABLE_ID_P3);
 }
 function buildLevGuardInitIxV22(c, authority, t0 = 0n) {
   const keys = buildAccountMetas(ACCOUNTS_LEV_GUARD_INIT_V22, {
@@ -18601,7 +18700,7 @@ function buildLevGuardInitIxV22(c, authority, t0 = 0n) {
     guard: deriveLevGuardV22(c.programId, c.market)[0],
     systemProgram: SystemProgram9.programId
   });
-  return new TransactionInstruction13({ programId: c.programId, keys, data: Buffer.from(encodeLevGuardInitV22(t0)) });
+  return new TransactionInstruction14({ programId: c.programId, keys, data: Buffer.from(encodeLevGuardInitV22(t0)) });
 }
 function buildLevGuardSetRiskKeyIxV22(c, upgradeAuthority, key3) {
   return adminIx(c, upgradeAuthority, encodeLevGuardSetRiskKeyV22(key3));
@@ -18616,11 +18715,11 @@ function adminIx(c, upgradeAuthority, data) {
     market: c.market,
     guard: deriveLevGuardV22(c.programId, c.market)[0]
   });
-  return new TransactionInstruction13({ programId: c.programId, keys, data: Buffer.from(data) });
+  return new TransactionInstruction14({ programId: c.programId, keys, data: Buffer.from(data) });
 }
 function buildLevGuardReportIxV22(c, riskKey, report) {
   const keys = buildAccountMetas(ACCOUNTS_LEV_GUARD_REPORT_V22, { riskKey, market: c.market, guard: deriveLevGuardV22(c.programId, c.market)[0] });
-  return new TransactionInstruction13({ programId: c.programId, keys, data: Buffer.from(encodeLevGuardReportV22(report)) });
+  return new TransactionInstruction14({ programId: c.programId, keys, data: Buffer.from(encodeLevGuardReportV22(report)) });
 }
 function buildLevGuardTightenIxV22(c, caller, o) {
   const keys = buildAccountMetas(ACCOUNTS_LEV_GUARD_TIGHTEN_V22, {
@@ -18632,7 +18731,7 @@ function buildLevGuardTightenIxV22(c, caller, o) {
     poolBaseVault: o.poolBaseVault
   });
   if (o.holderTokenAccount) keys.push(r(o.holderTokenAccount));
-  return new TransactionInstruction13({ programId: c.programId, keys, data: Buffer.from(encodeLevGuardTightenV22()) });
+  return new TransactionInstruction14({ programId: c.programId, keys, data: Buffer.from(encodeLevGuardTightenV22()) });
 }
 function buildLevGuardPokeIxV22(c, caller, o) {
   const keys = buildAccountMetas(ACCOUNTS_LEV_GUARD_POKE_V22, {
@@ -18642,7 +18741,7 @@ function buildLevGuardPokeIxV22(c, caller, o) {
     vaultLpPortfolio: o.vaultLpPortfolio
   });
   if (o.sampleNav) keys.push(r(deriveVaultLpStateV22(c.programId, c.market)[0]), r(deriveVaultLpExtV22(c.programId, c.market)[0]));
-  return new TransactionInstruction13({ programId: c.programId, keys, data: Buffer.from(encodeLevGuardPokeV22()) });
+  return new TransactionInstruction14({ programId: c.programId, keys, data: Buffer.from(encodeLevGuardPokeV22()) });
 }
 function buildLevGuardLpStopIxV22(c, caller, vaultLpPortfolio, opposing = []) {
   const keys = buildAccountMetas(ACCOUNTS_LEV_GUARD_LP_STOP_V22, {
@@ -18654,7 +18753,7 @@ function buildLevGuardLpStopIxV22(c, caller, vaultLpPortfolio, opposing = []) {
     vaultLpExt: deriveVaultLpExtV22(c.programId, c.market)[0]
   });
   for (const p of opposing) keys.push(w(p));
-  return new TransactionInstruction13({ programId: c.programId, keys, data: Buffer.from(encodeLevGuardLpStopV22()) });
+  return new TransactionInstruction14({ programId: c.programId, keys, data: Buffer.from(encodeLevGuardLpStopV22()) });
 }
 function withLevGuardTailV22(ix3, market) {
   const tag = ix3.data[0];
@@ -18665,7 +18764,7 @@ function withLevGuardTailV22(ix3, market) {
   const last = ix3.keys[ix3.keys.length - 1];
   if (last.pubkey.equals(guard2) && last.isWritable && !last.isSigner && ix3.keys.filter((k) => k.pubkey.equals(guard2)).length === 1) return ix3;
   const keys = ix3.keys.filter((k) => !k.pubkey.equals(guard2));
-  return new TransactionInstruction13({ programId: ix3.programId, keys: [...keys, w(guard2)], data: ix3.data });
+  return new TransactionInstruction14({ programId: ix3.programId, keys: [...keys, w(guard2)], data: ix3.data });
 }
 
 // src/solana/v22-nav-flow.ts
@@ -18704,7 +18803,7 @@ function withNavFlowTailV22(base, market) {
   const { guard: guard2, ext } = navFlowAccountsV22(base.programId, market);
   const keys = [...base.keys];
   const n = keys.length;
-  const done = () => new TransactionInstruction14({ programId: base.programId, keys, data: base.data });
+  const done = () => new TransactionInstruction15({ programId: base.programId, keys, data: base.data });
   switch (tag) {
     case 96: {
       const t = NAV_FLOW_TAILS_V22[96];
@@ -18837,7 +18936,7 @@ function hasNavFlowTailV22(ix3, market) {
 import { ed25519 } from "@noble/curves/ed25519";
 import {
   ComputeBudgetProgram as ComputeBudgetProgram2,
-  PublicKey as PublicKey32,
+  PublicKey as PublicKey33,
   TransactionMessage,
   VersionedTransaction,
   Transaction as Transaction2
@@ -18853,7 +18952,7 @@ var TX_MAX_COMPUTE_UNITS = 14e5;
 var TX_MAX_LOADED_ACCOUNTS_DATA_BYTES = 64 * 1024 * 1024;
 var TX_V1_MIN_HEAP_BYTES = 32 * 1024;
 var TX_V1_MAX_HEAP_BYTES = 256 * 1024;
-var TX_V1_FEATURE_ID = new PublicKey32("txv1aq4pp281K9um3tnPgkfX8UqtFT6wcVW3hNezGLL");
+var TX_V1_FEATURE_ID = new PublicKey33("txv1aq4pp281K9um3tnPgkfX8UqtFT6wcVW3hNezGLL");
 var MAX_PRIORITY_FEE_LAMPORTS = 10000000n;
 var SIG_LEN = 64;
 var CFG_PRIORITY_FEE = 3;
@@ -18966,7 +19065,7 @@ function compileV1Message(params) {
   if (cfg.priorityFeeLamports > 0n) mask |= CFG_PRIORITY_FEE;
   if (cfg.heapSizeBytes !== null) mask |= CFG_HEAP_SIZE;
   writeU32(out, mask);
-  out.push(...new PublicKey32(recentBlockhash).toBytes());
+  out.push(...new PublicKey33(recentBlockhash).toBytes());
   out.push(instructions.length, ordered.length);
   for (const m of ordered) out.push(...m.pubkey.toBytes());
   if (cfg.priorityFeeLamports > 0n) writeU64(out, cfg.priorityFeeLamports);
@@ -19343,7 +19442,7 @@ async function sendGroupsAdaptive(p) {
 var w2 = (pubkey, isSigner = false) => ({ pubkey, isSigner, isWritable: true });
 var r2 = (pubkey, isSigner = false) => ({ pubkey, isSigner, isWritable: false });
 function ix2(programId, keys, data) {
-  return new TransactionInstruction16({ programId, keys, data: Buffer.from(data) });
+  return new TransactionInstruction17({ programId, keys, data: Buffer.from(data) });
 }
 function ledgers2(m) {
   return {
@@ -19473,7 +19572,7 @@ function buildSweepBandDustLegIxV22(m, caller, portfolio, assetIndex) {
   return ix2(m.programId, metas, encodeSweepBandDustLegV22(assetIndex));
 }
 function buildEvictAndTradeCpiIxV22(tradeCpiIx, victim) {
-  return new TransactionInstruction16({
+  return new TransactionInstruction17({
     programId: tradeCpiIx.programId,
     keys: [w2(victim), ...tradeCpiIx.keys],
     data: Buffer.from(encodeEvictAndTradeCpiV22(tradeCpiIx.data))
@@ -19549,7 +19648,7 @@ function withBondTailV22(base, tranche) {
   if (base.keys.length !== want) throw new Error(`withBondTailV22: tag ${tag} must have exactly ${want} accounts before the tranche, got ${base.keys.length}`);
   const writable = tag === IX_TAG_EXTENDED_V22.LpVaultCrankFees;
   if (tag === IX_TAG_EXTENDED_V22.LpVaultCrankFees && base.keys[8]?.isWritable !== true) throw new Error("withBondTailV22: tag 78 on a bond market needs the vault LP at [8] WRITABLE (it is re-certified before the bonds are valued)");
-  return new TransactionInstruction16({ programId: base.programId, keys: [...base.keys, { pubkey: tranche, isSigner: false, isWritable: writable }], data: base.data });
+  return new TransactionInstruction17({ programId: base.programId, keys: [...base.keys, { pubkey: tranche, isSigner: false, isWritable: writable }], data: base.data });
 }
 function withInsuranceUnitsTailV22(base, units) {
   const tag = base.data[0];
@@ -19557,7 +19656,7 @@ function withInsuranceUnitsTailV22(base, units) {
   if (from === void 0) throw new Error(`withInsuranceUnitsTailV22: tag ${base.data[0]} takes no insurance-units account (only 9 / 56 / 57 / 41 / 101)`);
   if (base.keys.length < from) throw new Error(`withInsuranceUnitsTailV22: tag ${tag} needs at least ${from} accounts before the units account, got ${base.keys.length}`);
   if (base.keys.some((k) => k.pubkey.equals(units))) throw new Error("withInsuranceUnitsTailV22: the units account is already present");
-  return new TransactionInstruction16({ programId: base.programId, keys: [...base.keys, w2(units)], data: base.data });
+  return new TransactionInstruction17({ programId: base.programId, keys: [...base.keys, w2(units)], data: base.data });
 }
 function buildInsuranceBackstopDrawIxV22(m, cranker, mode, maxAmount, extraTail = []) {
   if (!m.lpPortfolio) throw new Error("tag 111 needs the bound vault LP portfolio (m.lpPortfolio)");
@@ -19632,7 +19731,7 @@ function buildDepositToLpVaultIxBoundV22(m, depositor, lpAta, sourceToken, vault
     systemProgram: SystemProgram11.programId,
     siblingLedger: ledgers2(m).siblingLedger
   });
-  const base = new TransactionInstruction16({ programId: m.programId, keys: metas, data: Buffer.from(encodeDepositToLpVault({ amount, domain })) });
+  const base = new TransactionInstruction17({ programId: m.programId, keys: metas, data: Buffer.from(encodeDepositToLpVault({ amount, domain })) });
   return withBoundVaultLpTailP3(base, deriveVaultLpStateP3(m.programId, m.market)[0], m.lpPortfolio);
 }
 function buildLaunchBundleV22(i) {
@@ -19697,7 +19796,7 @@ function buildLpVaultCrankFeesIxBoundV22(m, cranker, domain, opts = {}) {
   if (opts.bond && !m.vaultLpExt) throw new Error("a bond market always has the vault LP ext: set m.vaultLpExt");
   const [registry] = deriveLpVaultRegistry(m.programId, m.market);
   const { ledger, siblingLedger } = ledgers2(m);
-  const base = new TransactionInstruction16({
+  const base = new TransactionInstruction17({
     programId: m.programId,
     data: Buffer.from(encodeLpVaultCrankFees({ domain })),
     keys: [w2(cranker, true), w2(m.market), w2(registry), w2(ledger), w2(siblingLedger), r2(SystemProgram11.programId)]
@@ -19713,13 +19812,13 @@ function buildWithdrawJuniorTrancheIxV22(m, juniorOwner, destToken, vaultToken, 
 }
 
 // src/solana/v22-lp-share.ts
-import { PublicKey as PublicKey34, SystemProgram as SystemProgram12, TransactionInstruction as TransactionInstruction17 } from "@solana/web3.js";
+import { PublicKey as PublicKey35, SystemProgram as SystemProgram12, TransactionInstruction as TransactionInstruction18 } from "@solana/web3.js";
 var te = new TextEncoder();
 function deriveLpShareMetadataPdaV22(mint) {
-  return PublicKey34.findProgramAddressSync([te.encode("metadata"), METAPLEX_TOKEN_METADATA_PROGRAM_ID_V22.toBytes(), mint.toBytes()], METAPLEX_TOKEN_METADATA_PROGRAM_ID_V22);
+  return PublicKey35.findProgramAddressSync([te.encode("metadata"), METAPLEX_TOKEN_METADATA_PROGRAM_ID_V22.toBytes(), mint.toBytes()], METAPLEX_TOKEN_METADATA_PROGRAM_ID_V22);
 }
 function deriveLpShareMetaPayerPdaV22(programId, mint) {
-  return PublicKey34.findProgramAddressSync([te.encode("lp_share_meta_payer"), mint.toBytes()], programId);
+  return PublicKey35.findProgramAddressSync([te.encode("lp_share_meta_payer"), mint.toBytes()], programId);
 }
 function buildInitLpShareMetadataIxV22(a) {
   const ticker = a.ticker ?? "";
@@ -19739,18 +19838,18 @@ function buildInitLpShareMetadataIxV22(a) {
     feePayerPda
   });
   if (ticker !== "") keys.push(...buildAccountMetas(ACCOUNTS_INIT_LP_SHARE_METADATA_TICKER_TAIL, { market: a.market, marketauth: a.marketauth }));
-  return new TransactionInstruction17({ programId: a.programId, keys, data: Buffer.from(encodeInitLpShareMetadataV22(ticker)) });
+  return new TransactionInstruction18({ programId: a.programId, keys, data: Buffer.from(encodeInitLpShareMetadataV22(ticker)) });
 }
 
 // src/solana/v22-multi-asset-trade.ts
-import { TransactionInstruction as TransactionInstruction18 } from "@solana/web3.js";
+import { TransactionInstruction as TransactionInstruction19 } from "@solana/web3.js";
 var WRAPPER_PRE_CRANK_MIN_LEGS_V22 = WRAPPER_MAX_PORTFOLIO_ASSETS_V22 > 1 ? WRAPPER_MAX_PORTFOLIO_ASSETS_V22 - 1 : 1;
 var MULTI_ASSET_TRADE_COMPUTE_UNITS_V22 = 14e5;
 var MULTI_ASSET_TRADE_MAX_EXTRA_CRANKS_V22 = 4;
 function buildRefreshCrankIxV22(programId, market, cranker, portfolio, observations = [], opts = {}) {
   const keys = buildAccountMetas(ACCOUNTS_PERMISSIONLESS_CRANK_BASE, { owner: cranker, market, portfolio });
   if (opts.vaultLpCounterparty) keys.push({ pubkey: opts.vaultLpCounterparty, isSigner: false, isWritable: true });
-  return new TransactionInstruction18({
+  return new TransactionInstruction19({
     programId,
     keys,
     data: Buffer.from(encodePermissionlessCrank({ nowSlot: 0n, observations: observations.map((assetIndex) => ({ assetIndex, oracleAccounts: 0 })) }))
@@ -20069,8 +20168,8 @@ async function fetchDexSpotPriceE6(connection, dexType, pool, decimals, opts = {
 }
 
 // src/runtime/lighthouse.ts
-import { PublicKey as PublicKey36, Transaction as Transaction3 } from "@solana/web3.js";
-var LIGHTHOUSE_PROGRAM_ID = new PublicKey36(
+import { PublicKey as PublicKey37, Transaction as Transaction3 } from "@solana/web3.js";
+var LIGHTHOUSE_PROGRAM_ID = new PublicKey37(
   "L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95"
 );
 var LIGHTHOUSE_PROGRAM_ID_STR = "L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95";
@@ -20881,6 +20980,7 @@ export {
   ACCOUNTS_CLAIM_RESOLVED_PAYOUT_TOPUP_UNSIGNED,
   ACCOUNTS_CLEAR_PENDING_SETTLEMENT,
   ACCOUNTS_CLOSE_ACCOUNT,
+  ACCOUNTS_CLOSE_LP_VAULT,
   ACCOUNTS_CLOSE_ORPHAN_SLAB,
   ACCOUNTS_CLOSE_RESOLVED,
   ACCOUNTS_CLOSE_RESOLVED_UNSIGNED,
@@ -21059,6 +21159,9 @@ export {
   ASSOCIATED_TOKEN_PROGRAM_ID2 as ASSOCIATED_TOKEN_PROGRAM_ID,
   ATOMIC_READ_MAX_KEYS,
   ATTESTED_MAX_TIER_DEFAULT,
+  AUX_RENT_INS_UNITS_BIT_V22,
+  AUX_RENT_LP_VAULT_REGISTRY_BIT_V22,
+  AUX_RENT_MARKER_PROFILE_OFF_V22,
   AccountKind,
   BACKING_BUCKET_FIELD_OFF_P2B,
   BACKING_DOMAIN_LEDGER_ACCOUNT_LEN_P2B,
@@ -21108,6 +21211,7 @@ export {
   CHAINLINK_DECIMALS_OFFSET,
   CHAINLINK_MIN_SIZE,
   CHAINLINK_TIMESTAMP_OFFSET,
+  CLOSE_SLAB_AUX_RENT_OPEN_ERROR_V22,
   COMPUTE_PRESETS_V22,
   CONSENT_VERSION_FIRST_LOSS_V5,
   COUPON_DENOM_V22,
@@ -21709,6 +21813,7 @@ export {
   buildClaimCreatorFeeToPayeeIxsV22,
   buildClaimResolvedPayoutTopupIxP3,
   buildClearDepthSourceIxV22,
+  buildCloseLpVaultIxV22,
   buildCloseResolvedUnsignedIxP3,
   buildCreateLpPortfolioIxV22,
   buildCreatePortfolioAccountIxV22,
@@ -21780,6 +21885,7 @@ export {
   classifyRedemptionSimulationV22,
   classifyV22Asset,
   clearStaticMarkets,
+  closeSlabAuxAccountsV22,
   closeoutCreatorShare,
   closeoutSplit,
   collateralDecimalsOf,
@@ -21856,6 +21962,7 @@ export {
   decodeAssetVaultLpDrawP3,
   decodeAssetVaultLpP3,
   decodeAssetVaultLpRecordP3,
+  decodeAuxRentMarkerV22,
   decodeBackingDomainLedgerP2b,
   decodeBandConfigV22,
   decodeBankruptcyHlock,
@@ -22207,6 +22314,7 @@ export {
   fetchAdlRankedPositions,
   fetchAdlRankings,
   fetchBoundVaultExitQuoteP3,
+  fetchCloseSlabAuxTailV22,
   fetchDexSpotPriceE6,
   fetchMintDecimals,
   fetchNonboundVaultPricingP2b,
@@ -22257,6 +22365,7 @@ export {
   insuranceCoverNumP2b,
   isAccountUsed,
   isAdlTriggered,
+  isAuxRentMarkerEmptyV22,
   isBackingBucketExpirable,
   isBankruptcyHlockActive,
   isClosedMarketTombstone,
@@ -22423,6 +22532,7 @@ export {
   rc23CapDials,
   readAccountsAtomic,
   readAssetPricesP3,
+  readAuxRentMarkerV22,
   readBandRentViewV22,
   readCreatorFeeClaimStateV22,
   readLastThrUpdateSlot,
@@ -22462,6 +22572,7 @@ export {
   safeBigInt,
   safeEnv,
   selectAdlTarget,
+  selectCloseSlabAuxTailV22,
   selectRefreshPortfoliosV22,
   sendGroupsAdaptive,
   sendV1,
