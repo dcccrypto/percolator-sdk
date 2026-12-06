@@ -691,6 +691,11 @@ export const PERCOLATOR_ERRORS: Record<number, ErrorInfo> = {
     name: "CreatorFeePayeeInvalid",
     hint: "The creator fee payee was refused: only the live asset admin can set it, to a new non-zero wallet that is not the market vault; a payout must go to the recorded payee's own token account for the market's collateral, with no delegate or close authority.",
   },
+  // prog #816 (6814fad9, sync-1ec11db F1): CloseSlab while an aux PDA recorded in asset 0's marker was not passed.
+  137: {
+    name: "CloseSlabAuxRentOpen",
+    hint: "This market still has extra accounts holding rent (insurance units, Earn vault registry or creator fee payee). Pass them at the end of the close so their rent comes back to you. Update the app and retry.",
+  },
   // P2b E7 (percolator-prog #525, engine #276): explicit discriminants 120..=122; each was Custom(21).
   120: {
     name: "EngineAdlReduceOnly",

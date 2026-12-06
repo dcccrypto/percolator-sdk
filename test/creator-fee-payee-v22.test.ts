@@ -99,7 +99,7 @@ describe("constants, error code and offsets == the real crate", () => {
     expect(decodeError(C.errorInvalid)?.name).toBe("CreatorFeePayeeInvalid");
     expect(PERCOLATOR_ERRORS[C.errorUnauthorized]?.name).toBe("Unauthorized");
     expect(PERCOLATOR_ERRORS[C.errorFeesOutstanding]?.name).toBe("CloseSlabFeesOutstanding");
-    expect(decodeError(137)).toBeUndefined();
+    expect(decodeError(137)?.name).toBe("CloseSlabAuxRentOpen"); // prog#816
   });
   it("prog #651: grace length and the resolved_slot / mode offsets in the market-group header", () => {
     expect(P.CREATOR_PAYEE_GRACE_SLOTS_V22).toBe(BigInt(FX.graceSlots));

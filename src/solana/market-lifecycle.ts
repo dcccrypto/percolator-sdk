@@ -12,6 +12,7 @@
  * @module market-lifecycle
  */
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
+import type { AccountMeta } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID } from "./spl-token-lite.js";
 import {
   encodeCloseSlab,
@@ -229,6 +230,13 @@ export interface CloseSlabAttemptArgs {
    * legs are treated as at `0n`. Omit to keep the previous behaviour (every owed leg planned, no cap).
    */
   feeBackingAtoms?: bigint;
+  /**
+   * prog #816: the aux-PDA tail ({@link fetchCloseSlabAuxTailV22}`(...).metas`). Appended LAST, after the secondary pair
+   * and the residue accounts, every entry writable. Required whenever the market's aux-rent marker records an open
+   * InsuranceUnits / LP-vault registry / CreatorFeePayee PDA; without it CloseSlab refuses 137 (CloseSlabAuxRentOpen).
+   * Omit (or pass []) on markets with an empty marker.
+   */
+  auxAccounts?: readonly (AccountMeta | PublicKey)[];
 }
 
 /** One asset's creator-fee leg for {@link planCloseSlabAttempt}. */
@@ -258,7 +266,7 @@ export interface CloseSlabCreatorFeeLegV22 {
  *   1. tag 84 WithdrawProtocolFee(amount 0) — if a protocol fee is owed;
  *   2. tag 41 WithdrawInsurance(amount) — if a prior attempt re-credited the insurance budget;
  *   3. per creator-fee leg routed to a payee with a non-zero pot: create the payee ATA (idempotent) + tag 90 to it;
- *   4. tag 13 CloseSlab(authority_epoch).
+ *   4. tag 13 CloseSlab(authority_epoch), with the aux tail ({@link CloseSlabAttemptArgs.auxAccounts}) last.
  * After sending, check {@link isClosedMarketTombstone}; if it is false, re-read the owed
  * protocol fee and the re-credited insurance budget and plan the next attempt.
  *
@@ -367,6 +375,10 @@ export function planCloseSlabAttempt(a: CloseSlabAttemptArgs): TransactionInstru
   }
   if (a.residueMint) closeKeys.push({ pubkey: a.residueMint, isSigner: false, isWritable: true });
   if (a.residueEscheatDest) closeKeys.push({ pubkey: a.residueEscheatDest, isSigner: false, isWritable: true });
+  // prog #816: the aux tail goes after every positional optional (the handler reads [6..9] by position first).
+  for (const x of a.auxAccounts ?? []) {
+    closeKeys.push({ pubkey: x instanceof PublicKey ? x : x.pubkey, isSigner: false, isWritable: true });
+  }
   ixs.push(new TransactionInstruction({
     programId: a.programId,
     keys: closeKeys,

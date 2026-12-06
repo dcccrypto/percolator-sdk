@@ -4672,6 +4672,12 @@ export interface AssetOracleProfileV17 {
   terminalSlabScanProgress: bigint;
   /** v18 NEW (TB-1a, offset 480): market-scoped monotonic counter allocating each `InitPortfolio`'s `portfolio_id` (asset-0 only; market-wide). */
   nextPortfolioId: bigint;
+  /**
+   * prog #816 (sync-1ec11db F1, offset 488 `_padding2`): the aux-rent marker. Only ASSET 0's copy is meaningful (other
+   * assets read all-zero). Bit 0 of byte 0 = InsuranceUnits PDA open, bit 1 = LP-vault registry open, bytes 1..5 = u32 LE
+   * CreatorFeePayee count. CloseSlab refuses 137 until each recorded PDA is passed; see `close-slab-aux-v22`.
+   */
+  auxRentMarker: { insUnitsOpen: boolean; lpVaultRegistryOpen: boolean; creatorFeePayeeOpen: number };
   /** v18 NEW (TB-3, offset 496): one-shot replay nonce for TopUpInsurance(9)/TopUpInsuranceDomain(56) — asset-0 only, market-wide, shared by both entrypoints. */
   insuranceTopUp: bigint;
   /** v18 NEW (TB-3, offset 504): one-shot replay nonce for TopUpBackingBucket(24), keyed per-asset (`domain / 2`). */
@@ -4752,7 +4758,12 @@ export function parseAssetOracleProfileV17(data: Uint8Array, profileOff: number)
     // bytes [458, 464) are `_padding1: [u8; 6]`, always zero, not decoded.
     terminalSlabScanProgress: readU128LE(data, b + 464),
     nextPortfolioId: readU64LE(data, b + 480),
-    // bytes [488, 496) are `_padding2: [u8; 8]`, always zero, not decoded.
+    // bytes [488, 496) are `_padding2: [u8; 8]`: asset 0's aux-rent marker (prog #816); bytes 5..8 stay zero.
+    auxRentMarker: {
+      insUnitsOpen: (readU8(data, b + 488) & 1) !== 0,
+      lpVaultRegistryOpen: (readU8(data, b + 488) & 2) !== 0,
+      creatorFeePayeeOpen: readU32LE(data, b + 489),
+    },
     insuranceTopUp: readU64LE(data, b + 496),
     backingTopUp: readU64LE(data, b + 504),
   };
