@@ -74,7 +74,8 @@ const NO_DIFF: Diff = { missing: [], extra: [], wrongName: [] };
 // The SDK names code 49 (PendingCloseoutGrowth) from the v2.2 integration head c731b21; the deployed
 // 53f54803 enum stops at 48. That one code, and only it, is allowed as an SDK extra here; its name is
 // checked against c731b21 in test/v22-stake-errors-v5-vs-rust.test.ts.
-const AHEAD_OF_DEPLOYED: Diff = { missing: [], extra: [49], wrongName: [] };
+// authfreeze-d5d3ee7: 50 (InsuranceAuthorityFrozen, stake 193cbe4c) is also on the integration line, not deployed.
+const AHEAD_OF_DEPLOYED: Diff = { missing: [], extra: [49, 50], wrongName: [] };
 
 const src = fs.readFileSync(FIXTURE, "utf8");
 const rust = parseStakeErrorEnum(src);
@@ -115,7 +116,7 @@ describe("SDK stake error tables vs Rust StakeError (both ways)", () => {
     ]);
   });
 
-  it("STAKE_ERRORS_V5 == Rust codes 33..48: 0 missing, 0 wrong names (exact, no prefix rule), only extra is 49", () => {
+  it("STAKE_ERRORS_V5 == Rust codes 33..48: 0 missing, 0 wrong names (exact, no prefix rule), only extras are 49 and 50", () => {
     expect(diffTable(rustV5, v5Names)).toEqual(AHEAD_OF_DEPLOYED);
     for (const v of rustV5) expect(v5Names[v.code]).toBe(v.name);
   });
@@ -143,24 +144,24 @@ describe("the diff catches the drift it exists for", () => {
     for (const [c, n] of Object.entries(union)) shifted[Number(c) + 1] = n;
     const d = diffTable(rust, shifted);
     expect(d.missing).toEqual([0]);
-    expect(d.extra).toEqual([49, 50]);
+    expect(d.extra).toEqual([49, 50, 51]);
     expect(d.wrongName).toHaveLength(48);
   });
 
   it("a missing code and an extra code are both reported", () => {
     const t: Record<number, string> = { ...union, 49: "Invented" };
     delete t[29];
-    expect(diffTable(rust, t)).toEqual({ missing: [29], extra: [49], wrongName: [] });
+    expect(diffTable(rust, t)).toEqual({ missing: [29], extra: [49, 50], wrongName: [] });
   });
 
   it("a new Rust variant is reported as missing from the SDK tables", () => {
     const grown = src.replace(
       "    MultiAssetMarketNotSupported = 48,\n",
-      "    MultiAssetMarketNotSupported = 48,\n    NewVariant = 50,\n",
+      "    MultiAssetMarketNotSupported = 48,\n    NewVariant = 51,\n",
     );
     const parsed = parseStakeErrorEnum(grown);
     expect(parsed).toHaveLength(50);
-    expect(diffTable(parsed, union).missing).toEqual([50]);
+    expect(diffTable(parsed, union).missing).toEqual([51]);
   });
 
   it("an enum line without an explicit value is refused, not skipped", () => {

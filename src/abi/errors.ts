@@ -691,6 +691,12 @@ export const PERCOLATOR_ERRORS: Record<number, ErrorInfo> = {
     name: "CreatorFeePayeeInvalid",
     hint: "The creator fee payee was refused: only the live asset admin can set it, to a new non-zero wallet that is not the market vault; a payout must go to the recorded payee's own token account for the market's collateral, with no delegate or close authority.",
   },
+  // authfreeze-d5d3ee7: tag 65 kind 1/2/5 on asset 0 of a frozen market, or a kind 1/2 move to a key that is not the
+  // market's stake vault_auth. 137 is prog#816's CloseSlabAuxRentOpen (not on this line yet).
+  138: {
+    name: "InsuranceAuthorityFrozen",
+    hint: "This market's insurance authority is frozen. It can only ever move once, from the creator to the market's staking pool, and after that (or after the creator froze it to a wallet) it can never change.",
+  },
   // P2b E7 (percolator-prog #525, engine #276): explicit discriminants 120..=122; each was Custom(21).
   120: {
     name: "EngineAdlReduceOnly",
