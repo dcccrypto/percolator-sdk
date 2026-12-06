@@ -172,6 +172,7 @@ export const PROG_RC23_ERROR_TABLE: ReadonlyArray<readonly [number, string]> = [
   [134, "LevGuardInvalid"],
   [135, "LpStopNotTriggered"],
   [136, "CreatorFeePayeeInvalid"],
+  [138, "InsuranceAuthorityFrozen"], // authfreeze-d5d3ee7 (137 is prog#816, not on this line)
 ];
 
 describe("PERCOLATOR_ERRORS vs percolator-prog PercolatorError (rc23)", () => {

@@ -254,7 +254,7 @@ describe("asset / lifecycle encoders", () => {
       check(ix.encodeUpdateAssetAuthority({ assetIndex: 1, marketId: 2n, kind, newPubkey: pk(9), authorityEpoch: 3n }), 65,
         [["u16", 1], ["u64", 2n], ["u8", kind], ["pk", pk(9)], ["u64", 3n]]);
     }
-    expect(ix.ASSET_AUTH_KIND).toEqual({ AssetAdmin: 0, Insurance: 1, InsuranceOperator: 2, BackingBucket: 3, Oracle: 4 });
+    expect(ix.ASSET_AUTH_KIND).toEqual({ AssetAdmin: 0, Insurance: 1, InsuranceOperator: 2, BackingBucket: 3, Oracle: 4, InsuranceFreeze: 5 });
     expect(Object.isFrozen(ix.ASSET_AUTH_KIND)).toBe(true);
   });
   it("RestartAssetOracle (69), WithdrawInsuranceAsset (57)", () => {

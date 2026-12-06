@@ -126,9 +126,9 @@ describe("(1) LIGHTHOUSE_ERROR_CODES == the real Lighthouse enum (error.rs @ 4c5
 
 describe("(2) no Percolator custom code falls in the Lighthouse code space", () => {
   it("enum sizes match the pinned sources", () => {
-    expect(WRAPPER.count).toBe(137);
+    expect(WRAPPER.count).toBe(138); // authfreeze-d5d3ee7: 0..136 + 138 (137 unassigned on this line)
     expect(PERCOLATOR.map((p) => [p.prog, p.codes.length, Math.min(...p.codes), Math.max(...p.codes)])).toEqual([
-      ["wrapper", 137, 0, 136],
+      ["wrapper", 138, 0, 138],
       ["stake", 46, 0, 45],
       ["nft", 28, 0, 27],
       ["matcher", 5, 8001, 8005],

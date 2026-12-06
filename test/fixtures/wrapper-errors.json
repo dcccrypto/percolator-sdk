@@ -1,6 +1,6 @@
 {
-  "prog": "2b5dce8a11ed1b3d21e9a56db0144feef99b17e4",
-  "count": 137,
+  "prog": "e3d756a7866d397121dc0b9f18c6ef3f51507da1",
+  "count": 138,
   "errors": {
     "0": "InvalidMagic",
     "1": "InvalidVersion",
@@ -138,6 +138,7 @@
     "133": "LevGuardRefused",
     "134": "LevGuardInvalid",
     "135": "LpStopNotTriggered",
-    "136": "CreatorFeePayeeInvalid"
+    "136": "CreatorFeePayeeInvalid",
+    "138": "InsuranceAuthorityFrozen"
   }
 }

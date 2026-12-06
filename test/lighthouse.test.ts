@@ -362,7 +362,8 @@ describe("parseErrorFromLogs — error code extraction", () => {
     const named = parseErrorFromLogs(["Program failed: custom program error: 0x5b"]);
     expect(named?.code).toBe(91);
     expect(named?.name).toBe("LpVaultTargetPotImpaired");
-    for (const code of [137, 138]) {
+    // authfreeze-d5d3ee7: 138 is now InsuranceAuthorityFrozen; 137 (prog#816) and 139 stay unknown here.
+    for (const code of [137, 139]) {
       const hex = code.toString(16);
       const logs = [
         `Program failed: custom program error: 0x${hex}`,
