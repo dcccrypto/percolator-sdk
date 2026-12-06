@@ -16124,7 +16124,8 @@ function adminCloseSlabAccounts(a) {
     { pubkey: assertClassicTokenProgram(a.tokenProgram ?? TOKEN_PROGRAM_ID), isSigner: false, isWritable: false },
     { pubkey: a.collateralMint, isSigner: false, isWritable: true },
     { pubkey: a.poolVault, isSigner: false, isWritable: true },
-    { pubkey: a.wrapperProgram, isSigner: false, isWritable: false }
+    { pubkey: a.wrapperProgram, isSigner: false, isWritable: false },
+    ...(a.auxAccounts ?? []).map((x) => ({ pubkey: x instanceof PublicKey22 ? x : x.pubkey, isSigner: false, isWritable: true }))
   ];
 }
 

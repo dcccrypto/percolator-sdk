@@ -193,3 +193,15 @@ describe("tag 80 CloseLpVault sends the market writable", () => {
     expect(ix.keys[1].isWritable).toBe(true);
   });
 });
+
+describe("stake tag 30 AdminCloseSlab carries the aux tail after [9]", () => {
+  it("adminCloseSlabAccounts", async () => {
+    const { adminCloseSlabAccounts } = await import("../src/solana/stake.js");
+    const k = { admin: pk(), pool: pk(), market: pk(), wrapperVault: pk(), wrapperVaultAuthority: pk(), poolDestToken: pk(), collateralMint: pk(), poolVault: pk(), wrapperProgram: pk() };
+    expect(adminCloseSlabAccounts(k)).toHaveLength(10);
+    const aux = [pk(), pk()];
+    const m = adminCloseSlabAccounts({ ...k, auxAccounts: [aux[0], { pubkey: aux[1] }] });
+    expect(m).toHaveLength(12);
+    expect(m.slice(10).map((x) => [x.pubkey.toBase58(), x.isWritable, x.isSigner])).toEqual(aux.map((a) => [a.toBase58(), true, false]));
+  });
+});
