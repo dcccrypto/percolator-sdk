@@ -13,7 +13,7 @@
  *
  * Percolator enums (v2.2 branches, source):
  *   wrapper  dcccrypto/percolator-prog  feat/v22-rc23-2026-10-22 @ bc657392  src/v16_program.rs:1465-2039
- *            `PercolatorError` (138 variants, 0..137 since prog#816 6814fad9; Custom(value as u32) at :2126-2130). Identical to
+ *            `PercolatorError` (139 variants, 0..138 since prog#819 authfreeze (138 InsuranceAuthorityFrozen; 137 since prog#816 6814fad9); Custom(value as u32) at :2126-2130). Identical to
  *            test/fixtures/wrapper-errors.json (generated at 2b5dce8a), checked variant by variant.
  *            The only raw Custom(n) literals in src/ are 120, 121, 21 (v16_program.rs:51586-51594).
  *   stake    dcccrypto/percolator-stake release/v22-stake @ 9712e3cd   src/error.rs:5-150 `StakeError` 0..45

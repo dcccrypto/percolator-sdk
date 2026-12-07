@@ -318,7 +318,7 @@ export const PERCOLATOR_ERRORS: Record<number, ErrorInfo> = {
   // deployed, so no on-chain consumer has ever observed the old meaning.
   54: {
     name: "StakePoolNotBound",
-    hint: "Asset 0's insurance_authority is still zero: no stake pool has ever been bound to this market, so there is no staker constituency owed the insurance leg. Call the stake program's BindInsuranceAuthority (stake tag 19) first — it is required, or the insurance/staker leg has no exit.",
+    hint: "Asset 0's insurance_authority is still zero: no stake pool has ever been bound to this market, so there is no staker constituency owed the insurance leg. Markets created by a freeze-aware wrapper (prog #819+) are born bound to their stake vault_auth and never return this; on such a market with no stake pool, skip tag 87 (CloseSlab re-books the staker leg when passed the derived pool address). Pre-freeze markets: call the stake program's BindInsuranceAuthority (stake tag 19) first.",
   },
   55: {
     name: "StakePoolOwnerMismatch",
