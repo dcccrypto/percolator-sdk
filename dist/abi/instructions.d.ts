@@ -205,6 +205,13 @@ export declare const IX_TAG: {
      * Wire: tag(1) + new_owner(32) = 33 bytes.
      */
     readonly UnwrapEscrowedPortfolio: 82;
+    /**
+     * CloseRecoveryLegAtMark (tag 130) — K3'' permissionless single-leg close of a Recovery
+     * asset's leg at the frozen mark (percolator-prog #818, engine #417).
+     * Wire: tag(1) + asset_index(u16) + now_slot(u64) = 11 bytes.
+     * Accounts: ACCOUNTS_CLOSE_RECOVERY_LEG_AT_MARK.
+     */
+    readonly CloseRecoveryLegAtMark: 130;
     /** @deprecated v12.x alias. Use DepositToLpVault(75) in v17. */
     readonly LpVaultDeposit: 75;
     /** @deprecated v12.x alias. Use RequestRedeemLpShares(76) in v17 — NOTE: wire format changed. */
@@ -1963,6 +1970,27 @@ export interface ForfeitRecoveryLegArgs {
     bLossAtomBudget: bigint | string;
 }
 export declare function encodeForfeitRecoveryLeg(args: ForfeitRecoveryLegArgs): Uint8Array;
+/**
+ * CloseRecoveryLegAtMark (tag 130) — K3'' (sync d5d3ee7) permissionless single-leg close of a
+ * Recovery asset's leg at the frozen mark (percolator-prog #818 `handle_close_recovery_leg_at_mark`,
+ * engine #417 `close_recovery_leg_at_mark_not_atomic`; Toly percolator-lean d5d3ee75 Op 13).
+ *
+ * Anyone may send it, with no owner signature and no counterparty, once the asset is in Recovery
+ * and `last_good_oracle_slot + max(force_close_delay_slots, 10)` has passed (earlier: error 21
+ * EngineLockActive). A gain on the leg is KEPT as a claim; a loss is paid by the holder. Only
+ * the leg's own side loses OI. Emits a REDUCE fill event with reason 9 and a zero counterparty.
+ *
+ * Wire: tag(1) + asset_index(u16) + now_slot(u64) = 11 bytes.
+ * Accounts: ACCOUNTS_CLOSE_RECOVERY_LEG_AT_MARK = [cranker (signer), market (w), portfolio (w)].
+ *
+ * @param assetIndex  The Recovery asset's index (u16).
+ * @param nowSlot     The caller's current slot (u64); the program uses the authenticated slot.
+ */
+export interface CloseRecoveryLegAtMarkArgs {
+    assetIndex: number;
+    nowSlot: bigint | string;
+}
+export declare function encodeCloseRecoveryLegAtMark(args: CloseRecoveryLegAtMarkArgs): Uint8Array;
 /**
  * RebalanceReduce (tag 44) — reduce a leg's position during bankruptcy
  * recovery rebalancing (v18 wire, integration `a9318945`).

@@ -1,3 +1,9 @@
+## 9.0.0-candidate: tag 130 CloseRecoveryLegAtMark (K3'', percolator-prog #818)
+
+- **Added:** `IX_TAG.CloseRecoveryLegAtMark = 130`, `encodeCloseRecoveryLegAtMark({ assetIndex: u16, nowSlot: u64 })` (11 B: `[130, asset_index, now_slot]`) and `ACCOUNTS_CLOSE_RECOVERY_LEG_AT_MARK` (`[cranker (s), market (w), portfolio (w)]`): the permissionless single-leg close of a Recovery asset's leg at the frozen mark after `max(force_close_delay_slots, 10)` slots. A gain is kept; a loss is paid by the holder.
+- **Added:** `REDUCE_REASON_V22.CLOSE_RECOVERY_LEG = 9`. `decodeWrapperEventV22` decodes tag 130's REDUCE event (zero counterparty) instead of skipping it as `unknown-reduce-reason`.
+- **Specs:** `specs/wrapper-tags.json` regenerated from `percolator-prog` `src/bin/sdk_parity_fixtures.rs` at 9c19be41 (engine 3b26c0cc); it had stopped at tag 105. `specs/wrapper-tags-v22.json` gains 126 `MigrateMarketLayout` and 130. The hand-pinned decode table in `test/wrapper-tags-v22-prog-diff.test.ts` is re-pinned to 9c19be41. `specs/WIRE_SIZES_V22.md` gains the 130 row and lists 126 as having no SDK encoder (on purpose: no migration code for 4059 B markets).
+
 ## 9.0.0-candidate: oracle readers match percolator-prog rc23 (prices the program refuses are refused) - BREAKING (stricter)
 
 - **Changed (BREAKING, stricter):** `pythPriceToLotE6V22` returns 0 (= the program refuses) when the leg or the per-lot price is outside the program's range: `|expo| > 18`, E12 value 0, or above `MAX_ORACLE_PRICE` (1e12 e6). A $0.20 token at lot 7 ($2,000,000 per lot) now returns 0, not 2e12.

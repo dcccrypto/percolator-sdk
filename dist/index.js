@@ -341,6 +341,13 @@ var IX_TAG = {
    * Wire: tag(1) + new_owner(32) = 33 bytes.
    */
   UnwrapEscrowedPortfolio: 82,
+  /**
+   * CloseRecoveryLegAtMark (tag 130) — K3'' permissionless single-leg close of a Recovery
+   * asset's leg at the frozen mark (percolator-prog #818, engine #417).
+   * Wire: tag(1) + asset_index(u16) + now_slot(u64) = 11 bytes.
+   * Accounts: ACCOUNTS_CLOSE_RECOVERY_LEG_AT_MARK.
+   */
+  CloseRecoveryLegAtMark: 130,
   // ── Legacy aliases retained for source-compat (do NOT assign new tags) ────
   /** @deprecated v12.x alias. Use DepositToLpVault(75) in v17. */
   LpVaultDeposit: 75,
@@ -1154,6 +1161,13 @@ function encodeForfeitRecoveryLeg(args) {
     encU64(args.positionEpoch),
     encU16(args.assetIndex),
     encU128(args.bLossAtomBudget)
+  );
+}
+function encodeCloseRecoveryLegAtMark(args) {
+  return concatBytes(
+    encU8(IX_TAG.CloseRecoveryLegAtMark),
+    encU16(args.assetIndex),
+    encU64(args.nowSlot)
   );
 }
 function encodeRebalanceReduce(args) {
@@ -2158,6 +2172,11 @@ var ACCOUNTS_PERMISSIONLESS_CRANK_BASE = [
 var ACCOUNTS_RESTART_ASSET_ORACLE = [
   { name: "authority", signer: true, writable: false },
   { name: "market", signer: false, writable: true }
+];
+var ACCOUNTS_CLOSE_RECOVERY_LEG_AT_MARK = [
+  { name: "cranker", signer: true, writable: false },
+  { name: "market", signer: false, writable: true },
+  { name: "portfolio", signer: false, writable: true }
 ];
 var ACCOUNTS_TRADE_NOCPI = [
   { name: "signerA", signer: true, writable: true },
@@ -8836,7 +8855,13 @@ var REDUCE_REASON_V22 = Object.freeze({
   DUST_SWEEP: 4,
   EVICTION: 5,
   /** Tag 124 op 5 (W1 LP stop, `ix_tag` 124): an opposing account cut to the round's keep fraction at P_last. ADL-effective units. */
-  LP_STOP: 8
+  LP_STOP: 8,
+  /**
+   * Tag 130 CloseRecoveryLegAtMark (K3'', percolator-prog #818, `ix_tag` 130): a permissionless cranker closed ONE
+   * Recovery leg at the frozen mark after the exit window. No counterparty: `counterparty` is the all-zero key, so treat
+   * it as unilateral. ADL-effective units. Wrapper `fill_events_v22::REASON_CLOSE_RECOVERY_LEG`.
+   */
+  CLOSE_RECOVERY_LEG: 9
 });
 var MOVE_SUB_V22 = Object.freeze({
   EARN_EXIT: 1,
@@ -8888,7 +8913,7 @@ function decodeWrapperEventV22(b) {
   if (b[0] === EVENT_KIND_REDUCE_V22) {
     if (b.length !== REDUCE_LEN_V22) return { skip: "bad-length" };
     const reason = b[109];
-    if (reason < 1 || reason > 5 && reason !== REDUCE_REASON_V22.LP_STOP) return { skip: "unknown-reduce-reason" };
+    if (reason < 1 || reason > 5 && reason !== REDUCE_REASON_V22.LP_STOP && reason !== REDUCE_REASON_V22.CLOSE_RECOVERY_LEG) return { skip: "unknown-reduce-reason" };
     return {
       event: {
         kind: "reduce",
@@ -21020,6 +21045,7 @@ export {
   ACCOUNTS_CLOSE_ACCOUNT,
   ACCOUNTS_CLOSE_LP_VAULT,
   ACCOUNTS_CLOSE_ORPHAN_SLAB,
+  ACCOUNTS_CLOSE_RECOVERY_LEG_AT_MARK,
   ACCOUNTS_CLOSE_RESOLVED,
   ACCOUNTS_CLOSE_RESOLVED_UNSIGNED,
   ACCOUNTS_CLOSE_SLAB,
@@ -22138,6 +22164,7 @@ export {
   encodeCloseAccount,
   encodeCloseLpVault,
   encodeCloseOrphanSlab,
+  encodeCloseRecoveryLegAtMark,
   encodeCloseSlab,
   encodeCloseStaleSlabs,
   encodeCommitG9FeedAllowlistV22,
