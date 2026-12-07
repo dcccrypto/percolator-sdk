@@ -19950,10 +19950,22 @@ var REFRESH_AND_LIQUIDATE_CU_V22 = 1164e3;
 var CATCHUP_TX_COMPUTE_UNITS_V22 = 14e5;
 var MAX_OBSERVES_PER_TX_V22 = 40;
 var MAX_OBSERVES_WITH_REFRESH_V22 = Math.floor((CATCHUP_TX_COMPUTE_UNITS_V22 - REFRESH_AND_LIQUIDATE_CU_V22 - 2e4) / OBSERVE_CRANK_CU_V22);
+var PACKET_DATA_SIZE = 1232;
+var shortvecLen = (n) => n < 128 ? 1 : n < 16384 ? 2 : 3;
+function legacyTxBytes(payer, ixs) {
+  const keys = /* @__PURE__ */ new Set([payer.toBase58()]);
+  for (const ix3 of ixs) {
+    for (const k of ix3.keys) keys.add(k.pubkey.toBase58());
+    keys.add(ix3.programId.toBase58());
+  }
+  let n = 1 + 64 + 3 + shortvecLen(keys.size) + 32 * keys.size + 32 + shortvecLen(ixs.length);
+  for (const ix3 of ixs) n += 1 + shortvecLen(ix3.keys.length) + ix3.keys.length + shortvecLen(ix3.data.length) + ix3.data.length;
+  return n;
+}
 function buildCatchUpAndRefreshIxsV22(input) {
   const f = decodeMarketFundingV22(input.marketData);
   if (f.maxAccrualDtSlots <= 0n) throw new Error("buildCatchUpAndRefreshIxsV22: market max_accrual_dt_slots is 0");
-  const assets = input.assets && input.assets.length > 0 ? [...input.assets] : [0];
+  const assets = input.assets && input.assets.length > 0 ? [...new Set(input.assets)] : [0];
   let oldest = null;
   for (const a of assets) {
     const st = f.assets[a];
@@ -19970,8 +19982,13 @@ function buildCatchUpAndRefreshIxsV22(input) {
   const finalObserves = Math.min(total2, MAX_OBSERVES_WITH_REFRESH_V22);
   let remaining = total2 - finalObserves;
   const txs = [];
+  const prelude = computeBudgetPrelude(CATCHUP_TX_COMPUTE_UNITS_V22);
+  const one = legacyTxBytes(input.cranker, [...prelude, observeIx()]);
+  const perObserve = legacyTxBytes(input.cranker, [...prelude, observeIx(), observeIx()]) - one;
+  const fitBytes = Math.max(1, 1 + Math.floor((PACKET_DATA_SIZE - one) / perObserve));
+  const perTx = Math.min(MAX_OBSERVES_PER_TX_V22, fitBytes);
   while (remaining > 0) {
-    const n = Math.min(remaining, MAX_OBSERVES_PER_TX_V22);
+    const n = Math.min(remaining, perTx);
     txs.push({
       kind: "catchup",
       instructions: [...computeBudgetPrelude(CATCHUP_TX_COMPUTE_UNITS_V22), ...Array.from({ length: n }, observeIx)],
@@ -19981,14 +19998,23 @@ function buildCatchUpAndRefreshIxsV22(input) {
     });
     remaining -= n;
   }
-  const cranks = [...Array.from({ length: finalObserves }, observeIx), refreshIx(), ...input.liquidationCrank ? [refreshIx()] : []];
+  const liquidate = input.liquidationCrank === true;
   txs.push({
-    kind: "final",
-    instructions: [...computeBudgetPrelude(CATCHUP_TX_COMPUTE_UNITS_V22), ...cranks],
+    kind: liquidate ? "catchup" : "final",
+    instructions: [...computeBudgetPrelude(CATCHUP_TX_COMPUTE_UNITS_V22), ...Array.from({ length: finalObserves }, observeIx), refreshIx()],
     computeUnitLimit: CATCHUP_TX_COMPUTE_UNITS_V22,
     observeCranks: finalObserves,
     refreshes: true
   });
+  if (liquidate) {
+    txs.push({
+      kind: "final",
+      instructions: [...computeBudgetPrelude(CATCHUP_TX_COMPUTE_UNITS_V22), refreshIx()],
+      computeUnitLimit: CATCHUP_TX_COMPUTE_UNITS_V22,
+      observeCranks: 0,
+      refreshes: true
+    });
+  }
   return { txs, gapSlots: gap, maxAccrualDtSlots: dt, totalObserveCranks: total2 };
 }
 
