@@ -1110,6 +1110,22 @@ export const ACCOUNTS_LP_VAULT_CRANK_FEES: readonly AccountSpec[] = [
 ] as const;
 
 /**
+ * CloseLpVault (tag 80): 4 accounts (v16_program.rs `handle_close_lp_vault`, prog 6814fad9).
+ *   [0] admin     signer, writable (live marketauth; receives the registry rent)
+ *   [1] market    WRITABLE (prog #816: the program accepts it read-only, but only a writable market lets it clear asset
+ *                 0's aux-rent registry bit; read-only leaves the bit set and CloseSlab then needs the registry address
+ *                 in its aux tail)
+ *   [2] registry  writable (LpVaultRegistry PDA, closed)
+ *   [3] lpMint    read-only (supply must be 0)
+ */
+export const ACCOUNTS_CLOSE_LP_VAULT: readonly AccountSpec[] = [
+  { name: "admin", signer: true, writable: true },
+  { name: "market", signer: false, writable: true },
+  { name: "registry", signer: false, writable: true },
+  { name: "lpMint", signer: false, writable: false },
+] as const;
+
+/**
  * RebalanceLpVaultBacking (tag 91): 6 accounts.
  *
  * Moves IDLE (fresh, unliened) backing between the two pots of the vault's asset,

@@ -2590,13 +2590,19 @@ export interface AdminCloseSlabAccounts {
   wrapperProgram: PublicKey;
   /** Token program (default SPL Token; classic only, #352: anything else throws). */
   tokenProgram?: PublicKey;
+  /**
+   * prog #816 + stake f1down: the wrapper CloseSlab aux-PDA tail (`fetchCloseSlabAuxTailV22(...).metas`), appended after
+   * [9] (writable). Stake forwards it to CloseSlab; without it a market whose marker records a LP-vault registry or a
+   * CreatorFeePayee refuses Custom(137). Requires a stake build that forwards it (older builds drop it -> still 137).
+   */
+  auxAccounts?: readonly ({ pubkey: PublicKey } | PublicKey)[];
 }
 
 /**
  * Account keys for AdminCloseSlab (tag 30) — d13b5a9 (unchanged since f9b9190) `process_admin_close_slab`, 10 accounts:
  *   [0] admin (s, w) · [1] pool (w) · [2] market (w) · [3] wrapper vault (w) ·
  *   [4] wrapper vault authority · [5] pool-PDA-owned token account (w) · [6] token program ·
- *   [7] collateral mint (w) · [8] pool vault (w) · [9] wrapper program.
+ *   [7] collateral mint (w) · [8] pool vault (w) · [9] wrapper program · [10..] optional aux tail (w, prog #816).
  * Secondary-collateral markets are not supported.
  *
  * @param a  Named accounts.
@@ -2621,5 +2627,6 @@ export function adminCloseSlabAccounts(
     { pubkey: a.collateralMint, isSigner: false, isWritable: true },
     { pubkey: a.poolVault, isSigner: false, isWritable: true },
     { pubkey: a.wrapperProgram, isSigner: false, isWritable: false },
+    ...(a.auxAccounts ?? []).map((x) => ({ pubkey: x instanceof PublicKey ? x : x.pubkey, isSigner: false, isWritable: true })),
   ];
 }
