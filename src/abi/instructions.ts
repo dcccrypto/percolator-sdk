@@ -3933,12 +3933,14 @@ export function encodeUpdateAuthority(args: UpdateAuthorityArgs): Uint8Array {
  *   - Calling with the OLD wrong value 0 for Insurance hits `asset_admin` slot,
  *     corrupting the market-level admin key instead.
  *
- * Stake program: BindInsuranceAuthority (stake tag 19) CPIs kind=Insurance(1) then kind=InsuranceOperator(2) on
- * asset 0 with the stake vault_auth PDA; BurnAssetAdmin (stake tag 21) burns kind=AssetAdmin(0).
+ * Stake program: on a pre-freeze market, BindInsuranceAuthority (stake tag 19) CPIs kind=Insurance(1) then
+ * kind=InsuranceOperator(2) on asset 0 with the stake vault_auth PDA; BurnAssetAdmin (stake tag 21) burns
+ * kind=AssetAdmin(0).
  *
- * FREEZE (authfreeze-d5d3ee7, Toly `Market.insuranceAuth` birth-frozen): on asset 0, kinds 1 and 2 may only move to
- * the market's stake vault_auth (anything else: Custom 138 `InsuranceAuthorityFrozen`); once both are there, or after
- * kind 5, the market is frozen (p4_flags bit 4) and every kind 1/2/5 call is refused with 138.
+ * FREEZE (authfreeze-d5d3ee7, Toly `Market.insuranceAuth` birth-frozen): InitMarket writes asset 0's insurance
+ * authority + operator = the market's stake vault_auth and freezes them (p4_flags bit 4). Kinds 1 and 2 on asset 0 are
+ * then refused for every signer with Custom 138 `InsuranceAuthorityFrozen`; stake Bind (tag 19) makes no CPI on such a
+ * market (it verifies the keys and records the creator seed once). Round 1's kind 5 (wallet freeze) was removed.
  */
 export const ASSET_AUTH_KIND = {
   /** ASSET_AUTH_ADMIN = 0 in v16_program.rs:5246 — routes to asset_admin field */
@@ -3951,12 +3953,6 @@ export const ASSET_AUTH_KIND = {
   BackingBucket: 3,
   /** ASSET_AUTH_ORACLE = 4 in v16_program.rs:5250 — routes to oracle_authority field */
   Oracle: 4,
-  /**
-   * ASSET_AUTH_INSURANCE_FREEZE = 5 (authfreeze-d5d3ee7) — asset 0 only, `newPubkey` = zero, signed by the insurance
-   * authority (which must equal the operator): freezes both keys in place (the explicit "wallet" launch choice).
-   * Use `encodeFreezeInsuranceAuthority`.
-   */
-  InsuranceFreeze: 5,
 } as const;
 Object.freeze(ASSET_AUTH_KIND);
 
@@ -4015,29 +4011,6 @@ export function encodeUpdateAssetAuthority(args: UpdateAssetAuthorityArgs): Uint
     encPubkey(args.newPubkey),
     encU64(args.authorityEpoch),
   );
-}
-
-/**
- * authfreeze-d5d3ee7: tag 65 kind 5 — freeze asset 0's insurance authority + operator in place (the explicit "wallet"
- * launch choice; the default is the stake bind, which freezes on its own). Send it in the market's creation transaction.
- * Accounts: `[0]` the insurance authority (signer), `[1]` any key (unused, not a signer), `[2]` the market (writable).
- *
- * @param args.marketId        Asset 0's market_id.
- * @param args.authorityEpoch  Live asset-0 authority_epoch (CAS, expected-current).
- * @returns The 52-byte tag-65 payload with asset 0, kind 5 and a zero key.
- * @example
- * ```ts
- * const data = encodeFreezeInsuranceAuthority({ marketId: 1n, authorityEpoch: 0n });
- * ```
- */
-export function encodeFreezeInsuranceAuthority(args: { marketId: bigint | string; authorityEpoch: bigint | string }): Uint8Array {
-  return encodeUpdateAssetAuthority({
-    assetIndex: 0,
-    marketId: args.marketId,
-    kind: ASSET_AUTH_KIND.InsuranceFreeze,
-    newPubkey: "11111111111111111111111111111111", // the all-zero key
-    authorityEpoch: args.authorityEpoch,
-  });
 }
 
 // ============================================================================

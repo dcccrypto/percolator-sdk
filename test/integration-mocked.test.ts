@@ -898,7 +898,7 @@ describe("Error codes 61-65 (ADL) — parseErrorFromLogs + decodeError (PERC-833
     expect(PERCOLATOR_ERRORS[63].name).toBe("LpVaultBackingBucketNotEmpty");
     expect(decodeError(91)?.name).toBe("LpVaultTargetPotImpaired");
     expect(decodeError(92)?.name).toBe("GrowthLeverageExceeded");
-    expect(decodeError(138), "138 is past the tail (137 = prog#816 CloseSlabAuxRentOpen)").toBeUndefined();
+    expect(decodeError(139), "139 is past the tail (137 = prog#816 CloseSlabAuxRentOpen, 138 = authfreeze InsuranceAuthorityFrozen; 139 reserved for front)").toBeUndefined();
   });
 
   it("63 (0x3F) — parseErrorFromLogs returns LpVaultBackingBucketNotEmpty", () => {

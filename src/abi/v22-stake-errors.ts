@@ -27,8 +27,9 @@ export const STAKE_ERRORS_V5: Readonly<Record<number, ErrorInfo>> = Object.freez
   48: { name: "MultiAssetMarketNotSupported", hint: "A staking pool can only bind a single-asset market; this market can no longer take one. Bind before a second asset can be added." },
   // 49: on the v2.2 integration line (percolator-stake c731b21 src/error.rs:172), not in the deployed 53f54803.
   49: { name: "PendingCloseoutGrowth", hint: "Deposits into this tranche pool wait while the market's close-out growth is pending; pools without tranches are not affected." },
-  // 50: authfreeze-d5d3ee7 (percolator-stake 193cbe4 src/error.rs): Bind / Rotate / RotateOperator on a frozen market.
-  50: { name: "InsuranceAuthorityFrozen", hint: "This market's insurance authority is frozen: it is already bound to its staking pool (or the creator froze it to a wallet at launch), and it can never be bound, re-bound or moved again." },
+  // 50: authfreeze-d5d3ee7 (percolator-stake e5792f6 src/error.rs): asset 0's insurance authority is frozen to the market's
+  // stake vault_auth from InitMarket. InitPool/Bind on a market frozen to another key, a second Bind, Rotate/RotateOperator.
+  50: { name: "InsuranceAuthorityFrozen", hint: "This market's insurance authority was frozen to its staking pool when the market was created. It can never be moved, a pool can only be created for that vault, and the pool's creator seed is recorded once (a repeated bind is refused)." },
 }) as Readonly<Record<number, ErrorInfo>>;
 
 /**

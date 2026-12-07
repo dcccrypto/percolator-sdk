@@ -1,11 +1,12 @@
 /**
  * authfreeze-d5d3ee7 (Khubair decision 3; Toly percolator-lean d5d3ee75 `Market.insuranceAuth` @368 is birth-frozen).
  *
- * Asset 0's insurance authority + operator are born as the creator, may move ONCE to the market's stake `vault_auth`
- * (stake BindInsuranceAuthority, tag 19; the default launch path, in the creation transaction), and are then FROZEN
- * (profile `p4_flags` bit 4). The explicit alternative is to freeze the birth wallet in place (wrapper tag 65 kind 5,
- * `encodeFreezeInsuranceAuthority`). A frozen market refuses every further tag 65 kind 1/2/5 (wrapper Custom 138) and
- * the stake Bind / Rotate / RotateOperator (stake Custom 50).
+ * Round 2: InitMarket writes asset 0's insurance authority + operator = the market's stake `vault_auth`
+ * (`PDA(["vault_auth", PDA(["stake_pool", market])])` under the stake program) and sets the FROZEN bit (profile
+ * `p4_flags` bit 4) in the same instruction. Nothing can move them afterwards: wrapper tag 65 kinds 1/2 on asset 0 are
+ * refused (Custom 138); stake InitPool refuses a market frozen to another key, a repeated stake Bind and stake
+ * Rotate / RotateOperator are refused (stake Custom 50). The creator seeds insurance with TopUpInsurance (tag 9) as
+ * `marketauth` BEFORE stake InitPool (which hands `marketauth` to the pool); stake Bind then records that seed once.
  */
 import { PublicKey } from "@solana/web3.js";
 import { P4_FLAG_INSURANCE_AUTH_FROZEN_V22 } from "../abi/v22-wire.js";
@@ -20,10 +21,9 @@ export function isInsuranceAuthFrozenV22(p4Flags: number): boolean {
 
 /**
  * Asset 0's insurance-authority state.
- * - `"module"`: frozen, both keys are the market's stake vault_auth (the default launch).
- * - `"wallet"`: frozen to a wallet (kind 5 at launch).
- * - `"unfrozen"`: the birth state; the only possible moves are the stake bind or a kind-5 freeze. A UI should treat this
- *   as an unfinished launch.
+ * - `"module"`: frozen, both keys are the market's stake vault_auth (every market a freeze-aware wrapper creates).
+ * - `"wallet"`: frozen to another key (a wrapper build with no pinned stake program births the creator, frozen).
+ * - `"unfrozen"`: a market created before the freeze (no migration; old markets keep their keys).
  */
 export type InsuranceAuthModeV22 = "module" | "wallet" | "unfrozen";
 
@@ -32,9 +32,9 @@ export interface InsuranceAuthStateV22 {
   mode: InsuranceAuthModeV22;
   insuranceAuthority: PublicKey;
   insuranceOperator: PublicKey;
-  /** The market's derived stake vault_auth (the only key the birth key may move to). */
+  /** The market's derived stake vault_auth (the key a freeze-aware InitMarket writes). */
   stakeVaultAuth: PublicKey;
-  /** Asset 0's live authority_epoch (pass to `encodeFreezeInsuranceAuthority`). */
+  /** Asset 0's live authority_epoch. */
   authorityEpoch: bigint;
 }
 
@@ -49,7 +49,7 @@ export interface InsuranceAuthStateV22 {
  * @example
  * ```ts
  * const s = readInsuranceAuthStateV22(info.data, market);
- * if (s.mode === "unfrozen") warn("launch not finished: bind the stake pool");
+ * if (s.mode !== "module") warn("insurance authority is not this market's staking pool");
  * ```
  */
 export function readInsuranceAuthStateV22(

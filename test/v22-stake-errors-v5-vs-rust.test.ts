@@ -7,7 +7,9 @@
 // `PendingCloseoutGrowth = 49` at :172). error.rs last changed there in a58219b (#342).
 // authfreeze-d5d3ee7: re-pinned to percolator-stake feat/v22-insurance-auth-freeze-d5d3ee7 193cbe4c (= d297af46 on
 // that line + `InsuranceAuthorityFrozen = 50` at :177; every earlier line is unchanged). Checked-in copy:
-// test/fixtures/stake/v22-193cbe4/error.rs.txt, byte-for-byte `git show 193cbe4:src/error.rs` (sha256 pinned below).
+// test/fixtures/stake/v22-193cbe4/error.rs.txt. Round 2 re-pinned to e5792f6 (same enum; the 50 doc + hint text
+// changed): test/fixtures/stake/v22-e5792f6/error.rs.txt, byte-for-byte `git show e5792f6:src/error.rs` (sha256 pinned
+// below).
 // The c731b21 copy stays in test/fixtures/stake/v22-c731b21/.
 //
 // test/stake-errors-v5-rust-diff.test.ts (#728) pins the DEPLOYED devnet commit 53f54803, whose enum
@@ -23,8 +25,8 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { STAKE_ERRORS_V5, STAKE_ERROR_NAMES } from "../src/abi/v22-stake-errors.js";
 
-const FIXTURE = path.join(__dirname, "fixtures/stake/v22-193cbe4/error.rs.txt");
-const FIXTURE_SHA256 = "f58633a4ace80bfdf56e0014a91776f9cacd5c46b9b412626461acd6c5dbb813";
+const FIXTURE = path.join(__dirname, "fixtures/stake/v22-e5792f6/error.rs.txt");
+const FIXTURE_SHA256 = "a4a0f5430f38beb46f401a446acad810987b6beca1a27d5fa3d289cb289ca878";
 const V5_FIRST_CODE = 33;
 
 interface RustVariant {
@@ -79,7 +81,7 @@ describe("Rust StakeError enum (percolator-stake fix/v22-stake-310-313-combined 
     expect(at("LiquidityBufferExhausted")).toEqual({ name: "LiquidityBufferExhausted", code: 36, line: 124 });
     expect(at("MultiAssetMarketNotSupported")).toEqual({ name: "MultiAssetMarketNotSupported", code: 48, line: 165 });
     expect(at("PendingCloseoutGrowth")).toEqual({ name: "PendingCloseoutGrowth", code: 49, line: 172 });
-    expect(at("InsuranceAuthorityFrozen")).toEqual({ name: "InsuranceAuthorityFrozen", code: 50, line: 177 });
+    expect(at("InsuranceAuthorityFrozen")).toEqual({ name: "InsuranceAuthorityFrozen", code: 50, line: 178 }); // e5792f6 (round 2: one more doc line)
   });
 });
 
