@@ -5,7 +5,7 @@ import { Keypair, PublicKey } from "@solana/web3.js";
 import { describe, expect, it, vi } from "vitest";
 import * as Band from "../src/abi/v22-band.js";
 import * as Lot from "../src/abi/v22-lot.js";
-import { LAYOUT_V21, LAYOUT_V22, UnknownLayoutError } from "../src/abi/layout.js";
+import { LAYOUT_V21, LAYOUT_V22, LAYOUT_V22_VARIANT_C, LAYOUT_V22_VARIANT_D, UnknownLayoutError } from "../src/abi/layout.js";
 import { getMarketsByAddress } from "../src/solana/discovery.js";
 import { isV17Account, isV17MarketAccount, knownWrapperVersions, parseLpRedemption, parseLpVaultRegistry, parsePortfolioV17, unknownMarketVersion } from "../src/solana/slab.js";
 import { stampHeader, stampMarket, stampPortfolio } from "./helpers/stamp.js";
@@ -20,15 +20,25 @@ const put = (d: Uint8Array, o: number, v: bigint, bytes = 8) => { for (let i = 0
 
 describe("band / rent offsets == the real crate", () => {
   it("layout row", () => {
-    const B = LAYOUT_V22.bandRent!;
-    expect(B.configLen).toBe(FX.configLen);
-    expect(LAYOUT_V22.assetStateLen).toBe(FX.assetStateLen);
-    expect(B.config).toEqual(FX.config);
-    expect(B.assetState).toEqual(FX.assetState);
-    expect(B.growth).toEqual(FX.growth);
-    expect(B.vaultLp).toEqual(FX.vaultLp);
-    expect(LAYOUT_V22.group.assetSlotCapacity - LAYOUT_V22.group.config).toBe(FX.configLen);
+    // The band crate dump is the 083a0d08 / variant-C header (assetState 627). Variant D keeps the
+    // same config/growth/vaultLp offsets; AssetState fields after oi_eff move +32 (raw_basis_sum).
+    const C = LAYOUT_V22_VARIANT_C.bandRent!;
+    expect(C.configLen).toBe(FX.configLen);
+    expect(LAYOUT_V22_VARIANT_C.assetStateLen).toBe(FX.assetStateLen);
+    expect(C.config).toEqual(FX.config);
+    expect(C.assetState).toEqual(FX.assetState);
+    expect(C.growth).toEqual(FX.growth);
+    expect(C.vaultLp).toEqual(FX.vaultLp);
+    expect(LAYOUT_V22_VARIANT_C.group.assetSlotCapacity - LAYOUT_V22_VARIANT_C.group.config).toBe(FX.configLen);
     expect(LAYOUT_V21.bandRent).toBeNull();
+    const D = LAYOUT_V22.bandRent!;
+    expect(LAYOUT_V22).toBe(LAYOUT_V22_VARIANT_D);
+    expect(LAYOUT_V22.assetStateLen).toBe(659);
+    expect(D.config).toEqual(FX.config);
+    expect(D.growth).toEqual(FX.growth);
+    expect(D.vaultLp).toEqual(FX.vaultLp);
+    expect(D.assetState.storedPosCountLong).toBe(353);
+    expect(D.assetState.bandAnchorPrice).toBe(547);
   });
   it("NEGATIVE CONTROL: a moved offset would not match", () => {
     expect({ ...LAYOUT_V22.bandRent!.config, bandBps: 250 }).not.toEqual(FX.config);
@@ -122,28 +132,36 @@ describe("decoders and the wrapper's favourable-close rule", () => {
 });
 
 describe("prog#572 per notional: rate = max(utilisation, occupancy) == the real crate @ 178fedc4", () => {
-  it("fixture is from the merged program", () => { expect(FX.prog).toBe("178fedc4082beaeec63fe9b28e76800d47302d10"); });
+  // Re-cut on prog 9a0ff591 (rc23, descends from 178fedc4) for the 790-byte header: only the config offsets moved.
+  it("fixture is from the merged program", () => { expect(FX.prog).toBe("9a0ff591b1d0894fa665e94b45e18c2804eef201"); });
   it("constants", () => {
     expect(String(Band.RENT_OCC_KNEE_BPS_V22)).toBe(FX.occConsts.RENT_OCC_KNEE_BPS);
     expect(Band.RENT_OCC_CAP_DOMAIN_V22.toString()).toBe(FX.occConsts.RENT_OCC_CAP_DOMAIN);
   });
   it("rent_occupancy_rate_e9 and rent_side_rate_e9 rows", () => {
     const n: Record<string, number> = {};
+    const bad: string[] = [];
     for (const r of FX.occRows) {
       const I = r.in.map((x) => BigInt(x));
-      const got = r.fn === "rentOcc" ? Band.rentOccupancyRateE9V22(I[0], I[1], I[2]) : Band.rentSideRateE9V22(I[0], I[1], Number(I[2]), I[3], I[4], I[5]);
-      expect([got.toString()], `${r.fn}(${r.in})`).toEqual(r.out);
+      const got = (r.fn === "rentOcc" ? Band.rentOccupancyRateE9V22(I[0], I[1], I[2]) : Band.rentSideRateE9V22(I[0], I[1], Number(I[2]), I[3], I[4], I[5])).toString();
+      if (r.out.length !== 1 || got !== r.out[0]) bad.push(`${r.fn}(${r.in}) got ${got} want ${r.out}`);
       n[r.fn] = (n[r.fn] ?? 0) + 1;
     }
+    console.log(`compared occRows: ${FX.occRows.length} (rentOcc ${n.rentOcc}, rentSide ${n.rentSide})`);
+    expect(bad.length, `${bad.length} mismatches, first 10:\n${bad.slice(0, 10).join("\n")}`).toBe(0);
     expect(n.rentOcc).toBeGreaterThan(900);
     expect(n.rentSide).toBe(6000);
   });
   it("rent_rates_view (gates and inputs on the real fns) through the decoders", () => {
+    const bad: string[] = [];
     for (const { in: i, out } of FX.rentRatesView) {
       const bytes = market({ bandBps: i.bandBps, rentMax: BigInt(i.rentMax), growthVersion: i.version, bound: i.bound, nCap: BigInt(i.nCap), kink: i.kink, oiLong: BigInt(i.oiLong), oiShort: BigInt(i.oiShort), lpNet: BigInt(i.lpNet), nLong: BigInt(i.nLong), nShort: BigInt(i.nShort), cap: BigInt(i.cap) });
       const r = Band.rentRatesFromStateV22(Band.decodeBandConfigV22(bytes), Band.decodeAssetBandStateV22(bytes), Band.decodeAssetRentStateV22(bytes));
-      expect([r.long.toString(), r.short.toString()], JSON.stringify(i)).toEqual(out);
+      const l = r.long.toString(), sh = r.short.toString();
+      if (out.length !== 2 || l !== out[0] || sh !== out[1]) bad.push(`${JSON.stringify(i)} got [${l},${sh}] want [${out}]`);
     }
+    console.log(`compared rentRatesView: ${FX.rentRatesView.length}`);
+    expect(bad.length, `${bad.length} mismatches, first 10:\n${bad.slice(0, 10).join("\n")}`).toBe(0);
     expect(FX.rentRatesView.length).toBe(2160);
   });
   it("a held full side pays the ceiling whatever the LP's size; below the knee nothing changes; per-slot exports are gone", () => {
@@ -183,7 +201,7 @@ describe("lot helpers: one conversion, sizes never round up", () => {
     }
   });
   it("lot exponent is read VERSION-keyed", () => {
-    const d = stampMarket(new Uint8Array(1398 + 2661), 19);
+    const d = stampMarket(new Uint8Array(LAYOUT_V22.marketGroupOff + LAYOUT_V22.marketGroupLen + LAYOUT_V22.assetSlotStride), 19);
     d[LAYOUT_V22.marketGroupOff + LAYOUT_V22.marketGroupLen + LAYOUT_V22.wrapperSlot.profileLotExp] = 4;
     expect(Lot.lotExpOfMarketV22(d)).toBe(4);
     expect(Lot.lotExpOfMarketV22(stampMarket(new Uint8Array(1350 + 2325), 18))).toBe(0);

@@ -41,15 +41,57 @@ describe("closeoutCreatorShare / closeoutSplit (Rust test_closeout_creator_share
     expect(closeoutCreatorShare(1n, 5_000_000n, 0n, 6_000_000n)).toBe(1n);
     expect(split(U64, U64, 0n, undefined, true)).toEqual({ creator: U64, stakers: 0n, unclaimed: 0n });
   });
-  it("conservation and exclusivity on a grid", () => {
+  // Exact values from Rust `closeout_creator_share` / `closeout_split`, checked against percolator-stake 53f5480 (the stake ref the
+  // rc23 prog pins; src/math.rs:592-603, 655-670), which is newer than the 3e39e14 named in the header.
+  // The grid below only checks invariants, and paying the creator 0 instead of 1 satisfies all of them.
+  it("one atom of room left: forwarded = seed - 1 pays the creator exactly 1", () => {
+    expect(closeoutCreatorShare(7_600n, 5_000n, 4_999n)).toBe(1n);
+    expect(split(7_600n, 5_000n, 4_999n, undefined, true)).toEqual({ creator: 1n, stakers: 7_599n, unclaimed: 0n });
+    expect(split(7_600n, 5_000n, 4_999n, undefined, false)).toEqual({ creator: 1n, stakers: 0n, unclaimed: 7_599n });
+    // differential vector vs the Rust oracle (a `room` check of entitled > forwarded + 1 pays 0 here)
+    expect(split(86_065_143_909n, 86_065_143_910n, 86_065_143_909n, undefined, false)).toEqual({ creator: 1n, stakers: 0n, unclaimed: 86_065_143_908n });
+  });
+  it("closeoutSplit passes creatorClassReleased through: the released cap applies on the split path too", () => {
+    expect(split(9_000_000n, 5_000_000n, 0n, 4_000_000n, true)).toEqual({ creator: 4_000_000n, stakers: 5_000_000n, unclaimed: 0n });
+    expect(split(9_000_000n, 5_000_000n, 0n, 0n, false)).toEqual({ creator: 0n, stakers: 0n, unclaimed: 9_000_000n });
+    // differential vector vs the Rust oracle: min(seed 13, released 1) - forwarded 2 saturates to 0 (dropping released pays 11)
+    expect(split(12n, 13n, 2n, 1n, false)).toEqual({ creator: 0n, stakers: 0n, unclaimed: 12n });
+  });
+  // The grid proves, for every (surplus, seed, forwarded, creatorClassReleased, hasRealStakers):
+  //   1. conservation: creator + stakers + unclaimed === surplus
+  //   2. exclusivity: stakers === 0 || unclaimed === 0
+  //   3. creator <= seed
+  //   4. if forwarded <= seed: forwarded + creator <= seed (partial calls never exceed the seed)
+  // Boundary values (0, 1, seed-1, seed, seed+1, a mid value, U64-1, U64) cover every comparison edge; a seeded
+  // (deterministic) random sample over the full u64 range adds interior points. Violations are collected with plain
+  // checks and asserted once: ~4k per-iteration expect() calls made this test time out under load.
+  const check = (surplus: bigint, seed: bigint, fw: bigint, rel: bigint | undefined, real: boolean, bad: string[]) => {
+    const r = split(surplus, seed, fw, rel, real);
+    const tag = `${surplus}/${seed}/${fw}/${rel}/${real}`;
+    if (r.creator + r.stakers + r.unclaimed !== surplus) bad.push(`conservation ${tag}`);
+    if (r.stakers !== 0n && r.unclaimed !== 0n) bad.push(`exclusivity ${tag}`);
+    if (r.creator > seed) bad.push(`creator>seed ${tag}`);
+    if (fw <= seed && fw + r.creator > seed) bad.push(`fw+creator>seed ${tag}`);
+  };
+  it("conservation and exclusivity on a boundary grid", () => {
     const vals = [0n, 1n, 4_999n, 5_000n, 5_001n, 1_000_000n, U64 - 1n, U64];
+    const bad: string[] = [];
     for (const surplus of vals) for (const seed of vals) for (const fw of vals) for (const rel of [undefined, 0n, 3_000n, U64]) for (const real of [true, false]) {
-      const r = split(surplus, seed, fw, rel, real);
-      expect(r.creator + r.stakers + r.unclaimed).toBe(surplus);
-      expect(r.stakers === 0n || r.unclaimed === 0n).toBe(true);
-      expect(r.creator <= seed).toBe(true);
-      if (fw <= seed) expect(fw + r.creator <= seed).toBe(true);
+      check(surplus, seed, fw, rel, real, bad);
     }
+    expect(bad).toEqual([]);
+  });
+  it("conservation and exclusivity on a seeded random sample", () => {
+    let st = 0x9e3779b97f4a7c15n;
+    const next = () => { st = (st * 6364136223846793005n + 1442695040888963407n) & U64; return st >> 32n; }; // LCG, deterministic; high 32 bits (low bits of a 2^64 LCG are periodic)
+    const next64 = () => (next() << 32n) | next();
+    const pick = () => { const m = next() % 4n; const x = next64(); return m === 0n ? x % 10_000n : m === 1n ? x : m === 2n ? U64 - (x % 10n) : x % 1_000_000_000n; };
+    const bad: string[] = [];
+    for (let i = 0; i < 2000; i++) {
+      const rel = next() % 3n === 0n ? undefined : pick();
+      check(pick(), pick(), pick(), rel, (next() & 1n) === 0n, bad);
+    }
+    expect(bad).toEqual([]);
   });
 });
 
