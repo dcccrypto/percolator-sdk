@@ -49,7 +49,7 @@ export interface CatchUpAndRefreshInputV22 {
     observePortfolio?: PublicKey;
     /** Asset indices to observe (every asset the target holds a leg on). Default `[0]`. The OLDEST of them sets the gap. */
     assets?: readonly number[];
-    /** Add a second no-observation crank after the refresh (needed only when the F1 follow-on does not cover the account: more than 3 legs). Default false. */
+    /** Add a second no-observation crank in its OWN final tx after the refresh tx (two ~1.16M refreshes never fit 1.4M; needed only when the F1 follow-on does not cover the account: more than 3 legs). Default false. */
     liquidationCrank?: boolean;
     /**
      * bigtest F2: the market's bound vault-LP portfolio ({@link boundVaultLpPortfolioV22}), appended to the refresh /
@@ -65,7 +65,7 @@ export interface CatchUpTxV22 {
     instructions: TransactionInstruction[];
     computeUnitLimit: number;
     observeCranks: number;
-    /** True only on the final transaction. */
+    /** True on every transaction that carries a refresh crank (the last one, and the one before it when `liquidationCrank` is set). */
     refreshes: boolean;
 }
 /** Result of {@link buildCatchUpAndRefreshIxsV22}: send `txs` in order, simulating each first. */
