@@ -21,7 +21,7 @@
  * do not use it for new integrations).
  */
 import { PublicKey } from '@solana/web3.js';
-import { TOKEN_2022_PROGRAM_ID } from '@solana/spl-token';
+import { TOKEN_2022_PROGRAM_ID } from './spl-token-lite.js';
 /**
  * @deprecated #352: the stake program accepts ONLY the classic SPL Token program
  * (percolator-stake `verify_token_program`, processor.rs:17). Re-exported for source
@@ -44,39 +44,7 @@ export { TOKEN_2022_PROGRAM_ID };
  * ```
  */
 export declare function assertClassicTokenProgram(tokenProgramId: PublicKey): PublicKey;
-/**
- * Known stake program addresses per network.
- *
- * devnet (SDK 9.0.0-candidate): the v2.2 fresh devnet stake program `7JrgAUHi4PxaRv5JKHoGAxodDFbozYexpERei66Xgq4V`
- * (= PROGRAM_IDS_DEVNET_V22.vault; pinned as STAKE_PROGRAM_ID by the v2.2 wrapper 6kpg2wi7…). The previous
- * default `VmpVUArR…` belongs to the v1 / close-only ETDLAdi… world — see PROGRAM_IDS_DEVNET_V1.
- * The history below is kept as a record.
- *
- * devnet: UPDATED from the SUPERSEDED `51CeUNpbXovK2BRADPyssuf3Q1xWGabEK9pYkp5mqVhQ`
- * (the old `percolator-vault@eb3ebe8` deployment) to the FRESH v17 devnet triple's
- * stake address `VmpVUArRnVkrjaPXQ2qaqCQa3ZrZFgsz7rjeALitF5w`, deployed 2026-07-17
- * from `~/v17/percolator-stake@1e08d35` (hash `0e9c2572...`), cross-verified against
- * `PROGRAM_IDS_V17.vault` in `src/config/program-ids.ts` ("v17 vault — deployed
- * devnet 2026-07-17, hash-verified"). This is a NEW address (not an in-place upgrade
- * of the old 51CeUNpb... address, which is now superseded and should not be used for
- * new integrations) and already runs the ADOPTED `percolator-stake` lineage this
- * module targets — see the module doc above.
- *
- * mainnet: UNVERIFIED as *ours* — no confirmed mainnet stake/vault deployment exists
- * in any v17 planning doc (Percolator mainnet is still in prep). Do not treat this as
- * ground truth; prefer the STAKE_PROGRAM_ID env override on mainnet until DevOps
- * confirms.
- *
- * IMPORTANT: "unverified" does NOT mean "inert". Checked against mainnet RPC on
- * 2026-08-16, DC5fovFQD5SZYsetwvEqd4Wi4PFY1Yfnc669VMe6oa7F is a LIVE, executable
- * BPFLoaderUpgradeable program. That is precisely why getStakeProgramId() must not
- * silently default to mainnet: an unconfigured browser caller would have resolved to
- * a real, executing mainnet program rather than failing safe.
- */
-export declare const STAKE_PROGRAM_IDS: {
-    readonly devnet: "7JrgAUHi4PxaRv5JKHoGAxodDFbozYexpERei66Xgq4V";
-    readonly mainnet: "DC5fovFQD5SZYsetwvEqd4Wi4PFY1Yfnc669VMe6oa7F";
-};
+export { STAKE_PROGRAM_IDS } from './stake-errors.js';
 /**
  * Resolve the stake program ID for the given network.
  *
@@ -404,20 +372,7 @@ export declare const STAKE_IX: {
      */
     readonly AdminCloseSlab: 30;
 };
-/**
- * User-facing hint text for `StakeError` custom program error codes
- * (`ProgramError::Custom(code)`, `percolator-stake/src/error.rs`).
- *
- * Codes 0-24 mirror `error.rs`'s on-chain `error_hint()` fallback text.
- * Codes 25-27 (#242 cooldown-increase timelock) and 28
- * (`DepositBelowMinimumLiquidity`, N7 anti-inflation hardening) are new in
- * the ADOPTED lineage — 28 is the entry this table exists to add. NOTE:
- * the on-chain `error_hint()` itself has a gap (falls through to "Unknown
- * error" for 25-27 despite them being named enum variants); the hints below
- * for 25-27 are derived from `error.rs`'s doc comments, not copied from a
- * (missing) on-chain string.
- */
-export declare const STAKE_ERRORS: Record<number, string>;
+export { STAKE_ERRORS } from './stake-errors.js';
 /** Derive the stake pool PDA for a given slab (market). */
 export declare function deriveStakePool(slab: PublicKey, programId?: PublicKey): [PublicKey, number];
 /** Derive the vault authority PDA (signs CPI, owns LP mint + vault). */
@@ -1206,6 +1161,13 @@ export interface StakePoolState {
      * `totalReturned` — see `state.rs@c5a901f` lines 133-159.
      */
     totalRecoveredFromWrapper: bigint | null;
+    /**
+     * stake v5 pools only (`version === 5`, 480 bytes): the pool's risk mode at absolute 408 (0 legacy, 1 FIRST_LOSS,
+     * 2 FEE_ONLY). `undefined` on v1..v4 pools. Pass it to {@link depositAccounts} / {@link withdrawAccounts}: a FIRST_LOSS
+     * pool takes the 14-account v5 lists. The other v5 fields (consent version, deploy target, ...) are only decoded by
+     * `decodeStakePoolV5` (v22-stake module).
+     */
+    riskMode?: 0 | 1 | 2;
 }
 /**
  * Size of StakePool on-chain (bytes) — v1 layout.
@@ -1327,7 +1289,10 @@ export declare const STAKE_POOL_CURRENT_VERSION = 4;
  * bytes, adds `total_recovered_from_wrapper: u64` at the struct tail,
  * offset 384..392 — outside `_reserved`, which stays at [320..384] in both
  * v2 and v3), and v4 (408 bytes, promoting the two #242 cooldown-timelock
- * fields out of `_reserved` into real struct fields at 392 and 400).
+ * fields out of `_reserved` into real struct fields at 392 and 400), and v5
+ * (480 bytes, version 5: the v4 prefix unchanged plus the first-loss fields
+ * from 408; this decoder reads the prefix and `riskMode` only, use
+ * `decodeStakePoolV5` for the rest).
  * The layout version is detected from the data length before reading the
  * discriminator.
  *
@@ -1354,6 +1319,25 @@ export interface StakeDepositState {
     user: PublicKey;
     lastDepositSlot: bigint;
     lpAmount: bigint;
+}
+/**
+ * Optional stake v5 routing inputs for {@link depositAccounts} / {@link withdrawAccounts}.
+ *
+ * Set `riskMode` from the pool (`decodeStakePool(..).riskMode` or `decodeStakePoolV5(..).riskMode`). `riskMode: 1`
+ * (FIRST_LOSS) switches to the 14-account v5 lists (`ACCOUNTS_STAKE_DEPOSIT_V5` / `ACCOUNTS_STAKE_WITHDRAW_V5`): the
+ * stake program CPIs the wrapper's tag-116 refresh there, and the 12 / 11-account legacy lists fail `NotEnoughAccountKeys`
+ * (devnet, 2026-11-20). FEE_ONLY (2), legacy (0) and unset keep the legacy lists, which the program accepts.
+ */
+export interface StakeV5RouteAccounts {
+    /**
+     * The pool's risk mode: 0 legacy, 1 FIRST_LOSS, 2 FEE_ONLY (typed `number` so `decodeStakePoolV5(..).riskMode` passes
+     * straight in; any other value throws). Leave unset on a v1..v4 pool.
+     */
+    riskMode?: number;
+    /** The wrapper program (`pool.percolatorProgram`). REQUIRED when `riskMode` is 1. */
+    wrapperProgram?: PublicKey;
+    /** Override for the wrapper `InsuranceUnitsV20` PDA (`["ins_units", slab]` under `wrapperProgram`); derived when unset. */
+    insuranceUnits?: PublicKey;
 }
 /**
  * Decode a StakeDeposit PDA account from raw data.
@@ -1399,7 +1383,7 @@ export interface StakeAccounts {
          * it. Sent at account index 11. v18.1 stake ignores the extra trailing account.
          */
         slab: PublicKey;
-    };
+    } & StakeV5RouteAccounts;
     /** Withdraw accounts */
     withdraw: {
         user: PublicKey;
@@ -1418,9 +1402,10 @@ export interface StakeAccounts {
          *
          * OMIT it (leave undefined) after the market has been retired by CloseSlab:
          * a CloseSlab tombstone at index 10 fails `InvalidAccount` (F-9 / #290).
+         * REQUIRED on a FIRST_LOSS pool (`riskMode: 1`): the v5 list sends it writable at [10].
          */
         slab?: PublicKey;
-    };
+    } & StakeV5RouteAccounts;
     /** AccrueFees accounts (tag 12, permissionless) */
     accrueFees: {
         /** Any signer; the program only checks `is_signer`. */
@@ -1459,36 +1444,12 @@ export declare function initPoolAccounts(a: StakeAccounts['initPool'], tokenProg
     isSigner: boolean;
     isWritable: boolean;
 }[];
-/**
- * Build account keys for the Deposit (tag 1) and DepositJunior (tag 16)
- * instructions — both share one account shape.
- *
- * 12 accounts. Index 11 is the pool's wrapper market (`pool.slab`), added by
- * percolator-stake #290 (v18.2), which rejects a mode-0 deposit without it.
- * v18.1 stake reads only the first 11 and ignores the trailing account.
- *
- * @param a - Named accounts for the Deposit instruction.
- * @param tokenProgramId - Token program. Defaults to classic SPL Token, the ONLY program the
- *   stake program accepts (#352: Token-2022 collateral is not supported; passing it throws).
- * @throws Error if `tokenProgramId` is not the classic SPL Token program.
- * @returns Account metas in the order the program parses them.
- * @example
- * ```ts
- * const pool = decodeStakePool(poolInfo.data);
- * const keys = depositAccounts({ user, pool: poolPda, userCollateralAta, vault: pool.vault,
- *   lpMint: pool.lpMint, userLpAta, vaultAuth, depositPda, slab: pool.slab });
- * new TransactionInstruction({ programId, keys, data: encodeStakeDeposit(amount) });
- * ```
- */
-export declare function depositAccounts(a: StakeAccounts['deposit'], tokenProgramId?: PublicKey): {
-    pubkey: PublicKey;
-    isSigner: boolean;
-    isWritable: boolean;
-}[];
+export declare function depositAccounts(a: StakeAccounts['deposit'], tokenProgramId?: PublicKey): import("@solana/web3.js").AccountMeta[];
 /**
  * Build account keys for DepositJunior (tag 16). Identical to
  * {@link depositAccounts}: percolator-stake documents it as "same as Deposit,
- * including the #290 wrapper market at index 11".
+ * including the #290 wrapper market at index 11". Not on a stake v5 FIRST_LOSS pool: the program refuses tag 16 there
+ * (`NotSupportedOnFirstLoss`, 41), so `riskMode: 1` throws.
  *
  * @param a - Named accounts (same shape as Deposit).
  * @param tokenProgramId - Token program. Classic SPL Token only (#352); anything else throws.
@@ -1499,11 +1460,7 @@ export declare function depositAccounts(a: StakeAccounts['deposit'], tokenProgra
  * new TransactionInstruction({ programId, keys, data: encodeStakeDepositJunior(amount) });
  * ```
  */
-export declare function depositJuniorAccounts(a: StakeAccounts['deposit'], tokenProgramId?: PublicKey): {
-    pubkey: PublicKey;
-    isSigner: boolean;
-    isWritable: boolean;
-}[];
+export declare function depositJuniorAccounts(a: StakeAccounts['deposit'], tokenProgramId?: PublicKey): import("@solana/web3.js").AccountMeta[];
 /**
  * Build account keys for Withdraw instruction.
  *
@@ -1514,22 +1471,25 @@ export declare function depositJuniorAccounts(a: StakeAccounts['deposit'], token
  * `slab` undefined: 10 accounts, because a tombstone there fails `InvalidAccount`.
  * v18.1 stake ignores the trailing account.
  *
+ * stake v5 FIRST_LOSS pools (`riskMode: 1`): 14 accounts, exactly `ACCOUNTS_STAKE_WITHDRAW_V5` (staker writable, market
+ * REQUIRED and writable at [10], `["ins_units", market]` at [11], wrapper program at [12], System program at [13]).
+ * The 11-account list fails `NotEnoughAccountKeys` there. FEE_ONLY v5 pools take the legacy list.
+ *
  * @param a - Named accounts for the Withdraw instruction.
  * @param tokenProgramId - Token program. Defaults to classic SPL Token, the ONLY program the
  *   stake program accepts (#352: Token-2022 collateral is not supported; passing it throws).
  * @throws Error if `tokenProgramId` is not the classic SPL Token program.
  * @returns Account metas in the order the program parses them.
+ * @throws Error if `riskMode` is 1 and `wrapperProgram` or `slab` is missing, or `riskMode` is not 0, 1, 2 or unset.
  * @example
  * ```ts
+ * const pool = decodeStakePool(poolInfo.data);
  * const keys = withdrawAccounts({ user, pool: poolPda, userLpAta, lpMint: pool.lpMint,
- *   vault: pool.vault, userCollateralAta, vaultAuth, depositPda, slab: pool.slab });
+ *   vault: pool.vault, userCollateralAta, vaultAuth, depositPda, slab: pool.slab,
+ *   riskMode: pool.riskMode, wrapperProgram: pool.percolatorProgram });
  * ```
  */
-export declare function withdrawAccounts(a: StakeAccounts['withdraw'], tokenProgramId?: PublicKey): {
-    pubkey: PublicKey;
-    isSigner: boolean;
-    isWritable: boolean;
-}[];
+export declare function withdrawAccounts(a: StakeAccounts['withdraw'], tokenProgramId?: PublicKey): import("@solana/web3.js").AccountMeta[];
 /**
  * Build account keys for AccrueFees (tag 12, permissionless).
  *
@@ -1613,6 +1573,8 @@ export interface RecoverTerminalInsuranceAccounts {
      * v5 FIRST_LOSS pools: the wrapper's `InsuranceUnitsV20` PDA (`["ins_units", market]`) at [9]. It may be uncreated when no
      * staker ever deposited, but the key must still be the PDA. Setting it selects the first-loss layout, which also REQUIRES
      * {@link creatorToken}.
+     * afr4: with `riskMode: 2` (FEE_ONLY) it is instead appended after the token accounts (stake 08ed28db+), needed once the
+     * market is unitised.
      */
     insuranceUnits?: PublicKey;
     /**
@@ -1626,7 +1588,9 @@ export interface RecoverTerminalInsuranceAccounts {
      * The pool's risk mode (`decodeStakePoolV5(..).riskMode`: 0 legacy, 1 FIRST_LOSS, 2 FEE_ONLY). OPTIONAL but recommended: when set,
      * the builder enforces the mode's account list and throws instead of building a transaction the program refuses
      * (FIRST_LOSS without `insuranceUnits` + `creatorToken` fails `NotEnoughAccountKeys`; FEE_ONLY without `creatorToken` fails
-     * `CreatorAccountRequired` (46) whenever the settlement owes the creator; FEE_ONLY with `insuranceUnits` fails `IllegalOwner`).
+     * `CreatorAccountRequired` (46) whenever the settlement owes the creator). afr4: FEE_ONLY ACCEPTS `insuranceUnits` (appended
+     * after the token accounts) and NEEDS it on a unitised market (asset-0 profile `p4_flags` bit 0); a stake older than #357
+     * 08ed28db refuses it (`IllegalOwner`). Without `riskMode`, `insuranceUnits` selects the FIRST_LOSS layout.
      */
     riskMode?: 0 | 1 | 2;
     /** Token program (default SPL Token; classic only, #352: anything else throws). */
@@ -1641,7 +1605,8 @@ export interface RecoverTerminalInsuranceAccounts {
  *
  * v5 (percolator-stake feat/v22-growth-stake 0729a58): FIRST_LOSS pools (`insuranceUnits` set) continue
  * `[9] units (w) · [10] creator token account (w, required) · [11] stray (w, optional)`; FEE_ONLY pools take up to two optional
- * trailing token accounts in any order, told apart on-chain by SPL owner: `[stray?, creator?]` here.
+ * trailing token accounts in any order, told apart on-chain by SPL owner: `[stray?, creator?]` here, then (afr4, stake
+ * 08ed28db+, `riskMode: 2`) the optional wrapper units ledger `[units?]` for a unitised market.
  *
  * @param a  Named accounts.
  * @returns Account metas in program order.
@@ -1678,12 +1643,20 @@ export interface AdminCloseSlabAccounts {
     wrapperProgram: PublicKey;
     /** Token program (default SPL Token; classic only, #352: anything else throws). */
     tokenProgram?: PublicKey;
+    /**
+     * prog #816 + stake f1down: the wrapper CloseSlab aux-PDA tail (`fetchCloseSlabAuxTailV22(...).metas`), appended after
+     * [9] (writable). Stake forwards it to CloseSlab; without it a market whose marker records a LP-vault registry or a
+     * CreatorFeePayee refuses Custom(137). Requires a stake build that forwards it (older builds drop it -> still 137).
+     */
+    auxAccounts?: readonly ({
+        pubkey: PublicKey;
+    } | PublicKey)[];
 }
 /**
  * Account keys for AdminCloseSlab (tag 30) — d13b5a9 (unchanged since f9b9190) `process_admin_close_slab`, 10 accounts:
  *   [0] admin (s, w) · [1] pool (w) · [2] market (w) · [3] wrapper vault (w) ·
  *   [4] wrapper vault authority · [5] pool-PDA-owned token account (w) · [6] token program ·
- *   [7] collateral mint (w) · [8] pool vault (w) · [9] wrapper program.
+ *   [7] collateral mint (w) · [8] pool vault (w) · [9] wrapper program · [10..] optional aux tail (w, prog #816).
  * Secondary-collateral markets are not supported.
  *
  * @param a  Named accounts.
