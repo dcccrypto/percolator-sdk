@@ -12616,7 +12616,7 @@ var LEV_GUARD_TOUCHED_LEN_V22 = LEV_GUARD_KEY_TAG_LEN_V22 * LEV_GUARD_TOUCHED_CA
 var LEV_GUARD_BODY_LEN_V22 = LEV_GUARD_REC_LEN_V22 + LEV_GUARD_TOUCHED_LEN_V22;
 var LEV_GUARD_ACCOUNT_LEN_V22 = 16 + LEV_GUARD_BODY_LEN_V22;
 var LEV_GUARD_VERSION_V22 = 1;
-var LEV_GUARD_FLAG_V22 = Object.freeze({ MINT_AUTH_LIVE: 1, FREEZE_AUTH_LIVE: 2 });
+var LEV_GUARD_FLAG_V22 = Object.freeze({ MINT_AUTH_LIVE: 1, FREEZE_AUTH_LIVE: 2, PERM_PROVEN: 4 });
 var LEV_SLOTS_PER_HOUR_V22 = 9000n;
 var LEV_SLOTS_PER_DAY_V22 = 216000n;
 var LEV_AGE_NO_OPEN_SLOTS_V22 = 6n * LEV_SLOTS_PER_HOUR_V22;
@@ -12795,6 +12795,7 @@ function decodeLevGuardV22(data, table = LAYOUT_V22) {
     flags,
     mintAuthLive: (flags & LEV_GUARD_FLAG_V22.MINT_AUTH_LIVE) !== 0,
     freezeAuthLive: (flags & LEV_GUARD_FLAG_V22.FREEZE_AUTH_LIVE) !== 0,
+    permProven: (flags & LEV_GUARD_FLAG_V22.PERM_PROVEN) !== 0,
     roundActive: data[b + F.roundActive] === 1,
     roundLpLong: data[b + F.roundLpLong] === 1,
     repJDumpBps: u163(F.repJDumpBps),
@@ -12831,7 +12832,7 @@ function decodeLevGuardV22(data, table = LAYOUT_V22) {
     touchedTags: []
   };
   const rawBool = (o) => data[b + o] <= 1;
-  const bad3 = g.version !== LEV_GUARD_VERSION_V22 || (flags & ~(LEV_GUARD_FLAG_V22.MINT_AUTH_LIVE | LEV_GUARD_FLAG_V22.FREEZE_AUTH_LIVE)) !== 0 || !rawBool(F.roundActive) || !rawBool(F.roundLpLong) || g.touchedN > LEV_GUARD_TOUCHED_CAP_V22 || g.roundKeepBps > 1e4 || g.repJDumpBps > 1e4 || g.repMIndBps > 1e4 || g.repNMultBps > 1e4 || data[b + F.pad0] !== 0 || !allZero(data.subarray(b + F.pad1, b + F.pad1 + 2)) || !allZero(data.subarray(b + F.pad2, b + F.pad2 + 6)) || burst && !allZero(data.subarray(b + F.pad3, b + F.pad3 + 4));
+  const bad3 = g.version !== LEV_GUARD_VERSION_V22 || (flags & ~(LEV_GUARD_FLAG_V22.MINT_AUTH_LIVE | LEV_GUARD_FLAG_V22.FREEZE_AUTH_LIVE | LEV_GUARD_FLAG_V22.PERM_PROVEN)) !== 0 || !rawBool(F.roundActive) || !rawBool(F.roundLpLong) || g.touchedN > LEV_GUARD_TOUCHED_CAP_V22 || g.roundKeepBps > 1e4 || g.repJDumpBps > 1e4 || g.repMIndBps > 1e4 || g.repNMultBps > 1e4 || data[b + F.pad0] !== 0 || !allZero(data.subarray(b + F.pad1, b + F.pad1 + 2)) || !allZero(data.subarray(b + F.pad2, b + F.pad2 + 6)) || burst && !allZero(data.subarray(b + F.pad3, b + F.pad3 + 4));
   if (bad3) throw new UnknownLayoutError("INVALID_RECORD", parser, "invalid account data: lev guard fails the program's validate_guard", { kind: ACCOUNT_KIND.LevGuard });
   const t = b + recLen;
   for (let i = 0; i < g.touchedN; i++) g.touchedTags.push(u128At(v, t + LEV_GUARD_KEY_TAG_LEN_V22 * i));
