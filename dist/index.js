@@ -18341,8 +18341,8 @@ function decodeBackingDomainLedgerP2b(data) {
 }
 function readPotEngineRecordsP2b(marketData, domain) {
   const g = resolveMarketGeometry(marketData, { parser: "readPotEngineRecordsP2b", strictLength: false });
-  if (!Number.isInteger(domain) || domain < 0) throw new Error(`bad domain ${domain}`);
-  const asset = domain >> 1;
+  if (!Number.isSafeInteger(domain) || domain < 0) throw new Error(`bad domain ${domain}`);
+  const asset = Math.floor(domain / 2);
   const short = (domain & 1) === 1;
   const engineBase = g.engineOff(asset);
   const scOff = engineBase + (short ? g.layout.engineSlot.sourceCreditShort : g.layout.engineSlot.sourceCreditLong);
