@@ -17,6 +17,9 @@ import {
   CTX_RETURN_OFFSET,
 } from "../src/abi/instructions.js";
 import { POSITION_NFT_STATE_LEN } from "../src/abi/nft.js";
+import { IX_TAG_V22 } from "../src/abi/v22-wire.js";
+import { TAG_LEV_GUARD_V22 } from "../src/abi/lev-guard-v22.js";
+import { TAG_SET_CREATOR_FEE_PAYEE_V22 } from "../src/abi/creator-fee-payee-v22.js";
 import { IX_TAG_P1 } from "../src/abi/risk-limits-p1.js";
 import { IX_TAG_P3 } from "../src/abi/p3.js";
 import { IX_TAG_P2B } from "../src/abi/p2b-lock-exits.js";
@@ -140,6 +143,29 @@ describe("Rust parity fixtures", () => {
       VaultLpAllocate: IX_TAG_P2B_EARN.VaultLpAllocate,
       AdlWindDown: IX_TAG_P2B.AdlWindDown,
       SetAdlWindDownMaxSlots: IX_TAG_P2B.SetAdlWindDownMaxSlots,
+      // 106-130: regenerated at percolator-prog 9c19be41 (fffu, tag 130). The committed spec stopped at
+      // 105; the v2.2 meanings come from IX_TAG_V22 and the per-feature modules.
+      SettleHoldingRent: IX_TAG_V22.SettleHoldingRent,
+      InitBondTranche: IX_TAG_V22.InitBondTranche,
+      BondDeposit: IX_TAG_V22.BondDeposit,
+      BondRequestWithdraw: IX_TAG_V22.BondRequestWithdraw,
+      BondExecuteWithdraw: IX_TAG_V22.BondExecuteWithdraw,
+      InsuranceBackstopDraw: IX_TAG_V22.InsuranceBackstopDraw,
+      RescueDeposit: IX_TAG_V22.RescueDeposit,
+      InitInsuranceUnits: IX_TAG_V22.InitInsuranceUnits,
+      SetG9FeedAllowlist: IX_TAG_V22.SetG9FeedAllowlist,
+      SweepBandDustLeg: IX_TAG_V22.SweepBandDustLeg,
+      EvictAndTradeCpi: IX_TAG_V22.EvictAndTradeCpi,
+      ProposeG9FeedAllowlist: IX_TAG_V22.ProposeG9FeedAllowlist,
+      CommitG9FeedAllowlist: IX_TAG_V22.CommitG9FeedAllowlist,
+      InitLpShareMetadata: IX_TAG_V22.InitLpShareMetadata,
+      SetDepthSource: IX_TAG_V22.SetDepthSource,
+      LevGuard: TAG_LEV_GUARD_V22,
+      SetCreatorFeePayee: TAG_SET_CREATOR_FEE_PAYEE_V22,
+      // 126: no SDK constant or encoder by decision (4059 -> 4107 migrate; old 4059 B markets get no
+      // migration/compat code). Pinned here so a renumber is still caught.
+      MigrateMarketLayout: 126,
+      CloseRecoveryLegAtMark: IX_TAG.CloseRecoveryLegAtMark,
     };
 
     for (const entry of fixture.tags) {

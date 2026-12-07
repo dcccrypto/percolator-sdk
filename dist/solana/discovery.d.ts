@@ -2,12 +2,13 @@ import { Connection, PublicKey } from "@solana/web3.js";
 import { type SlabHeader, type MarketConfig, type EngineState, type RiskParams, type SlabLayout, type WrapperConfigV17 } from "./slab.js";
 import { type StaticMarketEntry } from "./static-markets.js";
 import { type Network } from "../config/program-ids.js";
+import { type RpcDeadlineOptions } from "../runtime/deadline.js";
 /**
  * A discovered Percolator market from on-chain program accounts.
  */
 export interface DiscoveredMarket {
     slabAddress: PublicKey;
-    /** v17-line markets: the wrapper VERSION (18 = v2.1, 19 = v2.2); decode with `LAYOUTS_BY_VERSION.get(wrapperVersion)`. */
+    /** v17-line markets: the wrapper VERSION (18 = v2.1, 19 = v2.2); decode market bytes with `resolveMarketGeometry` (VERSION 19 has two header lengths; `LAYOUTS_BY_VERSION.get(19)` is only the default row). */
     wrapperVersion?: number;
     /** The program that owns this slab account */
     programId: PublicKey;
@@ -114,14 +115,13 @@ export declare const SLAB_TIERS_V0: {
     };
 };
 /**
- * V1D slab sizes — actually-deployed devnet V1 program (ENGINE_OFF=424, BITMAP_OFF=624).
+ * V1D slab sizes — version-1 devnet program (prog f7a2e8ab + engine a235a5f2; slab.ts V1D_PRE306_*).
  * PR #1200 added V1D layout detection in slab.ts but discovery.ts ALL_TIERS was missing
  * these sizes, causing V1D slabs to fall through to the memcmp fallback with wrong dataSize
  * hints → detectSlabLayout returning null → parse failure (GH#1205).
  *
- * Sizes computed via computeSlabSize(ENGINE_OFF=424, BITMAP_OFF=624, ACCOUNT_SIZE=248, N, postBitmap=2):
- *   The V1D deployed program uses postBitmap=2 (free_head u16 only — no num_used/pad/next_account_id).
- *   This is 16 bytes smaller per tier than the SDK default (postBitmap=18). GH#1234.
+ * Sizes = computeSlabSize(ENGINE_OFF=456, BITMAP_OFF=576, ACCOUNT_SIZE=248, N, postBitmap=18), which
+ *   equals the older (424, 624, postBitmap=2) model GH#1234 used. 16 bytes smaller per tier than V1D legacy.
  *   micro  =  17,064  (64 slots)
  *   small  =  65,088  (256 slots)
  *   medium = 257,184  (1,024 slots)
@@ -268,7 +268,7 @@ export declare function validateSlabTierMatch(dataSize: number, programSlabLen: 
  */
 export declare function parseEngineLight(data: Uint8Array, layout: SlabLayout | null, maxAccounts?: number): EngineState;
 /** Options for `discoverMarkets`. */
-export interface DiscoverMarketsOptions {
+export interface DiscoverMarketsOptions extends RpcDeadlineOptions {
     /**
      * Run tier queries sequentially with per-tier retry on HTTP 429 instead of
      * firing all in parallel.  Reduces RPC rate-limit pressure at the cost of
@@ -353,16 +353,28 @@ export interface DiscoverMarketsOptions {
     network?: Network;
 }
 /**
+ * Thrown by {@link discoverMarkets} when no discovery source answered at all: every RPC query failed
+ * and the REST API / static bundle fallbacks were not configured or failed too. An empty list is only
+ * returned when some source actually answered "no markets".
+ */
+export declare class DiscoveryFailedError extends Error {
+    constructor(message: string, cause?: unknown);
+}
+/**
  * Discover all Percolator markets owned by the given program.
  * Uses getProgramAccounts with dataSize filter + dataSlice to download only ~1400 bytes per slab.
  *
  * @param options.sequential - Run tier queries sequentially with 429 retry (PERC-1650).
+ * @param options.signal / options.timeoutMs - Optional deadline for the whole scan; rejects with
+ *   `RpcDeadlineError` when it passes. Default: none.
+ * @throws {DiscoveryFailedError} When every RPC query failed and no fallback (REST API, static
+ *   bundle) answered either. A dead RPC is an error, not an empty market list.
  */
 export declare function discoverMarkets(connection: Connection, programId: PublicKey, options?: DiscoverMarketsOptions): Promise<DiscoveredMarket[]>;
 /**
  * Options for `getMarketsByAddress`.
  */
-export interface GetMarketsByAddressOptions {
+export interface GetMarketsByAddressOptions extends RpcDeadlineOptions {
     /**
      * Maximum number of addresses per `getMultipleAccounts` RPC call.
      * Solana limits a single call to 100 accounts; callers may lower this
@@ -392,7 +404,8 @@ export interface GetMarketsByAddressOptions {
  * @param connection - Solana RPC connection
  * @param programId - The Percolator program that owns these slabs
  * @param addresses - Array of slab account public keys to fetch
- * @param options   - Optional batching/delay configuration
+ * @param options   - Optional batching/delay configuration, and an optional `signal` / `timeoutMs`
+ *                    deadline for the whole fetch (rejects with `RpcDeadlineError`; default none)
  * @returns Parsed markets for all valid slab accounts; invalid/missing accounts are silently skipped.
  *
  * @example

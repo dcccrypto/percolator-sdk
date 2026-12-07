@@ -1,4 +1,4 @@
-import { PublicKey } from "@solana/web3.js";
+import type { PublicKey } from "@solana/web3.js";
 /**
  * Instruction tags — exact match to Rust ix::Instruction::decode arm in the
  * v2.2 wrapper (percolator-prog @feat/v22-rc23-2026-10-22, source
@@ -205,6 +205,13 @@ export declare const IX_TAG: {
      * Wire: tag(1) + new_owner(32) = 33 bytes.
      */
     readonly UnwrapEscrowedPortfolio: 82;
+    /**
+     * CloseRecoveryLegAtMark (tag 130) — K3'' permissionless single-leg close of a Recovery
+     * asset's leg at the frozen mark (percolator-prog #818, engine #417).
+     * Wire: tag(1) + asset_index(u16) + now_slot(u64) = 11 bytes.
+     * Accounts: ACCOUNTS_CLOSE_RECOVERY_LEG_AT_MARK.
+     */
+    readonly CloseRecoveryLegAtMark: 130;
     /** @deprecated v12.x alias. Use DepositToLpVault(75) in v17. */
     readonly LpVaultDeposit: 75;
     /** @deprecated v12.x alias. Use RequestRedeemLpShares(76) in v17 — NOTE: wire format changed. */
@@ -660,25 +667,21 @@ export interface InitMarketArgs {
 export declare const HEX_RE: RegExp;
 export declare function encodeFeedId(feedId: string): Uint8Array;
 /**
- * Default value for `publicBChunkAtoms` matching the engine's `MAX_VAULT_TVL`
- * (10_000_000_000_000_000 — effectively unlimited).
- *
- * WARNING: Using a small value (e.g. 1_000_000) stalls deep liquidations.
- * When a bankrupt position's liability exceeds `public_b_chunk_atoms`, the
- * engine returns `RecoveryRequired` and refuses further liquidation until
- * the insurance fund covers the residual. Production markets MUST use this
- * constant (or the engine's own `MAX_VAULT_TVL`) unless a deliberate chunk
- * limit is intended AND the insurance fund is sized accordingly.
+ * The public B chunk: the most collateral atoms one B-settlement step or one
+ * bankruptcy-residual booking step moves. Since engine 083a0d08 (Toly's batch
+ * 12, ported to v2.2) it is the engine constant `PUBLIC_B_CHUNK_ATOMS` =
+ * `MAX_VAULT_TVL` (1e16 atoms), not a market setting, and InitMarket no longer
+ * carries it.
  *
  * @example
  * ```ts
- * import { PUBLIC_B_CHUNK_ATOMS_UNLIMITED, encodeInitMarket } from "@percolator/sdk";
- * const data = encodeInitMarket({
- *   ...otherParams,
- *   publicBChunkAtoms: PUBLIC_B_CHUNK_ATOMS_UNLIMITED,
- *   maintenanceFeePerSlot: 0n,
- * });
+ * import { PUBLIC_B_CHUNK_ATOMS } from "@percolator/sdk";
+ * PUBLIC_B_CHUNK_ATOMS === 10_000_000_000_000_000n; // true
  * ```
+ */
+export declare const PUBLIC_B_CHUNK_ATOMS = 10000000000000000n;
+/**
+ * @deprecated The chunk is the engine constant {@link PUBLIC_B_CHUNK_ATOMS}; kept as an alias.
  */
 export declare const PUBLIC_B_CHUNK_ATOMS_UNLIMITED = 10000000000000000n;
 /**
@@ -701,7 +704,7 @@ export declare const PUBLIC_B_CHUNK_ATOMS_UNLIMITED = 10000000000000000n;
  *   max_abs_funding_e9_per_slot, min_funding_lifetime_slots,
  *   max_account_b_settlement_chunks, max_bankrupt_close_chunks,
  *   max_bankrupt_close_lifetime_slots,
- *   public_b_chunk_atoms, maintenance_fee_per_slot.
+ *   maintenance_fee_per_slot.
  */
 export interface InitMarketV17Args {
     /** Max number of portfolios (u16). Must be > 0 and <= WRAPPER_MAX_PORTFOLIO_ASSETS. */
@@ -745,23 +748,18 @@ export interface InitMarketV17Args {
     /** Maximum bankrupt-close lifetime in slots (u64). */
     maxBankruptCloseLifetimeSlots: bigint | string;
     /**
-     * Public-B chunk size in atoms (u128).
-     *
-     * WARNING: A small value (e.g. 1_000_000) can stall deep liquidations —
-     * the engine returns `RecoveryRequired` when the bankrupt position's
-     * liability exceeds this limit and insurance is insufficient to cover it.
-     * Use `PUBLIC_B_CHUNK_ATOMS_UNLIMITED` (= engine's `MAX_VAULT_TVL` =
-     * 10_000_000_000_000_000) unless you have a specific chunk-limit requirement
-     * and a funded insurance pool.
+     * @deprecated Ignored by {@link encodeInitMarket}: the public B chunk is the engine constant
+     * {@link PUBLIC_B_CHUNK_ATOMS} and is no longer encoded. Only {@link encodeInitMarketPre083a0d08}
+     * (for programs built before the upstream 083a0d08 port) still writes it.
      */
-    publicBChunkAtoms: bigint | string;
+    publicBChunkAtoms?: bigint | string;
     /** Maintenance fee per slot in absolute units (u128). Must be <= MAX_PROTOCOL_FEE_ABS. */
     maintenanceFeePerSlot: bigint | string;
 }
 /**
  * Encode InitMarket instruction data (v17 wire format).
  *
- * Produces a 219-byte payload: tag(1) + market parameter fields (218 bytes).
+ * Produces a 203-byte payload: tag(1) + market parameter fields (202 bytes).
  * admin and collateralMint go into account metas (accounts[0] and accounts[2]).
  *
  * The old v12.x `InitMarketArgs` interface is accepted for source-compat via
@@ -771,7 +769,7 @@ export interface InitMarketV17Args {
  * minInitialDeposit) are silently ignored — provide `InitMarketV17Args` instead.
  *
  * @param args  v17 market parameters (InitMarketV17Args)
- * @returns 227-byte Uint8Array
+ * @returns 203-byte Uint8Array
  *
  * @example
  * ```ts
@@ -796,12 +794,28 @@ export interface InitMarketV17Args {
  *   maxAccountBSettlementChunks: 10n,
  *   maxBankruptCloseChunks: 10n,
  *   maxBankruptCloseLifetimeSlots: 500n,
- *   publicBChunkAtoms: PUBLIC_B_CHUNK_ATOMS_UNLIMITED,  // use engine's MAX_VAULT_TVL; small values stall deep liquidations
  *   maintenanceFeePerSlot: 0n,
  * });
  * ```
  */
 export declare function encodeInitMarket(args: InitMarketV17Args | InitMarketArgs): Uint8Array;
+/** Length of the InitMarket wire before the upstream 083a0d08 port (with `public_b_chunk_atoms`). */
+export declare const INIT_MARKET_PRE_083A0D08_LEN: number;
+/**
+ * Encode InitMarket in the 219-byte form a wrapper built BEFORE the upstream 083a0d08 / c8ddbb6e port expects
+ * (v2.1, and a v2.2 program not yet redeployed with the 790-byte header): the {@link encodeInitMarket} payload with
+ * `public_b_chunk_atoms` (u128) put back before `maintenance_fee_per_slot`. A ported program refuses this form, and a
+ * pre-port program refuses the 203-byte one, so pick the encoder that matches the program you send to.
+ *
+ * @param args  Same as {@link encodeInitMarket}.
+ * @param publicBChunkAtoms  The chunk to encode (default `args.publicBChunkAtoms`, else {@link PUBLIC_B_CHUNK_ATOMS}).
+ * @returns 219-byte Uint8Array
+ * @example
+ * ```ts
+ * const data = encodeInitMarketPre083a0d08(args); // for the pre-port v2.2 devnet program
+ * ```
+ */
+export declare function encodeInitMarketPre083a0d08(args: InitMarketV17Args | InitMarketArgs, publicBChunkAtoms?: bigint | string): Uint8Array;
 /**
  * InitPortfolio / InitUser instruction data.
  *
@@ -1104,14 +1118,17 @@ export declare function encodeLiquidateAtOracle(_args: LiquidateAtOracleArgs): U
  *
  * @param portfolioId       The portfolio's program-assigned identity.
  * @param expectedSequence  The portfolio's current matcher-sequence watermark, read live.
- * @param positionEpoch     The portfolio's current position epoch, read live.
+ * @param positionEpoch     The portfolio's matcher-config position epoch, read live
+ *   (`parsePortfolioV17(..).matcherPositionEpoch`). The wrapper compares it with
+ *   `read_portfolio_position_epoch` (v16_program.rs), NOT a leg's `epochSnap`.
  *
  * @example
  * ```ts
+ * const portfolio = parsePortfolioV17(portfolioInfo.data);
  * const data = encodeCloseAccount({
  *   portfolioId: portfolio.portfolioId,
  *   expectedSequence: portfolio.matcherSequence,
- *   positionEpoch: portfolio.legs[0].epochSnap,
+ *   positionEpoch: portfolio.matcherPositionEpoch,
  * });
  * ```
  */
@@ -1953,6 +1970,27 @@ export interface ForfeitRecoveryLegArgs {
     bLossAtomBudget: bigint | string;
 }
 export declare function encodeForfeitRecoveryLeg(args: ForfeitRecoveryLegArgs): Uint8Array;
+/**
+ * CloseRecoveryLegAtMark (tag 130) — K3'' (sync d5d3ee7) permissionless single-leg close of a
+ * Recovery asset's leg at the frozen mark (percolator-prog #818 `handle_close_recovery_leg_at_mark`,
+ * engine #417 `close_recovery_leg_at_mark_not_atomic`; Toly percolator-lean d5d3ee75 Op 13).
+ *
+ * Anyone may send it, with no owner signature and no counterparty, once the asset is in Recovery
+ * and `last_good_oracle_slot + max(force_close_delay_slots, 10)` has passed (earlier: error 21
+ * EngineLockActive). A gain on the leg is KEPT as a claim; a loss is paid by the holder. Only
+ * the leg's own side loses OI. Emits a REDUCE fill event with reason 9 and a zero counterparty.
+ *
+ * Wire: tag(1) + asset_index(u16) + now_slot(u64) = 11 bytes.
+ * Accounts: ACCOUNTS_CLOSE_RECOVERY_LEG_AT_MARK = [cranker (signer), market (w), portfolio (w)].
+ *
+ * @param assetIndex  The Recovery asset's index (u16).
+ * @param nowSlot     The caller's current slot (u64); the program uses the authenticated slot.
+ */
+export interface CloseRecoveryLegAtMarkArgs {
+    assetIndex: number;
+    nowSlot: bigint | string;
+}
+export declare function encodeCloseRecoveryLegAtMark(args: CloseRecoveryLegAtMarkArgs): Uint8Array;
 /**
  * RebalanceReduce (tag 44) — reduce a leg's position during bankruptcy
  * recovery rebalancing (v18 wire, integration `a9318945`).
@@ -2823,8 +2861,14 @@ export declare function encodeUpdateAuthority(args: UpdateAuthorityArgs): Uint8A
  *   - Calling with the OLD wrong value 0 for Insurance hits `asset_admin` slot,
  *     corrupting the market-level admin key instead.
  *
- * Stake program uses kind=AssetAdmin(0) targeting asset_index=0 to bind
- * the stake vault PDA into the asset_admin authority slot.
+ * Stake program: on a pre-freeze market, BindInsuranceAuthority (stake tag 19) CPIs kind=Insurance(1) then
+ * kind=InsuranceOperator(2) on asset 0 with the stake vault_auth PDA; BurnAssetAdmin (stake tag 21) burns
+ * kind=AssetAdmin(0).
+ *
+ * FREEZE (authfreeze-d5d3ee7, Toly `Market.insuranceAuth` birth-frozen): InitMarket writes asset 0's insurance
+ * authority + operator = the market's stake vault_auth and freezes them (p4_flags bit 4). Kinds 1 and 2 on asset 0 are
+ * then refused for every signer with Custom 138 `InsuranceAuthorityFrozen`; stake Bind (tag 19) makes no CPI on such a
+ * market (it verifies the keys and records the creator seed once). Round 1's kind 5 (wallet freeze) was removed.
  */
 export declare const ASSET_AUTH_KIND: {
     /** ASSET_AUTH_ADMIN = 0 in v16_program.rs:5246 — routes to asset_admin field */
