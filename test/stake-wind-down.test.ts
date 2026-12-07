@@ -2,8 +2,10 @@
  * F-9 stake wind-down: tags 29/30 (percolator-stake #301 @ f9b9190), the Withdraw slab-omission,
  * the tag-41 terminal-capacity decoder (wrapper 6377376a / engine 35ddd692), and the planner.
  */
+import { resolveMarketGeometry } from "../src/abi/layout.js";
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
+import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { Keypair, PublicKey, TransactionInstruction } from "@solana/web3.js";
 import {
   STAKE_IX,
@@ -19,6 +21,7 @@ import {
   buildRecoverTerminalInsuranceIx,
   buildAdminCloseSlabIx,
   planStakeWindDown,
+  isInsUnitsRequiredAsset0,
   MARKET_GROUP_HEADER_OFF_V18,
   ENGINE_ASSET_SLOT_OFF_V18,
   ENGINE_BOUND_SCALE,
@@ -162,6 +165,13 @@ describe("planStakeWindDown", () => {
     stakeProgram: STAKE, wrapperProgram: W, caller: pk(), admin: pk(), pool: pk(), poolVault: pk(), vaultAuth: pk(),
     market: pk(), marketData, wrapperVault: pk(), poolDestToken: pk(), collateralMint: pk(), closePortfolioIxs: [] as TransactionInstruction[], riskMode: 0 as const,
   });
+  it("pin: rejects a Token-2022 tokenProgram via the step builders (already enforced before the CloseSlab fix)", () => {
+    const a = args(synth({ mode: 1, vault: 10_000n, insurance: 5_000n, srcReserved: 0n, bL: 2_500n, sL: 0n, bS: 2_500n, sS: 0n }));
+    const t22 = new PublicKey("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
+    expect(() => planStakeWindDown({ ...a, tokenProgram: t22 })).toThrow(/classic SPL Token program/);
+    expect(() => planStakeWindDown({ ...a, tokenProgram: TOKEN_PROGRAM_ID })).not.toThrow();
+    expect(() => planStakeWindDown(a)).not.toThrow();
+  });
   it("orders (a) close portfolios → (b) tag 29 capacity → (c) tag 29 amount 0 → (d) tag 30 until tombstone", () => {
     const a = args(synth({ mode: 1, vault: 10_000n, insurance: 5_000n, srcReserved: 0n, bL: 2_500n, sL: 0n, bS: 2_500n, sS: 0n }));
     const steps = planStakeWindDown({ ...a, stray: pk(), protocolFee: { authority: pk(), destToken: pk(), authorityEpoch: 3n } });
@@ -206,6 +216,24 @@ describe("planStakeWindDown", () => {
       expect(ix.keys).toHaveLength(10);
       expect(ix.keys[9]).toMatchObject({ isSigner: false, isWritable: true });
       expect(ix.keys[9]!.pubkey.equals(creator)).toBe(true);
+    }
+  });
+  it("afr4: FEE_ONLY on a UNITISED market (asset-0 p4_flags bit 0) appends the units PDA after the creator ATA; not unitised: omitted", () => {
+    const d = synth({ mode: 1, vault: 10_000n, insurance: 5_000n, srcReserved: 0n, bL: 2_500n, sL: 0n, bS: 2_500n, sS: 0n });
+    expect(isInsUnitsRequiredAsset0(d)).toBe(false);
+    const g = resolveMarketGeometry(d, { parser: "test", strictLength: false });
+    d[g.slotOff(0) + g.layout.wrapperSlot.oracleProfile + g.layout.wrapperSlot.profileP4Flags] |= 0x01;
+    expect(isInsUnitsRequiredAsset0(d)).toBe(true);
+    const a = args(d);
+    const steps = planStakeWindDown({ ...a, riskMode: 2 });
+    const units = deriveInsuranceUnitsV22(W, a.market)[0];
+    const creator = getAssociatedTokenAddressSync(a.collateralMint, a.admin, true);
+    for (const i of [1, 2]) {
+      const ix = (steps[i] as { ix: TransactionInstruction }).ix;
+      expect(ix.keys).toHaveLength(11);
+      expect(ix.keys[9]!.pubkey.equals(creator)).toBe(true);
+      expect(ix.keys[10]).toMatchObject({ isSigner: false, isWritable: true });
+      expect(ix.keys[10]!.pubkey.equals(units)).toBe(true);
     }
   });
   it("legacy pools keep the 9-account list; a missing riskMode is refused, not guessed", () => {

@@ -46,7 +46,7 @@ export declare const FILL_FLAG_V22: Readonly<{
     ZERO: 4;
     MATCHER: 8;
 }>;
-/** REDUCE `reason`. Units differ: 1 = basis units; 2 and 3 = ADL-effective units; 4 and 5 = size traded against the vault LP; 8 = LP stop (6 and 7, force-close and resolved-close, are not decoded here and are skipped). */
+/** REDUCE `reason`. Units differ: 1 = basis units; 2 and 3 = ADL-effective units; 4 and 5 = size traded against the vault LP; 8 = LP stop; 9 = tag-130 single-leg Recovery close, ADL-effective units (6 and 7, force-close and resolved-close, are not decoded here and are skipped). */
 export declare const REDUCE_REASON_V22: Readonly<{
     readonly REBALANCE_REDUCE: 1;
     readonly ADL_WIND_DOWN: 2;
@@ -55,6 +55,12 @@ export declare const REDUCE_REASON_V22: Readonly<{
     readonly EVICTION: 5;
     /** Tag 124 op 5 (W1 LP stop, `ix_tag` 124): an opposing account cut to the round's keep fraction at P_last. ADL-effective units. */
     readonly LP_STOP: 8;
+    /**
+     * Tag 130 CloseRecoveryLegAtMark (K3'', percolator-prog #818, `ix_tag` 130): a permissionless cranker closed ONE
+     * Recovery leg at the frozen mark after the exit window. No counterparty: `counterparty` is the all-zero key, so treat
+     * it as unilateral. ADL-effective units. Wrapper `fill_events_v22::REASON_CLOSE_RECOVERY_LEG`.
+     */
+    readonly CLOSE_RECOVERY_LEG: 9;
 }>;
 export type ReduceReasonV22 = (typeof REDUCE_REASON_V22)[keyof typeof REDUCE_REASON_V22];
 /** MOVE `sub`. */
