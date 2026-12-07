@@ -148,6 +148,16 @@ export declare const ACCOUNTS_PERMISSIONLESS_CRANK_BASE: readonly AccountSpec[];
  */
 export declare const ACCOUNTS_RESTART_ASSET_ORACLE: readonly AccountSpec[];
 /**
+ * CloseRecoveryLegAtMark (tag 130): 3 accounts.
+ *
+ * Wire account layout (percolator-prog #818, v16_program.rs `handle_close_recovery_leg_at_mark`):
+ *   [0] cranker    signer            — `expect_signer(cranker)`; anyone (permissionless), pays nothing
+ *   [1] market     writable          — `expect_writable` + `expect_owner`
+ *   [2] portfolio  writable          — the portfolio whose leg is closed; `expect_writable` + `expect_owner`
+ * market == portfolio is refused (InvalidInstruction).
+ */
+export declare const ACCOUNTS_CLOSE_RECOVERY_LEG_AT_MARK: readonly AccountSpec[];
+/**
  * TradeNoCpi (tag 6): 5 accounts.
  *
  * GH#381: the header said "tag 9". TradeNoCpi is tag 6; tag 9 is TopUpInsurance.
@@ -634,6 +644,16 @@ export declare const ACCOUNTS_LP_VAULT_DEPOSIT: readonly AccountSpec[];
  * so cranker had to become writable and the system program is now required.
  */
 export declare const ACCOUNTS_LP_VAULT_CRANK_FEES: readonly AccountSpec[];
+/**
+ * CloseLpVault (tag 80): 4 accounts (v16_program.rs `handle_close_lp_vault`, prog 6814fad9).
+ *   [0] admin     signer, writable (live marketauth; receives the registry rent)
+ *   [1] market    WRITABLE (prog #816: the program accepts it read-only, but only a writable market lets it clear asset
+ *                 0's aux-rent registry bit; read-only leaves the bit set and CloseSlab then needs the registry address
+ *                 in its aux tail)
+ *   [2] registry  writable (LpVaultRegistry PDA, closed)
+ *   [3] lpMint    read-only (supply must be 0)
+ */
+export declare const ACCOUNTS_CLOSE_LP_VAULT: readonly AccountSpec[];
 /**
  * RebalanceLpVaultBacking (tag 91): 6 accounts.
  *

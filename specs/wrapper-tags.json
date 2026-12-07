@@ -20,7 +20,14 @@
     31,
     33,
     70,
-    71
+    71,
+    76,
+    113,
+    114,
+    115,
+    127,
+    128,
+    129
   ],
   "program": "percolator-prog",
   "tags": [
@@ -79,7 +86,6 @@
     { "name": "SetNftProgramId", "tag": 73 },
     { "name": "CreateLpVault", "tag": 74 },
     { "name": "DepositToLpVault", "tag": 75 },
-    { "name": "RequestRedeemLpShares", "tag": 76 },
     { "name": "ExecuteRedemption", "tag": 77 },
     { "name": "LpVaultCrankFees", "tag": 78 },
     { "name": "SetLpVaultPaused", "tag": 79 },
@@ -108,7 +114,26 @@
     { "name": "VaultLpReleaseSurplus", "tag": 102 },
     { "name": "VaultLpAllocate", "tag": 103 },
     { "name": "AdlWindDown", "tag": 104 },
-    { "name": "SetAdlWindDownMaxSlots", "tag": 105 }
+    { "name": "SetAdlWindDownMaxSlots", "tag": 105 },
+    { "name": "SettleHoldingRent", "tag": 106 },
+    { "name": "InitBondTranche", "tag": 107 },
+    { "name": "BondDeposit", "tag": 108 },
+    { "name": "BondRequestWithdraw", "tag": 109 },
+    { "name": "BondExecuteWithdraw", "tag": 110 },
+    { "name": "InsuranceBackstopDraw", "tag": 111 },
+    { "name": "RescueDeposit", "tag": 112 },
+    { "name": "InitInsuranceUnits", "tag": 116 },
+    { "name": "SetG9FeedAllowlist", "tag": 117 },
+    { "name": "SweepBandDustLeg", "tag": 118 },
+    { "name": "EvictAndTradeCpi", "tag": 119 },
+    { "name": "ProposeG9FeedAllowlist", "tag": 120 },
+    { "name": "CommitG9FeedAllowlist", "tag": 121 },
+    { "name": "InitLpShareMetadata", "tag": 122 },
+    { "name": "SetDepthSource", "tag": 123 },
+    { "name": "LevGuard", "tag": 124 },
+    { "name": "SetCreatorFeePayee", "tag": 125 },
+    { "name": "MigrateMarketLayout", "tag": 126 },
+    { "name": "CloseRecoveryLegAtMark", "tag": 130 }
   ],
   "version": "v17"
 }

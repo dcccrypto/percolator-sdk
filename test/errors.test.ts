@@ -50,7 +50,7 @@ describe("PERCOLATOR_ERRORS table", () => {
     }
   });
 
-  it("error code 63 is LpVaultBackingBucketNotEmpty, 64-103 are defined (v18.2 64-65, P1 66-71, P3 72-90, NAV floor 91, growth-v19 92-99, P2b Earn 100-103) and the v2.2 Phase 4 block 104-119 / 123-124 is defined too (120-122 are the P2b lock-exit block); 137+ is not (136 = prog#587)", () => {
+  it("error code 63 is LpVaultBackingBucketNotEmpty, 64-103 are defined (v18.2 64-65, P1 66-71, P3 72-90, NAV floor 91, growth-v19 92-99, P2b Earn 100-103) and the v2.2 Phase 4 block 104-119 / 123-124 is defined too (120-122 are the P2b lock-exit block); 139+ is not (136 = prog#587, 137 = prog#816, 138 = authfreeze InsuranceAuthorityFrozen)", () => {
     // Boundary moved 62 -> 63 by the LP-vault reachability guard, DEPLOYED to devnet
     // 2026-08-29 (wrapper 02326f4f, sha c9827970bf02098b, slot 490057417). The PROPERTY
     // this test encodes is unchanged — the tail is pinned so an accidental insertion or
@@ -90,7 +90,8 @@ describe("PERCOLATOR_ERRORS table", () => {
     expect(PERCOLATOR_ERRORS[104]?.name).toBe("PriceBandPinned");
     expect(PERCOLATOR_ERRORS[119]?.name).toBe("LotConfigInvalid");
     expect(PERCOLATOR_ERRORS[123]?.name).toBe("BondDepositAboveCap");
-    expect(PERCOLATOR_ERRORS[137]).toBeUndefined();
+    expect(PERCOLATOR_ERRORS[137]?.name).toBe("CloseSlabAuxRentOpen");
+    expect(PERCOLATOR_ERRORS[139]).toBeUndefined();
   });
 
   // Ordinal 61 is the current tail. It is wire-visible and was appended after
@@ -265,7 +266,7 @@ describe("decodeError", () => {
     expect(decodeError(61)!.name).toBe("AssetSlotAlreadyConfigured");
   });
 
-  it("decodes 63 as LpVaultBackingBucketNotEmpty and returns undefined for 137 (beyond current table)", () => {
+  it("decodes 63 as LpVaultBackingBucketNotEmpty and returns undefined for 139 (beyond current table)", () => {
     expect(decodeError(62)!.name).toBe("CreatorFeeOverClaim");
     expect(decodeError(63)?.name).toBe("LpVaultBackingBucketNotEmpty");
     expect(decodeError(64)?.name).toBe("RentExemptRequired");
@@ -274,7 +275,7 @@ describe("decodeError", () => {
     expect(decodeError(90)?.name).toBe("VaultLpBindRequiresFlatAsset");
     expect(decodeError(91)?.name).toBe("LpVaultTargetPotImpaired");
     expect(decodeError(92)?.name).toBe("GrowthLeverageExceeded");
-    expect(decodeError(137)).toBeUndefined();
+    expect(decodeError(139)).toBeUndefined();
   });
 
   it("returns undefined for unknown code 10_000", () => {
@@ -329,7 +330,7 @@ describe("getErrorName", () => {
     expect(getErrorName(99)).toBe("GrowthUtilisationFeeRequiresTradeCpi");
     expect(getErrorName(999)).toBe("Unknown(999)");
     expect(getErrorName(103)).toBe("VaultLpSeniorCapitalHalt");
-    expect(getErrorName(137)).toBe("Unknown(137)");
+    expect(getErrorName(139)).toBe("Unknown(139)");
   });
 });
 
@@ -379,7 +380,8 @@ describe("parseErrorFromLogs", () => {
   it("parses hex error code 0x8 (Unauthorized)", () => {
     const logs = [
       "Program log: Instruction: TradeNoCpi",
-      "Program 11111111111111111111111111111111 failed: custom program error: 0x8",
+      // An id the SDK does not know (not the System program, which has its own error table) falls back to the wrapper table.
+      "Program Unknown111111111111111111111111111111111111 failed: custom program error: 0x8",
     ];
     const result = parseErrorFromLogs(logs);
     expect(result).not.toBeNull();
