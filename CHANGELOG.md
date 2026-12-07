@@ -1,3 +1,11 @@
+## 9.0.0-candidate: v2.2 builder account lists vs prog d27f3d73 (tags 112, 123, 102 Resolved) - BREAKING (two builders now throw)
+
+- **Changed (BREAKING):** `buildClearDepthSourceIxV22` (tag 123 op 0) throws without `pinnedPool`. The program reads the pinned pool's claim at `[5]` whenever a pin is active (`v16_program.rs:40729-40730`), so the 5-account default could only fail on chain with NotEnoughAccountKeys.
+- **Changed (BREAKING):** `buildRescueDepositIxV22` (tag 112) throws when `m.lpPortfolio` is missing, instead of quietly building 11 accounts. A bound registry needs `[11]` vault_lp_state and `[12]` LP (`:41640-41649`). For a registry with no bound vault LP, pass the new trailing `opts.unbound: true`.
+- **Added:** `planResolvedVaultLpExitP3` `junior.bondTranche: true` appends the read-only bond tranche at `[11]`, which a bond market requires on the Resolved junior release (`:42556` -> `:43109`).
+- **Docs:** `buildVaultLpReleaseSurplusIxP3` (Live) and `buildVaultLpAllocateIxP2b` now say they emit the pre-#640/#641 forms without the lev guard, and point at `buildVaultLpReleaseSurplusLiveIxV22` / `buildVaultLpAllocateIxV22`. Their output is unchanged.
+- **Tests:** `test/ix-accounts-vs-prog.test.ts` (3 cases fail on c6037802, 7/7 pass here); `v22-depth-source`, `v22-f3-dex-pin` and `v22-builders` updated to the new call shapes.
+
 ## 9.0.0-candidate: tag 130 CloseRecoveryLegAtMark (K3'', percolator-prog #818)
 
 - **Added:** `IX_TAG.CloseRecoveryLegAtMark = 130`, `encodeCloseRecoveryLegAtMark({ assetIndex: u16, nowSlot: u64 })` (11 B: `[130, asset_index, now_slot]`) and `ACCOUNTS_CLOSE_RECOVERY_LEG_AT_MARK` (`[cranker (s), market (w), portfolio (w)]`): the permissionless single-leg close of a Recovery asset's leg at the frozen mark after `max(force_close_delay_slots, 10)` slots. A gain is kept; a loss is paid by the holder.

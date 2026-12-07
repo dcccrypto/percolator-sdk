@@ -7858,7 +7858,8 @@ function buildClearDepthSourceIxV22(programId, upgradeAuthority, market, assetIn
     depthSource: deriveDepthSourceV22(programId, market)[0],
     systemProgram: SystemProgram3.programId
   });
-  if (pinnedPool) keys.push({ pubkey: derivePoolClaimV22(programId, pinnedPool)[0], isSigner: false, isWritable: true });
+  if (!pinnedPool) throw new Error("buildClearDepthSourceIxV22: pass pinnedPool (the program reads its claim at [5] whenever a pin is active)");
+  keys.push({ pubkey: derivePoolClaimV22(programId, pinnedPool)[0], isSigner: false, isWritable: true });
   return new TransactionInstruction5({ programId, keys, data: Buffer.from(encodeClearDepthSourceV22(assetIndex, marketId)) });
 }
 function buildPushAuthMarkDexIxV22(a) {
@@ -17910,6 +17911,9 @@ function planResolvedVaultLpExitP3(a) {
     juniorDestToken: a.junior.juniorDestToken,
     vaultToken: a.junior.vaultToken
   }) : null;
+  if (junior && a.junior?.bondTranche) {
+    junior.keys.push({ pubkey: deriveBondTrancheV22(a.market.programId, a.market.market)[0], isSigner: false, isWritable: false });
+  }
   return { perSeniorTxs, junior };
 }
 var RESOLVED_RECEIPT_ACCOUNT_OFF_P3 = 9369;
@@ -19713,7 +19717,9 @@ function buildInsuranceBackstopDrawIxV22(m, cranker, mode, maxAmount, extraTail 
   const withTail = withNavFlowTailV22(ix2(m.programId, metas, encodeInsuranceBackstopDrawV22(mode, maxAmount)), m.market);
   return ix2(m.programId, [...withTail.keys, ...extraTail.map((a) => r2(a))], withTail.data);
 }
-function buildRescueDepositIxV22(m, rescuer, rescuerLpAta, sourceToken, vaultToken, amount, minShares, tranche = 0) {
+function buildRescueDepositIxV22(m, rescuer, rescuerLpAta, sourceToken, vaultToken, amount, minShares, tranche = 0, opts = {}) {
+  if (!m.lpPortfolio && !opts.unbound) throw new Error("buildRescueDepositIxV22: a bound vault needs m.lpPortfolio ([12]); pass opts.unbound only if the registry has no bound vault LP");
+  if (m.lpPortfolio && opts.unbound) throw new Error("buildRescueDepositIxV22: m.lpPortfolio and opts.unbound contradict each other");
   const [registry] = deriveLpVaultRegistry(m.programId, m.market);
   const { ledger, siblingLedger } = ledgers2(m);
   const metas = buildAccountMetas(ACCOUNTS_RESCUE_DEPOSIT_V22, {

@@ -129,17 +129,22 @@ export interface SetDepthSourceArgsV22 {
  */
 export declare function buildSetDepthSourceIxV22(a: SetDepthSourceArgsV22): TransactionInstruction;
 /**
- * Tag 123 op 0: clear the pin (PushAuthMark mode 2 is then refused with 129 until a new op 1). 5 accounts.
+ * Tag 123 op 0: clear the pin (PushAuthMark mode 2 is then refused with 129 until a new op 1). 6 accounts: the 5 of
+ * {@link ACCOUNTS_SET_DEPTH_SOURCE_V22} and `[5]` the pinned pool's claim (w). The program reads `[5]` whenever the
+ * stored pin has a pool (prog v16_program.rs `old.pool != [0; 32]` -> `account(accounts, 5)?`), and every active pin
+ * has one, so `pinnedPool` is required.
  *
  * @param programId         Wrapper program id.
  * @param upgradeAuthority  The wrapper's upgrade authority (signer).
  * @param market            Market account.
  * @param assetIndex        Ignored on chain for op 0 (default 0).
  * @param marketId          Ignored on chain for op 0 (default 0).
+ * @param pinnedPool        The pool the market is pinned to now (its claim is released at `[5]`). Required.
  * @returns The instruction.
+ * @throws If `pinnedPool` is missing (the instruction could only fail on chain with NotEnoughAccountKeys).
  * @example
  * ```ts
- * const ix = buildClearDepthSourceIxV22(programId, upgradeAuthority, market);
+ * const ix = buildClearDepthSourceIxV22(programId, upgradeAuthority, market, 0, 0n, pinnedPool);
  * ```
  */
 export declare function buildClearDepthSourceIxV22(programId: PublicKey, upgradeAuthority: PublicKey, market: PublicKey, assetIndex?: number, marketId?: bigint | string, pinnedPool?: PublicKey): TransactionInstruction;
