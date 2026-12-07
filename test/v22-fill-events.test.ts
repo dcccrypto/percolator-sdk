@@ -107,7 +107,7 @@ describe("skip rules (never throw, never guess)", () => {
     expect(E.decodeWrapperEventV22(new Uint8Array([1, 2, 10]))).toEqual({ skip: "unknown-version" });
     const s = raw(GEN.g9Restore); s[35] = 9;
     expect(E.decodeWrapperEventV22(s)).toEqual({ skip: "unknown-move-sub" });
-    const r = raw(GEN.liq); r[109] = 9;
+    const r = raw(GEN.liq); r[109] = 10; // 9 = tag-130 CLOSE_RECOVERY_LEG decodes since fffu
     expect(E.decodeWrapperEventV22(r)).toEqual({ skip: "unknown-reduce-reason" });
     expect(E.decodeWrapperEventV22(raw(DOC.trade).slice(0, 174))).toEqual({ skip: "bad-length" });
     expect(E.decodeWrapperEventV22(new Uint8Array([1]))).toEqual({ skip: "malformed" });

@@ -79,7 +79,7 @@ describe(`SDK encoders vs v2.2 decoder table (${PROG_BRANCH})`, () => {
   it("every program decoder tag is either tested here or listed as having no SDK encoder", () => {
     const covered = new Set([...ROWS.map((r) => r.tag), ...NO_SDK_ENCODER.map((n) => n.tag)]);
     expect([...covered].sort((a, b) => a - b)).toEqual(PROGRAM_TAGS);
-    expect(PROGRAM_TAGS.length).toBe(102);
+    expect(PROGRAM_TAGS.length).toBe(104);
   });
 
   it("specs/WIRE_SIZES_V22.md is up to date with the table", () => {

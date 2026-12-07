@@ -38,4 +38,7 @@ describe("parseBackingBucketsV17 decode parity", () => {
   });
 });
 
-const EXPECTED = "71787f2d7e18c7754aff2bf9c4f97fe41e467374c74fc1ad6879a94a4cdf1116";
+// 514e416d pin: LAYOUT_V22 is now variant D (790-byte header, 2725-byte slot), so the 8-slot seeded buffer is
+// 8*64 B longer than the 083a0d08 / variant-C pin and slots after asset 0 start 64 B later. Was
+// ce05dcb91f5f... on the 2661-byte slot, and 71787f2d... on the 806-byte header.
+const EXPECTED = "0ff67ed2f79089a2a1de6fbe3c07f8d7edfe44df0e7a5be041b77d08021f42cc";

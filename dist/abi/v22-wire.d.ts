@@ -183,6 +183,12 @@ export declare const P4_FLAG_INS_UNITS_REQUIRED_V22 = 1;
 export declare const P4_FLAG_EXIT_REQUIRES_LOSS_CURRENT_V22: number;
 /** prog#587 (#644): a creator-fee payee is recorded for this asset (`P4_FLAG_CREATOR_FEE_PAYEE`); set by tag 125, cleared by asset activation. */
 export declare const P4_FLAG_CREATOR_FEE_PAYEE_V22: number;
+/**
+ * authfreeze-d5d3ee7: asset 0's insurance authority + operator are FROZEN (`P4_FLAG_INSURANCE_AUTH_FROZEN`). Set by
+ * InitMarket, which writes both keys = the market's stake `vault_auth` in the same instruction; never cleared (tag 65
+ * kinds 1/2 on asset 0 are always refused, Custom 138). Toly `Market.insuranceAuth` is birth-frozen.
+ */
+export declare const P4_FLAG_INSURANCE_AUTH_FROZEN_V22: number;
 /** Insurance unit classes (`INS_UNIT_CLASS_*`). */
 export declare const INS_UNIT_CLASS_STAKE_V22 = 0;
 export declare const INS_UNIT_CLASS_CREATOR_V22 = 1;
