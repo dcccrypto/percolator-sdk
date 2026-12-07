@@ -143,7 +143,7 @@ describe("isLighthouseFailureInLogs", () => {
 
   it("detects explicit Lighthouse failed line", () => {
     const logs = [
-      `Program ${LIGHTHOUSE_PROGRAM_ID_STR} failed: custom program error: 0x1790`,
+      `Program ${LIGHTHOUSE_PROGRAM_ID_STR} failed: custom program error: 0x1771`,
     ];
     expect(isLighthouseFailureInLogs(logs)).toBe(true);
   });
@@ -328,13 +328,13 @@ describe("parseErrorFromLogs — error code extraction", () => {
     expect(result!.code).toBe(0x1900);
   });
 
-  it("extracts 0x1790 error code", () => {
+  it("extracts 0x1771 error code", () => {
     const logs = [
-      `Program ${LIGHTHOUSE_PROGRAM_ID_STR} failed: custom program error: 0x1790`,
+      `Program ${LIGHTHOUSE_PROGRAM_ID_STR} failed: custom program error: 0x1771`,
     ];
     const result = parseErrorFromLogs(logs);
     expect(result).not.toBeNull();
-    expect(result!.code).toBe(0x1790);
+    expect(result!.code).toBe(0x1771);
   });
 
   it("resolves Percolator error 0x10 to EngineProvenanceMismatch (v17 code 16)", () => {
@@ -348,7 +348,7 @@ describe("parseErrorFromLogs — error code extraction", () => {
     expect(result!.name).toBe("EngineProvenanceMismatch");
   });
 
-  it("v17: Percolator errors 137+ return Unknown(...) — past the v2.2 error table (104-119 and 123-124 are the Phase 4 block, 120-122 the P2b lock exits)", () => {
+  it("v17: Percolator errors 138+ return Unknown(...) — past the v2.2 error table (104-119 and 123-124 are the Phase 4 block, 120-122 the P2b lock exits)", () => {
     // In v12.x, codes 61-65 were ADL-specific errors (EngineSideBlocked etc.).
     // In v17 none of those MEANINGS survive, but THREE of those ordinals have
     // since been reused: 61 by AssetSlotAlreadyConfigured
@@ -362,7 +362,8 @@ describe("parseErrorFromLogs — error code extraction", () => {
     const named = parseErrorFromLogs(["Program failed: custom program error: 0x5b"]);
     expect(named?.code).toBe(91);
     expect(named?.name).toBe("LpVaultTargetPotImpaired");
-    for (const code of [137, 138]) {
+    // 137 CloseSlabAuxRentOpen (prog#816) and 138 InsuranceAuthorityFrozen (authfreeze) are named; 139/140 are not.
+    for (const code of [139, 140]) {
       const hex = code.toString(16);
       const logs = [
         `Program failed: custom program error: 0x${hex}`,
