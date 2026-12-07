@@ -252,7 +252,7 @@ export interface ParseBackingBucketsOptions {
  * @param data - Raw bytes of the v17 market group account.
  * @param opts - See {@link ParseBackingBucketsOptions}.
  * @returns The whole-market snapshot, including the resolved `nowSlot` used for the predicate.
- * @throws If the buffer is too short, or is not a v17 market account (bad magic/version/kind).
+ * @throws {@link UnknownLayoutError} `TOO_SHORT` if truncated (fewer asset slots than `max_market_slots`, which the program rejects). Also throws if the buffer is too short, or is not a v17 market account (bad magic/version/kind).
  *
  * @example
  * ```ts

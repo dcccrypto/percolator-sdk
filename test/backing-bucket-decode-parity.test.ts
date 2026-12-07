@@ -12,6 +12,8 @@ function fixture(seed0: number): Uint8Array {
   const L = LAYOUT_V22;
   const b = new Uint8Array(L.marketGroupOff + L.marketGroupLen + 8 * L.assetSlotStride);
   for (let i = 0; i < b.length; i++) b[i] = rnd() & 0xff;
+  // max_market_slots must not exceed the physical slots (the parser throws TOO_SHORT otherwise).
+  new DataView(b.buffer).setUint32(L.marketGroupOff + L.group.config + L.group.maxMarketSlotsInConfig, 8, true);
   return stampHeader(b, 1, L.version);
 }
 
@@ -40,5 +42,6 @@ describe("parseBackingBucketsV17 decode parity", () => {
 
 // 514e416d pin: LAYOUT_V22 is now variant D (790-byte header, 2725-byte slot), so the 8-slot seeded buffer is
 // 8*64 B longer than the 083a0d08 / variant-C pin and slots after asset 0 start 64 B later. Was
-// ce05dcb91f5f... on the 2661-byte slot, and 71787f2d... on the 806-byte header.
-const EXPECTED = "0ff67ed2f79089a2a1de6fbe3c07f8d7edfe44df0e7a5be041b77d08021f42cc";
+// ce05dcb91f5f... on the 2661-byte slot, and 71787f2d... on the 806-byte header. #598 pins max_market_slots=8 in the
+// fixture (the parser now throws TOO_SHORT past the physical slots), which moves the digest from 0ff67ed2... to:
+const EXPECTED = "0d96ff7d645353125cb6a16934c5693ca24c1dce9664f6265bb63caf1dcf842d";
