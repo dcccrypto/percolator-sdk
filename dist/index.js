@@ -19595,11 +19595,28 @@ function payoutFromBalancesV22(before, after) {
 function classifyRedemptionSimulationV22(r3) {
   if (r3.err === null || r3.err === void 0) return { kind: "ok" };
   const text = r3.logs.join("\n");
-  if (/exceeded CUs meter|ComputationalBudgetExceeded|exceeded maximum number of instructions/i.test(text) || /ComputationalBudgetExceeded/.test(JSON.stringify(r3.err))) return { kind: "computeBudgetExceeded" };
+  if (/exceeded CUs meter|ComputationalBudgetExceeded|exceeded maximum number of instructions/i.test(text) || /ComputationalBudgetExceeded/.test(safeStringifyV22(r3.err))) return { kind: "computeBudgetExceeded" };
   const parsed = parseErrorFromLogs([...r3.logs]);
-  if (parsed?.code === 117) return { kind: "belowMinPayout", code: 117 };
-  if (parsed?.code === 118) return { kind: "notLossCurrent", code: 118 };
-  return parsed ? { kind: "other", code: parsed.code } : { kind: "other" };
+  const cpi = parsed !== null && parsed.program !== "wrapper" && parsed.program !== "unknown";
+  const code = cpi ? parsed.code : customCodeFromErrV22(r3.err) ?? parsed?.code;
+  if (code === 117 && !cpi) return { kind: "belowMinPayout", code: 117 };
+  if (code === 118 && !cpi) return { kind: "notLossCurrent", code: 118 };
+  return code !== void 0 ? { kind: "other", code } : { kind: "other" };
+}
+function safeStringifyV22(v) {
+  try {
+    return JSON.stringify(v, (_k, x) => typeof x === "bigint" ? x.toString() : x) ?? "";
+  } catch {
+    return "";
+  }
+}
+function customCodeFromErrV22(err) {
+  if (typeof err !== "object" || err === null) return void 0;
+  const ie = err.InstructionError;
+  if (!Array.isArray(ie) || ie.length < 2) return void 0;
+  const c = ie[1]?.Custom;
+  if (typeof c === "bigint") return c >= 0n && c <= 0xffffffffn ? Number(c) : void 0;
+  return typeof c === "number" && Number.isInteger(c) && c >= 0 ? c : void 0;
 }
 function buildSettleHoldingRentIxV22(m, caller, portfolio, assetIndex, nowSlot, oracleAccounts = []) {
   if (!m.lpPortfolio) throw new Error("tag 106 needs the bound vault LP portfolio (m.lpPortfolio)");
