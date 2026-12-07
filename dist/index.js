@@ -16287,31 +16287,21 @@ async function buildAdlTransaction(connection, caller, slab, oracle, programId, 
 }
 var ADL_EVENT_TAG = 0xAD1E0001n;
 function parseAdlEvent(logs, percolatorProgramId) {
-  let insidePercolator = percolatorProgramId === void 0;
-  let cpiDepth = 0;
+  const stack = [];
   for (const line of logs) {
     if (typeof line !== "string") continue;
     if (percolatorProgramId !== void 0) {
-      if (line.startsWith(`Program ${percolatorProgramId} invoke`)) {
-        insidePercolator = true;
-        cpiDepth = 0;
+      const inv = /^Program (\S+) invoke \[\d+\]$/.exec(line);
+      if (inv) {
+        stack.push(inv[1]);
         continue;
       }
-      if (line.startsWith(`Program ${percolatorProgramId} success`) || line.startsWith(`Program ${percolatorProgramId} failed`)) {
-        insidePercolator = false;
+      const exit = /^Program (\S+) (?:success|failed(?:: .*)?)$/.exec(line);
+      if (exit) {
+        if (stack[stack.length - 1] === exit[1]) stack.pop();
         continue;
       }
-      if (insidePercolator) {
-        if (/^Program \S+ invoke/.test(line)) {
-          cpiDepth++;
-          continue;
-        }
-        if (/^Program \S+ (?:success|failed(?:: .*)?)$/.test(line)) {
-          cpiDepth = Math.max(0, cpiDepth - 1);
-          continue;
-        }
-      }
-      if (!insidePercolator || cpiDepth > 0) continue;
+      if (stack[stack.length - 1] !== percolatorProgramId) continue;
     }
     const match = line.match(
       /^Program log: (0x[0-9a-fA-F]+), (0x[0-9a-fA-F]+), (0x[0-9a-fA-F]+), (0x[0-9a-fA-F]+), (0x[0-9a-fA-F]+)$/
@@ -16325,10 +16315,15 @@ function parseAdlEvent(logs, percolatorProgramId) {
     }
     if (tag !== ADL_EVENT_TAG) continue;
     try {
-      const targetIdx = Number(BigInt(match[2]));
+      const U64_MAX8 = (1n << 64n) - 1n;
+      const rawIdx = BigInt(match[2]);
       const price = BigInt(match[3]);
       const closedLo = BigInt(match[4]);
       const closedHi = BigInt(match[5]);
+      if (rawIdx > BigInt(Number.MAX_SAFE_INTEGER) || price > U64_MAX8 || closedLo > U64_MAX8 || closedHi > U64_MAX8) {
+        continue;
+      }
+      const targetIdx = Number(rawIdx);
       const closedAbs = closedHi << 64n | closedLo;
       return { tag, targetIdx, price, closedAbs };
     } catch {
