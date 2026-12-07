@@ -55,12 +55,15 @@ describe("tag 29 RecoverTerminalInsurance (processor.rs:4139-4151, 4224-4260)", 
     expect(() => recoverTerminalInsuranceAccounts({ ...base, riskMode: 1 })).toThrow(/FIRST_LOSS/);
     expect(() => recoverTerminalInsuranceAccounts({ ...base, riskMode: 1, insuranceUnits })).toThrow(/creatorToken/);
   });
-  it("FEE_ONLY: creator token required, units refused, stray and creator trail in any order", () => {
+  it("FEE_ONLY: creator token required, stray and creator trail in any order, units ledger last (afr4)", () => {
     const creatorToken = pk(), stray = pk();
     pin(recoverTerminalInsuranceAccounts({ ...base, riskMode: 2, creatorToken }), [...head, ["creatorToken", false, true]], { creatorToken });
     pin(recoverTerminalInsuranceAccounts({ ...base, riskMode: 2, creatorToken, stray }), [...head, ["stray", false, true], ["creatorToken", false, true]], { stray, creatorToken });
     expect(() => recoverTerminalInsuranceAccounts({ ...base, riskMode: 2 })).toThrow(/creatorToken/);
-    expect(() => recoverTerminalInsuranceAccounts({ ...base, riskMode: 2, creatorToken, insuranceUnits: pk() })).toThrow(/FEE_ONLY/);
+    // afr4 (stake 08ed28db): FEE_ONLY accepts the wrapper units ledger AFTER the token accounts (unitised market).
+    const units = pk();
+    const fo = recoverTerminalInsuranceAccounts({ ...base, riskMode: 2, creatorToken, insuranceUnits: units });
+    expect(fo.slice(9).map((x) => [x.pubkey.toBase58(), x.isWritable])).toEqual([[creatorToken.toBase58(), true], [units.toBase58(), true]]);
   });
   it("buildRecoverTerminalInsuranceIx targets the stake program and forwards the exact list, tail included", () => {
     const creatorToken = pk(), stray = pk();

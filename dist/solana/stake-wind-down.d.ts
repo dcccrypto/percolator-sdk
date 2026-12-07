@@ -179,10 +179,10 @@ export interface StakeWindDownArgs {
     /**
      * The pool's risk mode (`decodeStakePoolV5(..).riskMode`: 0 legacy, 1 FIRST_LOSS, 2 FEE_ONLY). REQUIRED: tag 29 takes a
      * different account list per mode, and the planner derives the extra accounts from it (FIRST_LOSS: `insuranceUnits` +
-     * `creatorToken`; FEE_ONLY: `creatorToken`; legacy: none).
+     * `creatorToken`; FEE_ONLY: `creatorToken`, plus `insuranceUnits` when the market is unitised (afr4); legacy: none).
      */
     riskMode: 0 | 1 | 2;
-    /** Override for the derived wrapper `InsuranceUnitsV20` PDA (`["ins_units", market]`, FIRST_LOSS only). */
+    /** Override for the derived wrapper `InsuranceUnitsV20` PDA (`["ins_units", market]`; FIRST_LOSS, and FEE_ONLY on a unitised market). */
     insuranceUnits?: PublicKey;
     /** Override for the derived creator collateral ATA (ATA of `admin` for `collateralMint`; v5 pools). The caller must create it first: the planner does not. */
     creatorToken?: PublicKey;
@@ -194,6 +194,17 @@ export interface StakeWindDownArgs {
     };
     tokenProgram?: PublicKey;
 }
+/**
+ * afr4: whether asset 0's insurance fund is unitised (profile `p4_flags` bit 0), i.e. wrapper tag 41 needs the units ledger.
+ *
+ * @param marketData  Raw v2.2 market account bytes.
+ * @returns `true` when the bit is set.
+ * @example
+ * ```ts
+ * const tail = isInsUnitsRequiredAsset0(info.data) ? [deriveInsuranceUnitsV22(wrapper, market)[0]] : [];
+ * ```
+ */
+export declare function isInsUnitsRequiredAsset0(marketData: Uint8Array): boolean;
 /**
  * Plan the F-9 wind-down of a stake-bound market once it is Resolved:
  *   (a) close portfolios (caller-supplied);

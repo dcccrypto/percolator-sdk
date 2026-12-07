@@ -16107,9 +16107,6 @@ function recoverTerminalTailMetas(a) {
   if (a.riskMode === 1 && !a.insuranceUnits) {
     throw new Error('recoverTerminalInsuranceAccounts: a FIRST_LOSS pool (riskMode 1) requires insuranceUnits ([9], the wrapper ["ins_units", market] PDA)');
   }
-  if (a.riskMode === 2 && a.insuranceUnits) {
-    throw new Error("recoverTerminalInsuranceAccounts: a FEE_ONLY pool (riskMode 2) takes no insuranceUnits account (the program reads trailing accounts as token accounts)");
-  }
   if (a.riskMode === 0 && (a.insuranceUnits || a.creatorToken)) {
     throw new Error("recoverTerminalInsuranceAccounts: a legacy pool (riskMode 0) takes only the optional stray account");
   }
@@ -16117,6 +16114,9 @@ function recoverTerminalTailMetas(a) {
     throw new Error("recoverTerminalInsuranceAccounts: a FEE_ONLY pool (riskMode 2) requires creatorToken (CreatorAccountRequired 46 when the settlement owes the creator)");
   }
   const w3 = (pubkey) => ({ pubkey, isSigner: false, isWritable: true });
+  if (a.riskMode === 2) {
+    return [...a.stray ? [w3(a.stray)] : [], ...a.creatorToken ? [w3(a.creatorToken)] : [], ...a.insuranceUnits ? [w3(a.insuranceUnits)] : []];
+  }
   if (a.insuranceUnits) {
     if (!a.creatorToken) throw new Error("recoverTerminalInsuranceAccounts: a first-loss pool requires creatorToken ([10])");
     return [w3(a.insuranceUnits), w3(a.creatorToken), ...a.stray ? [w3(a.stray)] : []];
@@ -18084,6 +18084,11 @@ function buildAdminCloseSlabIx(a) {
     data: Buffer.from(encodeStakeAdminCloseSlab())
   });
 }
+function isInsUnitsRequiredAsset0(marketData) {
+  const g = resolveMarketGeometry(marketData, { parser: "isInsUnitsRequiredAsset0", strictLength: false });
+  const off = g.slotOff(0) + g.layout.wrapperSlot.oracleProfile + g.layout.wrapperSlot.profileP4Flags;
+  return (marketData[off] & P4_FLAG_INS_UNITS_REQUIRED_V22) !== 0;
+}
 function planStakeWindDown(a) {
   const cap = decodeTerminalInsuranceCapacity(a.marketData, 0);
   if (!cap.resolved) throw new Error(`planStakeWindDown: market mode ${cap.mode} is not Resolved (1)`);
@@ -18093,7 +18098,7 @@ function planStakeWindDown(a) {
   if (riskMode !== 0 && riskMode !== 1 && riskMode !== 2) {
     throw new Error("planStakeWindDown: riskMode (0 legacy, 1 FIRST_LOSS, 2 FEE_ONLY) is required: tag 29 takes a different account list per pool mode");
   }
-  const insuranceUnits = riskMode === 1 ? a.insuranceUnits ?? deriveInsuranceUnitsV22(a.wrapperProgram, a.market)[0] : void 0;
+  const insuranceUnits = riskMode === 1 || riskMode === 2 && (a.insuranceUnits !== void 0 || isInsUnitsRequiredAsset0(a.marketData)) ? a.insuranceUnits ?? deriveInsuranceUnitsV22(a.wrapperProgram, a.market)[0] : void 0;
   const creatorToken = riskMode === 0 ? void 0 : a.creatorToken ?? getAssociatedTokenAddressSync(a.collateralMint, a.admin, true, tokenProgram);
   const base = {
     riskMode,
@@ -22405,6 +22410,7 @@ export {
   isClosedMarketTombstone,
   isDexPinned,
   isFeatureAccountActive,
+  isInsUnitsRequiredAsset0,
   isInsuranceAuthFrozenV22,
   isLighthouseError,
   isLighthouseFailureInLogs,

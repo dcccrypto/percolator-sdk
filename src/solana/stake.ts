@@ -2491,6 +2491,8 @@ export interface RecoverTerminalInsuranceAccounts {
    * v5 FIRST_LOSS pools: the wrapper's `InsuranceUnitsV20` PDA (`["ins_units", market]`) at [9]. It may be uncreated when no
    * staker ever deposited, but the key must still be the PDA. Setting it selects the first-loss layout, which also REQUIRES
    * {@link creatorToken}.
+   * afr4: with `riskMode: 2` (FEE_ONLY) it is instead appended after the token accounts (stake 08ed28db+), needed once the
+   * market is unitised.
    */
   insuranceUnits?: PublicKey;
   /**
@@ -2504,7 +2506,9 @@ export interface RecoverTerminalInsuranceAccounts {
    * The pool's risk mode (`decodeStakePoolV5(..).riskMode`: 0 legacy, 1 FIRST_LOSS, 2 FEE_ONLY). OPTIONAL but recommended: when set,
    * the builder enforces the mode's account list and throws instead of building a transaction the program refuses
    * (FIRST_LOSS without `insuranceUnits` + `creatorToken` fails `NotEnoughAccountKeys`; FEE_ONLY without `creatorToken` fails
-   * `CreatorAccountRequired` (46) whenever the settlement owes the creator; FEE_ONLY with `insuranceUnits` fails `IllegalOwner`).
+   * `CreatorAccountRequired` (46) whenever the settlement owes the creator). afr4: FEE_ONLY ACCEPTS `insuranceUnits` (appended
+   * after the token accounts) and NEEDS it on a unitised market (asset-0 profile `p4_flags` bit 0); a stake older than #357
+   * 08ed28db refuses it (`IllegalOwner`). Without `riskMode`, `insuranceUnits` selects the FIRST_LOSS layout.
    */
   riskMode?: 0 | 1 | 2;
   /** Token program (default SPL Token; classic only, #352: anything else throws). */
@@ -2520,7 +2524,8 @@ export interface RecoverTerminalInsuranceAccounts {
  *
  * v5 (percolator-stake feat/v22-growth-stake 0729a58): FIRST_LOSS pools (`insuranceUnits` set) continue
  * `[9] units (w) · [10] creator token account (w, required) · [11] stray (w, optional)`; FEE_ONLY pools take up to two optional
- * trailing token accounts in any order, told apart on-chain by SPL owner: `[stray?, creator?]` here.
+ * trailing token accounts in any order, told apart on-chain by SPL owner: `[stray?, creator?]` here, then (afr4, stake
+ * 08ed28db+, `riskMode: 2`) the optional wrapper units ledger `[units?]` for a unitised market.
  *
  * @param a  Named accounts.
  * @returns Account metas in program order.
@@ -2551,9 +2556,6 @@ function recoverTerminalTailMetas(a: RecoverTerminalInsuranceAccounts): { pubkey
   if (a.riskMode === 1 && !a.insuranceUnits) {
     throw new Error("recoverTerminalInsuranceAccounts: a FIRST_LOSS pool (riskMode 1) requires insuranceUnits ([9], the wrapper [\"ins_units\", market] PDA)");
   }
-  if (a.riskMode === 2 && a.insuranceUnits) {
-    throw new Error("recoverTerminalInsuranceAccounts: a FEE_ONLY pool (riskMode 2) takes no insuranceUnits account (the program reads trailing accounts as token accounts)");
-  }
   if (a.riskMode === 0 && (a.insuranceUnits || a.creatorToken)) {
     throw new Error("recoverTerminalInsuranceAccounts: a legacy pool (riskMode 0) takes only the optional stray account");
   }
@@ -2561,6 +2563,12 @@ function recoverTerminalTailMetas(a: RecoverTerminalInsuranceAccounts): { pubkey
     throw new Error("recoverTerminalInsuranceAccounts: a FEE_ONLY pool (riskMode 2) requires creatorToken (CreatorAccountRequired 46 when the settlement owes the creator)");
   }
   const w = (pubkey: PublicKey) => ({ pubkey, isSigner: false, isWritable: true });
+  // afr4 (stake #357 08ed28db, wrapper #819 round 4): a FEE_ONLY pool on a UNITISED market (anyone may run wrapper tag 116
+  // while Live) passes the wrapper units ledger too, after the token accounts: wrapper tag 41 then requires it, and the old
+  // escape (a third party's unsigned tag 41 naming vault_auth) is refused by the round-4 wrapper (ExpectedSigner 6).
+  if (a.riskMode === 2) {
+    return [...(a.stray ? [w(a.stray)] : []), ...(a.creatorToken ? [w(a.creatorToken)] : []), ...(a.insuranceUnits ? [w(a.insuranceUnits)] : [])];
+  }
   if (a.insuranceUnits) {
     if (!a.creatorToken) throw new Error("recoverTerminalInsuranceAccounts: a first-loss pool requires creatorToken ([10])");
     return [w(a.insuranceUnits), w(a.creatorToken), ...(a.stray ? [w(a.stray)] : [])];
