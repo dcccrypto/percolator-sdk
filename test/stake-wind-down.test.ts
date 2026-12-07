@@ -92,13 +92,13 @@ describe("stake tags 29 / 30 and errors (f9b9190)", () => {
     expect(k[5].pubkey.equals(a.poolDestToken) && k[7].pubkey.equals(a.collateralMint) && k[8].pubkey.equals(a.poolVault)).toBe(true);
     expect(buildAdminCloseSlabIx({ ...a, stakeProgram: STAKE }).data.length).toBe(1);
   });
-  it("Withdraw: 11 accounts with slab, 10 when slab is omitted (after CloseSlab)", () => {
+  it("Withdraw: 11 accounts with slab; omitting slab throws (GH#425: stake refuses it, tombstone included)", () => {
     const base = { user: pk(), pool: pk(), userLpAta: pk(), lpMint: pk(), vault: pk(), userCollateralAta: pk(), vaultAuth: pk(), depositPda: pk() };
     const slab = pk();
     const withSlab = withdrawAccounts({ ...base, slab });
     expect(withSlab).toHaveLength(11);
     expect(withSlab[10].pubkey.equals(slab)).toBe(true);
-    expect(withdrawAccounts(base)).toHaveLength(10);
+    expect(() => withdrawAccounts(base as Parameters<typeof withdrawAccounts>[0])).toThrow(/withdrawAccounts: slab \(pool\.slab/);
   });
 });
 

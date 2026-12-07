@@ -817,7 +817,7 @@ describe('Stake builders — full account-meta pins vs percolator-stake a58219b'
     ]);
   });
 
-  it('withdrawAccounts: 11 metas in instruction.rs:162-176 order; vault[4] is the SOURCE, user collateral[5] the DESTINATION; SDK drops [10] only when slab is omitted', () => {
+  it('withdrawAccounts: 11 metas in instruction.rs:162-176 order; vault[4] is the SOURCE, user collateral[5] the DESTINATION; omitting slab throws (GH#425)', () => {
     const args = {
       user: K.user, pool: K.pool, userLpAta: K.userLpAta, lpMint: K.lpMint, vault: K.vault,
       userCollateralAta: K.userCollateralAta, vaultAuth: K.vaultAuth, depositPda: K.depositPda,
@@ -841,12 +841,12 @@ describe('Stake builders — full account-meta pins vs percolator-stake a58219b'
       ...expected10,
       meta(K.slab, false, false),                        // 10 [] wrapper market (#290 / GH#309 / GH#315)
     ]);
-    // SDK-side only: with `slab` omitted the builder emits exactly the first 10 metas. This does
-    // NOT pin a valid withdraw. On a58219b a mode-0 pool refuses it with NotEnoughAccountKeys
+    // GH#425: with `slab` omitted the builder throws, because a 10-meta list is never a valid
+    // withdraw. On a58219b a mode-0 pool refuses it with NotEnoughAccountKeys
     // (processor.rs:1627 -> book_terminal_surplus_before_pricing :3141, refusal :3164-3166, GH#315;
     // FIRST_LOSS already earlier at :1604), tombstoned market or not; only pool_mode != 0 pools
     // return early there (:3147).
-    expect(withdrawAccounts(args)).toEqual(expected10);
+    expect(() => withdrawAccounts(args as Parameters<typeof withdrawAccounts>[0])).toThrow(/withdrawAccounts: slab \(pool\.slab/);
   });
 });
 
