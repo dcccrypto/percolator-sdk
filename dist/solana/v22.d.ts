@@ -381,9 +381,12 @@ export declare function withInsuranceUnitsTailV22(base: TransactionInstruction, 
 export declare function buildInsuranceBackstopDrawIxV22(m: MarketV22, cranker: PublicKey, mode: 0 | 1 | 2 | 3, maxAmount: bigint, extraTail?: readonly PublicKey[]): TransactionInstruction;
 /**
  * RescueDeposit (tag 112): buy senior shares at the certified IMPAIRED value. Accounts as tag 75; bound vaults append
- * `[11] vault_lp_state` and `[12]` the vault LP portfolio. Only tranche 0 is accepted on chain today.
+ * `[11] vault_lp_state` and `[12]` the vault LP portfolio (the program requires them once the registry is bound:
+ * prog v16_program.rs `registry_vault_lp_bound` -> `load_bound_vault_lp_tail(accounts, 11, ..)`). Only tranche 0 is
+ * accepted on chain today.
  *
- * @param m             Market context (`lpPortfolio` for a bound vault).
+ * @param m             Market context: `lpPortfolio` for a bound vault. Without it the builder throws unless
+ *                      `opts.unbound` says the registry has no bound vault LP.
  * @param rescuer       Signer.
  * @param rescuerLpAta  Rescuer's LP-share token account.
  * @param sourceToken   Rescuer's collateral token account.
@@ -391,13 +394,17 @@ export declare function buildInsuranceBackstopDrawIxV22(m: MarketV22, cranker: P
  * @param amount        Atoms.
  * @param minShares     Slippage floor.
  * @param tranche       0 = senior.
+ * @param opts          `unbound: true` builds the 11-account form for a registry with no bound vault LP.
  * @returns Instruction.
+ * @throws If `m.lpPortfolio` is missing and `opts.unbound` is not set, or both are set.
  * @example
  * ```ts
  * const ix = buildRescueDepositIxV22(m, user, userLpAta, userAta, vaultAta, 100_000_000n, quote.minShares!);
  * ```
  */
-export declare function buildRescueDepositIxV22(m: MarketV22, rescuer: PublicKey, rescuerLpAta: PublicKey, sourceToken: PublicKey, vaultToken: PublicKey, amount: bigint, minShares: bigint, tranche?: number): TransactionInstruction;
+export declare function buildRescueDepositIxV22(m: MarketV22, rescuer: PublicKey, rescuerLpAta: PublicKey, sourceToken: PublicKey, vaultToken: PublicKey, amount: bigint, minShares: bigint, tranche?: number, opts?: {
+    unbound?: boolean;
+}): TransactionInstruction;
 /**
  * InitInsuranceUnits (tag 116), permissionless: creates the units ledger on first use, refreshes its snapshot afterwards
  * (the stake program CPIs this before pricing).
