@@ -16473,7 +16473,15 @@ function parseBackingBucketsV17(data, opts = {}) {
   }
   const nowSlot = chainSlot > headerCurrentSlot ? chainSlot : headerCurrentSlot;
   const physicalAssetSlots = geom.slotCount;
-  const addressableAssetSlots = Math.min(maxMarketSlots, physicalAssetSlots);
+  if (maxMarketSlots > physicalAssetSlots) {
+    throw new UnknownLayoutError(
+      "TOO_SHORT",
+      "parseBackingBucketsV17",
+      `buffer holds ${physicalAssetSlots} asset slot(s) but max_market_slots is ${maxMarketSlots}: truncated read (short RPC read / dataSlice)`,
+      { version: geom.layout.version, kind: ACCOUNT_KIND.Market }
+    );
+  }
+  const addressableAssetSlots = maxMarketSlots;
   const addressableDomainCount = addressableAssetSlots * 2;
   const ctx = { mode, nowSlot, addressableDomainCount };
   const buckets = [];
@@ -16481,7 +16489,9 @@ function parseBackingBucketsV17(data, opts = {}) {
     const engineBase = geom.engineOff(assetIndex);
     for (const side of ["long", "short"]) {
       const bucketOff = engineBase + (side === "long" ? L.engineSlot.backingLong : L.engineSlot.backingShort);
-      if (bucketOff + V17_BACKING_BUCKET_LEN > data.length) break;
+      if (bucketOff + V17_BACKING_BUCKET_LEN > data.length) {
+        throw new UnknownLayoutError("TOO_SHORT", "parseBackingBucketsV17", `bucket at ${bucketOff} runs past the ${data.length}-byte buffer`, { version: L.version, kind: ACCOUNT_KIND.Market });
+      }
       const domain = assetIndex * 2 + (side === "short" ? 1 : 0);
       const status = readU8At(dv8, bucketOff + BB_STATUS);
       const expirySlot = readU64LEAt(dv8, bucketOff + BB_EXPIRY_SLOT);
