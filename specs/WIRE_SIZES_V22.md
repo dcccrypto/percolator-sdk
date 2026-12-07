@@ -118,6 +118,7 @@ Generated from `test/wire-size-v22/table.ts` (`pnpm exec tsx scripts/gen-wire-si
 | 124 | LevGuard | op 5 LP_STOP: nothing | 2 | 1:u8 | v16_program.rs:10913 |
 | 124 | LevGuard | op 6 SET_T0: t0 u64 | 10 | 1:u8 2:u64 | v16_program.rs:10913 |
 | 125 | SetCreatorFeePayee | fixed | 51 | 1:u16 3:u64 11:pk 43:u64 | v16_program.rs:10709 |
+| 130 | CloseRecoveryLegAtMark | fixed | 11 | 1:u16 3:u64 | v16_program.rs:11111 |
 
 ## Tags the program decodes with no SDK encoder
 
@@ -136,3 +137,4 @@ Generated from `test/wire-size-v22/table.ts` (`pnpm exec tsx scripts/gen-wire-si
 | 64 | ForceCloseAbandonedAsset | 27 (u16, u64, u128) | v16_program.rs:10410 |
 | 81 | CancelRedemption | 1 | v16_program.rs:10596 |
 | 82 | UnwrapEscrowedPortfolio | 33 (32 B pubkey) | v16_program.rs:10605 |
+| 126 | MigrateMarketLayout | 1 | v16_program.rs:10950 |

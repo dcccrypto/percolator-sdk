@@ -218,6 +218,21 @@ export const ACCOUNTS_RESTART_ASSET_ORACLE: readonly AccountSpec[] = [
   { name: "market", signer: false, writable: true },
 ] as const;
 
+/**
+ * CloseRecoveryLegAtMark (tag 130): 3 accounts.
+ *
+ * Wire account layout (percolator-prog #818, v16_program.rs `handle_close_recovery_leg_at_mark`):
+ *   [0] cranker    signer            — `expect_signer(cranker)`; anyone (permissionless), pays nothing
+ *   [1] market     writable          — `expect_writable` + `expect_owner`
+ *   [2] portfolio  writable          — the portfolio whose leg is closed; `expect_writable` + `expect_owner`
+ * market == portfolio is refused (InvalidInstruction).
+ */
+export const ACCOUNTS_CLOSE_RECOVERY_LEG_AT_MARK: readonly AccountSpec[] = [
+  { name: "cranker", signer: true, writable: false },
+  { name: "market", signer: false, writable: true },
+  { name: "portfolio", signer: false, writable: true },
+] as const;
+
 
 /**
  * TradeNoCpi (tag 6): 5 accounts.

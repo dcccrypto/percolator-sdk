@@ -148,6 +148,16 @@ export declare const ACCOUNTS_PERMISSIONLESS_CRANK_BASE: readonly AccountSpec[];
  */
 export declare const ACCOUNTS_RESTART_ASSET_ORACLE: readonly AccountSpec[];
 /**
+ * CloseRecoveryLegAtMark (tag 130): 3 accounts.
+ *
+ * Wire account layout (percolator-prog #818, v16_program.rs `handle_close_recovery_leg_at_mark`):
+ *   [0] cranker    signer            — `expect_signer(cranker)`; anyone (permissionless), pays nothing
+ *   [1] market     writable          — `expect_writable` + `expect_owner`
+ *   [2] portfolio  writable          — the portfolio whose leg is closed; `expect_writable` + `expect_owner`
+ * market == portfolio is refused (InvalidInstruction).
+ */
+export declare const ACCOUNTS_CLOSE_RECOVERY_LEG_AT_MARK: readonly AccountSpec[];
+/**
  * TradeNoCpi (tag 6): 5 accounts.
  *
  * GH#381: the header said "tag 9". TradeNoCpi is tag 6; tag 9 is TopUpInsurance.
