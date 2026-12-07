@@ -1,0 +1,229 @@
+{
+    "prog": "6814fad94b76cf9143c8aebd840d97e28a83ce2e",
+    "constants": {
+        "errorAuxRentOpen": 137,
+        "insUnitsBit": 1,
+        "registryBit": 2,
+        "padding2Off": 488,
+        "profileLen": 512
+    },
+    "markers": [
+        {
+            "insUnitsOpen": false,
+            "lpVaultRegistryOpen": false,
+            "creatorFeePayeeOpen": 0,
+            "hex": "0000000000000000",
+            "ok": true,
+            "empty": true,
+            "roundTrip": true
+        },
+        {
+            "insUnitsOpen": true,
+            "lpVaultRegistryOpen": false,
+            "creatorFeePayeeOpen": 0,
+            "hex": "0100000000000000",
+            "ok": true,
+            "empty": false,
+            "roundTrip": true
+        },
+        {
+            "insUnitsOpen": false,
+            "lpVaultRegistryOpen": true,
+            "creatorFeePayeeOpen": 0,
+            "hex": "0200000000000000",
+            "ok": true,
+            "empty": false,
+            "roundTrip": true
+        },
+        {
+            "insUnitsOpen": false,
+            "lpVaultRegistryOpen": false,
+            "creatorFeePayeeOpen": 1,
+            "hex": "0001000000000000",
+            "ok": true,
+            "empty": false,
+            "roundTrip": true
+        },
+        {
+            "insUnitsOpen": true,
+            "lpVaultRegistryOpen": true,
+            "creatorFeePayeeOpen": 2,
+            "hex": "0302000000000000",
+            "ok": true,
+            "empty": false,
+            "roundTrip": true
+        },
+        {
+            "insUnitsOpen": true,
+            "lpVaultRegistryOpen": true,
+            "creatorFeePayeeOpen": 16909060,
+            "hex": "0304030201000000",
+            "ok": true,
+            "empty": false,
+            "roundTrip": true
+        },
+        {
+            "insUnitsOpen": false,
+            "lpVaultRegistryOpen": false,
+            "creatorFeePayeeOpen": 4294967295,
+            "hex": "00ffffffff000000",
+            "ok": true,
+            "empty": false,
+            "roundTrip": true
+        }
+    ],
+    "raw": [
+        {
+            "hex": "0000000000000000",
+            "insUnitsOpen": false,
+            "lpVaultRegistryOpen": false,
+            "creatorFeePayeeOpen": 0,
+            "ok": true
+        },
+        {
+            "hex": "0305000000000000",
+            "insUnitsOpen": true,
+            "lpVaultRegistryOpen": true,
+            "creatorFeePayeeOpen": 5,
+            "ok": true
+        },
+        {
+            "hex": "0400000000000000",
+            "insUnitsOpen": false,
+            "lpVaultRegistryOpen": false,
+            "creatorFeePayeeOpen": 0,
+            "ok": false
+        },
+        {
+            "hex": "0000000000010000",
+            "insUnitsOpen": false,
+            "lpVaultRegistryOpen": false,
+            "creatorFeePayeeOpen": 0,
+            "ok": false
+        },
+        {
+            "hex": "ffffffffff000000",
+            "insUnitsOpen": true,
+            "lpVaultRegistryOpen": true,
+            "creatorFeePayeeOpen": 4294967295,
+            "ok": false
+        },
+        {
+            "hex": "0100000080000000",
+            "insUnitsOpen": true,
+            "lpVaultRegistryOpen": false,
+            "creatorFeePayeeOpen": 2147483648,
+            "ok": true
+        }
+    ],
+    "pdas": [
+        {
+            "program": "US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx",
+            "market": "cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN",
+            "insUnits": "AZNZWFNw8LXjoASkXr6bBYRZqV69CimmwfVErhyZZjRF",
+            "registry": "2ngHBBGJmLoWJVpKVs7tqnXSq8WuRE2jGxYbdNB1WuUT",
+            "creatorFeePayees": [
+                {
+                    "assetIndex": 0,
+                    "pda": "5Yxib62wQoTGyjPyEkBzjn2G6XPU4bU3mKb1VtZUYuZa"
+                },
+                {
+                    "assetIndex": 1,
+                    "pda": "7Uh1bUoTjtc2gbo6bcJ17KTJ19nB3BHJUFXaTexYo37y"
+                },
+                {
+                    "assetIndex": 2,
+                    "pda": "6WVPtkwvS5KUNEjdD4RadzjoABZaDbVWNVLdBPkL2pAZ"
+                },
+                {
+                    "assetIndex": 3,
+                    "pda": "8PGL8y71FbWZr5iBqUuLWdBgKTAHaqHaECnBJcqMvaBa"
+                },
+                {
+                    "assetIndex": 255,
+                    "pda": "7KKTaNnBzoUSYGKxNKABZ2FGZAFzbZ1BFHD9v9hirN1a"
+                },
+                {
+                    "assetIndex": 256,
+                    "pda": "EQCV1TT83tuyNjaJyAFEXk5yHonjtx7sxEr8VsVHtjAy"
+                },
+                {
+                    "assetIndex": 65535,
+                    "pda": "8T7K2E18uSEqVNvXNJYyXrCJ8X64sPypiCx6iSjr1mcT"
+                }
+            ]
+        },
+        {
+            "program": "6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM",
+            "market": "4vJ9JU1bJJE96FWSJKvHsmmFADCg4gpZQff4P3bkLKi",
+            "insUnits": "9RBW1EXcBtVLb3gkt2CsfaiTgG4x9VSHH1SzVFHmDhpf",
+            "registry": "4GZf5FxFPMfexNz9FELduNDYgSzyrQZzfLytVbaCjjbk",
+            "creatorFeePayees": [
+                {
+                    "assetIndex": 0,
+                    "pda": "FyiTYZxYa9J14Yp5VMdBpGMvUGpCkHKMdxokkeqZ5X7f"
+                },
+                {
+                    "assetIndex": 1,
+                    "pda": "CkVCsWmtcekPdsd3aP8agjk62gnSoyBebR7LcDMdkHZb"
+                },
+                {
+                    "assetIndex": 2,
+                    "pda": "ChZkd12MM6gWCJ2r74CZ4sSgz5J7NaTyy5CCLou535HV"
+                },
+                {
+                    "assetIndex": 3,
+                    "pda": "9TZb8S5yDZyMeMSPM2ciLvvC7oDysoNpD6p9xV2XgHAi"
+                },
+                {
+                    "assetIndex": 255,
+                    "pda": "EbitZK8wTfqiKYGdmXWvBagQ3wuSktMCggmmC4c2v9jj"
+                },
+                {
+                    "assetIndex": 256,
+                    "pda": "8DKTzmD3XqmGEUw51h2vwrrAk8a6tdTvwKExsA9rQi18"
+                },
+                {
+                    "assetIndex": 65535,
+                    "pda": "3pZTyeeSTmvbojYF9wSHMG68XasGnfs9JyvHfHFeoPEP"
+                }
+            ]
+        },
+        {
+            "program": "ESa89R5Es3rJ5mnwGybVRG1GrNt9etP11Z5V2QWD4edv",
+            "market": "CZ8YUVdk7znjrUmnb5n7kgySk9yRAsQDYmyCxzfSky9t",
+            "insUnits": "BN16t6N1PxLZe1EEDKNzdw3NRwmJZBF8ZSPHCidyVY9R",
+            "registry": "412Cs6iwFCbghqbCxCjZurCP3W7gd2HEXLtXGYivxGGR",
+            "creatorFeePayees": [
+                {
+                    "assetIndex": 0,
+                    "pda": "FeSaA4xbDAXhMbEnK4x9UhuKFpxoAWZnqbXsSarMHNcD"
+                },
+                {
+                    "assetIndex": 1,
+                    "pda": "9XCiqyhSbCRrj3ZJ4oiCKMVZdGy9eLhwD7sN8vbjM9Qi"
+                },
+                {
+                    "assetIndex": 2,
+                    "pda": "DtxrffnSLuMrnCSyG85J9VHQFdE9ik2pG3b45tAwUnVz"
+                },
+                {
+                    "assetIndex": 3,
+                    "pda": "HAgJMZirTZgq1jP97Vr4yGEowY3mt38TfoUf9DTCkMyk"
+                },
+                {
+                    "assetIndex": 255,
+                    "pda": "899xq6esQWsHvxKm87ZAmtMtE9h3wp5AehVuqGyBhMrj"
+                },
+                {
+                    "assetIndex": 256,
+                    "pda": "5ARpAQpjdR9SsynUxce5DX8arRmYGEpMTxNbDQsUC42s"
+                },
+                {
+                    "assetIndex": 65535,
+                    "pda": "8g3ubj67zKwdrDghVtyWsvDrpprTMXMamvW3RSdEAntV"
+                }
+            ]
+        }
+    ]
+}

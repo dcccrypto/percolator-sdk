@@ -252,15 +252,42 @@ export declare const LAYOUT_V22_STAGE_A: LayoutTable;
  * another stacked engine fix may still move numbers: edit this row only.
  */
 export declare const LAYOUT_V22_VARIANT_B: LayoutTable;
+/**
+ * Wrapper VERSION 19, VARIANT C: variant B plus Toly's upstream engine 083a0d08 header-only port (config -16 B,
+ * header 790). This is the half-updated pin (stride still 2661 → cap-1 market 4043 B) that never existed on chain.
+ * Kept as a named row so a length-based decode can still identify it; not the default. Live pre-migrate markets
+ * are variant B (4059 B). Engine 514e416d / wrapper 30081c90 is variant D (4107 B).
+ */
+export declare const LAYOUT_V22_VARIANT_C: LayoutTable;
+/**
+ * Wrapper VERSION 19, VARIANT D: engine 514e416d / wrapper 30081c90 (and feat/v22-rc23 including tag 126).
+ * Variant C's 790-byte header, plus the slot growth that #690 missed: `raw_basis_sum_{long,short}_q` (+32)
+ * after `oi_eff_short_q`, and `provider_protection_floor_{long,short}_num` (+32) appended last. Cap-1 market
+ * is 4107 B (592 + 790 + 2725). AssetState is 659 B; engine slot 1701 B. Portfolio is unchanged (10,607 B,
+ * discriminator 20). VERSION is still 19, so B (4059), C (4043) and D (4107) are told apart only by length;
+ * `resolveMarketGeometry` picks the row that tiles.
+ */
+export declare const LAYOUT_V22_VARIANT_D: LayoutTable;
 /** The named v2.2 rows. */
 export declare const LAYOUT_V22_ROWS: Readonly<{
     readonly stageA: LayoutTable;
     readonly variantB: LayoutTable;
+    readonly variantC: LayoutTable;
+    readonly variantD: LayoutTable;
 }>;
-/** The v2.2 layout every default uses: variant B (the launch candidate). Swap the alias to change the default. */
+/**
+ * The v2.2 layout every default uses: variant D (engine 514e416d, 790-byte header + 2725-byte slot).
+ * Swap the alias to change the default. Live 4059-byte markets still decode as variant B via
+ * {@link resolveMarketGeometry}.
+ */
 export declare const LAYOUT_V22: LayoutTable;
 /** Every layout this SDK can decode, keyed on the wrapper VERSION. */
 export declare const LAYOUTS_BY_VERSION: ReadonlyMap<number, LayoutTable>;
+/**
+ * Other rows that share a VERSION with the default and differ only in the market header length. Chosen by
+ * {@link resolveMarketGeometry} when the default row does not tile the account. Portfolios are identical across them.
+ */
+export declare const SAME_VERSION_MARKET_ROWS: ReadonlyMap<number, readonly LayoutTable[]>;
 /** Wrapper account magic (`"PERCV16\0"` little-endian). */
 export declare const WRAPPER_ACCOUNT_MAGIC = 5784119745589622272n;
 /** Account kind bytes (header byte 10). */

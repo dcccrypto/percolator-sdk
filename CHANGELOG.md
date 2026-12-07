@@ -6,6 +6,68 @@
 - **Docs:** `buildVaultLpReleaseSurplusIxP3` (Live) and `buildVaultLpAllocateIxP2b` now say they emit the pre-#640/#641 forms without the lev guard, and point at `buildVaultLpReleaseSurplusLiveIxV22` / `buildVaultLpAllocateIxV22`. Their output is unchanged.
 - **Tests:** `test/ix-accounts-vs-prog.test.ts` (3 cases fail on c6037802, 7/7 pass here); `v22-depth-source`, `v22-f3-dex-pin` and `v22-builders` updated to the new call shapes.
 
+## 9.0.0-candidate: tag 130 CloseRecoveryLegAtMark (K3'', percolator-prog #818)
+
+- **Added:** `IX_TAG.CloseRecoveryLegAtMark = 130`, `encodeCloseRecoveryLegAtMark({ assetIndex: u16, nowSlot: u64 })` (11 B: `[130, asset_index, now_slot]`) and `ACCOUNTS_CLOSE_RECOVERY_LEG_AT_MARK` (`[cranker (s), market (w), portfolio (w)]`): the permissionless single-leg close of a Recovery asset's leg at the frozen mark after `max(force_close_delay_slots, 10)` slots. A gain is kept; a loss is paid by the holder.
+- **Added:** `REDUCE_REASON_V22.CLOSE_RECOVERY_LEG = 9`. `decodeWrapperEventV22` decodes tag 130's REDUCE event (zero counterparty) instead of skipping it as `unknown-reduce-reason`.
+- **Specs:** `specs/wrapper-tags.json` regenerated from `percolator-prog` `src/bin/sdk_parity_fixtures.rs` at 9c19be41 (engine 3b26c0cc); it had stopped at tag 105. `specs/wrapper-tags-v22.json` gains 126 `MigrateMarketLayout` and 130. The hand-pinned decode table in `test/wrapper-tags-v22-prog-diff.test.ts` is re-pinned to 9c19be41. `specs/WIRE_SIZES_V22.md` gains the 130 row and lists 126 as having no SDK encoder (on purpose: no migration code for 4059 B markets).
+
+## 9.0.0-candidate: oracle readers match percolator-prog rc23 (prices the program refuses are refused) - BREAKING (stricter)
+
+- **Changed (BREAKING, stricter):** `pythPriceToLotE6V22` returns 0 (= the program refuses) when the leg or the per-lot price is outside the program's range: `|expo| > 18`, E12 value 0, or above `MAX_ORACLE_PRICE` (1e12 e6). A $0.20 token at lot 7 ($2,000,000 per lot) now returns 0, not 2e12.
+- **Changed (BREAKING, stricter):** `parseChainlinkPrice` / `isValidChainlinkOracle` apply the program's `read_chainlink_price_e12` header checks (discriminator, version != 0, latest_round_id != 0, live_length == 1, transmission slot != 0, publish time > 0 even without a staleness bound) and the `scale_decimal_to_e12` range (E12 non-zero, <= `MAX_ORACLE_PRICE`, no u128 overflow).
+- **Changed (BREAKING, default):** `futureToleranceSeconds` defaults to 0, like the program (a publish time after `now` is OracleStale). The old 60 s client clock-skew allowance is opt-in: pass `futureToleranceSeconds: 60`.
+- **Changed (BREAKING, stricter):** `encodePushAuthMark`, `encodePushEwmaMark`, `encodeConfigureAuthMark`, `encodeConfigureEwmaMark` throw for a mark above `MAX_ORACLE_PRICE` (1e12), like `valid_engine_oracle_price`.
+- **Added:** `parsePythPriceUpdateV2` (`read_pyth_price_e12`: disc, Full verification, feed id, |expo| <= 18, age in [0, max], conf filter), `parseSwitchboardPullFeedPrice` (`read_switchboard_price_e12`), `composeOraclePriceE6V22` (`compose_price_e12_to_e6`: 1-3 legs, divide flags, `invert`, `unit_scale`, `lot_exp`, one floor), `pythLegE12V22`, `legE12InRangeV22`, `MAX_ORACLE_EXPO_ABS_V22`, types `OracleLegE12` / `OracleReadOptions`.
+- **Proof:** 99-row byte differential vs the rc23 TS port: SDK readers + compose match 99/99 (was 56 match, 33 SDK-accepts/program-refuses, 5 price differences, 5 no SDK path). Tests: `test/oracle-vs-prog-*.test.ts` (51).
+
+## 9.0.0-candidate: stake v5 FIRST_LOSS pools in the legacy stake helpers; System program errors
+
+- **Fixed:** `depositAccounts` / `withdrawAccounts` built 12 / 11 accounts on a stake v5 FIRST_LOSS pool, which the devnet stake program refuses with `NotEnoughAccountKeys`. They now take optional `riskMode`, `wrapperProgram` and `insuranceUnits` (`StakeV5RouteAccounts`); `riskMode: 1` returns exactly `ACCOUNTS_STAKE_DEPOSIT_V5` / `ACCOUNTS_STAKE_WITHDRAW_V5` (14 each; `insuranceUnits` is derived from `["ins_units", slab]` when unset). FEE_ONLY, legacy and unset keep the legacy lists. `depositJuniorAccounts` throws on `riskMode: 1` (the program answers `NotSupportedOnFirstLoss`, 41).
+- **Fixed:** `decodeStakePool` decodes v5 pools (480 B, version 5) with the unchanged v4 prefix and sets the new optional `StakePoolState.riskMode`; other mismatches name `decodeStakePoolV5` in the error.
+- **Fixed:** `parseErrorFromLogs` attributes `Program 11111111111111111111111111111111 failed: custom program error: 0x..` to the System program (`SystemError` table, e.g. 1 = `ResultWithNegativeLamports`) instead of the wrapper table (wrapper 1 = `InvalidVersion`). `ErrorProgramKind` gains `"system"` (an exhaustive `switch` over it needs one more case).
+- **Docs:** the `encodeCloseAccount` example passes `portfolio.matcherPositionEpoch` (the wrapper compares the matcher-config position epoch), not `legs[0].epochSnap`.
+- **Tests:** `test/v22-stake-v5-first-loss.test.ts` (live devnet FIRST_LOSS pool bytes, `test/fixtures/devnet-stake-pool-v5-first-loss-20261120.json`), `test/parse-error-system-program.test.ts`. Two older tests used the System program id as an "unknown program" placeholder; they now use a non-built-in id.
+
+## 9.0.0-candidate: planCloseSlabAttempt spends a partially backed fee pool in order
+
+- **Fixed:** tag 84 (`amount 0` = all) and tag 90 draw from the same unbudgeted insurance pool, and the planner puts both in the CloseSlab transaction. Tag 84 transfers `min(owed, pool)`, and tag 90 is an exact debit that refuses (`EngineLockActive`) above what is left. With `0 < feeBackingAtoms < protocol owed + payee claim` (e.g. pool 100, protocol 100, payee 40) the plan `[84, ATA, 90, 13]` always failed, although `[84, 13]` closes the market. The planner now spends `feeBackingAtoms` as a budget: tag 84 first, then each payee claim capped at what is left. A leg with nothing left behind it is handled like the `0n` case, so no tag 90 and no AdminSigned throw. `planPayeeGraceCloseSequenceV22` tx2 sees only the backing left after tx1's tag 84. Omitted `feeBackingAtoms` and `0n` are unchanged.
+- **Tests:** `test/market-lifecycle-partial-fee-backing.test.ts` (prog `handle_withdraw_protocol_fee` / `handle_withdraw_creator_fee`, engine `withdraw_insurance_surplus_delta`). One assertion in `test/market-lifecycle-unbacked-fee.test.ts` expected tag 90 at a 1-atom pool behind a 100-atom protocol fee, which is exactly this bug. It now uses 101.
+
+## 9.0.0-candidate: lev-guard open limits model D12 fail-tight (unproven authorities read live)
+
+- **Fixed:** on a program build with `LEV_GUARD_PERM_PROOF_REQUIRED` (every non-devnet build), `lev_trade_post` treats a guard whose mint/freeze authorities op 3 never proved (flags bit 2 clear) as having both authorities live (`perm_for_gate`, prog #620). That clamps leverage to L_floor (2x) and size to N_floor ($200). `levGuardOpenLimitsV22` read only the stored bits, so it quoted full limits and `levGuardRefusalV22` admitted opens the program refuses. Over 20,000 seeded scenarios on the proof-required build, 88 verdicts differed; in 60 of them the SDK said ok where the program refuses. New optional input `permProofRequired` (default `false` = the devnet build, unchanged) and constant `LEV_GUARD_FLAG_PERM_PROVEN_V22`. Callers quoting a non-devnet build must pass `true`.
+- **Tests:** `test/lev-guard-limits-perm-proof-v22.test.ts`. A scratch differential against a transcription of prog `bc657392` (fixed seed, 20,000 scenarios, run twice) now shows 0 verdict mismatches on both builds.
+
+## 9.0.0-candidate: PumpSwap WSOL-quoted price floors once
+
+- **Fixed:** `computeDexSpotPriceE6("pumpswap", …, solPriceE6)` floored token/SOL to e6 before multiplying by the SOL price, so a WSOL-quoted USD price came out low by up to 1 / (token/SOL e6). On real mainnet pool reserves at SOL $150: chillhouse 1500 → 1548 (was -3.10%), swordcat 4950 → 5029 (was -1.57%); ANSEM snapshot 300730 → 300793. A token under 1e-6 SOL whose USD price is above 1e-6 was refused; it is now priced. Non-WSOL quotes, Raydium CLMM and Meteora DLMM are unchanged.
+- **Tests:** `test/dex-pumpswap-wsol-precision.test.ts` (real reserves, sub-1e-6-SOL token, 5,000 seeded draws against the one-floor formula). `test/dex-oracle.test.ts` ANSEM asserts updated to the exact value.
+
+## 9.0.0-candidate: previewGrowthOpenFee prices on the wrapper's G8 N_cap (it under-quoted the utilisation fee)
+
+- **Fixed:** with `v22` input, `previewGrowthOpenFee` priced the utilisation fee on growth-1 `nCapQ(C_m, stored λ)`. The wrapper prices it on the G8 N_cap (`growth_clip_n_cap_view`: λ_eff = min(stored λ, λ_depth) and the κ depth cap). That N_cap is never larger, so the preview was at or below the charge: 11 bps charged vs 4 previewed (stored λ 3x on a tier-0 market), and 321 vs 0 with a binding depth cap. A 0 preview also reported `batchAllowed: true` for a leg the wrapper refuses (99). The preview now uses the same N_cap as `quoteMaxLeverage`. Without `v22` input nothing changes.
+- **Fixed:** `utilisationFeeBps` returns null (Rust `None`) at a 100% kink with users OI above N_cap. It used to throw `RangeError: Division by zero`, e.g. when previewing a flip on a kink-100% market.
+- **Tests:** `test/growth-open-fee-vs-prog.test.ts` (prog bc657392 `v16_program.rs:47900`, `:48075-48103`, `growth_v19.rs:693`).
+
+## 9.0.0-candidate: p2b alloc split and G6 cushion fns fail closed like vault_lp_v18.rs - BREAKING (types)
+
+- **Fixed:** on inputs the program refuses, four ports returned a value. `vaultLpAllocSplitP2b` now returns null when `dEven + dOdd` or `moved * dSmall` overflows u128 (Rust `checked_add` / `mul_div_floor`). With both dials on and a bps above 10,000, `cushionSplitP2b` returns null (it used to return a negative senior leg) and `cushionLockedP2b` returns null when the target is above 10,000. `creatorFeeVestedP2b` returns false (fail closed) for a target above 10,000 when the cushion is on.
+- **Changed (BREAKING types):** `cushionSplitP2b` returns `[bigint, bigint] | null` and `cushionLockedP2b` returns `bigint | null`. Valid dials (0..10,000, which the program's validator enforces) give the same values as before.
+- **Tests:** `test/p2b-alloc-cushion-rust-diff.test.ts` diffs all 11 alloc/cushion fns against a quoted BigInt port of prog `vault_lp_v18.rs` (bc657392) on boundary rows plus 10,000 seeded cases each. 0 mismatches.
+
+## 9.0.0-candidate: redactUrl no longer leaks base64 / sub-delim keys or auth, x-api-key, dkey values
+
+- **Fixed:** `redactUrl` (used in RpcPool status/healthCheck, checkRpcHealth, discoverMarketsViaApi and fetchAdlRankings errors) masked only 20+ char values of `[A-Za-z0-9_-.~%]`. A key containing `+ / = ( ) $ & , ; : @`, or a short key under `auth`, `x-api-key` or dRPC's `dkey`, came back unchanged (1506 of 10,000 seeded provider URLs leaked). Any 20+ char path segment or query value is now masked, and those three names are credential names.
+- **Behaviour note:** long readable values with punctuation (e.g. a 20+ char `?redirect=` URL) are now shown as `***` in diagnostics.
+- **Tests:** `test/redact-url-providers.test.ts` covers 20 documented provider URL shapes (fake keys) and a seeded 10k-URL fuzz test (replay with `REDACT_URL_FUZZ_SEED`).
+
+## 9.0.0-candidate: no runtime @solana/spl-token (cold import about half the cost)
+
+- **Changed:** the SDK no longer imports `@solana/spl-token` at runtime; it is now a devDependency. The six helpers the SDK used (`TOKEN_PROGRAM_ID`, `TOKEN_2022_PROGRAM_ID`, `ASSOCIATED_TOKEN_PROGRAM_ID`, `getAssociatedTokenAddress[Sync]`, `createAssociatedTokenAccountIdempotentInstruction`, `getAccount`) are ported in `src/solana/spl-token-lite.ts`. Public exports, ATA addresses, instruction bytes and `fetchTokenAccount` results are unchanged.
+- **Behaviour note:** errors thrown by `getAta`, `getAtaSync` and `fetchTokenAccount` are SDK-local classes with the same `name` and message as spl-token's (`TokenOwnerOffCurveError`, `TokenAccountNotFoundError`, `TokenInvalidAccountOwnerError`, `TokenInvalidAccountSizeError`, `TokenInvalidAccountError`). `err instanceof` spl-token's classes is now false; check `err.name` instead.
+- **Tests:** `test/spl-token-lite-parity.test.ts` checks each helper byte for byte against `@solana/spl-token@0.4.14` on fixed and seeded random inputs, and guards that neither `src/` nor `dist/` (JS and .d.ts) imports it.
+
 ## 9.0.0-candidate: computeMarkPnl matches the v2.2 engine linear floor - BREAKING (units)
 
 - **Fixed (BREAKING):** `computeMarkPnl(size, entry, oracle)` returned the coin-margined inverse `diff*|q|/oracle` (coin units). The v2.2 engine settles price PnL linearly (percolator `v16.rs:16412` + `:29481`): `floor(|q| * dP / 1e6)` in quote units, no division by oracle. 81% of the grid mismatched (3,200 distinct price/size points x 7 lot_exp values = 22,400 rows; no sign flips; worst gap about 1.1e6x at oracle 1e12). Now returns the engine value, flooring toward -infinity. Callers that converted coin units (`computePnlPercent` inputs, app display) must use the quote-unit result. `computeLiqPrice` was already linear.

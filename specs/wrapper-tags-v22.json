@@ -23,7 +23,10 @@
     71,
     113,
     114,
-    115
+    115,
+    127,
+    128,
+    129
   ],
   "program": "percolator-prog",
   "tags": [
@@ -434,6 +437,14 @@
     {
       "name": "SetCreatorFeePayee",
       "tag": 125
+    },
+    {
+      "name": "MigrateMarketLayout",
+      "tag": 126
+    },
+    {
+      "name": "CloseRecoveryLegAtMark",
+      "tag": 130
     }
   ],
   "version": "v17"

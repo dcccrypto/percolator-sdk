@@ -348,6 +348,7 @@ describe("fill event reason 8 (LP stop)", () => {
     v.setBigInt64(110, -5n, true); v.setBigUint64(126, 123n, true);
     const e = decodeWrapperEventV22(b);
     expect("event" in e && e.event).toMatchObject({ kind: "reduce", ixTag: 124, reason: 8, priceE6: 123n });
-    for (const bad of [0, 6, 7, 9]) { b[109] = bad; expect(decodeWrapperEventV22(b)).toEqual({ skip: "unknown-reduce-reason" }); }
+    for (const bad of [0, 6, 7, 10]) { b[109] = bad;  // 9 = tag-130 CLOSE_RECOVERY_LEG decodes since fffu
+      expect(decodeWrapperEventV22(b)).toEqual({ skip: "unknown-reduce-reason" }); }
   });
 });

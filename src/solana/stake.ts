@@ -22,7 +22,7 @@
  */
 
 import { PublicKey, SystemProgram, SYSVAR_RENT_PUBKEY, SYSVAR_CLOCK_PUBKEY } from '@solana/web3.js';
-import { TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID } from '@solana/spl-token';
+import { TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID } from './spl-token-lite.js';
 /**
  * @deprecated #352: the stake program accepts ONLY the classic SPL Token program
  * (percolator-stake `verify_token_program`, processor.rs:17). Re-exported for source
@@ -32,6 +32,17 @@ export { TOKEN_2022_PROGRAM_ID };
 import { safeEnv, PROGRAM_IDS_DEVNET_V1, PROGRAM_IDS_DEVNET_V22 } from '../config/program-ids.js';
 import { concatBytes } from '../abi/encode.js';
 import { STAKE_FLOOR_FLAGS_RESERVED_INDEX } from '../abi/stake-dead-lp.js';
+import { STAKE_PROGRAM_IDS } from './stake-errors.js';
+import {
+  ACCOUNTS_STAKE_DEPOSIT_V5,
+  ACCOUNTS_STAKE_WITHDRAW_V5,
+  STAKE_POOL_FIELD_OFF_V5,
+  STAKE_POOL_SIZE_V5,
+  STAKE_POOL_VERSION_V5,
+  STAKE_RISK_MODE,
+  stakeMetasV5,
+} from '../abi/v22-stake.js';
+import { deriveInsuranceUnitsV22 } from '../abi/v22-wire.js';
 
 /**
  * Guard: the stake program supports ONLY the classic SPL Token program (percolator-stake
@@ -64,40 +75,7 @@ export function assertClassicTokenProgram(tokenProgramId: PublicKey): PublicKey 
 // Program ID — network-conditional (mirrors program-ids.ts pattern)
 // ═══════════════════════════════════════════════════════════════
 
-/**
- * Known stake program addresses per network.
- *
- * devnet (SDK 9.0.0-candidate): the v2.2 fresh devnet stake program `7JrgAUHi4PxaRv5JKHoGAxodDFbozYexpERei66Xgq4V`
- * (= PROGRAM_IDS_DEVNET_V22.vault; pinned as STAKE_PROGRAM_ID by the v2.2 wrapper 6kpg2wi7…). The previous
- * default `VmpVUArR…` belongs to the v1 / close-only ETDLAdi… world — see PROGRAM_IDS_DEVNET_V1.
- * The history below is kept as a record.
- *
- * devnet: UPDATED from the SUPERSEDED `51CeUNpbXovK2BRADPyssuf3Q1xWGabEK9pYkp5mqVhQ`
- * (the old `percolator-vault@eb3ebe8` deployment) to the FRESH v17 devnet triple's
- * stake address `VmpVUArRnVkrjaPXQ2qaqCQa3ZrZFgsz7rjeALitF5w`, deployed 2026-07-17
- * from `~/v17/percolator-stake@1e08d35` (hash `0e9c2572...`), cross-verified against
- * `PROGRAM_IDS_V17.vault` in `src/config/program-ids.ts` ("v17 vault — deployed
- * devnet 2026-07-17, hash-verified"). This is a NEW address (not an in-place upgrade
- * of the old 51CeUNpb... address, which is now superseded and should not be used for
- * new integrations) and already runs the ADOPTED `percolator-stake` lineage this
- * module targets — see the module doc above.
- *
- * mainnet: UNVERIFIED as *ours* — no confirmed mainnet stake/vault deployment exists
- * in any v17 planning doc (Percolator mainnet is still in prep). Do not treat this as
- * ground truth; prefer the STAKE_PROGRAM_ID env override on mainnet until DevOps
- * confirms.
- *
- * IMPORTANT: "unverified" does NOT mean "inert". Checked against mainnet RPC on
- * 2026-08-16, DC5fovFQD5SZYsetwvEqd4Wi4PFY1Yfnc669VMe6oa7F is a LIVE, executable
- * BPFLoaderUpgradeable program. That is precisely why getStakeProgramId() must not
- * silently default to mainnet: an unconfigured browser caller would have resolved to
- * a real, executing mainnet program rather than failing safe.
- */
-export const STAKE_PROGRAM_IDS = {
-  devnet: PROGRAM_IDS_DEVNET_V22.vault, // 7JrgAUHi… — v2.2 fresh devnet stake (v5); see program-ids.ts
-  mainnet: 'DC5fovFQD5SZYsetwvEqd4Wi4PFY1Yfnc669VMe6oa7F',
-} as const;
-Object.freeze(STAKE_PROGRAM_IDS);
+export { STAKE_PROGRAM_IDS } from './stake-errors.js';
 
 /** Allowlist of legitimate stake program addresses (devnet v2.2 + devnet v1 close-only + mainnet). */
 const KNOWN_STAKE_PROGRAM_IDS = new Set<string>([
@@ -524,62 +502,7 @@ export const STAKE_IX = {
 } as const;
 Object.freeze(STAKE_IX);
 
-// ═══════════════════════════════════════════════════════════════
-// Error hint table — StakeError (src/error.rs, ADOPTED percolator-stake lineage)
-// ═══════════════════════════════════════════════════════════════
-
-/**
- * User-facing hint text for `StakeError` custom program error codes
- * (`ProgramError::Custom(code)`, `percolator-stake/src/error.rs`).
- *
- * Codes 0-24 mirror `error.rs`'s on-chain `error_hint()` fallback text.
- * Codes 25-27 (#242 cooldown-increase timelock) and 28
- * (`DepositBelowMinimumLiquidity`, N7 anti-inflation hardening) are new in
- * the ADOPTED lineage — 28 is the entry this table exists to add. NOTE:
- * the on-chain `error_hint()` itself has a gap (falls through to "Unknown
- * error" for 25-27 despite them being named enum variants); the hints below
- * for 25-27 are derived from `error.rs`'s doc comments, not copied from a
- * (missing) on-chain string.
- */
-export const STAKE_ERRORS: Record<number, string> = {
-  0: "Pool already initialized — use a different slab address or check if InitPool was already called",
-  1: "Pool not initialized — call InitPool first to create the stake pool",
-  2: "Unauthorized — you must be the pool admin to perform this action",
-  3: "Cooldown not elapsed — wait for the cooldown period before withdrawing again",
-  4: "Insufficient LP tokens — you don't have enough LP tokens to burn",
-  5: "Zero amount — deposit and withdrawal amounts must be greater than zero",
-  6: "Arithmetic overflow — pool values exceeded u64 bounds, operation blocked",
-  7: "Invalid mint — LP mint doesn't match the pool's LP mint",
-  8: "Market is resolved — no new deposits allowed after resolution",
-  9: "Deposit cap exceeded — pool has reached its maximum deposit limit",
-  10: "Invalid PDA — account is not a valid PDA for the expected seed",
-  11: "Deprecated (was AdminAlreadyTransferred) — code kept for stable numbering; should not occur",
-  12: "Deprecated (was AdminNotTransferred) — code kept for stable numbering; should not occur",
-  13: "Insufficient vault balance — vault doesn't have enough collateral for this withdrawal",
-  14: "Invalid percolator program — percolator program ID doesn't match",
-  15: "CPI to percolator failed — the cross-program invoke to percolator failed",
-  16: "Invalid account — account is not owned by the expected program or is not writable",
-  17: "Pool mode mismatch — operation not valid for this pool's mode (e.g., AccrueFees on insurance pool)",
-  18: "Withdrawal blocked — would breach high-water mark floor protection",
-  19: "Tranches not enabled — senior/junior tranches are not enabled on this pool",
-  20: "Junior balance insufficient — junior tranche doesn't have enough balance for this operation",
-  21: "Wrong tranche — deposit already belongs to a different tranche",
-  22: "Zero shares minted — deposit amount too small to mint any LP at the current share price; increase the amount",
-  23: "No pending admin — there is no admin transfer to accept (propose one first, or it was cancelled)",
-  24: "Insurance loss outstanding — junior tranche deposits are paused until the flushed insurance is returned (total_flushed > total_returned)",
-  25: "Cooldown increase requires timelock — a cooldown_slots INCREASE must go through ProposeCooldownIncrease -> wait -> CommitCooldownIncrease, not UpdateConfig (decreases are still immediate via UpdateConfig)",
-  26: "Timelock not elapsed — CommitCooldownIncrease was called before the required timelock window had passed since ProposeCooldownIncrease; LP holders are still inside their exit window",
-  27: "No pending cooldown proposal — CommitCooldownIncrease / CancelCooldownIncrease called with no active ProposeCooldownIncrease proposal outstanding",
-  28: "Deposit below minimum liquidity — the first deposit into an EMPTY pool, senior tranche or junior tranche must exceed MINIMUM_LIQUIDITY (1,000 atoms) so a permanent dead-share floor can be locked for that sub-pool (N7 anti-inflation hardening; each sub-pool locks its own floor); nothing is locked on refusal; deposit a larger amount",
-  // percolator-stake `NoRealLpHolders` = 29 (src/error.rs:93, raised in processor.rs:2960 by AccrueFees): the pool's LP supply is only
-  // the N7 dead-share floor (real_lp_supply() == 0: total_lp_supply minus the per-sub-pool dead floors), so there is nobody to pay fees to.
-  // Nothing is booked; the fee tokens stay in the vault until the first accrual after a real staker deposits.
-  29: "No real LP holders yet: nobody has staked in this pool, so there are no fees to share. Nothing was changed. Fees are booked after the first real deposit.",
-  30: "Market not terminal (F-9) — RecoverTerminalInsurance (tag 29) needs the wrapper market Resolved or a CloseSlab tombstone, and a non-zero amount needs Resolved (not Closed); AdminCloseSlab (tag 30) needs Resolved. While Live, use RecoverFlushedInsurance (tag 23)",
-  32: "Unsupported wrapper layout (F-9, NOT retryable) — the bound wrapper market account is not the layout this stake program pins (magic, VERSION 18, kind, minimum length, a known mode byte), so its engine mode cannot be trusted. RecoverTerminalInsurance (29), AdminCloseSlab (30) and the mode-0 Deposit/DepositJunior path refuse. A wrapper layout bump needs a coordinated stake upgrade; retrying will not help",
-  31: "Nothing to recover (F-9) — RecoverTerminalInsurance moved no tokens and booked nothing (amount 0, no stray account, no unbooked vault surplus). Keepers should treat this as done",
-};
-Object.freeze(STAKE_ERRORS);
+export { STAKE_ERRORS } from './stake-errors.js';
 
 // ═══════════════════════════════════════════════════════════════
 // PDA Derivation
@@ -1783,6 +1706,13 @@ export interface StakePoolState {
    * `totalReturned` — see `state.rs@c5a901f` lines 133-159.
    */
   totalRecoveredFromWrapper: bigint | null;
+  /**
+   * stake v5 pools only (`version === 5`, 480 bytes): the pool's risk mode at absolute 408 (0 legacy, 1 FIRST_LOSS,
+   * 2 FEE_ONLY). `undefined` on v1..v4 pools. Pass it to {@link depositAccounts} / {@link withdrawAccounts}: a FIRST_LOSS
+   * pool takes the 14-account v5 lists. The other v5 fields (consent version, deploy target, ...) are only decoded by
+   * `decodeStakePoolV5` (v22-stake module).
+   */
+  riskMode?: 0 | 1 | 2;
 }
 
 /**
@@ -1910,7 +1840,10 @@ export const STAKE_POOL_CURRENT_VERSION = 4;
  * bytes, adds `total_recovered_from_wrapper: u64` at the struct tail,
  * offset 384..392 — outside `_reserved`, which stays at [320..384] in both
  * v2 and v3), and v4 (408 bytes, promoting the two #242 cooldown-timelock
- * fields out of `_reserved` into real struct fields at 392 and 400).
+ * fields out of `_reserved` into real struct fields at 392 and 400), and v5
+ * (480 bytes, version 5: the v4 prefix unchanged plus the first-loss fields
+ * from 408; this decoder reads the prefix and `riskMode` only, use
+ * `decodeStakePoolV5` for the rest).
  * The layout version is detected from the data length before reading the
  * discriminator.
  *
@@ -1926,6 +1859,8 @@ export const STAKE_POOL_CURRENT_VERSION = 4;
  * Uses DataView for all u64/u16 reads — browser-safe.
  */
 export function decodeStakePool(data: Uint8Array): StakePoolState {
+  // v5 (480 bytes) keeps the v4 prefix byte for byte (`STAKE_POOL_FIELD_OFF_V5`: the v5 fields start at 408), so a v5
+  // pool decodes with the v4 rules below plus `riskMode`. A >= 408-byte buffer still accepts version 4 as before.
   const isV4 = data.length >= STAKE_POOL_SIZE_V4;
   const isV3 = !isV4 && data.length >= STAKE_POOL_SIZE_V3;
   const isV2 = !isV4 && !isV3 && data.length >= STAKE_POOL_SIZE_V2;
@@ -1940,8 +1875,20 @@ export function decodeStakePool(data: Uint8Array): StakePoolState {
   requireDiscriminator("StakePool", data, reservedOffset, STAKE_POOL_DISCRIMINATOR);
   const version = data[reservedOffset + 8];
   const expectedVersion = isV4 ? 4 : isV3 ? 3 : isV2 ? 2 : 1;
-  if (version !== expectedVersion) {
-    throw new Error(`StakePool unsupported version: ${version} !== ${expectedVersion}`);
+  const isV5 = version === STAKE_POOL_VERSION_V5 && data.length >= STAKE_POOL_SIZE_V5;
+  if (version !== expectedVersion && !isV5) {
+    const v5Hint = version === STAKE_POOL_VERSION_V5 || data.length >= STAKE_POOL_SIZE_V5
+      ? ` (stake v5 pools are ${STAKE_POOL_SIZE_V5} bytes with version ${STAKE_POOL_VERSION_V5}; got ${data.length} bytes. For the v5 fields use decodeStakePoolV5)`
+      : '';
+    throw new Error(`StakePool unsupported version: ${version} !== ${expectedVersion}${v5Hint}`);
+  }
+  let riskMode: 0 | 1 | 2 | undefined;
+  if (isV5) {
+    const rm = data[STAKE_POOL_FIELD_OFF_V5.riskMode];
+    if (rm > STAKE_RISK_MODE.FeeOnly) {
+      throw new Error(`StakePool v5 risk mode ${rm} is outside 0..2 (decodeStakePoolV5 refuses it too)`);
+    }
+    riskMode = rm as 0 | 1 | 2;
   }
 
   const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
@@ -2085,6 +2032,7 @@ export function decodeStakePool(data: Uint8Array): StakePoolState {
     realizedJuniorLoss,
     assetAdminBurned,
     totalRecoveredFromWrapper,
+    ...(riskMode !== undefined ? { riskMode } : {}),
   };
 }
 
@@ -2105,6 +2053,26 @@ export interface StakeDepositState {
   user: PublicKey;
   lastDepositSlot: bigint;
   lpAmount: bigint;
+}
+
+/**
+ * Optional stake v5 routing inputs for {@link depositAccounts} / {@link withdrawAccounts}.
+ *
+ * Set `riskMode` from the pool (`decodeStakePool(..).riskMode` or `decodeStakePoolV5(..).riskMode`). `riskMode: 1`
+ * (FIRST_LOSS) switches to the 14-account v5 lists (`ACCOUNTS_STAKE_DEPOSIT_V5` / `ACCOUNTS_STAKE_WITHDRAW_V5`): the
+ * stake program CPIs the wrapper's tag-116 refresh there, and the 12 / 11-account legacy lists fail `NotEnoughAccountKeys`
+ * (devnet, 2026-11-20). FEE_ONLY (2), legacy (0) and unset keep the legacy lists, which the program accepts.
+ */
+export interface StakeV5RouteAccounts {
+  /**
+   * The pool's risk mode: 0 legacy, 1 FIRST_LOSS, 2 FEE_ONLY (typed `number` so `decodeStakePoolV5(..).riskMode` passes
+   * straight in; any other value throws). Leave unset on a v1..v4 pool.
+   */
+  riskMode?: number;
+  /** The wrapper program (`pool.percolatorProgram`). REQUIRED when `riskMode` is 1. */
+  wrapperProgram?: PublicKey;
+  /** Override for the wrapper `InsuranceUnitsV20` PDA (`["ins_units", slab]` under `wrapperProgram`); derived when unset. */
+  insuranceUnits?: PublicKey;
 }
 
 /**
@@ -2169,7 +2137,7 @@ export interface StakeAccounts {
      * it. Sent at account index 11. v18.1 stake ignores the extra trailing account.
      */
     slab: PublicKey;
-  };
+  } & StakeV5RouteAccounts;
   /** Withdraw accounts */
   withdraw: {
     user: PublicKey;
@@ -2188,9 +2156,10 @@ export interface StakeAccounts {
      *
      * OMIT it (leave undefined) after the market has been retired by CloseSlab:
      * a CloseSlab tombstone at index 10 fails `InvalidAccount` (F-9 / #290).
+     * REQUIRED on a FIRST_LOSS pool (`riskMode: 1`): the v5 list sends it writable at [10].
      */
     slab?: PublicKey;
-  };
+  } & StakeV5RouteAccounts;
   /** AccrueFees accounts (tag 12, permissionless) */
   accrueFees: {
     /** Any signer; the program only checks `is_signer`. */
@@ -2253,24 +2222,61 @@ export function initPoolAccounts(
  * percolator-stake #290 (v18.2), which rejects a mode-0 deposit without it.
  * v18.1 stake reads only the first 11 and ignores the trailing account.
  *
+ * stake v5 FIRST_LOSS pools (`riskMode: 1`): 14 accounts, exactly `ACCOUNTS_STAKE_DEPOSIT_V5` (market writable at
+ * [11], the wrapper `["ins_units", market]` PDA at [12], the wrapper program at [13]). The 12-account list fails
+ * `NotEnoughAccountKeys` there. FEE_ONLY v5 pools take the 12-account list. A FIRST_LOSS deposit also needs the consent
+ * wire (`encodeStakeDepositWithConsentV5`), not `encodeStakeDeposit`.
+ *
  * @param a - Named accounts for the Deposit instruction.
  * @param tokenProgramId - Token program. Defaults to classic SPL Token, the ONLY program the
  *   stake program accepts (#352: Token-2022 collateral is not supported; passing it throws).
  * @throws Error if `tokenProgramId` is not the classic SPL Token program.
  * @returns Account metas in the order the program parses them.
+ * @throws Error if `riskMode` is 1 and `wrapperProgram` is missing, or `riskMode` is not 0, 1, 2 or unset.
  * @example
  * ```ts
- * const pool = decodeStakePool(poolInfo.data);
+ * const pool = decodeStakePool(poolInfo.data); // v1..v5; riskMode is set on v5 pools only
  * const keys = depositAccounts({ user, pool: poolPda, userCollateralAta, vault: pool.vault,
- *   lpMint: pool.lpMint, userLpAta, vaultAuth, depositPda, slab: pool.slab });
- * new TransactionInstruction({ programId, keys, data: encodeStakeDeposit(amount) });
+ *   lpMint: pool.lpMint, userLpAta, vaultAuth, depositPda, slab: pool.slab,
+ *   riskMode: pool.riskMode, wrapperProgram: pool.percolatorProgram });
+ * // FIRST_LOSS (riskMode 1): data = encodeStakeDepositWithConsentV5(...); otherwise encodeStakeDeposit(amount)
+ * new TransactionInstruction({ programId, keys, data });
  * ```
  */
+/** True when the v5 FIRST_LOSS list applies; throws on a risk mode the stake program does not define. */
+function isFirstLoss(fn: string, riskMode: number | undefined): boolean {
+  if (riskMode !== undefined && riskMode !== 0 && riskMode !== 1 && riskMode !== 2) {
+    throw new Error(`${fn}: riskMode ${riskMode} is not 0 (legacy), 1 (FIRST_LOSS) or 2 (FEE_ONLY)`);
+  }
+  return riskMode === STAKE_RISK_MODE.FirstLoss;
+}
+
+function firstLossTail(fn: string, a: StakeV5RouteAccounts, slab: PublicKey | undefined) {
+  if (!a.wrapperProgram) {
+    throw new Error(`${fn}: a FIRST_LOSS pool (riskMode 1) needs wrapperProgram (pool.percolatorProgram) for the v5 account list`);
+  }
+  if (!slab) {
+    throw new Error(`${fn}: a FIRST_LOSS pool (riskMode 1) needs slab (pool.slab, the wrapper market) for the v5 account list`);
+  }
+  return {
+    market: slab,
+    wrapperProgram: a.wrapperProgram,
+    insuranceUnits: a.insuranceUnits ?? deriveInsuranceUnitsV22(a.wrapperProgram, slab)[0],
+  };
+}
+
 export function depositAccounts(
   a: StakeAccounts['deposit'],
   tokenProgramId: PublicKey = TOKEN_PROGRAM_ID,
 ) {
   assertClassicTokenProgram(tokenProgramId);
+  if (isFirstLoss('depositAccounts', a.riskMode)) {
+    return stakeMetasV5(ACCOUNTS_STAKE_DEPOSIT_V5, {
+      user: a.user, pool: a.pool, userCollateral: a.userCollateralAta, vault: a.vault, lpMint: a.lpMint,
+      userLp: a.userLpAta, vaultAuthority: a.vaultAuth, deposit: a.depositPda, tokenProgram: tokenProgramId,
+      ...firstLossTail('depositAccounts', a, a.slab),
+    });
+  }
   return [
     // [0] staker: signer AND writable. stake 0f88ff1 `process_deposit` / `process_deposit_junior` make it the rent
     // payer of the per-user deposit PDA (`create_or_adopt_pda(deposit_pda, user, ..)`, a System transfer that debits
@@ -2294,7 +2300,8 @@ export function depositAccounts(
 /**
  * Build account keys for DepositJunior (tag 16). Identical to
  * {@link depositAccounts}: percolator-stake documents it as "same as Deposit,
- * including the #290 wrapper market at index 11".
+ * including the #290 wrapper market at index 11". Not on a stake v5 FIRST_LOSS pool: the program refuses tag 16 there
+ * (`NotSupportedOnFirstLoss`, 41), so `riskMode: 1` throws.
  *
  * @param a - Named accounts (same shape as Deposit).
  * @param tokenProgramId - Token program. Classic SPL Token only (#352); anything else throws.
@@ -2309,6 +2316,9 @@ export function depositJuniorAccounts(
   a: StakeAccounts['deposit'],
   tokenProgramId: PublicKey = TOKEN_PROGRAM_ID,
 ) {
+  if (isFirstLoss('depositJuniorAccounts', a.riskMode)) {
+    throw new Error('depositJuniorAccounts: DepositJunior (tag 16) is refused on a FIRST_LOSS pool (riskMode 1): stake NotSupportedOnFirstLoss (41)');
+  }
   return depositAccounts(a, tokenProgramId);
 }
 
@@ -2322,15 +2332,22 @@ export function depositJuniorAccounts(
  * `slab` undefined: 10 accounts, because a tombstone there fails `InvalidAccount`.
  * v18.1 stake ignores the trailing account.
  *
+ * stake v5 FIRST_LOSS pools (`riskMode: 1`): 14 accounts, exactly `ACCOUNTS_STAKE_WITHDRAW_V5` (staker writable, market
+ * REQUIRED and writable at [10], `["ins_units", market]` at [11], wrapper program at [12], System program at [13]).
+ * The 11-account list fails `NotEnoughAccountKeys` there. FEE_ONLY v5 pools take the legacy list.
+ *
  * @param a - Named accounts for the Withdraw instruction.
  * @param tokenProgramId - Token program. Defaults to classic SPL Token, the ONLY program the
  *   stake program accepts (#352: Token-2022 collateral is not supported; passing it throws).
  * @throws Error if `tokenProgramId` is not the classic SPL Token program.
  * @returns Account metas in the order the program parses them.
+ * @throws Error if `riskMode` is 1 and `wrapperProgram` or `slab` is missing, or `riskMode` is not 0, 1, 2 or unset.
  * @example
  * ```ts
+ * const pool = decodeStakePool(poolInfo.data);
  * const keys = withdrawAccounts({ user, pool: poolPda, userLpAta, lpMint: pool.lpMint,
- *   vault: pool.vault, userCollateralAta, vaultAuth, depositPda, slab: pool.slab });
+ *   vault: pool.vault, userCollateralAta, vaultAuth, depositPda, slab: pool.slab,
+ *   riskMode: pool.riskMode, wrapperProgram: pool.percolatorProgram });
  * ```
  */
 export function withdrawAccounts(
@@ -2338,6 +2355,13 @@ export function withdrawAccounts(
   tokenProgramId: PublicKey = TOKEN_PROGRAM_ID,
 ) {
   assertClassicTokenProgram(tokenProgramId);
+  if (isFirstLoss('withdrawAccounts', a.riskMode)) {
+    return stakeMetasV5(ACCOUNTS_STAKE_WITHDRAW_V5, {
+      user: a.user, pool: a.pool, userLp: a.userLpAta, lpMint: a.lpMint, vault: a.vault,
+      userCollateral: a.userCollateralAta, vaultAuthority: a.vaultAuth, deposit: a.depositPda, tokenProgram: tokenProgramId,
+      ...firstLossTail('withdrawAccounts', a, a.slab),
+    });
+  }
   return [
     // [0] staker: signer, read-only. stake 0f88ff1 `process_withdraw` debits no lamports from it on this (legacy /
     // FEE_ONLY, <= 11 account) layout. A FIRST_LOSS withdrawal needs the v5 list (`ACCOUNTS_STAKE_WITHDRAW_V5`), where
@@ -2467,6 +2491,8 @@ export interface RecoverTerminalInsuranceAccounts {
    * v5 FIRST_LOSS pools: the wrapper's `InsuranceUnitsV20` PDA (`["ins_units", market]`) at [9]. It may be uncreated when no
    * staker ever deposited, but the key must still be the PDA. Setting it selects the first-loss layout, which also REQUIRES
    * {@link creatorToken}.
+   * afr4: with `riskMode: 2` (FEE_ONLY) it is instead appended after the token accounts (stake 08ed28db+), needed once the
+   * market is unitised.
    */
   insuranceUnits?: PublicKey;
   /**
@@ -2480,7 +2506,9 @@ export interface RecoverTerminalInsuranceAccounts {
    * The pool's risk mode (`decodeStakePoolV5(..).riskMode`: 0 legacy, 1 FIRST_LOSS, 2 FEE_ONLY). OPTIONAL but recommended: when set,
    * the builder enforces the mode's account list and throws instead of building a transaction the program refuses
    * (FIRST_LOSS without `insuranceUnits` + `creatorToken` fails `NotEnoughAccountKeys`; FEE_ONLY without `creatorToken` fails
-   * `CreatorAccountRequired` (46) whenever the settlement owes the creator; FEE_ONLY with `insuranceUnits` fails `IllegalOwner`).
+   * `CreatorAccountRequired` (46) whenever the settlement owes the creator). afr4: FEE_ONLY ACCEPTS `insuranceUnits` (appended
+   * after the token accounts) and NEEDS it on a unitised market (asset-0 profile `p4_flags` bit 0); a stake older than #357
+   * 08ed28db refuses it (`IllegalOwner`). Without `riskMode`, `insuranceUnits` selects the FIRST_LOSS layout.
    */
   riskMode?: 0 | 1 | 2;
   /** Token program (default SPL Token; classic only, #352: anything else throws). */
@@ -2496,7 +2524,8 @@ export interface RecoverTerminalInsuranceAccounts {
  *
  * v5 (percolator-stake feat/v22-growth-stake 0729a58): FIRST_LOSS pools (`insuranceUnits` set) continue
  * `[9] units (w) · [10] creator token account (w, required) · [11] stray (w, optional)`; FEE_ONLY pools take up to two optional
- * trailing token accounts in any order, told apart on-chain by SPL owner: `[stray?, creator?]` here.
+ * trailing token accounts in any order, told apart on-chain by SPL owner: `[stray?, creator?]` here, then (afr4, stake
+ * 08ed28db+, `riskMode: 2`) the optional wrapper units ledger `[units?]` for a unitised market.
  *
  * @param a  Named accounts.
  * @returns Account metas in program order.
@@ -2527,9 +2556,6 @@ function recoverTerminalTailMetas(a: RecoverTerminalInsuranceAccounts): { pubkey
   if (a.riskMode === 1 && !a.insuranceUnits) {
     throw new Error("recoverTerminalInsuranceAccounts: a FIRST_LOSS pool (riskMode 1) requires insuranceUnits ([9], the wrapper [\"ins_units\", market] PDA)");
   }
-  if (a.riskMode === 2 && a.insuranceUnits) {
-    throw new Error("recoverTerminalInsuranceAccounts: a FEE_ONLY pool (riskMode 2) takes no insuranceUnits account (the program reads trailing accounts as token accounts)");
-  }
   if (a.riskMode === 0 && (a.insuranceUnits || a.creatorToken)) {
     throw new Error("recoverTerminalInsuranceAccounts: a legacy pool (riskMode 0) takes only the optional stray account");
   }
@@ -2537,6 +2563,12 @@ function recoverTerminalTailMetas(a: RecoverTerminalInsuranceAccounts): { pubkey
     throw new Error("recoverTerminalInsuranceAccounts: a FEE_ONLY pool (riskMode 2) requires creatorToken (CreatorAccountRequired 46 when the settlement owes the creator)");
   }
   const w = (pubkey: PublicKey) => ({ pubkey, isSigner: false, isWritable: true });
+  // afr4 (stake #357 08ed28db, wrapper #819 round 4): a FEE_ONLY pool on a UNITISED market (anyone may run wrapper tag 116
+  // while Live) passes the wrapper units ledger too, after the token accounts: wrapper tag 41 then requires it, and the old
+  // escape (a third party's unsigned tag 41 naming vault_auth) is refused by the round-4 wrapper (ExpectedSigner 6).
+  if (a.riskMode === 2) {
+    return [...(a.stray ? [w(a.stray)] : []), ...(a.creatorToken ? [w(a.creatorToken)] : []), ...(a.insuranceUnits ? [w(a.insuranceUnits)] : [])];
+  }
   if (a.insuranceUnits) {
     if (!a.creatorToken) throw new Error("recoverTerminalInsuranceAccounts: a first-loss pool requires creatorToken ([10])");
     return [w(a.insuranceUnits), w(a.creatorToken), ...(a.stray ? [w(a.stray)] : [])];
@@ -2566,13 +2598,19 @@ export interface AdminCloseSlabAccounts {
   wrapperProgram: PublicKey;
   /** Token program (default SPL Token; classic only, #352: anything else throws). */
   tokenProgram?: PublicKey;
+  /**
+   * prog #816 + stake f1down: the wrapper CloseSlab aux-PDA tail (`fetchCloseSlabAuxTailV22(...).metas`), appended after
+   * [9] (writable). Stake forwards it to CloseSlab; without it a market whose marker records a LP-vault registry or a
+   * CreatorFeePayee refuses Custom(137). Requires a stake build that forwards it (older builds drop it -> still 137).
+   */
+  auxAccounts?: readonly ({ pubkey: PublicKey } | PublicKey)[];
 }
 
 /**
  * Account keys for AdminCloseSlab (tag 30) — d13b5a9 (unchanged since f9b9190) `process_admin_close_slab`, 10 accounts:
  *   [0] admin (s, w) · [1] pool (w) · [2] market (w) · [3] wrapper vault (w) ·
  *   [4] wrapper vault authority · [5] pool-PDA-owned token account (w) · [6] token program ·
- *   [7] collateral mint (w) · [8] pool vault (w) · [9] wrapper program.
+ *   [7] collateral mint (w) · [8] pool vault (w) · [9] wrapper program · [10..] optional aux tail (w, prog #816).
  * Secondary-collateral markets are not supported.
  *
  * @param a  Named accounts.
@@ -2597,5 +2635,6 @@ export function adminCloseSlabAccounts(
     { pubkey: a.collateralMint, isSigner: false, isWritable: true },
     { pubkey: a.poolVault, isSigner: false, isWritable: true },
     { pubkey: a.wrapperProgram, isSigner: false, isWritable: false },
+    ...(a.auxAccounts ?? []).map((x) => ({ pubkey: x instanceof PublicKey ? x : x.pubkey, isSigner: false, isWritable: true })),
   ];
 }
