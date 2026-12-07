@@ -1,6 +1,6 @@
 {
-  "prog": "6814fad94b76cf9143c8aebd840d97e28a83ce2e",
-  "count": 138,
+  "prog": "488ef1d7d3d6cac8fe8e7ac23165db23f5020044",
+  "count": 139,
   "errors": {
     "0": "InvalidMagic",
     "1": "InvalidVersion",
@@ -139,6 +139,7 @@
     "134": "LevGuardInvalid",
     "135": "LpStopNotTriggered",
     "136": "CreatorFeePayeeInvalid",
-    "137": "CloseSlabAuxRentOpen"
+    "137": "CloseSlabAuxRentOpen",
+    "138": "InsuranceAuthorityFrozen"
   }
 }

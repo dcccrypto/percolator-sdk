@@ -32,7 +32,7 @@ import {
 import type { AdminCloseSlabAccounts, RecoverTerminalInsuranceAccounts } from "./stake.js";
 import { deriveVaultAuthority } from "./pda.js";
 import { getAssociatedTokenAddressSync } from "./spl-token-lite.js";
-import { deriveInsuranceUnitsV22 } from "../abi/v22-wire.js";
+import { deriveInsuranceUnitsV22, P4_FLAG_INS_UNITS_REQUIRED_V22 } from "../abi/v22-wire.js";
 import { resolveMarketGeometry } from "../abi/layout.js";
 
 // ============================================================================
@@ -277,16 +277,32 @@ export interface StakeWindDownArgs {
   /**
    * The pool's risk mode (`decodeStakePoolV5(..).riskMode`: 0 legacy, 1 FIRST_LOSS, 2 FEE_ONLY). REQUIRED: tag 29 takes a
    * different account list per mode, and the planner derives the extra accounts from it (FIRST_LOSS: `insuranceUnits` +
-   * `creatorToken`; FEE_ONLY: `creatorToken`; legacy: none).
+   * `creatorToken`; FEE_ONLY: `creatorToken`, plus `insuranceUnits` when the market is unitised (afr4); legacy: none).
    */
   riskMode: 0 | 1 | 2;
-  /** Override for the derived wrapper `InsuranceUnitsV20` PDA (`["ins_units", market]`, FIRST_LOSS only). */
+  /** Override for the derived wrapper `InsuranceUnitsV20` PDA (`["ins_units", market]`; FIRST_LOSS, and FEE_ONLY on a unitised market). */
   insuranceUnits?: PublicKey;
   /** Override for the derived creator collateral ATA (ATA of `admin` for `collateralMint`; v5 pools). The caller must create it first: the planner does not. */
   creatorToken?: PublicKey;
   /** If set, a tag-84 WithdrawProtocolFee(amount 0 = all) claim is planned between tag-30 repeats. */
   protocolFee?: { authority: PublicKey; destToken: PublicKey; authorityEpoch: bigint };
   tokenProgram?: PublicKey;
+}
+
+/**
+ * afr4: whether asset 0's insurance fund is unitised (profile `p4_flags` bit 0), i.e. wrapper tag 41 needs the units ledger.
+ *
+ * @param marketData  Raw v2.2 market account bytes.
+ * @returns `true` when the bit is set.
+ * @example
+ * ```ts
+ * const tail = isInsUnitsRequiredAsset0(info.data) ? [deriveInsuranceUnitsV22(wrapper, market)[0]] : [];
+ * ```
+ */
+export function isInsUnitsRequiredAsset0(marketData: Uint8Array): boolean {
+  const g = resolveMarketGeometry(marketData, { parser: "isInsUnitsRequiredAsset0", strictLength: false });
+  const off = g.slotOff(0) + g.layout.wrapperSlot.oracleProfile + g.layout.wrapperSlot.profileP4Flags;
+  return (marketData[off] & P4_FLAG_INS_UNITS_REQUIRED_V22) !== 0;
 }
 
 /**
@@ -319,7 +335,11 @@ export function planStakeWindDown(a: StakeWindDownArgs): StakeWindDownStep[] {
   if (riskMode !== 0 && riskMode !== 1 && riskMode !== 2) {
     throw new Error("planStakeWindDown: riskMode (0 legacy, 1 FIRST_LOSS, 2 FEE_ONLY) is required: tag 29 takes a different account list per pool mode");
   }
-  const insuranceUnits = riskMode === 1 ? (a.insuranceUnits ?? deriveInsuranceUnitsV22(a.wrapperProgram, a.market)[0]) : undefined;
+  // afr4: FEE_ONLY passes the units ledger iff the market is unitised (asset-0 profile p4_flags bit 0, set by wrapper tag 116,
+  // which anyone may run while Live): wrapper tag 41 then needs it (stake #357 08ed28db+); otherwise it is omitted.
+  const insuranceUnits = riskMode === 1 || (riskMode === 2 && (a.insuranceUnits !== undefined || isInsUnitsRequiredAsset0(a.marketData)))
+    ? (a.insuranceUnits ?? deriveInsuranceUnitsV22(a.wrapperProgram, a.market)[0])
+    : undefined;
   // pool.admin == a.admin (the tag-30 signer); the program accepts the creator account whenever passed and requires it when owed.
   const creatorToken = riskMode === 0 ? undefined : (a.creatorToken ?? getAssociatedTokenAddressSync(a.collateralMint, a.admin, true, tokenProgram));
   const base = {

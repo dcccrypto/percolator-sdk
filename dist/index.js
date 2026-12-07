@@ -2929,7 +2929,10 @@ var STAKE_ERRORS_V5 = Object.freeze({
   47: { name: "InsuranceCustodyNotBound", hint: "The pool must hold the market's insurance authority and operator before the market admin can be burned; bind the pool first." },
   48: { name: "MultiAssetMarketNotSupported", hint: "A staking pool can only bind a single-asset market; this market can no longer take one. Bind before a second asset can be added." },
   // 49: on the v2.2 integration line (percolator-stake c731b21 src/error.rs:172), not in the deployed 53f54803.
-  49: { name: "PendingCloseoutGrowth", hint: "Deposits into this tranche pool wait while the market's close-out growth is pending; pools without tranches are not affected." }
+  49: { name: "PendingCloseoutGrowth", hint: "Deposits into this tranche pool wait while the market's close-out growth is pending; pools without tranches are not affected." },
+  // 50: authfreeze-d5d3ee7 (percolator-stake e5792f6 src/error.rs): asset 0's insurance authority is frozen to the market's
+  // stake vault_auth from InitMarket. InitPool/Bind on a market frozen to another key, a second Bind, Rotate/RotateOperator.
+  50: { name: "InsuranceAuthorityFrozen", hint: "This market's insurance authority was frozen to its staking pool when the market was created. It can never be moved, a pool can only be created for that vault, and the pool's creator seed is recorded once (a repeated bind is refused)." }
 });
 var STAKE_ERROR_NAMES = Object.freeze({
   0: "AlreadyInitialized",
@@ -3310,7 +3313,7 @@ var PERCOLATOR_ERRORS = {
   // deployed, so no on-chain consumer has ever observed the old meaning.
   54: {
     name: "StakePoolNotBound",
-    hint: "Asset 0's insurance_authority is still zero: no stake pool has ever been bound to this market, so there is no staker constituency owed the insurance leg. Call the stake program's BindInsuranceAuthority (stake tag 19) first \u2014 it is required, or the insurance/staker leg has no exit."
+    hint: "Asset 0's insurance_authority is still zero: no stake pool has ever been bound to this market, so there is no staker constituency owed the insurance leg. Markets created by a freeze-aware wrapper (prog #819+) are born bound to their stake vault_auth and never return this; on such a market with no stake pool, skip tag 87 (CloseSlab re-books the staker leg when passed the derived pool address). Pre-freeze markets: call the stake program's BindInsuranceAuthority (stake tag 19) first."
   },
   55: {
     name: "StakePoolOwnerMismatch",
@@ -3683,6 +3686,12 @@ var PERCOLATOR_ERRORS = {
   137: {
     name: "CloseSlabAuxRentOpen",
     hint: "This market still has extra accounts holding rent (insurance units, Earn vault registry or creator fee payee). Pass them at the end of the close so their rent comes back to you. Update the app and retry."
+  },
+  // authfreeze-d5d3ee7 round 2 (Khubair decision 3): asset 0's insurance authority + operator are born bound to the
+  // market's stake vault_auth and FROZEN at InitMarket; tag 65 kinds 1/2 on asset 0 are always refused.
+  138: {
+    name: "InsuranceAuthorityFrozen",
+    hint: "This market's insurance authority is frozen. It was set to the market's staking pool when the market was created and can never change."
   },
   // P2b E7 (percolator-prog #525, engine #276): explicit discriminants 120..=122; each was Custom(21).
   120: {
@@ -7207,6 +7216,7 @@ var G9_FEED_ALLOWLIST_CAP_V22 = 16;
 var P4_FLAG_INS_UNITS_REQUIRED_V22 = 1;
 var P4_FLAG_EXIT_REQUIRES_LOSS_CURRENT_V22 = 1 << 2;
 var P4_FLAG_CREATOR_FEE_PAYEE_V22 = 1 << 3;
+var P4_FLAG_INSURANCE_AUTH_FROZEN_V22 = 1 << 4;
 var INS_UNIT_CLASS_STAKE_V22 = 0;
 var INS_UNIT_CLASS_CREATOR_V22 = 1;
 var BackstopMode = Object.freeze({ Draw: 0, Restore: 1, Propose: 2, RestoreFromPnl: 3 });
@@ -16097,9 +16107,6 @@ function recoverTerminalTailMetas(a) {
   if (a.riskMode === 1 && !a.insuranceUnits) {
     throw new Error('recoverTerminalInsuranceAccounts: a FIRST_LOSS pool (riskMode 1) requires insuranceUnits ([9], the wrapper ["ins_units", market] PDA)');
   }
-  if (a.riskMode === 2 && a.insuranceUnits) {
-    throw new Error("recoverTerminalInsuranceAccounts: a FEE_ONLY pool (riskMode 2) takes no insuranceUnits account (the program reads trailing accounts as token accounts)");
-  }
   if (a.riskMode === 0 && (a.insuranceUnits || a.creatorToken)) {
     throw new Error("recoverTerminalInsuranceAccounts: a legacy pool (riskMode 0) takes only the optional stray account");
   }
@@ -16107,6 +16114,9 @@ function recoverTerminalTailMetas(a) {
     throw new Error("recoverTerminalInsuranceAccounts: a FEE_ONLY pool (riskMode 2) requires creatorToken (CreatorAccountRequired 46 when the settlement owes the creator)");
   }
   const w3 = (pubkey) => ({ pubkey, isSigner: false, isWritable: true });
+  if (a.riskMode === 2) {
+    return [...a.stray ? [w3(a.stray)] : [], ...a.creatorToken ? [w3(a.creatorToken)] : [], ...a.insuranceUnits ? [w3(a.insuranceUnits)] : []];
+  }
   if (a.insuranceUnits) {
     if (!a.creatorToken) throw new Error("recoverTerminalInsuranceAccounts: a first-loss pool requires creatorToken ([10])");
     return [w3(a.insuranceUnits), w3(a.creatorToken), ...a.stray ? [w3(a.stray)] : []];
@@ -18074,6 +18084,11 @@ function buildAdminCloseSlabIx(a) {
     data: Buffer.from(encodeStakeAdminCloseSlab())
   });
 }
+function isInsUnitsRequiredAsset0(marketData) {
+  const g = resolveMarketGeometry(marketData, { parser: "isInsUnitsRequiredAsset0", strictLength: false });
+  const off = g.slotOff(0) + g.layout.wrapperSlot.oracleProfile + g.layout.wrapperSlot.profileP4Flags;
+  return (marketData[off] & P4_FLAG_INS_UNITS_REQUIRED_V22) !== 0;
+}
 function planStakeWindDown(a) {
   const cap = decodeTerminalInsuranceCapacity(a.marketData, 0);
   if (!cap.resolved) throw new Error(`planStakeWindDown: market mode ${cap.mode} is not Resolved (1)`);
@@ -18083,7 +18098,7 @@ function planStakeWindDown(a) {
   if (riskMode !== 0 && riskMode !== 1 && riskMode !== 2) {
     throw new Error("planStakeWindDown: riskMode (0 legacy, 1 FIRST_LOSS, 2 FEE_ONLY) is required: tag 29 takes a different account list per pool mode");
   }
-  const insuranceUnits = riskMode === 1 ? a.insuranceUnits ?? deriveInsuranceUnitsV22(a.wrapperProgram, a.market)[0] : void 0;
+  const insuranceUnits = riskMode === 1 || riskMode === 2 && (a.insuranceUnits !== void 0 || isInsUnitsRequiredAsset0(a.marketData)) ? a.insuranceUnits ?? deriveInsuranceUnitsV22(a.wrapperProgram, a.market)[0] : void 0;
   const creatorToken = riskMode === 0 ? void 0 : a.creatorToken ?? getAssociatedTokenAddressSync(a.collateralMint, a.admin, true, tokenProgram);
   const base = {
     riskMode,
@@ -19952,6 +19967,29 @@ function buildCatchUpAndRefreshIxsV22(input) {
   return { txs, gapSlots: gap, maxAccrualDtSlots: dt, totalObserveCranks: total2 };
 }
 
+// src/solana/insurance-auth-freeze-v22.ts
+function isInsuranceAuthFrozenV22(p4Flags) {
+  return (p4Flags & P4_FLAG_INSURANCE_AUTH_FROZEN_V22) !== 0;
+}
+function readInsuranceAuthStateV22(marketData, market, stakeProgramId) {
+  const g = resolveMarketGeometry(marketData, { parser: "readInsuranceAuthStateV22", strictLength: false });
+  const slot = g.slotOff(0);
+  const profileOff = slot + g.layout.wrapperSlot.oracleProfile;
+  const profile = parseAssetOracleProfileV17(marketData, profileOff);
+  const frozen = isInsuranceAuthFrozenV22(marketData[profileOff + g.layout.wrapperSlot.profileP4Flags]);
+  const [pool] = deriveStakePool(market, stakeProgramId);
+  const [stakeVaultAuth] = deriveStakeVaultAuth(pool, stakeProgramId);
+  const bound = profile.insuranceAuthority.equals(stakeVaultAuth) && profile.insuranceOperator.equals(stakeVaultAuth);
+  return {
+    frozen,
+    mode: !frozen ? "unfrozen" : bound ? "module" : "wallet",
+    insuranceAuthority: profile.insuranceAuthority,
+    insuranceOperator: profile.insuranceOperator,
+    stakeVaultAuth,
+    authorityEpoch: parseAssetControlSequencesV17(marketData, slot).authorityEpoch
+  };
+}
+
 // src/solana/atomic-read.ts
 var ATOMIC_READ_MAX_KEYS = 100;
 async function readAccountsAtomic(connection, keys, opts = {}) {
@@ -21532,6 +21570,7 @@ export {
   P2B_SENIOR_FLOOR_SLOT_OFF,
   P4_FLAG_CREATOR_FEE_PAYEE_V22,
   P4_FLAG_EXIT_REQUIRES_LOSS_CURRENT_V22,
+  P4_FLAG_INSURANCE_AUTH_FROZEN_V22,
   P4_FLAG_INS_UNITS_REQUIRED_V22,
   PERCOLATOR_ERRORS,
   PERCOLATOR_VAULT_TOKEN_PROGRAM_ID,
@@ -22371,6 +22410,8 @@ export {
   isClosedMarketTombstone,
   isDexPinned,
   isFeatureAccountActive,
+  isInsUnitsRequiredAsset0,
+  isInsuranceAuthFrozenV22,
   isLighthouseError,
   isLighthouseFailureInLogs,
   isLighthouseInstruction,
@@ -22535,6 +22576,7 @@ export {
   readAuxRentMarkerV22,
   readBandRentViewV22,
   readCreatorFeeClaimStateV22,
+  readInsuranceAuthStateV22,
   readLastThrUpdateSlot,
   readNonce,
   readPotEngineRecordsP2b,

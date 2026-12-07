@@ -13,7 +13,7 @@
  *
  * Percolator enums (v2.2 branches, source):
  *   wrapper  dcccrypto/percolator-prog  feat/v22-rc23-2026-10-22 @ bc657392  src/v16_program.rs:1465-2039
- *            `PercolatorError` (138 variants, 0..137 since prog#816 6814fad9; Custom(value as u32) at :2126-2130). Identical to
+ *            `PercolatorError` (139 variants, 0..138 since prog#819 authfreeze (138 InsuranceAuthorityFrozen; 137 since prog#816 6814fad9); Custom(value as u32) at :2126-2130). Identical to
  *            test/fixtures/wrapper-errors.json (generated at 2b5dce8a), checked variant by variant.
  *            The only raw Custom(n) literals in src/ are 120, 121, 21 (v16_program.rs:51586-51594).
  *   stake    dcccrypto/percolator-stake release/v22-stake @ 9712e3cd   src/error.rs:5-150 `StakeError` 0..45
@@ -126,9 +126,9 @@ describe("(1) LIGHTHOUSE_ERROR_CODES == the real Lighthouse enum (error.rs @ 4c5
 
 describe("(2) no Percolator custom code falls in the Lighthouse code space", () => {
   it("enum sizes match the pinned sources", () => {
-    expect(WRAPPER.count).toBe(138);
+    expect(WRAPPER.count).toBe(139); // 0..138: 137 prog#816 CloseSlabAuxRentOpen, 138 authfreeze InsuranceAuthorityFrozen (139 reserved for front, not defined)
     expect(PERCOLATOR.map((p) => [p.prog, p.codes.length, Math.min(...p.codes), Math.max(...p.codes)])).toEqual([
-      ["wrapper", 138, 0, 137],
+      ["wrapper", 139, 0, 138],
       ["stake", 46, 0, 45],
       ["nft", 28, 0, 27],
       ["matcher", 5, 8001, 8005],

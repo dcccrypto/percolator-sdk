@@ -5,8 +5,12 @@
 // c731b214ba6516ab19b158e2702556b078329f0b (#349), `src/error.rs:5-173` (`pub enum StakeError`,
 // 50 variants 0..49; `ConsentRequired = 33` at :114, `MultiAssetMarketNotSupported = 48` at :165,
 // `PendingCloseoutGrowth = 49` at :172). error.rs last changed there in a58219b (#342).
-// Checked-in copy: test/fixtures/stake/v22-c731b21/error.rs.txt, byte-for-byte
-// `git show c731b21:src/error.rs` (sha256 pinned below), so the line numbers above match.
+// authfreeze-d5d3ee7: re-pinned to percolator-stake feat/v22-insurance-auth-freeze-d5d3ee7 193cbe4c (= d297af46 on
+// that line + `InsuranceAuthorityFrozen = 50` at :177; every earlier line is unchanged). Checked-in copy:
+// test/fixtures/stake/v22-193cbe4/error.rs.txt. Round 2 re-pinned to e5792f6 (same enum; the 50 doc + hint text
+// changed): test/fixtures/stake/v22-e5792f6/error.rs.txt, byte-for-byte `git show e5792f6:src/error.rs` (sha256 pinned
+// below).
+// The c731b21 copy stays in test/fixtures/stake/v22-c731b21/.
 //
 // test/stake-errors-v5-rust-diff.test.ts (#728) pins the DEPLOYED devnet commit 53f54803, whose enum
 // stops at 48. This file pins the integration head, which adds 49; the SDK must name it too, so a
@@ -21,8 +25,8 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { STAKE_ERRORS_V5, STAKE_ERROR_NAMES } from "../src/abi/v22-stake-errors.js";
 
-const FIXTURE = path.join(__dirname, "fixtures/stake/v22-c731b21/error.rs.txt");
-const FIXTURE_SHA256 = "b71d2b818543f51c8251a7ea5fa88efd1de1e463ff78435ea552a77508e93b5a";
+const FIXTURE = path.join(__dirname, "fixtures/stake/v22-e5792f6/error.rs.txt");
+const FIXTURE_SHA256 = "a4a0f5430f38beb46f401a446acad810987b6beca1a27d5fa3d289cb289ca878";
 const V5_FIRST_CODE = 33;
 
 interface RustVariant {
@@ -66,17 +70,18 @@ describe("Rust StakeError enum (percolator-stake fix/v22-stake-310-313-combined 
     expect(crypto.createHash("sha256").update(src).digest("hex")).toBe(FIXTURE_SHA256);
   });
 
-  it("parses to 50 variants, codes 0..49, unique and in order, at the quoted lines", () => {
-    expect(rust).toHaveLength(50);
-    expect(maxCode).toBe(49);
-    expect(rust.map((v) => v.code)).toEqual(Array.from({ length: 50 }, (_, i) => i));
-    expect(new Set(rust.map((v) => v.name)).size).toBe(50);
+  it("parses to 51 variants, codes 0..50, unique and in order, at the quoted lines", () => {
+    expect(rust).toHaveLength(51);
+    expect(maxCode).toBe(50);
+    expect(rust.map((v) => v.code)).toEqual(Array.from({ length: 51 }, (_, i) => i));
+    expect(new Set(rust.map((v) => v.name)).size).toBe(51);
     const at = (name: string) => rust.find((v) => v.name === name);
     expect(at("AlreadyInitialized")).toEqual({ name: "AlreadyInitialized", code: 0, line: 7 });
     expect(at("ConsentRequired")).toEqual({ name: "ConsentRequired", code: 33, line: 114 });
     expect(at("LiquidityBufferExhausted")).toEqual({ name: "LiquidityBufferExhausted", code: 36, line: 124 });
     expect(at("MultiAssetMarketNotSupported")).toEqual({ name: "MultiAssetMarketNotSupported", code: 48, line: 165 });
     expect(at("PendingCloseoutGrowth")).toEqual({ name: "PendingCloseoutGrowth", code: 49, line: 172 });
+    expect(at("InsuranceAuthorityFrozen")).toEqual({ name: "InsuranceAuthorityFrozen", code: 50, line: 178 }); // e5792f6 (round 2: one more doc line)
   });
 });
 
@@ -143,10 +148,10 @@ describe("the parser follows Rust's discriminant rules", () => {
   });
 
   it("a new Rust variant past the top shows as missing", () => {
-    const grown = src.replace("    PendingCloseoutGrowth = 49,\n", "    PendingCloseoutGrowth = 49,\n    NewVariant,\n");
+    const grown = src.replace("    InsuranceAuthorityFrozen = 50,\n", "    InsuranceAuthorityFrozen = 50,\n    NewVariant,\n");
     const parsed = parseStakeErrorEnum(grown);
-    expect(parsed.at(-1)).toMatchObject({ name: "NewVariant", code: 50 });
+    expect(parsed.at(-1)).toMatchObject({ name: "NewVariant", code: 51 });
     const union: Record<number, string> = { ...STAKE_ERROR_NAMES, ...v5Names };
-    expect(parsed.filter((v) => union[v.code] === undefined).map((v) => v.code)).toEqual([50]);
+    expect(parsed.filter((v) => union[v.code] === undefined).map((v) => v.code)).toEqual([51]);
   });
 });

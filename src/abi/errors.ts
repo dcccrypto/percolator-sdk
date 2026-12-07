@@ -318,7 +318,7 @@ export const PERCOLATOR_ERRORS: Record<number, ErrorInfo> = {
   // deployed, so no on-chain consumer has ever observed the old meaning.
   54: {
     name: "StakePoolNotBound",
-    hint: "Asset 0's insurance_authority is still zero: no stake pool has ever been bound to this market, so there is no staker constituency owed the insurance leg. Call the stake program's BindInsuranceAuthority (stake tag 19) first — it is required, or the insurance/staker leg has no exit.",
+    hint: "Asset 0's insurance_authority is still zero: no stake pool has ever been bound to this market, so there is no staker constituency owed the insurance leg. Markets created by a freeze-aware wrapper (prog #819+) are born bound to their stake vault_auth and never return this; on such a market with no stake pool, skip tag 87 (CloseSlab re-books the staker leg when passed the derived pool address). Pre-freeze markets: call the stake program's BindInsuranceAuthority (stake tag 19) first.",
   },
   55: {
     name: "StakePoolOwnerMismatch",
@@ -695,6 +695,12 @@ export const PERCOLATOR_ERRORS: Record<number, ErrorInfo> = {
   137: {
     name: "CloseSlabAuxRentOpen",
     hint: "This market still has extra accounts holding rent (insurance units, Earn vault registry or creator fee payee). Pass them at the end of the close so their rent comes back to you. Update the app and retry.",
+  },
+  // authfreeze-d5d3ee7 round 2 (Khubair decision 3): asset 0's insurance authority + operator are born bound to the
+  // market's stake vault_auth and FROZEN at InitMarket; tag 65 kinds 1/2 on asset 0 are always refused.
+  138: {
+    name: "InsuranceAuthorityFrozen",
+    hint: "This market's insurance authority is frozen. It was set to the market's staking pool when the market was created and can never change.",
   },
   // P2b E7 (percolator-prog #525, engine #276): explicit discriminants 120..=122; each was Custom(21).
   120: {

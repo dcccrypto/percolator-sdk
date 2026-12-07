@@ -3933,8 +3933,14 @@ export function encodeUpdateAuthority(args: UpdateAuthorityArgs): Uint8Array {
  *   - Calling with the OLD wrong value 0 for Insurance hits `asset_admin` slot,
  *     corrupting the market-level admin key instead.
  *
- * Stake program uses kind=AssetAdmin(0) targeting asset_index=0 to bind
- * the stake vault PDA into the asset_admin authority slot.
+ * Stake program: on a pre-freeze market, BindInsuranceAuthority (stake tag 19) CPIs kind=Insurance(1) then
+ * kind=InsuranceOperator(2) on asset 0 with the stake vault_auth PDA; BurnAssetAdmin (stake tag 21) burns
+ * kind=AssetAdmin(0).
+ *
+ * FREEZE (authfreeze-d5d3ee7, Toly `Market.insuranceAuth` birth-frozen): InitMarket writes asset 0's insurance
+ * authority + operator = the market's stake vault_auth and freezes them (p4_flags bit 4). Kinds 1 and 2 on asset 0 are
+ * then refused for every signer with Custom 138 `InsuranceAuthorityFrozen`; stake Bind (tag 19) makes no CPI on such a
+ * market (it verifies the keys and records the creator seed once). Round 1's kind 5 (wallet freeze) was removed.
  */
 export const ASSET_AUTH_KIND = {
   /** ASSET_AUTH_ADMIN = 0 in v16_program.rs:5246 — routes to asset_admin field */
