@@ -1,3 +1,8 @@
+## 9.0.0-candidate: withdrawAccounts requires slab (GH#425) - BREAKING (stricter)
+
+- **Changed (BREAKING, stricter):** `withdrawAccounts` now requires `slab` (`pool.slab`, the wrapper market) in the type and throws without it. The v2.2 stake program (percolator-stake #319, GH#315) refuses a mode-0 (legacy / FEE_ONLY) Withdraw that omits it with `NotEnoughAccountKeys`, live, resolved or CloseSlab tombstone alike (the tombstone is accepted at [10], GH#309), and FIRST_LOSS always needed it. The old advice to leave `slab` undefined after CloseSlab is wrong on v2.2 stake. percolator-launch `useStakeWithdrawByPool.ts` already passes `slab: poolSlab`.
+- **Tests:** `test/stake-withdraw-slab-required.test.ts`; four older tests that pinned the 10-account list now expect the throw.
+
 ## 9.0.0-candidate: tag 130 CloseRecoveryLegAtMark (K3'', percolator-prog #818)
 
 - **Added:** `IX_TAG.CloseRecoveryLegAtMark = 130`, `encodeCloseRecoveryLegAtMark({ assetIndex: u16, nowSlot: u64 })` (11 B: `[130, asset_index, now_slot]`) and `ACCOUNTS_CLOSE_RECOVERY_LEG_AT_MARK` (`[cranker (s), market (w), portfolio (w)]`): the permissionless single-leg close of a Recovery asset's leg at the frozen mark after `max(force_close_delay_slots, 10)` slots. A gain is kept; a loss is paid by the holder.

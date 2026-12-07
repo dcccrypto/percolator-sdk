@@ -1395,16 +1395,13 @@ export interface StakeAccounts {
         vaultAuth: PublicKey;
         depositPda: PublicKey;
         /**
-         * The pool's wrapper market (`pool.slab`). percolator-stake #290 (v18.2):
-         * optional on-chain (index 10), but when absent a mode-0 withdrawal skips
-         * the pending-fee accrual and redeems at the lower, not-yet-accrued price.
-         * The SDK sends it whenever it is given. v18.1 stake ignores the extra trailing account.
-         *
-         * OMIT it (leave undefined) after the market has been retired by CloseSlab:
-         * a CloseSlab tombstone at index 10 fails `InvalidAccount` (F-9 / #290).
-         * REQUIRED on a FIRST_LOSS pool (`riskMode: 1`): the v5 list sends it writable at [10].
+         * The pool's wrapper market (`pool.slab`). REQUIRED (GH#425). The v2.2 stake program
+         * (#319, GH#315) refuses a mode-0 (legacy / FEE_ONLY) Withdraw without it at index 10
+         * with `NotEnoughAccountKeys`, so the withdrawer cannot skip the #313 terminal-surplus
+         * booking. Pass it after CloseSlab too: the tombstone is accepted there (GH#309).
+         * On a FIRST_LOSS pool (`riskMode: 1`) the v5 list sends it writable at [10].
          */
-        slab?: PublicKey;
+        slab: PublicKey;
     } & StakeV5RouteAccounts;
     /** AccrueFees accounts (tag 12, permissionless) */
     accrueFees: {
@@ -1465,11 +1462,10 @@ export declare function depositJuniorAccounts(a: StakeAccounts['deposit'], token
  * Build account keys for Withdraw instruction.
  *
  * 11 accounts. Index 10 is the pool's wrapper market (`pool.slab`,
- * percolator-stake #290 / v18.2). It is optional on-chain, but without it a
- * mode-0 withdrawal skips the pending-fee accrual, so pass it whenever the market
- * is still live or resolved. After CloseSlab (the market is a tombstone) leave
- * `slab` undefined: 10 accounts, because a tombstone there fails `InvalidAccount`.
- * v18.1 stake ignores the trailing account.
+ * percolator-stake #290 / v18.2). It is REQUIRED (GH#425): the v2.2 stake program
+ * (#319, GH#315) refuses a mode-0 Withdraw without it (`NotEnoughAccountKeys`), whether
+ * the market is live, resolved or a CloseSlab tombstone (accepted there, GH#309).
+ * The builder throws when `slab` is missing instead of building a list the program refuses.
  *
  * stake v5 FIRST_LOSS pools (`riskMode: 1`): 14 accounts, exactly `ACCOUNTS_STAKE_WITHDRAW_V5` (staker writable, market
  * REQUIRED and writable at [10], `["ins_units", market]` at [11], wrapper program at [12], System program at [13]).
@@ -1480,7 +1476,7 @@ export declare function depositJuniorAccounts(a: StakeAccounts['deposit'], token
  *   stake program accepts (#352: Token-2022 collateral is not supported; passing it throws).
  * @throws Error if `tokenProgramId` is not the classic SPL Token program.
  * @returns Account metas in the order the program parses them.
- * @throws Error if `riskMode` is 1 and `wrapperProgram` or `slab` is missing, or `riskMode` is not 0, 1, 2 or unset.
+ * @throws Error if `slab` is missing (GH#425), if `riskMode` is 1 and `wrapperProgram` is missing, or `riskMode` is not 0, 1, 2 or unset.
  * @example
  * ```ts
  * const pool = decodeStakePool(poolInfo.data);

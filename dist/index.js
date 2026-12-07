@@ -16055,7 +16055,13 @@ function depositJuniorAccounts(a, tokenProgramId = TOKEN_PROGRAM_ID) {
 }
 function withdrawAccounts(a, tokenProgramId = TOKEN_PROGRAM_ID) {
   assertClassicTokenProgram(tokenProgramId);
-  if (isFirstLoss("withdrawAccounts", a.riskMode)) {
+  const firstLoss = isFirstLoss("withdrawAccounts", a.riskMode);
+  if (!a.slab) {
+    throw new Error(
+      "withdrawAccounts: slab (pool.slab, the wrapper market) is required: stake Withdraw refuses a list without it (NotEnoughAccountKeys, GH#315); pass it after CloseSlab too (the tombstone is accepted)"
+    );
+  }
+  if (firstLoss) {
     return stakeMetasV5(ACCOUNTS_STAKE_WITHDRAW_V5, {
       user: a.user,
       pool: a.pool,
@@ -16083,7 +16089,7 @@ function withdrawAccounts(a, tokenProgramId = TOKEN_PROGRAM_ID) {
     { pubkey: a.depositPda, isSigner: false, isWritable: true },
     { pubkey: tokenProgramId, isSigner: false, isWritable: false },
     { pubkey: SYSVAR_CLOCK_PUBKEY3, isSigner: false, isWritable: false },
-    ...a.slab ? [{ pubkey: a.slab, isSigner: false, isWritable: false }] : []
+    { pubkey: a.slab, isSigner: false, isWritable: false }
   ];
 }
 function accrueFeesAccounts(a) {

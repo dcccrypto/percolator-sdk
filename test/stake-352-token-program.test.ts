@@ -20,7 +20,7 @@ import {
 const k = (): PublicKey => Keypair.generate().publicKey;
 const initPool = { admin: k(), slab: k(), pool: k(), lpMint: k(), vault: k(), vaultAuth: k(), collateralMint: k(), percolatorProgram: k() };
 const deposit = { user: k(), pool: k(), userCollateralAta: k(), vault: k(), lpMint: k(), userLpAta: k(), vaultAuth: k(), depositPda: k(), slab: k() };
-const withdraw = { user: k(), pool: k(), userLpAta: k(), lpMint: k(), vault: k(), userCollateralAta: k(), vaultAuth: k(), depositPda: k() };
+const withdraw = { user: k(), pool: k(), userLpAta: k(), lpMint: k(), vault: k(), userCollateralAta: k(), vaultAuth: k(), depositPda: k(), slab: k() };
 const flush = { caller: k(), pool: k(), vault: k(), vaultAuth: k(), slab: k(), wrapperVault: k(), percolatorProgram: k() };
 const rfi = { caller: k(), poolPda: k(), poolVault: k(), vaultAuth: k(), wrapperMarket: k(), wrapperVault: k(), wrapperVaultAuth: k(), percolatorProgram: k() };
 const rti = { caller: k(), pool: k(), poolVault: k(), vaultAuth: k(), market: k(), wrapperVault: k(), wrapperVaultAuthority: k(), wrapperProgram: k() };

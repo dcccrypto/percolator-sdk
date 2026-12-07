@@ -74,7 +74,7 @@ describe("exact AccountMeta flags, stake 0f88ff1", () => {
 
   it("Withdraw (tag 2) legacy / FEE_ONLY layout: staker [0] signer, read-only (no lamport debit on this path)", () => {
     expect(flags(withdrawAccounts(legacyWithdraw))).toEqual([S_R, W, W, W, W, W, R, W, R, R, R]);
-    expect(flags(withdrawAccounts({ ...legacyWithdraw, slab: undefined }))).toEqual([S_R, W, W, W, W, W, R, W, R, R]);
+    expect(() => withdrawAccounts({ ...legacyWithdraw, slab: undefined } as unknown as typeof legacyWithdraw)).toThrow(/withdrawAccounts: slab \(pool\.slab/); // GH#425
   });
 
   it("v5 Deposit FIRST_LOSS (14 accounts): staker [0] signer+writable (rent + tag-116 refresh payer)", () => {
@@ -165,7 +165,7 @@ describe("exact pubkey order (kills same-flag swaps)", () => {
   it("legacy Withdraw: process_withdraw order, with and without slab", () => {
     const base = [user, pool, userLp, lpMint, vault, userCollateral, vaultAuth, deposit, TOK, CLK];
     expect(keysOf(withdrawAccounts(legacyWithdraw))).toEqual(b58([...base, market]));
-    expect(keysOf(withdrawAccounts({ ...legacyWithdraw, slab: undefined }))).toEqual(b58(base));
+    expect(() => withdrawAccounts({ ...legacyWithdraw, slab: undefined } as unknown as typeof legacyWithdraw)).toThrow(/withdrawAccounts: slab \(pool\.slab/); // GH#425
   });
 
   it("v5 Deposit FIRST_LOSS (14 accounts): order", () => {

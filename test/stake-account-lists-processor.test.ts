@@ -102,7 +102,7 @@ describe("other stake builders vs processor", () => {
     const a = { user: pk(), pool: pk(), userLpAta: pk(), lpMint: pk(), vault: pk(), userCollateralAta: pk(), vaultAuth: pk(), depositPda: pk(), slab: pk() };
     pin(withdrawAccounts(a), [["user", true, false], ["pool", false, true], ["userLpAta", false, true], ["lpMint", false, true], ["vault", false, true], ["userCollateralAta", false, true],
       ["vaultAuth", false, false], ["depositPda", false, true], ["token", false, false], ["clock", false, false], ["slab", false, false]], a);
-    expect(withdrawAccounts({ ...a, slab: undefined })).toHaveLength(10);
+    expect(() => withdrawAccounts({ ...a, slab: undefined } as unknown as typeof a)).toThrow(/withdrawAccounts: slab \(pool\.slab/); // GH#425
   });
   it("AccrueFees 12 (processor.rs:3187-3196)", () => {
     const a = { caller: pk(), pool: pk(), vault: pk(), slab: pk() };
