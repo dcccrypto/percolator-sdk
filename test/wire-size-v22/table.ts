@@ -107,7 +107,7 @@ const INIT_MARKET_SPEC =
   "maintenanceMarginBps:u64 initialMarginBps:u64 maxTradingFeeBps:u64 tradeFeeBaseBps:u64 liquidationFeeBps:u64 " +
   "liquidationFeeCap:u128 minLiquidationAbs:u128 maxPriceMoveBpsPerSlot:u64 maxAccrualDtSlots:u64 " +
   "maxAbsFundingE9PerSlot:u64 minFundingLifetimeSlots:u64 maxAccountBSettlementChunks:u64 " +
-  "maxBankruptCloseChunks:u64 maxBankruptCloseLifetimeSlots:u64 publicBChunkAtoms:u128 maintenanceFeePerSlot:u128";
+  "maxBankruptCloseChunks:u64 maxBankruptCloseLifetimeSlots:u64 maintenanceFeePerSlot:u128";
 const initArgs = (o: any) => o;
 
 /** InitMarket base with values the growth/band encoders accept (r_gap floor = move x 50, MMR >= r_gap + liq fee). */
@@ -135,12 +135,12 @@ const TRADE_ACCTS = "accountAPortfolioId:u64 accountAPositionEpoch:u64 accountBP
 
 export const ROWS: Row[] = [
   { tag: 0, name: "InitMarket", prog: 10057, form: "base", spec: INIT_MARKET_SPEC, enc: (o) => ix.encodeInitMarket(initArgs(o)) },
-  { tag: 0, name: "InitMarketV19", prog: 10057, form: "base + growth(4) = 223 B", spec: `${INIT_OK} ${GROWTH}`, enc: (o) => gv.encodeInitMarketV19(o, o.rGapBps, o.lLaunchX100) },
-  { tag: 0, name: "InitMarketV22", prog: 10057, form: "base + growth(4) + lot(1) = 224 B", spec: `${INIT_OK} ${GROWTH} ${LOT}`, enc: (o) => w22.encodeInitMarketV22(o, trailer(o)) },
-  { tag: 0, name: "InitMarketV22", prog: 10057, form: "base + growth(4) + rent(6) = 229 B", spec: `${INIT_OK} ${GROWTH} ${RENT}`, enc: (o) => w22.encodeInitMarketV22(o, trailer(o)) },
-  { tag: 0, name: "InitMarketV22", prog: 10057, form: "base + growth(4) + lot(1) + rent(6) = 230 B", spec: `${INIT_OK} ${GROWTH} ${LOT} ${RENT}`, enc: (o) => w22.encodeInitMarketV22(o, trailer(o)) },
-  { tag: 0, name: "InitMarketV22", prog: 10057, form: "base + growth(4) + rent(6) + band(18) = 247 B", spec: `${INIT_OK} ${GROWTH} ${RENT} ${BAND}`, enc: (o) => w22.encodeInitMarketV22(o, trailer(o)) },
-  { tag: 0, name: "InitMarketV22", prog: 10057, form: "base + growth(4) + lot(1) + rent(6) + band(18) = 248 B", spec: `${INIT_OK} ${GROWTH} ${LOT} ${RENT} ${BAND}`, enc: (o) => w22.encodeInitMarketV22(o, trailer(o)) },
+  { tag: 0, name: "InitMarketV19", prog: 10057, form: "base + growth(4) = 207 B", spec: `${INIT_OK} ${GROWTH}`, enc: (o) => gv.encodeInitMarketV19(o, o.rGapBps, o.lLaunchX100) },
+  { tag: 0, name: "InitMarketV22", prog: 10057, form: "base + growth(4) + lot(1) = 208 B", spec: `${INIT_OK} ${GROWTH} ${LOT}`, enc: (o) => w22.encodeInitMarketV22(o, trailer(o)) },
+  { tag: 0, name: "InitMarketV22", prog: 10057, form: "base + growth(4) + rent(6) = 213 B", spec: `${INIT_OK} ${GROWTH} ${RENT}`, enc: (o) => w22.encodeInitMarketV22(o, trailer(o)) },
+  { tag: 0, name: "InitMarketV22", prog: 10057, form: "base + growth(4) + lot(1) + rent(6) = 214 B", spec: `${INIT_OK} ${GROWTH} ${LOT} ${RENT}`, enc: (o) => w22.encodeInitMarketV22(o, trailer(o)) },
+  { tag: 0, name: "InitMarketV22", prog: 10057, form: "base + growth(4) + rent(6) + band(18) = 231 B", spec: `${INIT_OK} ${GROWTH} ${RENT} ${BAND}`, enc: (o) => w22.encodeInitMarketV22(o, trailer(o)) },
+  { tag: 0, name: "InitMarketV22", prog: 10057, form: "base + growth(4) + lot(1) + rent(6) + band(18) = 232 B", spec: `${INIT_OK} ${GROWTH} ${LOT} ${RENT} ${BAND}`, enc: (o) => w22.encodeInitMarketV22(o, trailer(o)) },
   { tag: 30, name: "CloseResolved", prog: 10313, form: "permissionless form via buildCloseResolvedUnsignedIxP3 (fee_rate = 0)", spec: "feeRatePerSlot:u128=0", enc: () => closeResolvedData() },
   { tag: 46, name: "ClaimResolvedPayoutTopup", prog: 10521, form: "bare via buildClaimResolvedPayoutTopupIxP3", spec: "", enc: () => claimData() },
   { tag: 1, name: "InitPortfolio", prog: 10157, form: "bare", spec: "", enc: () => ix.encodeInitUser() },
@@ -259,6 +259,9 @@ export const ROWS: Row[] = [
   { tag: 88, name: "UpdateMaintenanceFeePerSlot", prog: 10703, form: "fixed", spec: "maintenanceFeePerSlot:u128", enc: (o) => ix.encodeUpdateMaintenanceFeePerSlot(o) },
   { tag: 89, name: "ExpireBackingBucket", prog: 10706, form: "fixed", spec: "domain:u16", enc: (o) => ix.encodeExpireBackingBucket(o) },
   { tag: 125, name: "SetCreatorFeePayee", prog: 10709, form: "fixed", spec: "assetIndex:u16 marketId:u64 payee:pk authorityEpoch:u64", enc: (o) => cfp.encodeSetCreatorFeePayeeV22(o) },
+  // sync d5d3ee7 K3'' (percolator-prog #818). `prog` is the decode arm at 9c19be41 (the table's other
+  // lines are at ab85662, before this tag existed).
+  { tag: 130, name: "CloseRecoveryLegAtMark", prog: 11111, form: "fixed", spec: "assetIndex:u16 nowSlot:u64", enc: (o) => ix.encodeCloseRecoveryLegAtMark(o) },
   { tag: 90, name: "WithdrawCreatorFee", prog: 10715, form: "fixed", spec: "amount:u128 assetIndex:u16 authorityEpoch:u64", enc: (o) => ix.encodeWithdrawCreatorFee(o) },
   { tag: 94, name: "InitVaultLp", prog: 10720, form: "junior floor only = 3 B", spec: "juniorFloorBps:u16=1000", enc: (o) => p3.encodeInitVaultLpP3(o.juniorFloorBps) },
   { tag: 94, name: "InitVaultLpV19", prog: 10720, form: "floor + l_launch = 5 B", spec: "juniorFloorBps:u16=1000 lLaunchX100:u16=500", enc: (o) => gv.encodeInitVaultLpV19(o.juniorFloorBps, o.lLaunchX100) },
@@ -347,6 +350,9 @@ export const NO_SDK_ENCODER: { tag: number; name: string; prog: number; len: str
   { tag: 64, name: "ForceCloseAbandonedAsset", prog: 10410, len: "27 (u16, u64, u128)" },
   { tag: 81, name: "CancelRedemption", prog: 10596, len: "1" },
   { tag: 82, name: "UnwrapEscrowedPortfolio", prog: 10605, len: "33 (32 B pubkey)" },
+  // percolator-prog d2f55f8e (line at 9c19be41): permissioned in-place 4059 -> 4107 market layout
+  // migrate. No SDK encoder by decision (old 4059 B markets get no migration/compat code).
+  { tag: 126, name: "MigrateMarketLayout", prog: 10950, len: "1" },
 ];
 
 void L;
@@ -354,6 +360,6 @@ void L;
 /**
  * Every tag with an arm in `Instruction::decode` (v16_program.rs:10052-10950), extracted from the
  * arms there (constants resolved from the `TAG_*` consts at v16_program.rs:455-676 and 1149-1246).
- * Any other first byte is `InvalidInstructionData`. 102 tags.
+ * Any other first byte is `InvalidInstructionData`. 104 tags (126 and 130 added at 9c19be41).
  */
-export const PROGRAM_TAGS: number[] = [0, 1, 3, 4, 5, 6, 8, 9, 10, 13, 19, 24, 28, 30, 32, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125];
+export const PROGRAM_TAGS: number[] = [0, 1, 3, 4, 5, 6, 8, 9, 10, 13, 19, 24, 28, 30, 32, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 130];
