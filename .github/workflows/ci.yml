@@ -1,15 +1,22 @@
 name: CI
 
+# 2026-12-08 (v22dev/dev-prog, readiness item 6): the v2.2 base feat/v22-sdk-growth had no CI
+# (push/PR on main only). It now gets the same jobs; workflow_dispatch re-checks a tip by hand.
 on:
   push:
-    branches: [main]
+    branches: [main, feat/v22-sdk-growth]
   pull_request:
-    branches: [main]
+    branches: [main, feat/v22-sdk-growth]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  # -w /repo + `dir .`: gitleaks reads .gitleaksignore from its WORKING directory, and fingerprints are
+  # the path AS SCANNED, so scanning `.` from /repo gives the relative <path>:<rule>:<line> it lists
+  # (measured with gitleaks 8.30.1). Without both, the reviewed false positives in .gitleaksignore
+  # do not apply.
   secret-scan:
     runs-on: ubuntu-latest
     steps:
@@ -30,17 +37,17 @@ jobs:
           for commit in $(git rev-list --reverse "$range"); do
             find "$scan_dir" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
             git archive "$commit" | tar -x -C "$scan_dir"
-            docker run --rm \
+            docker run --rm -w /repo \
               -v "$scan_dir:/repo" \
               zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
-              dir /repo --redact --no-banner --max-archive-depth=1
+              dir . --redact --no-banner --max-archive-depth=1
           done
       - name: Scan the current tree for secrets
         run: >-
-          docker run --rm
+          docker run --rm -w /repo
           -v "$GITHUB_WORKSPACE:/repo"
           zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
-          dir /repo --redact --no-banner --max-archive-depth=1
+          dir . --redact --no-banner --max-archive-depth=1
 
   build-and-test:
     runs-on: ubuntu-latest

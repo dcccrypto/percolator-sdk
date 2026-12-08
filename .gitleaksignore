@@ -1,0 +1,14 @@
+# gitleaks false positives on the v2.2 SDK tree (reviewed 2026-12-08, v22dev/dev-prog; CI secret-scan).
+# Fingerprint = <path>:<rule>:<line>. A line move makes the finding fire again, so every change here is re-reviewed.
+#
+# atomic-read: the TypeScript annotation of the field "keys" with type BoundVaultKeysP3 (generic-api-key matches the pattern "keys" colon identifier)
+# in the source, its emitted declaration file and the bundled source map:
+src/solana/atomic-read.ts:generic-api-key:352
+dist/solana/atomic-read.d.ts:generic-api-key:192
+dist/index.js.map:generic-api-key:1
+# URL-redaction tests: base64 fixture strings (decode to "ABC...") that the tests assert get scrubbed:
+test/redact-url-providers.test.ts:generic-api-key:170
+test/redact-url-providers.test.ts:generic-api-key:176
+test/redact-url-providers.test.ts:generic-api-key:182
+# rpc-pool redaction test: a fake Stripe-shaped live key the test asserts is NOT in the output:
+test/rpc-pool.test.ts:stripe-access-token:674
