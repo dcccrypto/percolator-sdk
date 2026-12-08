@@ -13010,6 +13010,7 @@ function payeeUpdateAllowedV22(assetAdmin, signer, currentPayee, newPayee, vault
 // src/abi/lev-guard-limits-v22.ts
 var BPS4 = 10000n;
 var U16_MAX3 = 65535;
+var U128_MAX6 = (1n << 128n) - 1n;
 var GROWTH_FLAG_LEV_GUARD_V22 = 4;
 var LEV_GUARD_FLAG_PERM_PROVEN_V22 = 4;
 var LEV_SLOTS_PER_HOUR = 9000n;
@@ -13108,7 +13109,8 @@ function levMDumpBpsV22(band, mIndBps) {
 function levShortUsersCapNotionalV22(longUsersNotional, cM, mmrBps, band, mIndBps) {
   const m = BigInt(levMDumpBpsV22(band, mIndBps));
   const offBps = minB(BPS4, mmrBps * BPS4 / m);
-  return longUsersNotional * offBps / BPS4 + cM * BigInt(levBetaBpsV22(band)) / m;
+  const r3 = longUsersNotional * offBps / BPS4 + cM * BigInt(levBetaBpsV22(band)) / m;
+  return r3 > U128_MAX6 ? U128_MAX6 : r3;
 }
 function levBurstDecayV22(peak, elapsed) {
   const halvings = elapsed / LEV_BURST_HALF_LIFE_SLOTS;
@@ -13339,7 +13341,7 @@ var MAX_MARGIN_BPS = 10000n;
 var MAX_PROTOCOL_FEE_ABS = 1000000000000000000000000000000000000n;
 var MAX_ABS_FUNDING_E9_PER_SLOT = 10000n;
 var U64_MAX6 = (1n << 64n) - 1n;
-var U128_MAX6 = (1n << 128n) - 1n;
+var U128_MAX7 = (1n << 128n) - 1n;
 var I128_MAX2 = (1n << 127n) - 1n;
 var MAX_SOLVENCY_INTERVALS = 96;
 var MAX_SOLVENCY_STEPS = 4096;
@@ -13349,7 +13351,7 @@ var Invalid = class extends Error {
 var fail = () => {
   throw new Invalid("InvalidConfig");
 };
-var u1284 = (v) => v > U128_MAX6 || v < 0n ? fail() : v;
+var u1284 = (v) => v > U128_MAX7 || v < 0n ? fail() : v;
 var ceilDivRaw = (n, d) => n / d + (n % d === 0n ? 0n : 1n);
 var ceilDiv = (n, d) => {
   if (d === 0n) return fail();
@@ -13514,10 +13516,10 @@ function checkBandSafetyLawV22(input) {
     mm: nonNeg("maintenanceMarginBps", input.maintenanceMarginBps, U64_MAX6),
     im: nonNeg("initialMarginBps", input.initialMarginBps, U64_MAX6),
     liq: nonNeg("liquidationFeeBps", input.liquidationFeeBps, U64_MAX6),
-    liqCap: nonNeg("liquidationFeeCap", input.liquidationFeeCap, U128_MAX6),
-    minLiqAbs: nonNeg("minLiquidationAbs", input.minLiquidationAbs, U128_MAX6),
-    minMm: nonNeg("minNonzeroMmReq", input.minNonzeroMmReq, U128_MAX6),
-    minIm: nonNeg("minNonzeroImReq", input.minNonzeroImReq, U128_MAX6),
+    liqCap: nonNeg("liquidationFeeCap", input.liquidationFeeCap, U128_MAX7),
+    minLiqAbs: nonNeg("minLiquidationAbs", input.minLiquidationAbs, U128_MAX7),
+    minMm: nonNeg("minNonzeroMmReq", input.minNonzeroMmReq, U128_MAX7),
+    minIm: nonNeg("minNonzeroImReq", input.minNonzeroImReq, U128_MAX7),
     pmove: nonNeg("maxPriceMoveBpsPerSlot", input.maxPriceMoveBpsPerSlot, U64_MAX6),
     dt: nonNeg("maxAccrualDtSlots", input.maxAccrualDtSlots, U64_MAX6),
     funding: nonNeg("maxAbsFundingE9PerSlot", input.maxAbsFundingE9PerSlot, U64_MAX6),
@@ -13529,7 +13531,7 @@ function checkBandSafetyLawV22(input) {
     positionsPerSide: 0n,
     minLeg: 0n
   };
-  const fee = nonNeg("maintenanceFeePerSlot", input.maintenanceFeePerSlot, U128_MAX6);
+  const fee = nonNeg("maintenanceFeePerSlot", input.maintenanceFeePerSlot, U128_MAX7);
   const price = input.initialPriceE6 === null ? null : nonNeg("initialPriceE6", input.initialPriceE6, U64_MAX6);
   const decimals = input.collateralDecimals === null ? null : intField("collateralDecimals", input.collateralDecimals, 255);
   if (price !== null && (price === 0n || price > MAX_ORACLE_PRICE)) return baseInvalid();
@@ -15010,7 +15012,7 @@ function isValidChainlinkOracle(data) {
   }
 }
 var CHAINLINK_DISCRIMINATOR = [96, 179, 69, 66, 128, 129, 73, 117];
-var U128_MAX7 = (1n << 128n) - 1n;
+var U128_MAX8 = (1n << 128n) - 1n;
 function view(data) {
   return new DataView(data.buffer, data.byteOffset, data.byteLength);
 }
@@ -15037,7 +15039,7 @@ function assertChainlinkHeader(data) {
 }
 function assertChainlinkAnswerInRange(answer, decimals) {
   const e12 = decimals >= 12 ? answer / 10n ** BigInt(decimals - 12) : answer * 10n ** BigInt(12 - decimals);
-  if (e12 > U128_MAX7) throw new Error(`Oracle price ${answer} (decimals ${decimals}) overflows the program's E12 scaling`);
+  if (e12 > U128_MAX8) throw new Error(`Oracle price ${answer} (decimals ${decimals}) overflows the program's E12 scaling`);
   if (!legE12InRangeV22(e12)) {
     throw new Error(`Oracle price ${answer} (decimals ${decimals}) is outside the program's range (0 < price at E12, price <= MAX_ORACLE_PRICE at E6)`);
   }
@@ -17283,7 +17285,7 @@ var U16_MAX4 = 65535;
 var U64_MAX7 = BigInt("18446744073709551615");
 var I64_MIN = BigInt("-9223372036854775808");
 var I64_MAX = BigInt("9223372036854775807");
-var U128_MAX8 = (1n << 128n) - 1n;
+var U128_MAX9 = (1n << 128n) - 1n;
 var I128_MIN2 = -(1n << 127n);
 var I128_MAX3 = (1n << 127n) - 1n;
 var ValidationError = class extends Error {
@@ -17358,10 +17360,10 @@ function validateU128(value, field) {
   if (num < 0n) {
     throw new ValidationError(field, `must be non-negative, got ${num}`);
   }
-  if (num > U128_MAX8) {
+  if (num > U128_MAX9) {
     throw new ValidationError(
       field,
-      `must be <= ${U128_MAX8} (u128 max), got ${num}`
+      `must be <= ${U128_MAX9} (u128 max), got ${num}`
     );
   }
   return num;

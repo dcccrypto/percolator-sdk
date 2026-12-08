@@ -89,7 +89,7 @@ export declare const levBetaBpsV22: (band: LevAgeBandV22) => number;
 export declare const levMTailBpsV22: (band: LevAgeBandV22) => number;
 /** `m_dump_bps`: `max(m_ind_rug (100 % under 7 d), 1 %, m_tail)`. */
 export declare function levMDumpBpsV22(band: LevAgeBandV22, mIndBps: number): number;
-/** `short_users_cap_notional`: `long_users · min(1, MMR/m) + β·C_m/m` (collateral atoms, floors). */
+/** `short_users_cap_notional`: `long_users · min(1, MMR/m) + β·C_m/m` (collateral atoms, floors; saturates at u128::MAX like `mul_div_floor_sat` / `saturating_add`, lev_guard_v22.rs:324-332). */
 export declare function levShortUsersCapNotionalV22(longUsersNotional: bigint, cM: bigint, mmrBps: bigint, band: LevAgeBandV22, mIndBps: number): bigint;
 /** `burst_decay`: halved per whole 7-day half-life, linear inside it. */
 export declare function levBurstDecayV22(peak: number, elapsed: bigint): number;
