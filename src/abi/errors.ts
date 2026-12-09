@@ -560,7 +560,7 @@ export const PERCOLATOR_ERRORS: Record<number, ErrorInfo> = {
     // takes the worse price). LT-1: on a pinned market a close booking > 50 bps better than the pinned spot is 104 too. 104 is also an accrual refusal (price outside the band / duration pin).
     // Minor (QA 2026-10-11): the favourable-close refusal applies whenever the price is LAGGING its target
     // (`asset_price_lagged_view`), not only when it is pinned at the band edge, so the copy does not say "pinned".
-    hint: "The market price hasn't caught up yet, so a close on this side would get a better price than the market. Try again shortly. (Closing in the other direction, at the worse price, is allowed.) On a market with a pool-price pin this also covers a close that would book more than 0.5% better than the pool price: the price is catching up to the pool, retry shortly.",
+    hint: "The price is still catching up (to the market or its pool), so this close would get a better price than it should. Try again shortly; closing the other way is allowed.",
   },
   105: {
     name: "PriceBandConfigInvalid",
@@ -707,11 +707,11 @@ export const PERCOLATOR_ERRORS: Record<number, ErrorInfo> = {
   // close / reduce (incl. tag 44) on a pinned market that omits the tail; forced closes (liquidation/ADL) never need it. Tail layout: `spotProofTailV22`.
   150: {
     name: "SpotGateUnavailable",
-    hint: "This market needs a live pool price check to open a position and it could not be made. If you were opening or closing a position, the transaction left out the pool price proof; update the app (it must attach the spot-proof accounts, spotProofTailV22) and retry. Forced closes such as liquidation are not affected.",
+    hint: "This market needs a live pool price check (to open, or to close) and the transaction did not carry it. Update the app and retry; liquidation is not affected.",
   },
   151: {
     name: "SpotMarkDivergence",
-    hint: "The market price is more than 0.5% away from the live pool price right now, so new positions are paused. Retry shortly. (A close that would book a better price than the pool price is refused with a different error until the market price catches up.)",
+    hint: "The market price is more than 0.5% away from the live pool price right now, so new positions are paused. Retry shortly.",
   },
   // P2b E7 (percolator-prog #525, engine #276): explicit discriminants 120..=122; each was Custom(21).
   120: {
