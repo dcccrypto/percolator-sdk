@@ -155,9 +155,16 @@ export interface PortfolioLiqPrice {
    * range or if the book is liquidatable at every price in range.
    */
   liqPrice: bigint;
-  /** Lowest safe price of the solved asset; 0n if safe all the way down to 1. */
+  /**
+   * Last safe price of the solved asset before the first liquidable one
+   * below the safe band (liquidated at liqPriceDown - 1); 0n if safe all the
+   * way down to 1.
+   */
   liqPriceDown: bigint;
-  /** Highest safe price of the solved asset; 0n if safe all the way up to maxPrice. */
+  /**
+   * Last safe price before the first liquidable one above the safe band
+   * (liquidated at liqPriceUp + 1); 0n if safe all the way up to maxPrice.
+   */
   liqPriceUp: bigint;
   /** Isolated single-leg `computeLiqPrice` of the net solved-asset position, capital-only. */
   isolatedLiqPrice: bigint;
@@ -297,14 +304,28 @@ function score(input: PortfolioLiqInputs, P: bigint): bigint {
   return h.equity - h.maintenance;
 }
 
-/** Any safe price in [lo, hi], preferring an endpoint, else the unimodal peak of equity-maint. 0n if none. */
-function findSafePrice(input: PortfolioLiqInputs, lo: bigint, hi: bigint): bigint {
-  if (lo <= 0n) lo = 1n;
-  if (lo > hi) return 0n;
-  if (!portfolioHealthAtPrice(input, lo).liquidatable) return lo;
-  if (!portfolioHealthAtPrice(input, hi).liquidatable) return hi;
-  // Both ends are unsafe: the safe band (if any) is in the middle. Equity-maint
-  // is unimodal in the solved price, so ternary-search the peak and test it.
+/**
+ * Bound on |score(P) - g(P)| where g is the real-valued (unrounded) score.
+ * g is concave in the solved price: mark PnL is linear, the credit-rate
+ * haircut is a concave 1-Lipschitz map of it, and each leg's maintenance
+ * (MM on notional, max floor, plus lag) is convex. The integer score adds
+ * per-term rounding, so near a crossing safe and unsafe prices can
+ * alternate. Only legs on the solved asset vary with P; rounding of the
+ * other legs is a constant and folds into g.
+ *   raw leg mark PnL floor: < 1 each
+ *   credit-rate support floor: < 1
+ *   net leg maintenance: ceil notional * mm/1e4 + ceil MM + ceil lag: < 2 + mm/1e4 each
+ */
+function roundingSlack(input: PortfolioLiqInputs, solved: number): bigint {
+  const onSolved = (l: { assetIndex?: number }) => (l.assetIndex ?? 0) === solved;
+  const raw = BigInt(netLegs(input.legs, false).filter(onSolved).length);
+  const net = BigInt(netLegs(input.legs, input.netOpposingLegs !== false).filter(onSolved).length);
+  const mm = input.maintenanceMarginBps > 0n ? input.maintenanceMarginBps : 0n;
+  return raw + 1n + net * (2n + cdiv(mm, MAX_MARGIN_BPS)) + 1n;
+}
+
+/** Ternary-search peak of score in [lo, hi]. score is concave up to `roundingSlack`. */
+function peakPrice(input: PortfolioLiqInputs, lo: bigint, hi: bigint): bigint {
   let a = lo;
   let b = hi;
   while (b - a > 3n) {
@@ -323,60 +344,131 @@ function findSafePrice(input: PortfolioLiqInputs, lo: bigint, hi: bigint): bigin
       bestP = P;
     }
   }
-  return portfolioHealthAtPrice(input, bestP).liquidatable ? 0n : bestP;
+  return bestP;
 }
 
-/** Smallest safe P in [lo, hi] given that `anchor` is safe. 0n if none. */
-function minSafe(input: PortfolioLiqInputs, lo: bigint, hi: bigint, anchor: bigint): bigint {
-  // [lo, anchor] is unsafe-then-safe (or all safe).
-  let a = lo;
-  let b = anchor < hi ? anchor : hi;
-  let found = 0n;
-  while (a <= b) {
-    const mid = (a + b) / 2n;
-    if (!portfolioHealthAtPrice(input, mid).liquidatable) {
-      found = mid;
-      b = mid - 1n;
-    } else {
-      a = mid + 1n;
-    }
-  }
-  return found;
+/**
+ * A safe anchor in [lo, hi], 0n if none found. Prefers a price whose score is
+ * at least `sure` (so the unrounded score there is >= slack and every price
+ * between two such anchors is safe): an endpoint, else the peak. Falls back
+ * to any safe endpoint or peak for a book that is only marginally safe.
+ */
+function findSafePrice(input: PortfolioLiqInputs, lo: bigint, hi: bigint, sure: bigint): { anchor: bigint; sure: boolean } {
+  if (lo <= 0n) lo = 1n;
+  if (lo > hi) return { anchor: 0n, sure: false };
+  const sLo = score(input, lo);
+  if (sLo >= sure) return { anchor: lo, sure: true };
+  const sHi = score(input, hi);
+  if (sHi >= sure) return { anchor: hi, sure: true };
+  const peak = peakPrice(input, lo, hi);
+  const sPeak = score(input, peak);
+  if (sPeak >= sure) return { anchor: peak, sure: true };
+  if (sLo >= 0n) return { anchor: lo, sure: false };
+  if (sHi >= 0n) return { anchor: hi, sure: false };
+  if (sPeak >= 0n) return { anchor: peak, sure: false };
+  return { anchor: 0n, sure: false };
 }
 
-/** Largest safe P in [lo, hi] given that `anchor` is safe. 0n if none. */
-function maxSafe(input: PortfolioLiqInputs, lo: bigint, hi: bigint, anchor: bigint): bigint {
-  let a = anchor > lo ? anchor : lo;
-  let b = hi;
-  let found = 0n;
-  while (a <= b) {
-    const mid = (a + b) / 2n;
-    if (!portfolioHealthAtPrice(input, mid).liquidatable) {
-      found = mid;
-      a = mid + 1n;
-    } else {
-      b = mid - 1n;
+/**
+ * True when the integer score is non-increasing moving away from the anchor in
+ * `dir`, rounding included. Every term is individually monotone in P: a long's
+ * mark PnL floor and the MM / long-lag ceils rise with P, a short's mark PnL
+ * floor and short-lag ceil fall, and the credit-rate map is non-decreasing.
+ * So moving up the score can only fall if no solved raw leg is long and no
+ * solved net short carries a lag; moving down, if no solved raw leg is short
+ * and no solved net leg has MM (mm > 0) or a long lag.
+ */
+function scoreMonotoneAway(input: PortfolioLiqInputs, solved: number, dir: 1n | -1n): boolean {
+  const onSolved = (l: { assetIndex?: number }) => (l.assetIndex ?? 0) === solved;
+  const raw = netLegs(input.legs, false).filter(onSolved);
+  const net = netLegs(input.legs, input.netOpposingLegs !== false).filter(onSolved);
+  if (dir > 0n) {
+    return raw.every((l) => l.positionSize < 0n) && net.every((l) => l.positionSize > 0n || l.rawTargetPrice === undefined);
+  }
+  return (
+    raw.every((l) => l.positionSize > 0n) &&
+    net.every((l) => input.maintenanceMarginBps <= 0n && (l.positionSize < 0n || l.rawTargetPrice === undefined))
+  );
+}
+
+/** Max prices walked one by one past the surely-safe edge before giving up. */
+const EDGE_SCAN = 4096n;
+
+/**
+ * First liquidation point walking from a safe `anchor` toward `end`
+ * (dir -1 = down, +1 = up): returns the last safe price before it, or `end`
+ * if every price to `end` is safe.
+ *
+ * Bisection alone is wrong here: rounding makes the predicate alternate near
+ * the crossing, so a bisected "edge" can sit past a liquidable price. When the
+ * anchor is surely safe, bisect on the surely-safe test (score >= sure,
+ * implying unrounded score >= slack, so every price between it and the anchor
+ * is safe), then walk price by price to the first liquidable one. If that walk
+ * exceeds EDGE_SCAN (tiny or near-flat exposure), stop at the last price
+ * verified safe: conservative, never past a liquidation point.
+ */
+function safeEdge(input: PortfolioLiqInputs, anchor: bigint, end: bigint, dir: 1n | -1n, sure: bigint | undefined, monotone: boolean): bigint {
+  let edge = anchor;
+  if (monotone) {
+    // Safe prices on this side are a prefix from the anchor: plain bisection is exact.
+    let a = dir < 0n ? end : anchor;
+    let b = dir < 0n ? anchor : end;
+    while (a <= b) {
+      const mid = (a + b) / 2n;
+      if (!portfolioHealthAtPrice(input, mid).liquidatable) {
+        edge = mid;
+        if (dir < 0n) b = mid - 1n;
+        else a = mid + 1n;
+      } else if (dir < 0n) a = mid + 1n;
+      else b = mid - 1n;
+    }
+    return edge;
+  }
+  if (sure !== undefined) {
+    let a = dir < 0n ? end : anchor;
+    let b = dir < 0n ? anchor : end;
+    while (a <= b) {
+      const mid = (a + b) / 2n;
+      if (score(input, mid) >= sure) {
+        edge = mid;
+        if (dir < 0n) b = mid - 1n;
+        else a = mid + 1n;
+      } else if (dir < 0n) a = mid + 1n;
+      else b = mid - 1n;
     }
   }
-  return found;
+  for (let i = 0n; i < EDGE_SCAN; i++) {
+    if (edge === end) return edge;
+    if (portfolioHealthAtPrice(input, edge + dir).liquidatable) return edge;
+    edge += dir;
+  }
+  return edge;
 }
 
 /**
  * Portfolio liquidation prices for the solved asset.
  *
- * `liqPriceDown` is the lowest safe mark (a long is liquidated strictly below
- * it). `liqPriceUp` is the highest safe mark (a short is liquidated strictly
- * above it). 0n means no crossing on that side within `[1, maxPrice]`.
+ * Walking away from the book's safe band (anchored at its safest price),
+ * `liqPriceDown` is the last safe mark before the first liquidable one below
+ * (a long is liquidated at `liqPriceDown - 1`), and `liqPriceUp` the last safe
+ * mark before the first liquidable one above. Every price in between is safe.
+ * Integer rounding can leave isolated safe prices beyond these; they are past
+ * a liquidation point and ignored. 0n means no crossing on that side within
+ * `[1, maxPrice]`.
  */
 export function computePortfolioLiqPrice(input: PortfolioLiqInputs): PortfolioLiqPrice {
   const solved = input.solveAssetIndex ?? input.legs[0]?.assetIndex ?? 0;
   const legs = netLegs(input.legs, input.netOpposingLegs !== false);
   const isolatedLiqPrice = isolatedOf(input, legs, solved);
-  if (legs.length === 0) {
+  // No position at all: nothing to liquidate. A book whose legs net to zero
+  // still has equity (raw-leg PnL, K/F, fees) and is liquidatable if negative.
+  if (netLegs(input.legs, false).length === 0) {
     return { liqPrice: 0n, liqPriceDown: 0n, liqPriceUp: 0n, isolatedLiqPrice: 0n };
   }
   const maxPrice = input.maxPrice ?? MAX_ORACLE_PRICE;
-  const anchor = findSafePrice(input, 1n, maxPrice);
+  const sure = 2n * roundingSlack(input, solved);
+  const found = findSafePrice(input, 1n, maxPrice, sure);
+  const anchor = found.anchor;
   if (anchor === 0n) {
     // no safe price in range
     return {
@@ -387,8 +479,9 @@ export function computePortfolioLiqPrice(input: PortfolioLiqInputs): PortfolioLi
       alreadyLiquidatableAt: 1n,
     };
   }
-  const safeLow = minSafe(input, 1n, maxPrice, anchor);
-  const safeHigh = maxSafe(input, 1n, maxPrice, anchor);
+  const sureOrNone = found.sure ? sure : undefined;
+  const safeLow = safeEdge(input, anchor, 1n, -1n, sureOrNone, scoreMonotoneAway(input, solved, -1n));
+  const safeHigh = safeEdge(input, anchor, maxPrice, 1n, sureOrNone, scoreMonotoneAway(input, solved, 1n));
   const liqPriceDown = safeLow > 1n ? safeLow : 0n;
   const liqPriceUp = safeHigh > 0n && safeHigh < maxPrice ? safeHigh : 0n;
   let liqPrice = 0n;
