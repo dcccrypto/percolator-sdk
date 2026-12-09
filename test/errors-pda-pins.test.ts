@@ -174,6 +174,9 @@ export const PROG_RC23_ERROR_TABLE: ReadonlyArray<readonly [number, string]> = [
   [136, "CreatorFeePayeeInvalid"],
   [137, "CloseSlabAuxRentOpen"],
   [138, "InsuranceAuthorityFrozen"], // authfreeze-d5d3ee7
+  // jobgate (prog jobgate/open-gate-1209, `const _: () = assert!(... as u32 == 150 / 151)`); not yet in the pinned rc23 fixture.
+  [150, "SpotGateUnavailable"],
+  [151, "SpotMarkDivergence"],
 ];
 
 describe("PERCOLATOR_ERRORS vs percolator-prog PercolatorError (rc23)", () => {
