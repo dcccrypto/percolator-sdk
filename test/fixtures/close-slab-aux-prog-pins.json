@@ -1,0 +1,301 @@
+{
+ "repo": "dcccrypto/percolator-prog",
+ "rev": "origin/feat/v22-rc23-2026-10-22",
+ "sha": "c7442467c7c99f502307e395cf7160435fa14e38",
+ "pins": [
+  {
+   "id": "profile.nextPortfolioId",
+   "file": "src/v16_program.rs",
+   "line": 3100,
+   "text": "pub next_portfolio_id: u64,"
+  },
+  {
+   "id": "profile.padding2",
+   "file": "src/v16_program.rs",
+   "line": 3109,
+   "text": "pub _padding2: [u8; 8],"
+  },
+  {
+   "id": "profile.insuranceTopUp",
+   "file": "src/v16_program.rs",
+   "line": 3137,
+   "text": "pub insurance_top_up: u64,"
+  },
+  {
+   "id": "profile.backingTopUp",
+   "file": "src/v16_program.rs",
+   "line": 3138,
+   "text": "pub backing_top_up: u64,"
+  },
+  {
+   "id": "profile.len",
+   "file": "src/v16_program.rs",
+   "line": 244,
+   "text": "pub const ASSET_ORACLE_PROFILE_LEN: usize = 512;"
+  },
+  {
+   "id": "profile.sizeAssert",
+   "file": "src/v16_program.rs",
+   "line": 3150,
+   "text": "assert!(core::mem::size_of::<AssetOracleProfileV16>() == ASSET_ORACLE_PROFILE_LEN);"
+  },
+  {
+   "id": "profile.atSlotStart",
+   "file": "src/v16_program.rs",
+   "line": 5369,
+   "text": "Ok(start..start + ASSET_ORACLE_PROFILE_LEN)"
+  },
+  {
+   "id": "marker.readsAsset0",
+   "file": "src/v16_program.rs",
+   "line": 27319,
+   "text": "let profile0 = state::read_asset_oracle_profile(&data, 0)?;"
+  },
+  {
+   "id": "marker.insUnitsBit",
+   "file": "src/v16_program.rs",
+   "line": 4966,
+   "text": "pub const AUX_RENT_INS_UNITS_BIT: u8 = 1 << 0;"
+  },
+  {
+   "id": "marker.registryBit",
+   "file": "src/v16_program.rs",
+   "line": 4967,
+   "text": "pub const AUX_RENT_LP_VAULT_REGISTRY_BIT: u8 = 1 << 1;"
+  },
+  {
+   "id": "marker.insDecode",
+   "file": "src/v16_program.rs",
+   "line": 4983,
+   "text": "ins_units_open: b[0] & AUX_RENT_INS_UNITS_BIT != 0,"
+  },
+  {
+   "id": "marker.registryDecode",
+   "file": "src/v16_program.rs",
+   "line": 4984,
+   "text": "lp_vault_registry_open: b[0] & AUX_RENT_LP_VAULT_REGISTRY_BIT != 0,"
+  },
+  {
+   "id": "marker.cfpCount",
+   "file": "src/v16_program.rs",
+   "line": 4985,
+   "text": "creator_fee_payee_open: u32::from_le_bytes([b[1], b[2], b[3], b[4]]),"
+  },
+  {
+   "id": "marker.reserved",
+   "file": "src/v16_program.rs",
+   "line": 4977,
+   "text": "b[0] & !(AUX_RENT_INS_UNITS_BIT | AUX_RENT_LP_VAULT_REGISTRY_BIT) == 0 && b[5..] == [0u8; 3]"
+  },
+  {
+   "id": "error.variant",
+   "file": "src/v16_program.rs",
+   "line": 2084,
+   "text": "CloseSlabAuxRentOpen = 137,"
+  },
+  {
+   "id": "error.assert",
+   "file": "src/v16_program.rs",
+   "line": 2092,
+   "text": "const _: () = assert!(PercolatorError::CloseSlabAuxRentOpen as u32 == 137);"
+  },
+  {
+   "id": "error.raised",
+   "file": "src/v16_program.rs",
+   "line": 27409,
+   "text": "return Err(PercolatorError::CloseSlabAuxRentOpen.into());"
+  },
+  {
+   "id": "seed.insUnits",
+   "file": "src/v16_program.rs",
+   "line": 651,
+   "text": "pub const INS_UNITS_SEED: &[u8] = b\"ins_units\";"
+  },
+  {
+   "id": "seed.registry",
+   "file": "src/v16_program.rs",
+   "line": 1062,
+   "text": "pub const LP_VAULT_REGISTRY_SEED: &[u8] = b\"lp_vault\";"
+  },
+  {
+   "id": "seed.creatorFeePayee",
+   "file": "src/creator_fee_payee_v22.rs",
+   "line": 19,
+   "text": "pub const CREATOR_FEE_PAYEE_SEED: &[u8] = b\"creator_fee_payee\";"
+  },
+  {
+   "id": "derive.insUnits",
+   "file": "src/v16_program.rs",
+   "line": 7838,
+   "text": "&[crate::constants::INS_UNITS_SEED, market_group.as_ref()],"
+  },
+  {
+   "id": "derive.registry",
+   "file": "src/v16_program.rs",
+   "line": 7207,
+   "text": "&[LP_VAULT_REGISTRY_SEED, market_group.as_ref()],"
+  },
+  {
+   "id": "derive.cfpSeed",
+   "file": "src/v16_program.rs",
+   "line": 8146,
+   "text": "crate::creator_fee_payee_v22::CREATOR_FEE_PAYEE_SEED,"
+  },
+  {
+   "id": "derive.cfpMarket",
+   "file": "src/v16_program.rs",
+   "line": 8147,
+   "text": "market.as_ref(),"
+  },
+  {
+   "id": "derive.cfpIndex",
+   "file": "src/v16_program.rs",
+   "line": 8148,
+   "text": "&asset_index.to_le_bytes(),"
+  },
+  {
+   "id": "derive.cfpIndexType",
+   "file": "src/v16_program.rs",
+   "line": 8142,
+   "text": "asset_index: u16,"
+  },
+  {
+   "id": "order.insUnits",
+   "file": "src/v16_program.rs",
+   "line": 5001,
+   "text": "derive_insurance_units(program_id, market).0,"
+  },
+  {
+   "id": "order.registry",
+   "file": "src/v16_program.rs",
+   "line": 5002,
+   "text": "derive_lp_vault_registry(program_id, market).0,"
+  },
+  {
+   "id": "order.cfpBound",
+   "file": "src/v16_program.rs",
+   "line": 5004,
+   "text": "for i in 0..configured_slots.min(u16::MAX as usize) {"
+  },
+  {
+   "id": "order.cfp",
+   "file": "src/v16_program.rs",
+   "line": 5005,
+   "text": "out.push(derive_creator_fee_payee(program_id, market, i as u16).0);"
+  },
+  {
+   "id": "tail.afterSix",
+   "file": "src/v16_program.rs",
+   "line": 27345,
+   "text": "for ai in accounts.iter().skip(6) {"
+  },
+  {
+   "id": "tail.insForeignOk",
+   "file": "src/v16_program.rs",
+   "line": 27353,
+   "text": "if ai.owner == program_id {"
+  },
+  {
+   "id": "tail.registryForeignOk",
+   "file": "src/v16_program.rs",
+   "line": 27358,
+   "text": "if ai.owner != program_id {"
+  },
+  {
+   "id": "tail.cfpLive",
+   "file": "src/v16_program.rs",
+   "line": 27377,
+   "text": "&& ai.lamports() != 0"
+  },
+  {
+   "id": "tail.writable",
+   "file": "src/v16_program.rs",
+   "line": 27426,
+   "text": "expect_writable(ai)?;"
+  },
+  {
+   "id": "cfp.createBound",
+   "file": "src/v16_program.rs",
+   "line": 25257,
+   "text": "if idx >= group.header.config.max_market_slots.get() as usize {"
+  },
+  {
+   "id": "cfp.createPhysical",
+   "file": "src/v16_program.rs",
+   "line": 14626,
+   "text": "|| asset_index >= group.markets.len()"
+  },
+  {
+   "id": "cfp.countOnCreate",
+   "file": "src/v16_program.rs",
+   "line": 25294,
+   "text": "aux.creator_fee_payee_open = aux"
+  },
+  {
+   "id": "tag80.tag",
+   "file": "src/v16_program.rs",
+   "line": 1203,
+   "text": "pub const TAG_CLOSE_LP_VAULT: u8 = 80;"
+  },
+  {
+   "id": "tag80.admin",
+   "file": "src/v16_program.rs",
+   "line": 36938,
+   "text": "let admin = account(accounts, 0)?;"
+  },
+  {
+   "id": "tag80.market",
+   "file": "src/v16_program.rs",
+   "line": 36939,
+   "text": "let market_ai = account(accounts, 1)?;"
+  },
+  {
+   "id": "tag80.registry",
+   "file": "src/v16_program.rs",
+   "line": 36940,
+   "text": "let registry_ai = account(accounts, 2)?;"
+  },
+  {
+   "id": "tag80.lpMint",
+   "file": "src/v16_program.rs",
+   "line": 36941,
+   "text": "let lp_mint = account(accounts, 3)?;"
+  },
+  {
+   "id": "tag80.adminSigner",
+   "file": "src/v16_program.rs",
+   "line": 36942,
+   "text": "expect_signer(admin)?;"
+  },
+  {
+   "id": "tag80.adminWritable",
+   "file": "src/v16_program.rs",
+   "line": 36943,
+   "text": "expect_writable(admin)?;"
+  },
+  {
+   "id": "tag80.registryWritable",
+   "file": "src/v16_program.rs",
+   "line": 36944,
+   "text": "expect_writable(registry_ai)?;"
+  },
+  {
+   "id": "tag80.registryKey",
+   "file": "src/v16_program.rs",
+   "line": 36972,
+   "text": "let (registry_pda, _) = state::derive_lp_vault_registry(program_id, &market_key);"
+  },
+  {
+   "id": "tag80.marketWritableClears",
+   "file": "src/v16_program.rs",
+   "line": 36995,
+   "text": "if market_ai.is_writable {"
+  },
+  {
+   "id": "tag80.wireLen",
+   "file": "src/v16_program.rs",
+   "line": 11906,
+   "text": "Self::CloseLpVault => out.push(80),"
+  }
+ ]
+}
