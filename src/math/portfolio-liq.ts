@@ -20,9 +20,10 @@
  *
  * Liquidatable iff `equity < maintenance` at the trial mark, matching the
  * HealthCert trigger (`certified_equity` vs `certified_maintenance_req`).
- * The liquidation price of a chosen asset is found by binary search over
- * that predicate. A hedged book can have both a down-crossing and an
- * up-crossing.
+ * The liquidation price of a chosen asset is found from the book's safest
+ * price: bisection on a rounding-proof "surely safe" test, then a walk to the
+ * first liquidable price (see `safeEdge`). A hedged book can have both a
+ * down-crossing and an up-crossing.
  *
  * Mapping an on-chain portfolio: the engine has no entry price and reads
  * settled `header.pnl` (K/F). `entryPrice` here must be the price at which
@@ -158,12 +159,15 @@ export interface PortfolioLiqPrice {
   /**
    * Last safe price of the solved asset before the first liquidable one
    * below the safe band (liquidated at liqPriceDown - 1); 0n if safe all the
-   * way down to 1.
+   * way down to 1. For dust or near-flat exposure it can be reported early
+   * (toward the safe band, so liqPriceDown - 1 may still be safe); it is never
+   * past a liquidation point.
    */
   liqPriceDown: bigint;
   /**
    * Last safe price before the first liquidable one above the safe band
    * (liquidated at liqPriceUp + 1); 0n if safe all the way up to maxPrice.
+   * Same early-but-never-past caveat as `liqPriceDown`.
    */
   liqPriceUp: bigint;
   /** Isolated single-leg `computeLiqPrice` of the net solved-asset position, capital-only. */
@@ -453,8 +457,10 @@ function safeEdge(input: PortfolioLiqInputs, anchor: bigint, end: bigint, dir: 1
  * (a long is liquidated at `liqPriceDown - 1`), and `liqPriceUp` the last safe
  * mark before the first liquidable one above. Every price in between is safe.
  * Integer rounding can leave isolated safe prices beyond these; they are past
- * a liquidation point and ignored. 0n means no crossing on that side within
- * `[1, maxPrice]`.
+ * a liquidation point and ignored. For dust or near-flat exposure (edge
+ * search exceeds EDGE_SCAN, or no surely-safe anchor) an edge can be reported
+ * early, toward the safe band, so the price just past it may still be safe.
+ * 0n means no crossing on that side within `[1, maxPrice]`.
  */
 export function computePortfolioLiqPrice(input: PortfolioLiqInputs): PortfolioLiqPrice {
   const solved = input.solveAssetIndex ?? input.legs[0]?.assetIndex ?? 0;

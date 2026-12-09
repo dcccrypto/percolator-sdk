@@ -307,5 +307,8 @@ describe("computePortfolioLiqPrice vs brute-force grid reference", () => {
     };
     writeFileSync("/tmp/portfolio-liq-gridref.json", JSON.stringify(report, null, 2));
     expect(mismatches.length).toBe(0);
+    // Conservative early edges (dust / near-flat books) on these fixed seeds:
+    // 86 at the time of the fix. More means edges got looser.
+    expect(earlyEdges.length).toBeLessThanOrEqual(86);
   }, 600_000);
 });
