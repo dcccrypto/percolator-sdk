@@ -15,7 +15,8 @@
  *   P7  v16_program.rs:51204-51275  read_spot_proof_inner: accs.len >= 3 (51211); accs[0..3] = pool, base vault, quote vault (51242);
  *                                   accs[3] = Pyth push feed only on the WSOL branch (51275).
  *   P8  depth_src_v22.rs:647-653    spot_proof_pool_accounts: 4 iff pin.quote_mint == WSOL_MINT (642), else 3. Never base_mint.
- *   P9  v16_program.rs:20011, 19291 TradeNoCpi / BatchTradeNoCpi: spot_proof_split(accounts, .., 5), no guard split.
+ *   P9  v16_program.rs:20011, 19291 TradeNoCpi / BatchTradeNoCpi: spot_proof_split(accounts, .., 5).1, no guard split; only the proof
+ *                                   is kept, the handler reads fixed accounts 0..4 of the UNSPLIT list.
  *
  * Mismatches found: 0. The "wrong flag" rows show what the program does when a caller passes `levGuardLast` wrongly; the SDK has no
  * internal caller of withSpotProofTailV22 (grep src/), and withLevGuardTailV22 already refuses tag 67.
@@ -85,12 +86,12 @@ function spotProofSplit(accts: PublicKey[], w: World, minIndex: number): [Public
 }
 
 /** P7: the account-shape half of read_spot_proof_inner (data checks are covered by pin_matches, not modelled). */
-function proofShapeOk(proof: Proof, w: World, p: DepthSourceV22): boolean {
+function proofShapeOk(proof: Proof, w: World, p: DepthSourceV22, collateralMint: PublicKey = COLLATERAL_MINT): boolean {
   if (!proof || proof.pool.length < 3 || !at(w, proof.pda).programOwned) return false;
   if (!proof.pda.equals(PDA)) return false;
   const [pool, bv, qv] = proof.pool;
   if (!pool.equals(p.pool) || !bv.equals(p.baseVault) || !qv.equals(p.quoteVault)) return false;
-  if (p.quoteMint.equals(COLLATERAL_MINT)) return true; // conv = 1 branch is checked first (51272)
+  if (p.quoteMint.equals(collateralMint)) return true; // conv = 1 branch is checked first (51272)
   if (p.quoteMint.equals(WSOL_MINT_V22)) return !!proof.pool[3]?.equals(PYTH_SOL_USD_PUSH_FEED_V22);
   return false;
 }
@@ -105,8 +106,11 @@ function progSees(shape: Shape, accts: PublicKey[], w: World): Seen {
     const [body, proof] = spotProofSplit(a1, w, 7);
     return { body, guard, proof };
   }
-  const [body, proof] = spotProofSplit(accts, w, shape === "batch67" ? 7 : 5);
-  return { body, guard: null, proof };
+  if (shape === "batch67") {
+    const [body, proof] = spotProofSplit(accts, w, 7);
+    return { body, guard: null, proof };
+  }
+  return { body: accts, guard: null, proof: spotProofSplit(accts, w, 5)[1] }; // P9: `.1` only
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -174,10 +178,16 @@ describe("P8: pool-account count is keyed on the stored quote mint, in both", ()
       expect(tail[tail.length - 1].pubkey.equals(PDA)).toBe(true);
     });
   }
-  it("WSOL collateral and WSOL quote: prog still expects 4 (Pyth), SDK still sends it", () => {
+  it("WSOL collateral and WSOL quote: prog still expects 4 (Pyth), SDK still sends it; conv=1 branch accepts the split", () => {
     const p = pin(WSOL_MINT_V22);
     expect(progPoolAccounts(p)).toBe(4);
-    expect(spotProofTailV22(PROGRAM, MARKET, p)!.map((m) => m.pubkey.toBase58())).toContain(PYTH_SOL_USD_PUSH_FEED_V22.toBase58());
+    const tail = spotProofTailV22(PROGRAM, MARKET, p)!;
+    expect(tail.map((m) => m.pubkey.toBase58())).toContain(PYTH_SOL_USD_PUSH_FEED_V22.toBase58());
+    const ix = withSpotProofTailV22(baseIx("trade10", 0, false), tail, false);
+    const w = worldFor(p, ix, "trade10");
+    const seen = progSees("trade10", keysOf(ix), w);
+    expect(seen.proof!.pool).toHaveLength(4);
+    expect(proofShapeOk(seen.proof, w, p, WSOL_MINT_V22)).toBe(true);
   });
 });
 
@@ -219,7 +229,8 @@ describe("table: SDK placement == program split (P1-P7, P9)", () => {
         // proof shape accepted by read_spot_proof_inner
         expect(proofShapeOk(seen.proof, w, p)).toBe(true);
         // the trade body (and the matcher tail) sees exactly the builder's accounts, nothing of the tail
-        const expectedBody = keysOf(base).slice(r.shape === "evict119" ? 1 : 0);
+        const expectedBody = r.shape === "nocpi" ? keysOf(ix) : keysOf(base).slice(r.shape === "evict119" ? 1 : 0);
+        if (r.shape === "nocpi") expect(b58(keysOf(ix).slice(0, 5))).toEqual(b58(keysOf(base))); // fixed 0..4 unmoved
         expect(b58(seen.body)).toEqual(b58(expectedBody));
         // every tail account read-only, non-signer
         const tailKeys = new Set([...seen.proof!.pool, seen.proof!.pda].map((k) => k.toBase58()));
@@ -231,7 +242,7 @@ describe("table: SDK placement == program split (P1-P7, P9)", () => {
   }
 });
 
-describe("wrong levGuardLast: the program does not find the proof (opens fail 150), so the flag is load-bearing", () => {
+describe("wrong levGuardLast: the program misplaces the guard or misses the proof, so the flag is load-bearing", () => {
   const p = pin(COLLATERAL_MINT);
   it("tag 10 with guard, levGuardLast=false (tail after guard): guard not stripped (P1), PDA found but guard lands in body", () => {
     const base = withLevGuardTailV22(baseIx("trade10", 3, false), MARKET);
@@ -264,8 +275,7 @@ describe("edges", () => {
     const b = withSpotProofTailV22(empty, tail, false);
     expect(b58(keysOf(a))).toEqual(b58(keysOf(b)));
     expect(b58(keysOf(a))).toEqual(b58(tail.map((m) => m.pubkey)));
-    const w = worldFor(p, baseIx("trade10", 0, false), "trade10");
-    w.set(PDA.toBase58(), { programOwned: true, kind: 16, pin: p });
+    const w: World = new Map([[PDA.toBase58(), { programOwned: true, kind: 16, pin: p }]]);
     expect(progSees("trade10", keysOf(a), w).proof).toBeNull();
   });
   it("single-account list + levGuardLast=true: tail goes before that one account", () => {
