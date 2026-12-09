@@ -346,6 +346,7 @@ describe("spl-token-lite fuzz-diff: ATA derivation and create-idempotent ix vs @
   // one seeded rng stream plus the pools and counters, so the case sequence, the seed and every
   // comparison match the unchunked test; the last chunk runs the coverage checks.
   const N_CHUNKS = 8;
+  if (N_ATA % N_CHUNKS !== 0) throw new Error("N_ATA must be divisible by N_CHUNKS");
   const CHUNK = N_ATA / N_CHUNKS;
   const counts = new Map<string, number>();
   const bump = (k: string) => counts.set(k, (counts.get(k) ?? 0) + 1);
