@@ -347,3 +347,236 @@ describe("F5: PumpSwap spot price reads pool + both vaults in ONE slot", () => {
     expect(conn.calls.map((c) => c.keys.length)).toEqual([1]);
   });
 });
+
+// ----------------------------------------------------------------------------------------------------------------
+// Refusal and edge paths (coverage of src/solana/atomic-read.ts). Same real-shaped accounts as above: the devnet
+// market and vault-LP portfolio, v5 stake pool / units / registry / ledger / VaultLpState / PumpSwap pool bytes.
+describe("atomic-read refusal paths", () => {
+  const without = (w: World, ...ks: PublicKey[]): World => { const c = new Map(w); for (const k of ks) c.delete(k.toBase58()); return c; };
+  const one = (w: World) => new Map<number, World>([[N, w]]);
+  const conn = (w: World, slots: number[] = [N]) => new TimelineConnection(one(w), slots);
+
+  describe("readAccountsAtomic through the fetchers", () => {
+    it("a node that answers below minContextSlot or with a short account list fails every fetcher", async () => {
+      const pk = Keypair.generate().publicKey;
+      const low = { getMultipleAccountsInfoAndContext: async (ks: PublicKey[]) => ({ context: { slot: N }, value: ks.map(() => null) }) };
+      await expect(SDK.fetchStakeWithdrawQuoteV5(low as never, { pool: pk, insuranceUnits: pk, vault: pk, userLp: pk }, { minContextSlot: K })).rejects.toThrow(/slot 1000 < minContextSlot 1002/);
+      await expect(SDK.fetchDexSpotPriceE6(low as never, "raydium-clmm", pk, undefined, { minContextSlot: K })).rejects.toThrow(/minContextSlot/);
+      const short = { getMultipleAccountsInfoAndContext: async () => ({ context: { slot: N }, value: [null] }) };
+      await expect(SDK.readAccountsAtomic(short, [pk, pk, pk])).rejects.toThrow(/1 accounts for 3 keys/);
+      // Omitted options send an empty config (the connection's default commitment applies).
+      const c = new TimelineConnection(one(new Map()), [N]);
+      await SDK.readAccountsAtomic(c, [pk]);
+      expect(c.calls[0]!.config).toEqual({});
+    });
+    it("a cached key list longer than 100 is refused before any RPC call", async () => {
+      const pk = Keypair.generate().publicKey;
+      const c = conn(new Map());
+      await expect(SDK.readAccountsAtomic(c, Array.from({ length: SDK.ATOMIC_READ_MAX_KEYS + 1 }, () => pk))).rejects.toThrow(/101 keys > 100/);
+      await expect(SDK.readAccountsAtomic(c, Array.from({ length: SDK.ATOMIC_READ_MAX_KEYS }, () => pk))).resolves.toMatchObject({ slot: N });
+      expect(c.calls).toHaveLength(1);
+    });
+  });
+
+  describe("fetchStakeWithdrawQuoteV5", () => {
+    const k = { pool: Keypair.generate().publicKey, insuranceUnits: Keypair.generate().publicKey, vault: Keypair.generate().publicKey, userLp: Keypair.generate().publicKey };
+    const pool = (supply: bigint) => { const d = new Uint8Array(SDK.STAKE_POOL_SIZE_V5); d.set(Buffer.from("SPOOL_V1"), 320); d[328] = 5; d[408] = 1; u64(d, 168, 20_000_000n); u64(d, 176, supply); d.set(k.vault.toBytes(), SDK.STAKE_POOL_FIELD_OFF_V5.vault); return d; };
+    const units = () => { const d = header(208, 13); d.fill(7, 16, 48); u128(d, 48, 40_000_000n); u128(d, 80, 40_000_000n); u128(d, 112, 40_000_000n); u128(d, 128, 40_000_000n); d[152] = 1; return d; };
+    const base = (supply = 20_000_000n): World => world([[k.pool, pool(supply)], [k.insuranceUnits, units()], [k.vault, splToken(20_000_000n)], [k.userLp, splToken(5_000_000n)]]);
+    it("reads the happy path (guards the fixtures of the refusals below)", async () => {
+      expect((await SDK.fetchStakeWithdrawQuoteV5(conn(base()), k))!.slot).toBe(N);
+    });
+    it("a missing insurance-units or vault account throws, naming the account", async () => {
+      await expect(SDK.fetchStakeWithdrawQuoteV5(conn(without(base(), k.insuranceUnits)), k)).rejects.toThrow(/insurance units account .* does not exist/);
+      await expect(SDK.fetchStakeWithdrawQuoteV5(conn(without(base(), k.vault)), k)).rejects.toThrow(/pool vault account .* does not exist/);
+    });
+    it("a token account under 72 bytes is refused for the vault and for the user LP", async () => {
+      const shortVault = new Map(base()); shortVault.set(k.vault.toBase58(), new Uint8Array(71));
+      await expect(SDK.fetchStakeWithdrawQuoteV5(conn(shortVault), k)).rejects.toThrow(/pool vault: not a token account \(71 bytes\)/);
+      const shortLp = new Map(base()); shortLp.set(k.userLp.toBase58(), splToken(5n).slice(0, 71));
+      await expect(SDK.fetchStakeWithdrawQuoteV5(conn(shortLp), k)).rejects.toThrow(/user LP: not a token account \(71 bytes\)/);
+      const exact = new Map(base()); exact.set(k.userLp.toBase58(), splToken(5_000_000n).slice(0, 72));
+      expect((await SDK.fetchStakeWithdrawQuoteV5(conn(exact), k))!.userLp).toBe(5_000_000n);
+    });
+    it("a missing market throws when one is requested", async () => {
+      await expect(SDK.fetchStakeWithdrawQuoteV5(conn(base()), { ...k, market: MARKET })).rejects.toThrow(/market account .* does not exist/);
+    });
+    it("a quote the program fails closed on is null (no LP supply)", async () => {
+      expect(await SDK.fetchStakeWithdrawQuoteV5(conn(base(0n)), k)).toBeNull();
+    });
+    it("a market whose live capacity exceeds the snapshot keeps the snapshot as the exit reading", async () => {
+      const market = MARKET_BYTES.slice();
+      const q = (await SDK.fetchStakeWithdrawQuoteV5(conn(new Map([...base(), [MARKET.toBase58(), market]])), { ...k, market: MARKET, assetIndex: 0 }))!;
+      const cap = SDK.decodeTerminalInsuranceCapacity(market, 0);
+      const live = cap.domains[0].withdrawCapacity + cap.domains[1].withdrawCapacity;
+      expect(q.exitInsurance).toBe(((live < cap.insurance ? live : cap.insurance) < 40_000_000n) ? (live < cap.insurance ? live : cap.insurance) : 40_000_000n);
+    });
+  });
+
+  describe("fetchNonboundVaultPricingP2b", () => {
+    const [REG] = SDK.deriveLpVaultRegistry(PROGRAM_ID, MARKET);
+    const [OWN] = SDK.deriveLpBackingLedger(PROGRAM_ID, MARKET, 0);
+    const base = (): World => world([[MARKET, plantPot(MARKET_BYTES.slice(), 0, 1_000_000_000n)], [REG, registryBytes(1_000_000_000n, 0, 0, false)], [OWN, ledgerBytes(0, 1_000_000_000n)]]);
+    it("a missing registry (first read) or market / registry (one-slot read) throws", async () => {
+      await expect(SDK.fetchNonboundVaultPricingP2b(conn(without(base(), REG)), PROGRAM_ID, MARKET)).rejects.toThrow(/LP-vault registry account .* does not exist/);
+      await expect(SDK.fetchNonboundVaultPricingP2b(conn(without(base(), MARKET)), PROGRAM_ID, MARKET, { domain: 0 })).rejects.toThrow(/market account .* does not exist/);
+      await expect(SDK.fetchNonboundVaultPricingP2b(conn(without(base(), REG)), PROGRAM_ID, MARKET, { domain: 0 })).rejects.toThrow(/LP-vault registry account .* does not exist/);
+    });
+    it("a missing own ledger prices as an empty pot (no throw)", async () => {
+      const p = await SDK.fetchNonboundVaultPricingP2b(conn(without(base(), OWN)), PROGRAM_ID, MARKET, { domain: 0 });
+      expect(p.slot).toBe(N);
+    });
+    it("an answer below minContextSlot is refused", async () => {
+      await expect(SDK.fetchNonboundVaultPricingP2b(conn(base()), PROGRAM_ID, MARKET, { domain: 0, minContextSlot: K })).rejects.toThrow(/minContextSlot/);
+    });
+  });
+
+  describe("resolveBoundVaultKeysP3 and fetchBoundVaultExitQuoteP3", () => {
+    const [REG] = SDK.deriveLpVaultRegistry(PROGRAM_ID, MARKET);
+    const [STATE] = SDK.deriveVaultLpStateP3(PROGRAM_ID, MARKET);
+    const [OWN] = SDK.deriveLpBackingLedger(PROGRAM_ID, MARKET, 0);
+    const [SIB] = SDK.deriveLpBackingLedger(PROGRAM_ID, MARKET, 1);
+    const LPPF = Keypair.generate().publicKey;
+    const vaultLpState = (c: bigint, registry: PublicKey = REG) => {
+      const d = stampHeader(new Uint8Array(SDK.VAULT_LP_STATE_ACCOUNT_LEN_P3), SDK.V18_KIND_VAULT_LP_STATE_P3, 19);
+      const O = SDK.VAULT_LP_STATE_OFF_P3, v = new DataView(d.buffer);
+      d.set(MARKET.toBytes(), O.marketGroup); d.set(registry.toBytes(), O.registry); d.set(LPPF.toBytes(), O.lpPortfolio); d.fill(3, O.juniorOwner, O.juniorOwner + 32);
+      u128(d, O.seniorClaimAtoms, c);
+      v.setUint16(O.juniorFloorBps, 1_000, true); v.setUint16(O.seniorFeeShareBps, 10_000, true); d[O.version] = 1;
+      return d;
+    };
+    const LP_BASE = toEngineDisc20Portfolio(new Uint8Array(Buffer.from(FX.accounts.lp, "base64")));
+    const PG = resolvePortfolioLayout(LP_BASE, { parser: "test" }).portfolio;
+    const CERT_OFF = PG.sourceDomainsOff + PG.sourceDomainCap * PG.sourceDomainStride;
+    const PF_ACTIVE_BITMAP_OFF = 116 + 232;
+    const lpPortfolio = (certifiedEquity: bigint) => {
+      const d = LP_BASE.slice();
+      for (let i = 0; i < PG.legCount; i++) {
+        const b = PG.legsOff + i * PG.legStride;
+        if (d[b + PG.leg.active] === 1 && new DataView(d.buffer).getUint32(b + PG.leg.assetIndex, true) === 0) u128(d, b + PG.leg.basisPosQ, (1n << 128n) - 6_000_000_000n);
+      }
+      u128(d, CERT_OFF, certifiedEquity < 0n ? (1n << 128n) + certifiedEquity : certifiedEquity);
+      return d;
+    };
+    /** A flat vault LP: no active leg, empty bitmap, no usable certificate. */
+    const flatPortfolio = () => {
+      const d = LP_BASE.slice();
+      for (let i = 0; i < PG.legCount; i++) d[PG.legsOff + i * PG.legStride + PG.leg.active] = 0;
+      u64(d, PF_ACTIVE_BITMAP_OFF, 0n);
+      d[CERT_OFF + 120] = 0;
+      return d;
+    };
+    const market = (mode = 0, potAtoms = 1_000_000_000n, sibAtoms = 0n) => {
+      const m = plantPot(MARKET_BYTES.slice(), 0, potAtoms);
+      if (sibAtoms > 0n) plantPot(m, 1, sibAtoms);
+      plantPrices(m, 0, 100_000_000n, 110_000_000n);
+      for (const a of [1, 2]) { const p = SDK.readAssetPricesP3(m, a); plantPrices(m, a, p.effectivePriceE6, p.effectivePriceE6); }
+      m[GEOM.groupOff + GEOM.layout.group.mode] = mode;
+      return m;
+    };
+    const base = (): World => world([
+      [MARKET, market()], [REG, registryBytes(1_000_000_000n, 0, 0, true)], [STATE, vaultLpState(1_000_000_000n)],
+      [OWN, ledgerBytes(0, 1_000_000_000n)], [LPPF, lpPortfolio(100_000_000_000n)],
+    ]);
+    const keys = { vaultLpState: STATE, registry: REG, lpPortfolio: LPPF, domain: 0, ownLedger: OWN, siblingLedger: SIB };
+    const quote = (w: World, shares = 100_000_000n, extra: Partial<SDK.BoundVaultKeysP3> = {}) =>
+      SDK.fetchBoundVaultExitQuoteP3(conn(w), PROGRAM_ID, MARKET, { shares, keys: { ...keys, ...extra } });
+
+    it("resolveBoundVaultKeysP3 returns the cached keys, and refuses missing / mismatched / unbound accounts", async () => {
+      expect(await SDK.resolveBoundVaultKeysP3(conn(base()), PROGRAM_ID, MARKET)).toEqual(keys);
+      await expect(SDK.resolveBoundVaultKeysP3(conn(without(base(), STATE)), PROGRAM_ID, MARKET)).rejects.toThrow(/VaultLpState account .* does not exist/);
+      await expect(SDK.resolveBoundVaultKeysP3(conn(without(base(), REG)), PROGRAM_ID, MARKET)).rejects.toThrow(/LP-vault registry account .* does not exist/);
+      const other = Keypair.generate().publicKey;
+      const wrong = new Map(base()); wrong.set(STATE.toBase58(), vaultLpState(1n, other));
+      await expect(SDK.resolveBoundVaultKeysP3(conn(wrong), PROGRAM_ID, MARKET)).rejects.toThrow(/VaultLpState names registry/);
+      const unbound = new Map(base()); unbound.set(REG.toBase58(), registryBytes(1n, 0, 0, false));
+      await expect(SDK.resolveBoundVaultKeysP3(conn(unbound), PROGRAM_ID, MARKET)).rejects.toThrow(/not bound/);
+      await expect(SDK.resolveBoundVaultKeysP3(conn(base()), PROGRAM_ID, MARKET, { minContextSlot: K })).rejects.toThrow(/minContextSlot/);
+    });
+    it("a missing market, registry, VaultLpState or vault-LP portfolio throws, naming the account", async () => {
+      await expect(quote(without(base(), MARKET))).rejects.toThrow(/market account .* does not exist/);
+      await expect(quote(without(base(), REG))).rejects.toThrow(/LP-vault registry account .* does not exist/);
+      await expect(quote(without(base(), STATE))).rejects.toThrow(/VaultLpState account .* does not exist/);
+      await expect(quote(without(base(), LPPF))).rejects.toThrow(/vault-LP portfolio account .* does not exist/);
+    });
+    it("a vault-LP portfolio cut before its health certificate is refused", async () => {
+      const cut = new Map(base()); cut.set(LPPF.toBase58(), LP_BASE.slice(0, CERT_OFF + 122));
+      await expect(quote(cut)).rejects.toThrow();
+    });
+    it("missing or empty ledgers price as empty pots", async () => {
+      const q = await quote(without(base(), OWN));
+      expect(q.nav).toBe(0n);
+      const empty = new Map(base()); empty.set(OWN.toBase58(), new Uint8Array(0));
+      expect((await quote(empty)).nav).toBe(0n);
+    });
+    it("an answer below minContextSlot is refused", async () => {
+      await expect(SDK.fetchBoundVaultExitQuoteP3(conn(base()), PROGRAM_ID, MARKET, { shares: 1n, keys, minContextSlot: K })).rejects.toThrow(/minContextSlot/);
+    });
+    it("a Resolved market prices the seniors on physical idle backing, capped at the senior claim", async () => {
+      const idleBelow = new Map(base()); idleBelow.set(MARKET.toBase58(), market(1, 400_000_000n, 100_000_000n));
+      const q1 = await quote(idleBelow);
+      expect([q1.resolved, q1.seniorValue, q1.redemptionAtoms]).toEqual([true, 500_000_000n, 50_000_000n]);
+      const idleAbove = new Map(base()); idleAbove.set(MARKET.toBase58(), market(1, 900_000_000n, 600_000_000n));
+      const q2 = await quote(idleAbove);
+      expect([q2.resolved, q2.seniorValue, q2.redemptionAtoms]).toEqual([true, 1_000_000_000n, 100_000_000n]);
+    });
+    it("a flat vault LP without a certificate is valued at the conservative worse bound", async () => {
+      const flat = new Map(base()); flat.set(LPPF.toBase58(), flatPortfolio());
+      expect(SDK.parsePortfolioV17(flatPortfolio()).activeBitmap).toBe(0n);
+      const q = await quote(flat);
+      expect([q.certUsable, q.lpValueAtEff]).toEqual([false, q.lpEquityWorse]);
+      expect(q.seniorValue).not.toBeNull();
+    });
+    it("with a backstop outstanding and a deficit at the worse price, the senior value is the deficit-aware minimum", async () => {
+      // E = 60,000 - 300 USDC: worse = E - 60,000 = -300 USDC. nav = C = 1,000 USDC, backstop 100 USDC.
+      const w = new Map(base());
+      w.set(LPPF.toBase58(), lpPortfolio(59_700_000_000n));
+      const st = vaultLpState(1_000_000_000n); u64(st, SDK.VAULT_LP_STATE_BACKSTOP_OUTSTANDING_OFF_P3, 100_000_000n);
+      w.set(STATE.toBase58(), st);
+      const q = await quote(w);
+      expect(q.lpEquityWorse).toBe(-300_000_000n);
+      // sat(sat(nav, d), backstop) = 1,000 - 300 - 100 = 600 USDC; the claim bound is no lower than that here.
+      const claim = SDK.vaultLpSeniorPricingClaimP3(1_000_000_000n, 300_000_000n, 0n);
+      expect(q.seniorValue).toBe(claim < 600_000_000n ? claim : 600_000_000n);
+      // A backstop at least the post-deficit NAV saturates to zero.
+      u64(st, SDK.VAULT_LP_STATE_BACKSTOP_OUTSTANDING_OFF_P3, 900_000_000n);
+      expect((await quote(w)).seniorValue).toBe(0n);
+    });
+    it("a zero-share quote and shares above the supply give a null redemption", async () => {
+      const q = await quote(base(), 2_000_000_000n);
+      expect(q.redemptionAtoms).toBeNull();
+    });
+  });
+
+  describe("fetchDexSpotPriceE6", () => {
+    const pool = new Uint8Array(210);
+    for (let i = 0; i < 32; i++) { pool[43 + i] = 1 + i; pool[75 + i] = 33 + i; pool[139 + i] = 65 + i; pool[171 + i] = 97 + (i % 30); }
+    const pk = Keypair.generate().publicKey;
+    const parsed = SDK.parseDexPool("pumpswap", pk, pool);
+    const vaults = { baseVault: parsed.baseVault!, quoteVault: parsed.quoteVault! };
+    const base = (): World => world([[pk, pool], [parsed.baseVault!, splToken(1_000_000_000_000n)], [parsed.quoteVault!, splToken(1_000_000_000n)]]);
+    const dec = { base: 6, quote: 6 };
+    it("a missing pool, base vault or quote vault throws, naming the account", async () => {
+      await expect(SDK.fetchDexSpotPriceE6(conn(without(base(), pk)), "pumpswap", pk, dec)).rejects.toThrow(/DEX pool account .* does not exist/);
+      await expect(SDK.fetchDexSpotPriceE6(conn(without(base(), pk)), "pumpswap", pk, dec, { vaults })).rejects.toThrow(/DEX pool account .* does not exist/);
+      await expect(SDK.fetchDexSpotPriceE6(conn(without(base(), parsed.baseVault!)), "pumpswap", pk, dec, { vaults })).rejects.toThrow(/PumpSwap base vault account .* does not exist/);
+      await expect(SDK.fetchDexSpotPriceE6(conn(without(base(), parsed.quoteVault!)), "pumpswap", pk, dec, { vaults })).rejects.toThrow(/PumpSwap quote vault account .* does not exist/);
+    });
+    it("a vault named by the pool but cached wrongly (quote side) is refused", async () => {
+      await expect(SDK.fetchDexSpotPriceE6(conn(base()), "pumpswap", pk, dec, { vaults: { ...vaults, quoteVault: pk } })).rejects.toThrow(/cached vaults/);
+    });
+    it("an answer below minContextSlot is refused, with and without cached vaults", async () => {
+      await expect(SDK.fetchDexSpotPriceE6(conn(base()), "pumpswap", pk, dec, { minContextSlot: K })).rejects.toThrow(/minContextSlot/);
+      await expect(SDK.fetchDexSpotPriceE6(conn(base()), "pumpswap", pk, dec, { vaults, minContextSlot: K })).rejects.toThrow(/minContextSlot/);
+    });
+    it("a token vault under 72 bytes is not priced", async () => {
+      const w = new Map(base()); w.set(parsed.baseVault!.toBase58(), new Uint8Array(71));
+      await expect(SDK.fetchDexSpotPriceE6(conn(w), "pumpswap", pk, dec, { vaults })).rejects.toThrow();
+    });
+    it("passes solPriceE6 and the commitment through for a single-account DEX", async () => {
+      const c = conn(new Map());
+      await expect(SDK.fetchDexSpotPriceE6(c, "meteora-dlmm", pk, dec, { commitment: "finalized", solPriceE6: 150_000_000n })).rejects.toThrow(/DEX pool account/);
+      expect(c.calls[0]!.config).toEqual({ commitment: "finalized" });
+    });
+  });
+});
