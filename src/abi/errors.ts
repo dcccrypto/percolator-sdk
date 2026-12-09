@@ -702,6 +702,16 @@ export const PERCOLATOR_ERRORS: Record<number, ErrorInfo> = {
     name: "InsuranceAuthorityFrozen",
     hint: "This market's insurance authority is frozen. It was set to the market's staking pool when the market was created and can never change.",
   },
+  // jobgate (percolator-prog jobgate/open-gate-1209, v16_program.rs): in-transaction OPEN gate on a DEX-pinned market; explicit
+  // discriminants 150 / 151 (141-144 are the beta-gate codes). Exits never return them. Tail layout: `spotProofTailV22`.
+  150: {
+    name: "SpotGateUnavailable",
+    hint: "This market needs a live pool price check to open a position and it could not be made. Update the app and retry; closing is always allowed.",
+  },
+  151: {
+    name: "SpotMarkDivergence",
+    hint: "The market price is more than 0.5% away from the live pool price right now, so new positions are paused. Retry shortly; closing is always allowed.",
+  },
   // P2b E7 (percolator-prog #525, engine #276): explicit discriminants 120..=122; each was Custom(21).
   120: {
     name: "EngineAdlReduceOnly",

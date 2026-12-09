@@ -161,13 +161,14 @@ export type MultiAssetTradeRefinementV22 = {
  *
  * @param plan  The plan that was simulated.
  * @param err   `simulateTransaction(...).value.err` (e.g. `{ InstructionError: [4, { Custom: 22 }] }`).
+ * @param logs  Optional `simulateTransaction(...).value.logs`; when given, a code raised by a program other than the wrapper (a matcher CPI) is a `fail`, never a stale-health signal.
  * @returns `retry` with the adjusted plan, `wait` (retry the same plan after ~1 slot), or `fail`.
  * @example
  * ```ts
  * const next = refineMultiAssetTradePlanV22(plan, sim.value.err);
  * ```
  */
-export declare function refineMultiAssetTradePlanV22(plan: MultiAssetTradePlanV22, err: unknown): MultiAssetTradeRefinementV22;
+export declare function refineMultiAssetTradePlanV22(plan: MultiAssetTradePlanV22, err: unknown, logs?: readonly string[] | null): MultiAssetTradeRefinementV22;
 /**
  * The market's bound vault-LP portfolio, as the wrapper finds it for tag 5 (`market_bound_vault_asset`:
  * the FIRST asset slot whose `AssetVaultLpV18` record is bound). Pass it as
