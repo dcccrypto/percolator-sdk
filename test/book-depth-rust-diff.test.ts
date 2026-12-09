@@ -169,7 +169,7 @@ function pickCm(r: () => bigint, lam: number): bigint {
   const jitter = (r() % 2_000_001n) - 1_000_000n;
   const clampU128 = (x: bigint): bigint => (x < 0n ? 0n : x > U128_MAX ? U128_MAX : x);
   switch (Number(r() % 8n)) {
-    case 0: // capacity exactly around u64::MAX
+    case 0: // capacity around 2^64 (just either side of u64::MAX)
       return l === 0n ? clampU128(U64_MAX + jitter) : clampU128(((U64_MAX + 1n) * BPS) / l + jitter);
     case 1: // c_m around u64::MAX
       return clampU128(U64_MAX + jitter);
@@ -185,7 +185,7 @@ function pickCm(r: () => bigint, lam: number): bigint {
       const bits = r() % 129n;
       return bits === 0n ? 0n : (((r() << 64n) | r()) & ((1n << bits) - 1n));
     }
-    default: // just above 2^64 by up to 2^20 bits of headroom
+    default: // 2^64 * m for m in 1..2^20, plus jitter
       return clampU128((U64_MAX + 1n) * (1n + (r() % (1n << 20n))) + jitter);
   }
 }
@@ -247,7 +247,7 @@ describe("book depth / book tier vs Rust growth_v19.rs:1691-1741", () => {
 
   it("bookDepthFromPins: >= 60k rows over cap across u64/u128 and fixed / impact / max_total bps edges", () => {
     const r = rng(0x1209_b00c_d1ffn);
-    let mismatches = 0, overflowRows = 0, aboveU64 = 0;
+    let mismatches = 0, overflowRows = 0, aboveU64 = 0, satRows = 0;
     const firstBad: string[] = [];
     for (let i = 0; i < ROWS; i++) {
       const lam = pickLambda(r);
@@ -257,6 +257,7 @@ describe("book depth / book tier vs Rust growth_v19.rs:1691-1741", () => {
       const got = bookDepthFromPins(cap, fixed, k, maxTotal);
       if (maxTotal >= BOOK_DEPTH_BAND_BPS && fixed < BOOK_DEPTH_BAND_BPS && checkedMulU128(saturatingMulU128(cap, DEPTH_MULT), BigInt(BOOK_DEPTH_BAND_BPS - fixed)) === null) overflowRows++;
       if (cap > U64_MAX) aboveU64++;
+      if (maxTotal >= BOOK_DEPTH_BAND_BPS && fixed < BOOK_DEPTH_BAND_BPS && cap * DEPTH_MULT > U128_MAX) satRows++; // saturating_mul clamps d
       if (got !== want) {
         mismatches++;
         if (firstBad.length < 5) firstBad.push(`cap=${cap} fixed=${fixed} k=${k} max=${maxTotal} ts=${got} rust=${want}`);
@@ -266,6 +267,7 @@ describe("book depth / book tier vs Rust growth_v19.rs:1691-1741", () => {
     expect(mismatches).toBe(0);
     expect(overflowRows).toBeGreaterThan(500); // the unwrap_or(0) branch is exercised
     expect(aboveU64).toBeGreaterThan(ROWS / 4);
+    expect(satRows).toBeGreaterThan(100); // the saturating_mul branch is exercised
   }, 60_000);
 
   it("bookCapacityE6 / bookDepthE6 / bookTier: >= 60k rows with c_m * lambda across u64::MAX, lambda 0 / u32::MAX, boundary thresholds", () => {
