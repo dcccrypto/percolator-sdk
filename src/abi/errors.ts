@@ -560,7 +560,7 @@ export const PERCOLATOR_ERRORS: Record<number, ErrorInfo> = {
     // takes the worse price). LT-1: on a pinned market a close booking > 50 bps better than the pinned spot is 104 too. 104 is also an accrual refusal (price outside the band / duration pin).
     // Minor (QA 2026-10-11): the favourable-close refusal applies whenever the price is LAGGING its target
     // (`asset_price_lagged_view`), not only when it is pinned at the band edge, so the copy does not say "pinned".
-    hint: "The price is still catching up (to the market or its pool), so this close would get a better price than it should. Try again shortly; closing the other way is allowed.",
+    hint: "The market price hasn't caught up yet, so this close would get a better price than the market (or its pool). Try again shortly. (Closing in the other direction is allowed.)",
   },
   105: {
     name: "PriceBandConfigInvalid",
