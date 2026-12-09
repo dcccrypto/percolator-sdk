@@ -1,0 +1,29 @@
+{
+ "portfolios": 291,
+ "sdkDecodeOk": 80,
+ "sdkDecodeFail": {
+  "DISCRIMINATOR_MISMATCH": 211
+ },
+ "fallbackDecoded": 211,
+ "noMarket": 0,
+ "flat": 246,
+ "withPosition": 45,
+ "withLiqPrice": 34,
+ "noCrossing": 11,
+ "alreadyLiqEverywhere": 0,
+ "flipPass": 34,
+ "flipFail": 0,
+ "scanAgree": 45,
+ "scanDisagree": 0,
+ "liqNowSdk": 1,
+ "bandLiqPending": 2,
+ "sideSignMismatch": 0,
+ "aBasisScaled": 6,
+ "worstMissBps": 0,
+ "multiAsset": 2,
+ "adverseLagLegs": 14,
+ "liqOnProfitSide": 1,
+ "liqOnProfitSideAddrs": [
+  "9izw…gMWw"
+ ]
+}

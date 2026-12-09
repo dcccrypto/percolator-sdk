@@ -1,0 +1,37 @@
+{
+ "portfolios": 291,
+ "sdkDecodeOk": 80,
+ "sdkDecodeFail": {
+  "DISCRIMINATOR_MISMATCH": 211
+ },
+ "fallbackDecoded": 211,
+ "noMarket": 0,
+ "flat": 246,
+ "withPosition": 45,
+ "withLiqPrice": 34,
+ "noCrossing": 11,
+ "alreadyLiqEverywhere": 0,
+ "flipPass": 34,
+ "flipFail": 0,
+ "scanAgree": 45,
+ "scanDisagree": 0,
+ "liqNowSdk": 1,
+ "bandLiqPending": 2,
+ "sideSignMismatch": 0,
+ "aBasisScaled": 6,
+ "worstMissBps": 0,
+ "multiAsset": 2,
+ "adverseLagLegs": 14,
+ "liqOnProfitSide": 1,
+ "liqOnProfitSideAddrs": [
+  "9izw…gMWw"
+ ]
+}
+6kpg AaSD…MR3x mkt HGcB…vGgs q -3333333 mark 150000000 liq 424938707 down 0 up 424938707 scan 424938707 flip true miss 0 distBps 18329.24 9ms
+6kpg NGZP…xYiu mkt 6TfA…VpUa q 9702407 mark 31198400 liq 31038223 down 31038223 up 0 scan 31038223 flip true miss 0 distBps 51.34 0ms
+6kpg 3CZ7…Fctd mkt BYFu…x7T5 q -1281405 mark 78654416 liq 191421256 down 0 up 191421256 scan 191421256 flip true miss 0 distBps 14337 0ms
+6kpg 3eCD…FjxM mkt J1b5…Qrec q -666666 mark 150000000 liq 1557981006 down 0 up 1557981006 scan 1557981006 flip true miss 0 distBps 93865.4 0ms
+6kpg 4hUy…sYKR mkt BYFu…x7T5 q 1370584 mark 78654416 liq 70270417 down 70270417 up 0 scan 70270417 flip true miss 0 distBps 1065.92 0ms
+6kpg 59N7…xv78 mkt BYFu…x7T5 q -2261133 mark 78654416 liq 572680645 down 0 up 572680645 scan 572680645 flip true miss 0 distBps 62809.72 0ms
+6kpg 5diE…icqK mkt 6TfA…VpUa q 9549421 mark 31198400 liq 31038224 down 31038224 up 0 scan 31038224 flip true miss 0 distBps 51.34 0ms
+6kpg 5q3V…iCWz mkt 6TfA…VpUa q -19251827 mark 31198400 liq 546059131 down 0 up 546059131 scan 546059131 flip true miss 0 distBps 165027.92 0ms
