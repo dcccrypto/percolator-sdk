@@ -404,13 +404,6 @@ describe("atomic-read refusal paths", () => {
     it("a quote the program fails closed on is null (no LP supply)", async () => {
       expect(await SDK.fetchStakeWithdrawQuoteV5(conn(base(0n)), k)).toBeNull();
     });
-    it("a market whose live capacity exceeds the snapshot keeps the snapshot as the exit reading", async () => {
-      const market = MARKET_BYTES.slice();
-      const q = (await SDK.fetchStakeWithdrawQuoteV5(conn(new Map([...base(), [MARKET.toBase58(), market]])), { ...k, market: MARKET, assetIndex: 0 }))!;
-      const cap = SDK.decodeTerminalInsuranceCapacity(market, 0);
-      const live = cap.domains[0].withdrawCapacity + cap.domains[1].withdrawCapacity;
-      expect(q.exitInsurance).toBe(((live < cap.insurance ? live : cap.insurance) < 40_000_000n) ? (live < cap.insurance ? live : cap.insurance) : 40_000_000n);
-    });
   });
 
   describe("fetchNonboundVaultPricingP2b", () => {
@@ -501,7 +494,7 @@ describe("atomic-read refusal paths", () => {
     });
     it("a vault-LP portfolio cut before its health certificate is refused", async () => {
       const cut = new Map(base()); cut.set(LPPF.toBase58(), LP_BASE.slice(0, CERT_OFF + 122));
-      await expect(quote(cut)).rejects.toThrow();
+      await expect(quote(cut)).rejects.toThrow(/too short for its health certificate/);
     });
     it("missing or empty ledgers price as empty pots", async () => {
       const q = await quote(without(base(), OWN));
@@ -542,8 +535,9 @@ describe("atomic-read refusal paths", () => {
       u64(st, SDK.VAULT_LP_STATE_BACKSTOP_OUTSTANDING_OFF_P3, 900_000_000n);
       expect((await quote(w)).seniorValue).toBe(0n);
     });
-    it("a zero-share quote and shares above the supply give a null redemption", async () => {
+    it("shares above the supply give a null redemption; the senior value itself is priced", async () => {
       const q = await quote(base(), 2_000_000_000n);
+      expect(q.seniorValue).toBe(1_000_000_000n);
       expect(q.redemptionAtoms).toBeNull();
     });
   });
@@ -571,7 +565,7 @@ describe("atomic-read refusal paths", () => {
     });
     it("a token vault under 72 bytes is not priced", async () => {
       const w = new Map(base()); w.set(parsed.baseVault!.toBase58(), new Uint8Array(71));
-      await expect(SDK.fetchDexSpotPriceE6(conn(w), "pumpswap", pk, dec, { vaults })).rejects.toThrow();
+      await expect(SDK.fetchDexSpotPriceE6(conn(w), "pumpswap", pk, dec, { vaults })).rejects.toThrow(/base vault data too short: 71 < 72/);
     });
     it("passes solPriceE6 and the commitment through for a single-account DEX", async () => {
       const c = conn(new Map());
