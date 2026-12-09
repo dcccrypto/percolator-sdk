@@ -328,6 +328,10 @@ describe("lev guard margin path: SDK vs program transcription (20 000 seeded cas
       if (small) {
         want = -1n;
         for (let f = fMax; f >= 0n; f--) if (acc(f)) { want = f; break; }
+        // and every smaller fill is accepted too (a "max fill" must not hide a refused gap below it)
+        let gap = -1n;
+        for (let f = 0n; f <= F && gap < 0n; f++) if (!acc(f)) gap = f;
+        tally("levGuardMaxFillQV22 [0, F] all accepted (brute-force slice)", gap < 0n, () => j({ dir, bk, F, gap }));
       } else {
         // over-quote: F itself refused; under-quote: a larger accepted fill among the probes.
         const probes = [F + 1n, F + 2n, abs(bk.T), abs(bk.T) + 1n, abs(bk.b), 2n * abs(bk.b), tr.nEff, tr.nEff + abs(bk.b), fMax];
