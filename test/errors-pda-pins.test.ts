@@ -34,6 +34,7 @@ import { STAKE_ERRORS } from "../src/solana/stake.js";
 const fixedKey = (i: number) => new PublicKey(Uint8Array.from({ length: 32 }, (_, j) => (i * 31 + j * 7 + 1) & 0xff));
 
 // Pinned from percolator-prog feat/v22-rc23-2026-10-22 src/v16_program.rs `pub enum PercolatorError` (implicit discriminants count up; codes 100+ are explicit in the prog).
+// Checked 2026-12-09 against rc23 tip 144d8a21: exactly codes 0..138 below, nothing else.
 export const PROG_RC23_ERROR_TABLE: ReadonlyArray<readonly [number, string]> = [
   [0, "InvalidMagic"],
   [1, "InvalidVersion"],
@@ -174,16 +175,35 @@ export const PROG_RC23_ERROR_TABLE: ReadonlyArray<readonly [number, string]> = [
   [136, "CreatorFeePayeeInvalid"],
   [137, "CloseSlabAuxRentOpen"],
   [138, "InsuranceAuthorityFrozen"], // authfreeze-d5d3ee7
-  // jobgate (prog jobgate/open-gate-1209, `const _: () = assert!(... as u32 == 150 / 151)`); not yet in the pinned rc23 fixture.
-  [150, "SpotGateUnavailable"],
-  [151, "SpotMarkDivergence"],
+];
+
+// SDK codes that rc23 does not have yet, each with the prog branch that defines it
+// (`const _: () = assert!(PercolatorError::X as u32 == N)` there). Move an entry into the rc23
+// table when its prog PR lands on rc23. Not carried by the SDK yet: 140 OracleStaleOpen
+// (jobgate/open-gate-1209, feat/v22-dev-gate-beta-gate-1208) and 141..148 beta gate
+// (feat/v22-dev-gate-beta-gate-1208); add them here, with their branch, when the SDK adds them.
+export const AHEAD_OF_RC23: ReadonlyArray<readonly [number, string, string]> = [
+  [150, "SpotGateUnavailable", "jobgate/open-gate-1209 f1362d07"],
+  [151, "SpotMarkDivergence", "jobgate/open-gate-1209 f1362d07"],
 ];
 
 describe("PERCOLATOR_ERRORS vs percolator-prog PercolatorError (rc23)", () => {
-  it("has exactly the prog's code set", () => {
-    expect(Object.keys(PERCOLATOR_ERRORS).map(Number).sort((a, b) => a - b)).toEqual(
-      PROG_RC23_ERROR_TABLE.map(([c]) => c),
-    );
+  it("has exactly the prog's code set plus the named ahead-of-rc23 codes", () => {
+    const expected = [...PROG_RC23_ERROR_TABLE.map(([c]) => c), ...AHEAD_OF_RC23.map(([c]) => c)].sort((a, b) => a - b);
+    expect(Object.keys(PERCOLATOR_ERRORS).map(Number).sort((a, b) => a - b)).toEqual(expected);
+  });
+  it("ahead-of-rc23 codes are not rc23 codes and each names a prog branch", () => {
+    const rc23 = new Set(PROG_RC23_ERROR_TABLE.map(([c]) => c));
+    for (const [code, , branch] of AHEAD_OF_RC23) {
+      expect(rc23.has(code), `code ${code}`).toBe(false);
+      expect(branch).toMatch(/^\S+\/\S+ [0-9a-f]{8}$/);
+    }
+  });
+  it.each(AHEAD_OF_RC23)("ahead-of-rc23 code %i is %s (%s)", (code, name) => {
+    expect(PERCOLATOR_ERRORS[code].name).toBe(name);
+    expect(decodeError(code)?.name).toBe(name);
+    expect(getErrorName(code)).toBe(name);
+    expect(getErrorHint(code)).toBe(PERCOLATOR_ERRORS[code].hint);
   });
   it.each(PROG_RC23_ERROR_TABLE)("code %i is %s", (code, name) => {
     expect(PERCOLATOR_ERRORS[code].name).toBe(name);
