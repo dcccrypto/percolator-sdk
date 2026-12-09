@@ -4,7 +4,10 @@
  * Program reference: percolator-prog feat/v22-rc23-2026-10-22 c7442467 (src/v16_program.rs, src/insurance_auth_freeze_v22.rs).
  * Stake reference: percolator-stake feat/v22-insurance-auth-freeze-d5d3ee7 34462ea4 (src/state.rs).
  *
- * Every offset below is derived from the Rust structs, NOT from the SDK layout table, so a drift in either side fails:
+ * Every offset inside the header, config and asset slot is derived from the Rust structs, NOT from the SDK layout table,
+ * so a drift in either side fails. The market-group length and slot stride come from the SDK rows (engine
+ * `size_of::<MarketGroupV16HeaderAccount>()` / `size_of::<Market<..>>()`, v16_program.rs:762-763, are not re-derived
+ * here); for variants C/D asset 0's p4 byte is also pinned to the stake program's own reader offset below.
  * - `AssetOracleProfileV16` (v16_program.rs:2910, #[repr(C)], Pod): u8 oracle_mode @0, u8 oracle_leg_count @1,
  *   u8 oracle_leg_flags @2, u8 invert @3, u32 unit_scale @4, u16 conf_filter_bps @8, four u16 backing fee fields
  *   @10/@12/@14/@16, u8 effective_price_provenance @18,
@@ -84,6 +87,8 @@ function key(): PublicKey {
   return new PublicKey(b);
 }
 
+/** Stake wrapper_layout.rs:130/136: ASSET0_P4_FLAGS_OFF = 16 + 576 + MARKET_GROUP_LEN 790 (:52) + 20 (:113). */
+const STAKE_ASSET0_P4_FLAGS_OFF = 16 + 576 + 790 + 20;
 const STAKE = new PublicKey(RUST.DEVNET_STAKE_PROGRAM_ID);
 const STAKE_ALT = new PublicKey(STAKE_PROGRAM_IDS.mainnet);
 
@@ -130,6 +135,12 @@ describe("authfreeze prog-diff: constants and layout rows vs Rust", () => {
       expect(t.wrapperSlot.controlSequences, t.name).toBe(RUST.CONTROL_SEQ_OFF);
     }
   });
+  it("variants C/D: asset 0's p4 byte is the stake program's ASSET0_P4_FLAGS_OFF (1402)", () => {
+    for (const t of [LAYOUT_V22_ROWS.variantC, LAYOUT_V22_ROWS.variantD]) {
+      const g = resolveMarketGeometry(buildMarket(t, 1), { parser: "t" });
+      expect(g.slotOff(0) + t.wrapperSlot.oracleProfile + t.wrapperSlot.profileP4Flags, t.name).toBe(STAKE_ASSET0_P4_FLAGS_OFF);
+    }
+  });
 });
 
 describe("authfreeze prog-diff: reader vs Rust bytes, every supported row and slot count", () => {
@@ -143,7 +154,8 @@ describe("authfreeze prog-diff: reader vs Rust bytes, every supported row and sl
         const creator = key();
         const { vaultAuth } = moduleKeyRust(mkt, STAKE);
         let mismatches = 0;
-        for (const [module, label] of [[vaultAuth, "module"], [null, "wallet"]] as const) {
+        // null / zero key: a build with no pinned stake program births the creator (insurance_auth_freeze_v22.rs:60).
+        for (const [module, label] of [[vaultAuth, "module"], [null, "wallet"], [PublicKey.default, "wallet"]] as const) {
           for (const p4In of [0, 0b100, 0b1101, 0b1110_1111]) {
             const b = birthRust(creator, module, p4In);
             const epoch = BigInt(rnd()) * 3n + 1n;
