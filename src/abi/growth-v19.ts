@@ -540,14 +540,22 @@ export function utilizationBps(lpAbs: bigint, nCap: bigint): bigint | null {
  * @param capital     LP capital (atoms).
  * @param pnl         LP PnL (signed).
  * @param feeCredits  LP fee credits (signed).
- * @returns Non-negative conservative equity.
+ * Port of percolator-prog `vault_lp_v18.rs:361` `conservative_equity`, including its `None`: the
+ * program converts `capital` to i128 and uses checked i128 adds, and every gate maps `None` to
+ * EngineArithmeticOverflow (the trade fails closed).
+ *
+ * @returns Non-negative conservative equity, or `null` when the program returns `None`
+ *   (`capital > i128::MAX`, or the sum falls below `i128::MIN`).
  * @example
  * ```ts
  * conservativeEquity(1_000n, -200n, 0n); // 800n
+ * conservativeEquity(1n << 127n, 0n, 0n); // null
  * ```
  */
-export function conservativeEquity(capital: bigint, pnl: bigint, feeCredits: bigint): bigint {
+export function conservativeEquity(capital: bigint, pnl: bigint, feeCredits: bigint): bigint | null {
+  if (capital > I128_MAX) return null;
   const c = capital + (pnl < 0n ? pnl : 0n) + (feeCredits < 0n ? feeCredits : 0n);
+  if (c < I128_MIN) return null;
   return c > 0n ? c : 0n;
 }
 
@@ -3029,6 +3037,8 @@ export function quoteMaxLeverage(input: QuoteMaxLeverageInput, side: "long" | "s
     return out({ imrBps: e, maxLeverageX100: lev(e) });
   }
   const cM = conservativeEquity(input.lpCapital, input.lpPnl, input.lpFeeCredits);
+  // the program fails every growth open with EngineArithmeticOverflow when conservative_equity is None
+  if (cM === null) return closed("invalid-config", { headroomQ: 0n });
   const view = quoteCeilingView(input, g, cM);
   const lCeil = view ? view.ceilingX100 : Math.min(g.lLaunchX100, g.lTierX100);
   meta = {
@@ -3184,6 +3194,7 @@ export interface GrowthOpenFeePreview {
  * @param sizeQ        Signed order size (Q).
  * @param tradeFeeBaseBps  The market's `trade_fee_base_bps`.
  * @returns {@link GrowthOpenFeePreview}.
+ * @throws RangeError for an open when the vault LP's conservative equity is `null` (the program refuses it).
  * @example
  * ```ts
  * const p = previewGrowthOpenFee(input, 0n, 100_000_000n, 30n);
@@ -3200,6 +3211,8 @@ export function previewGrowthOpenFee(input: QuoteMaxLeverageInput, takerEffQ: bi
   let utilFeeBps = 0;
   if (g !== null && input.assetBound && openingQ > 0n) {
     const cM = conservativeEquity(input.lpCapital, input.lpPnl, input.lpFeeCredits);
+    // v16_program.rs:50893: None -> EngineArithmeticOverflow, the open is refused; no fee to preview
+    if (cM === null) throw new RangeError("vault LP conservative equity overflows i128: the program refuses this open");
     // the wrapper prices on the G8 N_cap (v16_program.rs `GrowthUtilIn.n_cap_q` = `growth_clip_n_cap_view`), as the quote does
     const nCap = quoteNCapQ(input, g, cM, quoteCeilingView(input, g, cM));
     const f = nCap === null ? 0 : (utilisationFeeBps(usersOiAfterQ, nCap, g.kinkBps, utilFeeMaxEffectiveBps(g.utilFeeMaxBps)) ?? 0);
