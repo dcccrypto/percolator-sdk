@@ -37,7 +37,15 @@ SDK feat/v22-sdk-growth 6ab989c4, `src/runtime/lighthouse.ts`. No sends, no sign
 
 ## Real devnet txs with Lighthouse
 
-SCAN_PLACEHOLDER
+- Newest 2,000 signatures on L2TEx (about 11 h of devnet history, blockTime 1796812919..1796853348): 980 failed.
+- Full fetch of 220 (failed first, newest first): 220/220 have a top-level Lighthouse ix; all 220 are failed txs.
+- **Failed by Lighthouse: 0. Failed by Lighthouse with a code outside `LIGHTHOUSE_ERROR_CODES`: 0.**
+  All 220 failed in program Arcj82… with 0x183c (an Anchor app code), after the Lighthouse ixs.
+- SDK verdicts on those 220: `isLighthouseError(SendTransactionError msg)`, `isLighthouseError(bare err text)` and
+  `isLighthouseFailureInLogs(logs)` gave 0 false positives and 0 false negatives.
+- Every Lighthouse ix seen (440) is `disc 6 / 12 B / 1 key` (AssertAccountInfo lamports, a >= / <= pair).
+- Limit: devnet Lighthouse traffic is one app (a card-game bot) with one assert shape, so this sample has no
+  Lighthouse-originated failure to test the code set against. A real-wallet sample needs the other cluster (out of scope).
 
 ## Notes for a future spec (no code change here)
 - `LIGHTHOUSE_ERROR_CODES` (lighthouse.ts:77-95) is exported but no classifier reads it. `isLighthouseError` decides by

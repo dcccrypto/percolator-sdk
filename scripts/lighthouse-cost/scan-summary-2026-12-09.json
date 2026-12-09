@@ -1,0 +1,30 @@
+{
+  "at": "2026-12-09T22:03:53.764Z",
+  "rpcHost": "api.devnet.solana.com",
+  "signaturesSeen": 2000,
+  "signaturesFailed": 980,
+  "oldestBlockTime": 1796812919,
+  "newestBlockTime": 1796853348,
+  "txsFetched": 220,
+  "withTopLevelLh": 220,
+  "withInnerOnlyLh": 0,
+  "failedFetched": 220,
+  "failedByLighthouse": 0,
+  "failedByLighthouseCodeOutsideSet": 0,
+  "failedByOtherProgram": 220,
+  "codeHistogramLighthouseFailures": {},
+  "codeHistogramOtherFailures": {
+    "Arcj82:0x183c": 220
+  },
+  "sdkMisreport": {
+    "sendErr_falseNegative": 0,
+    "sendErr_falsePositive": 0,
+    "errOnly_falseNegative": 0,
+    "errOnly_falsePositive": 0,
+    "logs_falseNegative": 0,
+    "logs_falsePositive": 0
+  },
+  "lighthouseIxShapes": {
+    "disc 6 / 12 B / 1 keys": 440
+  }
+}
