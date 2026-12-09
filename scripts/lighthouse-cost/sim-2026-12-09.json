@@ -1,0 +1,715 @@
+{
+  "at": "2026-12-09T21:56:32.263Z",
+  "rpcHost": "api.devnet.solana.com",
+  "sdkHead": "6ab989c4",
+  "wrapper": "5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe",
+  "slab": "2xM857tp7Epu4cinmd6hRZbwNR64iC3u94Eoxrote4fT",
+  "marketId": "1",
+  "rows": [
+    {
+      "tx": "deposit",
+      "note": "DepositCollateral 1 USDC",
+      "variant": "none",
+      "bytes": 416,
+      "headroom": 816,
+      "ok": true,
+      "err": null,
+      "cu": 31186,
+      "lighthouseCu": 0,
+      "tail": [
+        "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 76 of 1369720 compute units",
+        "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 30862 of 1399700 compute units",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe success"
+      ]
+    },
+    {
+      "tx": "deposit",
+      "note": "DepositCollateral 1 USDC",
+      "variant": "+fixture (1 key, 3 B)",
+      "bytes": 455,
+      "headroom": 777,
+      "ok": false,
+      "err": {
+        "InstructionError": [
+          3,
+          {
+            "Custom": 6015
+          }
+        ]
+      },
+      "cu": 54260,
+      "lighthouseCu": 23050,
+      "tail": [
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 invoke [1]",
+        "Program log: account key condition failed: expected 2xM857tp7Epu4cinmd6hRZbwNR64iC3u94Eoxrote4fT actual L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95",
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 consumed 23050 of 1368814 compute units",
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 failed: custom program error: 0x177f"
+      ]
+    },
+    {
+      "tx": "deposit",
+      "note": "DepositCollateral 1 USDC",
+      "variant": "+AssertAccountInfo (1 key, 12 B)",
+      "bytes": 464,
+      "headroom": 768,
+      "ok": true,
+      "err": null,
+      "cu": 31706,
+      "lighthouseCu": 496,
+      "tail": [
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe success",
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 invoke [1]",
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 consumed 496 of 1368814 compute units",
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 success"
+      ]
+    },
+    {
+      "tx": "deposit",
+      "note": "DepositCollateral 1 USDC",
+      "variant": "+2x AssertAccountInfo",
+      "bytes": 480,
+      "headroom": 752,
+      "ok": true,
+      "err": null,
+      "cu": 32226,
+      "lighthouseCu": 992,
+      "tail": [
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 success",
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 invoke [1]",
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 consumed 496 of 1368294 compute units",
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 success"
+      ]
+    },
+    {
+      "tx": "withdraw",
+      "note": "WithdrawCollateral 1 USDC",
+      "variant": "none",
+      "bytes": 449,
+      "headroom": 783,
+      "ok": false,
+      "err": {
+        "InstructionError": [
+          2,
+          {
+            "Custom": 19
+          }
+        ]
+      },
+      "cu": 20664,
+      "lighthouseCu": 0,
+      "tail": [
+        "Program ComputeBudget111111111111111111111111111111 success",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe invoke [1]",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 20340 of 1399700 compute units",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe failed: custom program error: 0x13"
+      ]
+    },
+    {
+      "tx": "withdraw",
+      "note": "WithdrawCollateral 1 USDC",
+      "variant": "+fixture (1 key, 3 B)",
+      "bytes": 488,
+      "headroom": 744,
+      "ok": false,
+      "err": {
+        "InstructionError": [
+          2,
+          {
+            "Custom": 19
+          }
+        ]
+      },
+      "cu": 20664,
+      "lighthouseCu": 0,
+      "tail": [
+        "Program ComputeBudget111111111111111111111111111111 success",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe invoke [1]",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 20340 of 1399700 compute units",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe failed: custom program error: 0x13"
+      ]
+    },
+    {
+      "tx": "withdraw",
+      "note": "WithdrawCollateral 1 USDC",
+      "variant": "+AssertAccountInfo (1 key, 12 B)",
+      "bytes": 497,
+      "headroom": 735,
+      "ok": false,
+      "err": {
+        "InstructionError": [
+          2,
+          {
+            "Custom": 19
+          }
+        ]
+      },
+      "cu": 20664,
+      "lighthouseCu": 0,
+      "tail": [
+        "Program ComputeBudget111111111111111111111111111111 success",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe invoke [1]",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 20340 of 1399700 compute units",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe failed: custom program error: 0x13"
+      ]
+    },
+    {
+      "tx": "withdraw",
+      "note": "WithdrawCollateral 1 USDC",
+      "variant": "+2x AssertAccountInfo",
+      "bytes": 513,
+      "headroom": 719,
+      "ok": false,
+      "err": {
+        "InstructionError": [
+          2,
+          {
+            "Custom": 19
+          }
+        ]
+      },
+      "cu": 20664,
+      "lighthouseCu": 0,
+      "tail": [
+        "Program ComputeBudget111111111111111111111111111111 success",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe invoke [1]",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 20340 of 1399700 compute units",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe failed: custom program error: 0x13"
+      ]
+    },
+    {
+      "tx": "trade open",
+      "note": "TradeCpi +251812 q (~$15 long)",
+      "variant": "none",
+      "bytes": 501,
+      "headroom": 731,
+      "ok": false,
+      "err": {
+        "InstructionError": [
+          2,
+          {
+            "Custom": 121
+          }
+        ]
+      },
+      "cu": 279669,
+      "lighthouseCu": 0,
+      "tail": [
+        "Program DfTxJUT5BbERs1tR33dP82kaUJ1NLymRxXErXAYXcDam consumed 9154 of 1371425 compute units",
+        "Program DfTxJUT5BbERs1tR33dP82kaUJ1NLymRxXErXAYXcDam success",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 279345 of 1399700 compute units",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe failed: custom program error: 0x79"
+      ]
+    },
+    {
+      "tx": "trade open",
+      "note": "TradeCpi +251812 q (~$15 long)",
+      "variant": "+fixture (1 key, 3 B)",
+      "bytes": 540,
+      "headroom": 692,
+      "ok": false,
+      "err": {
+        "InstructionError": [
+          2,
+          {
+            "Custom": 121
+          }
+        ]
+      },
+      "cu": 279669,
+      "lighthouseCu": 0,
+      "tail": [
+        "Program DfTxJUT5BbERs1tR33dP82kaUJ1NLymRxXErXAYXcDam consumed 9154 of 1371425 compute units",
+        "Program DfTxJUT5BbERs1tR33dP82kaUJ1NLymRxXErXAYXcDam success",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 279345 of 1399700 compute units",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe failed: custom program error: 0x79"
+      ]
+    },
+    {
+      "tx": "trade open",
+      "note": "TradeCpi +251812 q (~$15 long)",
+      "variant": "+AssertAccountInfo (1 key, 12 B)",
+      "bytes": 549,
+      "headroom": 683,
+      "ok": false,
+      "err": {
+        "InstructionError": [
+          2,
+          {
+            "Custom": 121
+          }
+        ]
+      },
+      "cu": 279669,
+      "lighthouseCu": 0,
+      "tail": [
+        "Program DfTxJUT5BbERs1tR33dP82kaUJ1NLymRxXErXAYXcDam consumed 9154 of 1371425 compute units",
+        "Program DfTxJUT5BbERs1tR33dP82kaUJ1NLymRxXErXAYXcDam success",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 279345 of 1399700 compute units",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe failed: custom program error: 0x79"
+      ]
+    },
+    {
+      "tx": "trade open",
+      "note": "TradeCpi +251812 q (~$15 long)",
+      "variant": "+2x AssertAccountInfo",
+      "bytes": 565,
+      "headroom": 667,
+      "ok": false,
+      "err": {
+        "InstructionError": [
+          2,
+          {
+            "Custom": 121
+          }
+        ]
+      },
+      "cu": 279669,
+      "lighthouseCu": 0,
+      "tail": [
+        "Program DfTxJUT5BbERs1tR33dP82kaUJ1NLymRxXErXAYXcDam consumed 9154 of 1371425 compute units",
+        "Program DfTxJUT5BbERs1tR33dP82kaUJ1NLymRxXErXAYXcDam success",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 279345 of 1399700 compute units",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe failed: custom program error: 0x79"
+      ]
+    },
+    {
+      "tx": "trade close",
+      "note": "TradeCpi -16377 q (closes live leg)",
+      "variant": "none",
+      "bytes": 501,
+      "headroom": 731,
+      "ok": false,
+      "err": {
+        "InstructionError": [
+          2,
+          {
+            "Custom": 19
+          }
+        ]
+      },
+      "cu": 148434,
+      "lighthouseCu": 0,
+      "tail": [
+        "Program DfTxJUT5BbERs1tR33dP82kaUJ1NLymRxXErXAYXcDam consumed 7224 of 1372879 compute units",
+        "Program DfTxJUT5BbERs1tR33dP82kaUJ1NLymRxXErXAYXcDam success",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 148110 of 1399700 compute units",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe failed: custom program error: 0x13"
+      ]
+    },
+    {
+      "tx": "trade close",
+      "note": "TradeCpi -16377 q (closes live leg)",
+      "variant": "+fixture (1 key, 3 B)",
+      "bytes": 540,
+      "headroom": 692,
+      "ok": false,
+      "err": {
+        "InstructionError": [
+          2,
+          {
+            "Custom": 19
+          }
+        ]
+      },
+      "cu": 148434,
+      "lighthouseCu": 0,
+      "tail": [
+        "Program DfTxJUT5BbERs1tR33dP82kaUJ1NLymRxXErXAYXcDam consumed 7224 of 1372879 compute units",
+        "Program DfTxJUT5BbERs1tR33dP82kaUJ1NLymRxXErXAYXcDam success",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 148110 of 1399700 compute units",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe failed: custom program error: 0x13"
+      ]
+    },
+    {
+      "tx": "trade close",
+      "note": "TradeCpi -16377 q (closes live leg)",
+      "variant": "+AssertAccountInfo (1 key, 12 B)",
+      "bytes": 549,
+      "headroom": 683,
+      "ok": false,
+      "err": {
+        "InstructionError": [
+          2,
+          {
+            "Custom": 19
+          }
+        ]
+      },
+      "cu": 148434,
+      "lighthouseCu": 0,
+      "tail": [
+        "Program DfTxJUT5BbERs1tR33dP82kaUJ1NLymRxXErXAYXcDam consumed 7224 of 1372879 compute units",
+        "Program DfTxJUT5BbERs1tR33dP82kaUJ1NLymRxXErXAYXcDam success",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 148110 of 1399700 compute units",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe failed: custom program error: 0x13"
+      ]
+    },
+    {
+      "tx": "trade close",
+      "note": "TradeCpi -16377 q (closes live leg)",
+      "variant": "+2x AssertAccountInfo",
+      "bytes": 565,
+      "headroom": 667,
+      "ok": false,
+      "err": {
+        "InstructionError": [
+          2,
+          {
+            "Custom": 19
+          }
+        ]
+      },
+      "cu": 148434,
+      "lighthouseCu": 0,
+      "tail": [
+        "Program DfTxJUT5BbERs1tR33dP82kaUJ1NLymRxXErXAYXcDam consumed 7224 of 1372879 compute units",
+        "Program DfTxJUT5BbERs1tR33dP82kaUJ1NLymRxXErXAYXcDam success",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 148110 of 1399700 compute units",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe failed: custom program error: 0x13"
+      ]
+    },
+    {
+      "tx": "trade close (crank LP+trader first)",
+      "note": "2x PermissionlessCrank + close",
+      "variant": "none",
+      "bytes": 539,
+      "headroom": 693,
+      "ok": true,
+      "err": null,
+      "cu": 349741,
+      "lighthouseCu": 0,
+      "tail": [
+        "Program DfTxJUT5BbERs1tR33dP82kaUJ1NLymRxXErXAYXcDam success",
+        "Program data: AQEKHQliIvpt6sKv7szWNnF56gXLfrf6TMLbEN5v/mggdJp7ZYza/PFp+z+YLnU60tgp+qNPU93NNvVSB4Fy+Irr3GcC6XO9C3jZMYqYKlnfwPaP0ON6NzNnhjYjObcxL3eiAQAAAQAAAAAAAAAIB8D//////////////////wfA//////////////////+K47ADAAAAAA0mrgMAAAAAYBcAAAAAAAAAAAAAAAAAAA==",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 177342 of 1227625 compute units",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe success"
+      ]
+    },
+    {
+      "tx": "trade close (crank LP+trader first)",
+      "note": "2x PermissionlessCrank + close",
+      "variant": "+fixture (1 key, 3 B)",
+      "bytes": 578,
+      "headroom": 654,
+      "ok": false,
+      "err": {
+        "InstructionError": [
+          5,
+          {
+            "Custom": 6015
+          }
+        ]
+      },
+      "cu": 372814,
+      "lighthouseCu": 23050,
+      "tail": [
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 invoke [1]",
+        "Program log: account key condition failed: expected 2xM857tp7Epu4cinmd6hRZbwNR64iC3u94Eoxrote4fT actual L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95",
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 consumed 23050 of 1050260 compute units",
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 failed: custom program error: 0x177f"
+      ]
+    },
+    {
+      "tx": "trade close (crank LP+trader first)",
+      "note": "2x PermissionlessCrank + close",
+      "variant": "+AssertAccountInfo (1 key, 12 B)",
+      "bytes": 587,
+      "headroom": 645,
+      "ok": true,
+      "err": null,
+      "cu": 350256,
+      "lighthouseCu": 496,
+      "tail": [
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe success",
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 invoke [1]",
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 consumed 496 of 1050264 compute units",
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 success"
+      ]
+    },
+    {
+      "tx": "trade close (crank LP+trader first)",
+      "note": "2x PermissionlessCrank + close",
+      "variant": "+2x AssertAccountInfo",
+      "bytes": 603,
+      "headroom": 629,
+      "ok": true,
+      "err": null,
+      "cu": 350829,
+      "lighthouseCu": 992,
+      "tail": [
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 success",
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 invoke [1]",
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 consumed 496 of 1049691 compute units",
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 success"
+      ]
+    },
+    {
+      "tx": "trade open (crank LP+trader first)",
+      "note": "2x PermissionlessCrank + open",
+      "variant": "none",
+      "bytes": 539,
+      "headroom": 693,
+      "ok": false,
+      "err": {
+        "InstructionError": [
+          4,
+          {
+            "Custom": 8002
+          }
+        ]
+      },
+      "cu": 202635,
+      "lighthouseCu": 0,
+      "tail": [
+        "Program DfTxJUT5BbERs1tR33dP82kaUJ1NLymRxXErXAYXcDam consumed 1954 of 1199343 compute units",
+        "Program DfTxJUT5BbERs1tR33dP82kaUJ1NLymRxXErXAYXcDam failed: custom program error: 0x1f42",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 30229 of 1227618 compute units",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe failed: custom program error: 0x1f42"
+      ]
+    },
+    {
+      "tx": "trade open (crank LP+trader first)",
+      "note": "2x PermissionlessCrank + open",
+      "variant": "+fixture (1 key, 3 B)",
+      "bytes": 578,
+      "headroom": 654,
+      "ok": false,
+      "err": {
+        "InstructionError": [
+          4,
+          {
+            "Custom": 8002
+          }
+        ]
+      },
+      "cu": 202628,
+      "lighthouseCu": 0,
+      "tail": [
+        "Program DfTxJUT5BbERs1tR33dP82kaUJ1NLymRxXErXAYXcDam consumed 1954 of 1199350 compute units",
+        "Program DfTxJUT5BbERs1tR33dP82kaUJ1NLymRxXErXAYXcDam failed: custom program error: 0x1f42",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 30227 of 1227623 compute units",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe failed: custom program error: 0x1f42"
+      ]
+    },
+    {
+      "tx": "trade open (crank LP+trader first)",
+      "note": "2x PermissionlessCrank + open",
+      "variant": "+AssertAccountInfo (1 key, 12 B)",
+      "bytes": 587,
+      "headroom": 645,
+      "ok": false,
+      "err": {
+        "InstructionError": [
+          4,
+          {
+            "Custom": 8002
+          }
+        ]
+      },
+      "cu": 202626,
+      "lighthouseCu": 0,
+      "tail": [
+        "Program DfTxJUT5BbERs1tR33dP82kaUJ1NLymRxXErXAYXcDam consumed 1954 of 1199352 compute units",
+        "Program DfTxJUT5BbERs1tR33dP82kaUJ1NLymRxXErXAYXcDam failed: custom program error: 0x1f42",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 30227 of 1227625 compute units",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe failed: custom program error: 0x1f42"
+      ]
+    },
+    {
+      "tx": "trade open (crank LP+trader first)",
+      "note": "2x PermissionlessCrank + open",
+      "variant": "+2x AssertAccountInfo",
+      "bytes": 603,
+      "headroom": 629,
+      "ok": false,
+      "err": {
+        "InstructionError": [
+          4,
+          {
+            "Custom": 8002
+          }
+        ]
+      },
+      "cu": 202626,
+      "lighthouseCu": 0,
+      "tail": [
+        "Program DfTxJUT5BbERs1tR33dP82kaUJ1NLymRxXErXAYXcDam consumed 1954 of 1199352 compute units",
+        "Program DfTxJUT5BbERs1tR33dP82kaUJ1NLymRxXErXAYXcDam failed: custom program error: 0x1f42",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 30227 of 1227625 compute units",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe failed: custom program error: 0x1f42"
+      ]
+    },
+    {
+      "tx": "withdraw (crank trader first)",
+      "note": "PermissionlessCrank + withdraw",
+      "variant": "none",
+      "bytes": 468,
+      "headroom": 764,
+      "ok": false,
+      "err": {
+        "InstructionError": [
+          3,
+          {
+            "Custom": 19
+          }
+        ]
+      },
+      "cu": 94817,
+      "lighthouseCu": 0,
+      "tail": [
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe success",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe invoke [1]",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 20338 of 1325545 compute units",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe failed: custom program error: 0x13"
+      ]
+    },
+    {
+      "tx": "withdraw (crank trader first)",
+      "note": "PermissionlessCrank + withdraw",
+      "variant": "+fixture (1 key, 3 B)",
+      "bytes": 507,
+      "headroom": 725,
+      "ok": false,
+      "err": {
+        "InstructionError": [
+          3,
+          {
+            "Custom": 19
+          }
+        ]
+      },
+      "cu": 94818,
+      "lighthouseCu": 0,
+      "tail": [
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe success",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe invoke [1]",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 20338 of 1325544 compute units",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe failed: custom program error: 0x13"
+      ]
+    },
+    {
+      "tx": "withdraw (crank trader first)",
+      "note": "PermissionlessCrank + withdraw",
+      "variant": "+AssertAccountInfo (1 key, 12 B)",
+      "bytes": 516,
+      "headroom": 716,
+      "ok": false,
+      "err": {
+        "InstructionError": [
+          3,
+          {
+            "Custom": 19
+          }
+        ]
+      },
+      "cu": 94814,
+      "lighthouseCu": 0,
+      "tail": [
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe success",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe invoke [1]",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 20338 of 1325548 compute units",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe failed: custom program error: 0x13"
+      ]
+    },
+    {
+      "tx": "withdraw (crank trader first)",
+      "note": "PermissionlessCrank + withdraw",
+      "variant": "+2x AssertAccountInfo",
+      "bytes": 532,
+      "headroom": 700,
+      "ok": false,
+      "err": {
+        "InstructionError": [
+          3,
+          {
+            "Custom": 19
+          }
+        ]
+      },
+      "cu": 94827,
+      "lighthouseCu": 0,
+      "tail": [
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe success",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe invoke [1]",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 20340 of 1325537 compute units",
+        "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe failed: custom program error: 0x13"
+      ]
+    },
+    {
+      "tx": "stake deposit",
+      "note": "stake Deposit 1 unit, pool HUxW6yG2 riskMode 2 (user from 53G6ozUb4K)",
+      "variant": "none",
+      "bytes": 590,
+      "headroom": 642,
+      "ok": true,
+      "err": null,
+      "cu": 30639,
+      "lighthouseCu": 0,
+      "tail": [
+        "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA success",
+        "Program log: Deposited 1 collateral, minted 1 LP tokens",
+        "Program 7JrgAUHi4PxaRv5JKHoGAxodDFbozYexpERei66Xgq4V consumed 30315 of 1399700 compute units",
+        "Program 7JrgAUHi4PxaRv5JKHoGAxodDFbozYexpERei66Xgq4V success"
+      ]
+    },
+    {
+      "tx": "stake deposit",
+      "note": "stake Deposit 1 unit, pool HUxW6yG2 riskMode 2 (user from 53G6ozUb4K)",
+      "variant": "+fixture (1 key, 3 B)",
+      "bytes": 661,
+      "headroom": 571,
+      "ok": false,
+      "err": {
+        "InstructionError": [
+          3,
+          {
+            "Custom": 6015
+          }
+        ]
+      },
+      "cu": 53715,
+      "lighthouseCu": 23052,
+      "tail": [
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 invoke [1]",
+        "Program log: account key condition failed: expected 2xM857tp7Epu4cinmd6hRZbwNR64iC3u94Eoxrote4fT actual L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95",
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 consumed 23052 of 1369361 compute units",
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 failed: custom program error: 0x177f"
+      ]
+    },
+    {
+      "tx": "stake deposit",
+      "note": "stake Deposit 1 unit, pool HUxW6yG2 riskMode 2 (user from 53G6ozUb4K)",
+      "variant": "+AssertAccountInfo (1 key, 12 B)",
+      "bytes": 638,
+      "headroom": 594,
+      "ok": true,
+      "err": null,
+      "cu": 31159,
+      "lighthouseCu": 496,
+      "tail": [
+        "Program 7JrgAUHi4PxaRv5JKHoGAxodDFbozYexpERei66Xgq4V success",
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 invoke [1]",
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 consumed 496 of 1369361 compute units",
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 success"
+      ]
+    },
+    {
+      "tx": "stake deposit",
+      "note": "stake Deposit 1 unit, pool HUxW6yG2 riskMode 2 (user from 53G6ozUb4K)",
+      "variant": "+2x AssertAccountInfo",
+      "bytes": 654,
+      "headroom": 578,
+      "ok": true,
+      "err": null,
+      "cu": 31679,
+      "lighthouseCu": 992,
+      "tail": [
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 success",
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 invoke [1]",
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 consumed 496 of 1368841 compute units",
+        "Program L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95 success"
+      ]
+    }
+  ]
+}
