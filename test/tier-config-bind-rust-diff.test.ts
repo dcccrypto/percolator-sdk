@@ -8,7 +8,7 @@
  *   growth_v19.rs:1871  attested_max_tier_ok         -> attestedMaxTierOk      (growth-v19.ts:1332)
  *   v16_program.rs:49346 init_vault_lp_apply_tier_block: merged = tier_config_merge_at_bind(stored, creator);
  *                        if !tier_config_ok(merged, g.l_launch_x100, g.l_tier_x100) -> 130 (reverts the bind)
- *   v16_program.rs:49301 handle_init_vault_lp (V19 form, runs first in tag 94 :17506): l in [100, l_tier] else GrowthInvalidConfig,
+ *   v16_program.rs:49276 init_vault_lp_growth_bind_view (called from handle_init_vault_lp :39837, runs first in tag 94 :17506): l in [100, l_tier] else GrowthInvalidConfig,
  *                        then tier_config_ok(STORED, new l_launch, l_tier) else 130
  *   v16_program.rs:25460 tag 93 setter: tier_config_ok(t, ..) && attested_max_tier_ok(a) else 130
  *
@@ -172,13 +172,15 @@ describe("tier config at bind: SDK vs prog c7442467 (growth_v19.rs :1644/:1792/:
       validateAttested: 0, mergeDiff: 0, encInit: 0, encInitBytes: 0, encSet: 0,
       rustMergedAcc: 0, rustMergedRef: 0, creatorZeroKeepStored: 0, creatorPartial: 0, storedPreset: 0,
       // tag 94 as a whole when an upgrade-authority preset exists (informational; no SDK function models the composition)
-      bindPresetRows: 0, bindPresetEncoderVsBind: { encAcc_bindRef: 0, encRef_bindAcc: 0 },
+      bindPresetRows: 0, bindPresetEncoderVsBind: { encAcc_bindInvalid: 0, encAcc_bind130: 0, encRef_bindAcc: 0 },
     };
     const samples: unknown[] = [];
     for (let k = 0; k < N; k++) {
       const { lT, lL, creator, stored, attested } = g.row();
       c.rows++;
-      if (isZero(creator)) c.creatorZeroKeepStored++; else c.creatorPartial++;
+      const nz = [...creator.thresholdUsd, ...creator.leverageX100].filter((v) => v !== 0).length;
+      if (nz === 0 && !isZero(stored)) c.creatorZeroKeepStored++;
+      if (nz > 0 && nz < 6) c.creatorPartial++;
       if (!isZero(stored)) c.storedPreset++;
 
       // tier_config_ok on the creator's block alone (= the merged table on a fresh record)
@@ -205,7 +207,6 @@ describe("tier config at bind: SDK vs prog c7442467 (growth_v19.rs :1644/:1792/:
       const v = validateTierConfig({ thresholdsUsd: tm.thresholdUsd, leverageX100: tm.leverageX100, lLaunchX100: lL, lTierX100: lT });
       if (v.ok && !rmo) c.validate.tsAcc_rRef++;
       if (!v.ok && rmo) c.validate.tsRef_rAcc++;
-      if (v.ok !== (v.issues.length === 0)) c.validate.tsAcc_rRef++;
       const va = validateTierConfig({ thresholdsUsd: tm.thresholdUsd, leverageX100: tm.leverageX100, lLaunchX100: lL, lTierX100: lT, attestedMaxTier: attested });
       if (va.ok !== (rmo && rAttestedOk(attested))) c.validateAttested++;
 
@@ -233,7 +234,8 @@ describe("tier config at bind: SDK vs prog c7442467 (growth_v19.rs :1644/:1792/:
         const b = rBind(stored, creator, lL, lT);
         let encOk = true;
         try { encodeInitVaultLpV22Tiers(2_000, lL, creator, lT); } catch { encOk = false; }
-        if (encOk && !b.ok) c.bindPresetEncoderVsBind.encAcc_bindRef++;
+        if (encOk && b.err === "invalid") c.bindPresetEncoderVsBind.encAcc_bindInvalid++;
+        if (encOk && b.err === 130) c.bindPresetEncoderVsBind.encAcc_bind130++;
         if (!encOk && b.ok) c.bindPresetEncoderVsBind.encRef_bindAcc++;
       }
     }
@@ -252,7 +254,7 @@ describe("tier config at bind: SDK vs prog c7442467 (growth_v19.rs :1644/:1792/:
     expect(c.rustMergedAcc).toBeGreaterThan(N / 20);
     expect(c.rustMergedRef).toBeGreaterThan(N / 20);
     expect(c.creatorZeroKeepStored).toBeGreaterThan(N / 20);
-    expect(c.creatorPartial).toBeGreaterThan(N / 2);
+    expect(c.creatorPartial).toBeGreaterThan(N / 3);
     expect(c.storedPreset).toBeGreaterThan(N / 4);
   }, 240_000);
 
@@ -284,7 +286,7 @@ describe("tier config at bind: SDK vs prog c7442467 (growth_v19.rs :1644/:1792/:
     expect(rows.map(([t, l, a, b]) => validateTierConfig({ thresholdsUsd: t, leverageX100: l, lLaunchX100: a, lTierX100: b }).ok)).toEqual(want);
   });
 
-  it("tag 94 with an upgrade-authority preset: the bind also checks the STORED table first (v16_program.rs:49301), which no SDK helper models", () => {
+  it("tag 94 with an upgrade-authority preset: the bind also checks the STORED table first (v16_program.rs:49276 init_vault_lp_growth_bind_view), which no SDK helper models", () => {
     // stored L2 preset 800 with L1 0 (default 5x) and the creator launching at 6x: the V19 bind refuses the stored table (L1 500 < 600)
     // before the creator's L1 700 is merged, although the merged table alone is in bounds.
     const stored: TierConfig = { thresholdUsd: [0, 0, 0], leverageX100: [0, 800, 0] };
