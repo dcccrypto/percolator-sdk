@@ -1,0 +1,554 @@
+{
+ "rpcHost": "api.devnet.solana.com",
+ "at": "2026-12-09T21:38:27.179Z",
+ "perProgram": [
+  {
+   "label": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+   "markets": 71
+  },
+  {
+   "label": "active-v22(5NGgnU2j, prog 30081c90)",
+   "markets": 34
+  }
+ ],
+ "totals": {
+  "markets": 105,
+  "assetsDecoded": 117,
+  "disagree": 117,
+  "defaultThrows": 0,
+  "resolvedThrows": 0,
+  "oobDefault": 72,
+  "oobResolved": 0,
+  "nonZeroResolved": 57,
+  "byLayout": {
+   "v2.2 variant B (PROVISIONAL, launch candidate)": 89,
+   "v2.2 variant D (PROVISIONAL, engine 514e416d / 4107-byte cap-1 market)": 16
+  },
+  "byLen": {
+   "4059": 86,
+   "4107": 16,
+   "14703": 3
+  }
+ },
+ "examples": {
+  "disagree": [
+   {
+    "market": "DZfeLdFFz3DMCKcBCtfpDSAq1Fnz4RHDoDtiNBFLc3o",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 4059,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 0,
+    "offD": 1958,
+    "offR": 2006,
+    "default": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "73786976294838206465",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 0,
+     "maxRequestedFeeBps": 0
+    },
+    "resolved": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "1000000",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 1,
+     "maxRequestedFeeBps": 100
+    }
+   },
+   {
+    "market": "K6xMbo6GUNhhAf2Krrm6pUCiFj1qbdZPSnrXig1scHi",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 4059,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 0,
+    "offD": 1958,
+    "offR": 2006,
+    "default": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "73786976294838206465",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 0,
+     "maxRequestedFeeBps": 0
+    },
+    "resolved": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "0",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 0,
+     "maxRequestedFeeBps": 0
+    }
+   },
+   {
+    "market": "QeZ3W7YF25Ms6yGpFqJuqV2yFMAysZUTzj1kMBRX9By",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 4059,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 0,
+    "offD": 1958,
+    "offR": 2006,
+    "default": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "1",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 0,
+     "maxRequestedFeeBps": 0
+    },
+    "resolved": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "0",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 0,
+     "maxRequestedFeeBps": 0
+    }
+   },
+   {
+    "market": "Su3emGX1YuyfEevu4HB1ANMXrnGdxcjXcR2JbRvAoGC",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 4059,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 0,
+    "offD": 1958,
+    "offR": 2006,
+    "default": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "73786976294838206465",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 0,
+     "maxRequestedFeeBps": 0
+    },
+    "resolved": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "1000000",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 1,
+     "maxRequestedFeeBps": 100
+    }
+   },
+   {
+    "market": "VsKteRR8Ymfm3EuxZ7f5R1TPTMQcmoE21WxNabxA4h7",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 4059,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 0,
+    "offD": 1958,
+    "offR": 2006,
+    "default": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "0",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 0,
+     "maxRequestedFeeBps": 0
+    },
+    "resolved": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "0",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 0,
+     "maxRequestedFeeBps": 0
+    }
+   },
+   {
+    "market": "YQggvbfeEoqpXp6AzHyiQuJB68uggmCKhXpEea7KcYe",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 4059,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 0,
+    "offD": 1958,
+    "offR": 2006,
+    "default": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "18446744073709551617",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 0,
+     "maxRequestedFeeBps": 0
+    },
+    "resolved": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "0",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 0,
+     "maxRequestedFeeBps": 0
+    }
+   },
+   {
+    "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 4059,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 0,
+    "offD": 1958,
+    "offR": 2006,
+    "default": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "55340232221128654849",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 0,
+     "maxRequestedFeeBps": 0
+    },
+    "resolved": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "1000000",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 1,
+     "maxRequestedFeeBps": 100
+    }
+   },
+   {
+    "market": "294orabCvLGRKSfiiqxQT5F4owssHzHbuK4kqTuobmbb",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 4059,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 0,
+    "offD": 1958,
+    "offR": 2006,
+    "default": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "73786976294838206465",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 0,
+     "maxRequestedFeeBps": 0
+    },
+    "resolved": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "0",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 0,
+     "maxRequestedFeeBps": 0
+    }
+   }
+  ],
+  "oobDefault": [
+   {
+    "market": "DZfeLdFFz3DMCKcBCtfpDSAq1Fnz4RHDoDtiNBFLc3o",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 4059,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 0,
+    "offD": 1958,
+    "offR": 2006,
+    "fields": [
+     "lpFloorAtoms>=2^64(73786976294838206465)"
+    ]
+   },
+   {
+    "market": "K6xMbo6GUNhhAf2Krrm6pUCiFj1qbdZPSnrXig1scHi",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 4059,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 0,
+    "offD": 1958,
+    "offR": 2006,
+    "fields": [
+     "lpFloorAtoms>=2^64(73786976294838206465)"
+    ]
+   },
+   {
+    "market": "Su3emGX1YuyfEevu4HB1ANMXrnGdxcjXcR2JbRvAoGC",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 4059,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 0,
+    "offD": 1958,
+    "offR": 2006,
+    "fields": [
+     "lpFloorAtoms>=2^64(73786976294838206465)"
+    ]
+   },
+   {
+    "market": "YQggvbfeEoqpXp6AzHyiQuJB68uggmCKhXpEea7KcYe",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 4059,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 0,
+    "offD": 1958,
+    "offR": 2006,
+    "fields": [
+     "lpFloorAtoms>=2^64(18446744073709551617)"
+    ]
+   },
+   {
+    "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 4059,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 0,
+    "offD": 1958,
+    "offR": 2006,
+    "fields": [
+     "lpFloorAtoms>=2^64(55340232221128654849)"
+    ]
+   },
+   {
+    "market": "294orabCvLGRKSfiiqxQT5F4owssHzHbuK4kqTuobmbb",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 4059,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 0,
+    "offD": 1958,
+    "offR": 2006,
+    "fields": [
+     "lpFloorAtoms>=2^64(73786976294838206465)"
+    ]
+   },
+   {
+    "market": "2xhsLP9NLkUMMsCsyzkHM9R1zsVU2V2vDo6v9WuPBzVw",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 14703,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 2,
+    "offD": 6608,
+    "offR": 7328,
+    "fields": [
+     "sideOiCapQ=1937000000000000000"
+    ]
+   },
+   {
+    "market": "2xhsLP9NLkUMMsCsyzkHM9R1zsVU2V2vDo6v9WuPBzVw",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 14703,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 3,
+    "offD": 8933,
+    "offR": 9989,
+    "fields": [
+     "lpFloorAtoms>=2^64(126858403110088662319104000000000000)"
+    ]
+   }
+  ],
+  "oobResolved": [],
+  "nonZeroResolved": [
+   {
+    "market": "DZfeLdFFz3DMCKcBCtfpDSAq1Fnz4RHDoDtiNBFLc3o",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 4059,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 0,
+    "offD": 1958,
+    "offR": 2006,
+    "resolved": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "1000000",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 1,
+     "maxRequestedFeeBps": 100
+    },
+    "hex": "0000000000000000000000000000000040420f000000000000000000000000000000000000000100640000000000000000000000000000000000000000000000"
+   },
+   {
+    "market": "Su3emGX1YuyfEevu4HB1ANMXrnGdxcjXcR2JbRvAoGC",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 4059,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 0,
+    "offD": 1958,
+    "offR": 2006,
+    "resolved": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "1000000",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 1,
+     "maxRequestedFeeBps": 100
+    },
+    "hex": "0000000000000000000000000000000040420f000000000000000000000000000000000000000100640000000000000000000000000000000000000000000000"
+   },
+   {
+    "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 4059,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 0,
+    "offD": 1958,
+    "offR": 2006,
+    "resolved": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "1000000",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 1,
+     "maxRequestedFeeBps": 100
+    },
+    "hex": "0000000000000000000000000000000040420f000000000000000000000000000000000000000100640044570000000000000000000000000000000000000000"
+   },
+   {
+    "market": "3TbThULumCsxVwQHUu1kQyCG81EroyzHEDYE4SBw4MyB",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 4059,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 0,
+    "offD": 1958,
+    "offR": 2006,
+    "resolved": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "1000000",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 1,
+     "maxRequestedFeeBps": 100
+    },
+    "hex": "0000000000000000000000000000000040420f000000000000000000000000000000000000000100640000000000000000000000000000000000000000000000"
+   },
+   {
+    "market": "4o9q6hYsycXGBAj5e9JnbenbTvyi8PxubDyZ3aVpgVtX",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 4059,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 0,
+    "offD": 1958,
+    "offR": 2006,
+    "resolved": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "1000000",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 1,
+     "maxRequestedFeeBps": 100
+    },
+    "hex": "0000000000000000000000000000000040420f000000000000000000000000000000000000000100640000000000000000000000000000000000000000000000"
+   },
+   {
+    "market": "56pWj8zYeZMv6oHHf4nwAfWAunzixxknaVNEFY48oJ2Y",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 4059,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 0,
+    "offD": 1958,
+    "offR": 2006,
+    "resolved": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "1000000",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 1,
+     "maxRequestedFeeBps": 100
+    },
+    "hex": "0000000000000000000000000000000040420f000000000000000000000000000000000000000100640000000000000000000000000000000000000000000000"
+   },
+   {
+    "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 4059,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 0,
+    "offD": 1958,
+    "offR": 2006,
+    "resolved": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "1000000",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 1,
+     "maxRequestedFeeBps": 100
+    },
+    "hex": "0000000000000000000000000000000040420f00000000000000000000000000000000000000010064003d530000000000000000000000000000000000000000"
+   },
+   {
+    "market": "5S7h2kKgsnHi4sNRFqMwmxnSUnCYfbBGq7khYu14jgPb",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 4059,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 0,
+    "offD": 1958,
+    "offR": 2006,
+    "resolved": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "1000000",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 1,
+     "maxRequestedFeeBps": 100
+    },
+    "hex": "0000000000000000000000000000000040420f000000000000000000000000000000000000000100640000000000000000000000000000000000000000000000"
+   },
+   {
+    "market": "63jCwsLasFSHB1cSgNbZaveKZnpZahxMUiMciMDFJoqL",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 4059,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 0,
+    "offD": 1958,
+    "offR": 2006,
+    "resolved": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "1000000",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 1,
+     "maxRequestedFeeBps": 100
+    },
+    "hex": "0000000000000000000000000000000040420f000000000000000000000000000000000000000100640000000000000000000000000000000000000000000000"
+   },
+   {
+    "market": "68Jqwvd7o5gvsgG9y5d1W4WR141KkhmNNAkhsB5LGkPu",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 4059,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 0,
+    "offD": 1958,
+    "offR": 2006,
+    "resolved": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "1000000",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 1,
+     "maxRequestedFeeBps": 100
+    },
+    "hex": "0000000000000000000000000000000040420f0000000000000000000000000000000000000001006400c64b0000000000000000000000000000000000000000"
+   },
+   {
+    "market": "6J3G1yNAo7bmGJjGNkmxL691JrfKUFvCtnZNosj9pnoX",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 4059,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 0,
+    "offD": 1958,
+    "offR": 2006,
+    "resolved": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "1000000",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 1,
+     "maxRequestedFeeBps": 100
+    },
+    "hex": "0000000000000000000000000000000040420f000000000000000000000000000000000000000100640000000000000000000000000000000000000000000000"
+   },
+   {
+    "market": "6TfAsNSi8dNdNCr4FQnXUmV9aUHD8ciz25gLR1MVVpUa",
+    "program": "sdk-v22(PROGRAM_IDS_DEVNET_V22.percolator)",
+    "len": 4059,
+    "layout": "v2.2 variant B (PROVISIONAL, launch candidate)",
+    "i": 0,
+    "offD": 1958,
+    "offR": 2006,
+    "resolved": {
+     "sideOiCapQ": "0",
+     "lpFloorAtoms": "1000000",
+     "lpExposureKBps": 0,
+     "execBandBps": 0,
+     "matcherExtMode": 1,
+     "maxRequestedFeeBps": 100
+    },
+    "hex": "0000000000000000000000000000000040420f000000000000000000000000000000000000000100640000000000000000000000000000000000000000000000"
+   }
+  ]
+ }
+}
