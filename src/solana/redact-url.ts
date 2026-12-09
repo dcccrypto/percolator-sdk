@@ -78,15 +78,37 @@ export function redactUrl(raw: string): string {
 /** Secret parts shorter than this are not masked in free text (masking "1" or "ab" would wreck the message). */
 const MIN_SECRET_CHARS = 4;
 
-/** A value as written, percent-decoded and re-encoded: an echo may use any of the three. */
+/** A value as written and percent-decoded (with `+` as a space and as itself). */
 function spellings(v: string): string[] {
-  let decoded = v;
-  try {
-    decoded = decodeURIComponent(v.replace(/\+/g, " "));
-  } catch {
-    /* keep raw */
-  }
-  return [v, decoded, encodeURIComponent(decoded)];
+  const decode = (x: string) => {
+    try {
+      return decodeURIComponent(x);
+    } catch {
+      return v;
+    }
+  };
+  return [v, decode(v.replace(/\+/g, " ")), decode(v)];
+}
+
+/** Characters no encoder rewrites: a part made only of these has a single spelling. */
+const PLAIN_PART = /^[A-Za-z0-9_.-]*$/;
+
+/**
+ * One character in any spelling an echo may use: as is, `\`-escaped (JSON `\/`), percent-encoded
+ * once or twice with either hex case (UTF-8 bytes), and a space also as `+`.
+ */
+function charPattern(c: string): string {
+  const hex = (b: number) =>
+    b.toString(16).padStart(2, "0").replace(/[a-f]/g, (h) => `[${h}${h.toUpperCase()}]`);
+  const pct = [...new TextEncoder().encode(c)].map((b) => `%(?:25)?${hex(b)}`).join("");
+  const lit = c.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
+  return `(?:\\\\?${lit}|${pct}${c === " " ? "|\\+" : ""})`;
+}
+
+/** Mask `part` in `text` however it is spelled there (see {@link charPattern}). */
+function maskPart(text: string, part: string): string {
+  if (PLAIN_PART.test(part)) return text.split(part).join("***");
+  return text.replace(new RegExp([...part].map(charPattern).join(""), "g"), "***");
 }
 
 /**
@@ -123,9 +145,9 @@ function splitOnce(s: string, sep: string): [string, string?] {
  * fetch puts it in "Failed to parse URL from <url>" / "...includes credentials: <url>"), a normalized
  * href, or a bare echo such as a gateway's `Cannot GET /v2/<key>`. Text without a secret part is
  * returned unchanged. Limits: a bare echo of a part under 4 chars (`?key=abc`) is not masked (the
- * whole URL verbatim still is), nor is a part echoed in an encoding other than raw, decoded or
- * `encodeURIComponent`. Non-string own properties of an error (e.g. `AggregateError.errors`) are
- * not walked.
+ * whole URL verbatim still is). A part is matched in any mix of raw, JSON `\/`-escaped and
+ * percent-encoded (once or twice, either hex case) characters, but not case-changed. Non-string
+ * own properties of an error (e.g. `AggregateError.errors`) are not walked.
  *
  * @param text - Message, log line or response body.
  * @param rawUrls - The URL(s) as configured / fetched.
@@ -147,7 +169,7 @@ export function redactSecretsInText(text: string, ...rawUrls: string[]): string 
       if (safe.endsWith("/") && !raw.endsWith("/")) safe = safe.slice(0, -1);
       out = out.split(raw).join(safe);
     }
-    for (const part of parts) out = out.split(part).join("***");
+    for (const part of parts) out = maskPart(out, part);
   }
   return out;
 }
