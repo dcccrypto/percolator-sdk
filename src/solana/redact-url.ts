@@ -91,23 +91,35 @@ function spellings(v: string): string[] {
 }
 
 /** Characters no encoder rewrites: a part made only of these has a single spelling. */
+const PLAIN_CHAR = /[A-Za-z0-9_.-]/;
 const PLAIN_PART = /^[A-Za-z0-9_.-]*$/;
+const PLAIN_RUNS = /[A-Za-z0-9_.-]+/g;
 
 /**
- * One character in any spelling an echo may use: as is, `\`-escaped (JSON `\/`), percent-encoded
- * once or twice with either hex case (UTF-8 bytes), and a space also as `+`.
+ * One character in any spelling an echo may use: as is, percent-encoded once or twice with either
+ * hex case (UTF-8 bytes), a space also as `+`, and `/` `"` also JSON-escaped (`\/` `\"`). Only those
+ * two take an optional backslash, so a backslash in the text is never matchable two ways (no
+ * exponential backtracking, no swallowed `\`). A JSON-doubled `\\` inside a secret is not matched.
  */
 function charPattern(c: string): string {
+  if (PLAIN_CHAR.test(c)) return c === "." ? "\\." : c;
   const hex = (b: number) =>
     b.toString(16).padStart(2, "0").replace(/[a-f]/g, (h) => `[${h}${h.toUpperCase()}]`);
   const pct = [...new TextEncoder().encode(c)].map((b) => `%(?:25)?${hex(b)}`).join("");
-  const lit = c.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
-  return `(?:\\\\?${lit}|${pct}${c === " " ? "|\\+" : ""})`;
+  const lit = c.replace(/[\\^$*+?()[\]{}|/]/g, "\\$&");
+  const esc = c === "/" || c === '"' ? "\\\\?" : "";
+  return `(?:${esc}${lit}|${pct}${c === " " ? "|\\+" : ""})`;
 }
 
-/** Mask `part` in `text` however it is spelled there (see {@link charPattern}). */
+/**
+ * Mask `part` in `text` however it is spelled there (see {@link charPattern}). Every spelling keeps
+ * the part's plain runs verbatim, so the regex is built only when the longest run is in the text:
+ * after the whole URL was masked, that is rarely the case.
+ */
 function maskPart(text: string, part: string): string {
   if (PLAIN_PART.test(part)) return text.split(part).join("***");
+  const anchor = (part.match(PLAIN_RUNS) ?? [""]).reduce((x, y) => (y.length > x.length ? y : x));
+  if (!text.includes(anchor)) return text;
   return text.replace(new RegExp([...part].map(charPattern).join(""), "g"), "***");
 }
 

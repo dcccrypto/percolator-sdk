@@ -123,4 +123,22 @@ describe("redact-url: credential forms table (keeper #498 follow-up)", () => {
     const out = redactSecretsInText(`{"x-api-key":"${lowerHex(encodeURIComponent(k))}"} status 401`, PLACES.queryRaw(k));
     expect(out).toBe(`{"x-api-key":"***"} status 401`);
   });
+
+  it("matches `.` literally, a space as %20, masks parts with no plain char, keeps a backslash before the key", () => {
+    expect(redactSecretsInText("a.b%7Ec.d aXb~c.d", "https://h.example/?key=a.b~c.d")).toBe("*** aXb~c.d");
+    expect(redactSecretsInText("x ab%20cd%7Eef y", "https://h.example/?key=ab+cd~ef")).toBe("x *** y");
+    expect(redactSecretsInText("x %7e%7E~~ y", "https://h.example/?key=~~~~")).toBe("x *** y");
+    expect(redactSecretsInText("x \\\\abcd~efg y", "https://h.example/?key=abcd~efg")).toBe("x \\\\*** y");
+    expect(redactSecretsInText(`{"k":"ab\\"cd\\/ef"}`, `https://h.example/?key=${encodeURIComponent('ab"cd/ef')}`)).toBe(
+      `{"k":"***"}`,
+    );
+  });
+
+  it("a secret full of backslashes does not backtrack exponentially on a near-miss", () => {
+    const key = "\\a".repeat(40) + "Z";
+    const t = performance.now();
+    const text = "\\\\a".repeat(40) + "Y";
+    expect(redactSecretsInText(text, `https://h.example/?key=${encodeURIComponent(key)}`)).toBe(text);
+    expect(performance.now() - t).toBeLessThan(2000);
+  });
 });
