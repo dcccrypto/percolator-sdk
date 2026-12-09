@@ -1,5 +1,5 @@
 {
- "note": "Read-only getTransaction of landed FAILED txs on the active v2.2 devnet wrapper 5NGgnU2j (prog 30081c90, an ancestor of feat/v22-rc23-2026-10-22). Fetched 2026-12-09 by getSignaturesForAddress(wrapper) over slots 531246428-531271211; every failed tx in that window is here.",
+ "note": "Read-only getTransaction of landed FAILED txs on the active v2.2 devnet wrapper 5NGgnU2j (prog 30081c90, an ancestor of feat/v22-rc23-2026-10-22). Fetched 2026-12-09 by getSignaturesForAddress(wrapper) over slots 531246428-531271211; every failed tx in that window is here. Plus bXQEAwH6 (slot 531206116) from getSignaturesForAddress(SOL market 2xM857tp): a 12-instruction tx whose 6th tag-5 crank is refused 22 after five cranks succeed.",
  "wrapper": "5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe",
  "txs": [
   {
@@ -238,6 +238,126 @@
     "Program ComputeBudget111111111111111111111111111111 success",
     "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe invoke [1]",
     "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 21275 of 104850 compute units",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe failed: custom program error: 0x16"
+   ]
+  },
+  {
+   "signature": "bXQEAwH6HU4B7WxZAwV8PiY2Bdepqa4mXsjkzZ8gf3fgwnxQmJLMbNkcQ8KzFArFtxm9AjTitBKVc1eSEUsd5AM",
+   "slot": 531206116,
+   "blockTime": 1796824730,
+   "err": {
+    "InstructionError": [
+     12,
+     {
+      "Custom": 22
+     }
+    ]
+   },
+   "ixs": [
+    {
+     "programId": "ComputeBudget111111111111111111111111111111",
+     "tag": 2,
+     "dataLen": 5
+    },
+    {
+     "programId": "5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe",
+     "tag": 63,
+     "dataLen": 35
+    },
+    {
+     "programId": "5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe",
+     "tag": 63,
+     "dataLen": 44
+    },
+    {
+     "programId": "5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe",
+     "tag": 63,
+     "dataLen": 44
+    },
+    {
+     "programId": "5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe",
+     "tag": 63,
+     "dataLen": 44
+    },
+    {
+     "programId": "5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe",
+     "tag": 63,
+     "dataLen": 44
+    },
+    {
+     "programId": "5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe",
+     "tag": 63,
+     "dataLen": 35
+    },
+    {
+     "programId": "5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe",
+     "tag": 5,
+     "dataLen": 13
+    },
+    {
+     "programId": "5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe",
+     "tag": 5,
+     "dataLen": 13
+    },
+    {
+     "programId": "5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe",
+     "tag": 5,
+     "dataLen": 13
+    },
+    {
+     "programId": "5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe",
+     "tag": 5,
+     "dataLen": 13
+    },
+    {
+     "programId": "5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe",
+     "tag": 5,
+     "dataLen": 13
+    },
+    {
+     "programId": "5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe",
+     "tag": 5,
+     "dataLen": 13
+    }
+   ],
+   "logs": [
+    "Program ComputeBudget111111111111111111111111111111 invoke [1]",
+    "Program ComputeBudget111111111111111111111111111111 success",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe invoke [1]",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 7446 of 1399850 compute units",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe success",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe invoke [1]",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 5552 of 1392404 compute units",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe success",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe invoke [1]",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 5521 of 1386852 compute units",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe success",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe invoke [1]",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 5521 of 1381331 compute units",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe success",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe invoke [1]",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 5521 of 1375810 compute units",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe success",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe invoke [1]",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 5340 of 1370289 compute units",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe success",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe invoke [1]",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 39282 of 1364949 compute units",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe success",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe invoke [1]",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 34725 of 1325667 compute units",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe success",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe invoke [1]",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 24404 of 1290942 compute units",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe success",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe invoke [1]",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 24404 of 1266538 compute units",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe success",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe invoke [1]",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 24404 of 1242134 compute units",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe success",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe invoke [1]",
+    "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe consumed 21275 of 1217730 compute units",
     "Program 5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe failed: custom program error: 0x16"
    ]
   }
