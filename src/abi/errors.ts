@@ -557,10 +557,10 @@ export const PERCOLATOR_ERRORS: Record<number, ErrorInfo> = {
     // P-4 (2026-10-11, ledger v22-diag-p4-band-close): on a close, 104 means the close is favourable TO THE CLOSER
     // while the band is pinned/lagged (`reject_band_favourable_close_view`, wrapper RC 6c078a0e): a long reducing while
     // target < pinned price, a short reducing while target > pinned price. The opposite close is allowed (the closer
-    // takes the worse price). 104 is also an accrual refusal (price outside the band / duration pin).
+    // takes the worse price). LT-1: on a pinned market a close booking > 50 bps better than the pinned spot is 104 too. 104 is also an accrual refusal (price outside the band / duration pin).
     // Minor (QA 2026-10-11): the favourable-close refusal applies whenever the price is LAGGING its target
     // (`asset_price_lagged_view`), not only when it is pinned at the band edge, so the copy does not say "pinned".
-    hint: "The market price hasn't caught up yet, so a close on this side would get a better price than the market. Try again shortly. (Closing in the other direction, at the worse price, is allowed.)",
+    hint: "The market price hasn't caught up yet, so a close on this side would get a better price than the market. Try again shortly. (Closing in the other direction, at the worse price, is allowed.) On a market with a pool-price pin this also covers a close that would book more than 0.5% better than the pool price: the price is catching up to the pool, retry shortly.",
   },
   105: {
     name: "PriceBandConfigInvalid",
@@ -703,14 +703,15 @@ export const PERCOLATOR_ERRORS: Record<number, ErrorInfo> = {
     hint: "This market's insurance authority is frozen. It was set to the market's staking pool when the market was created and can never change.",
   },
   // jobgate (percolator-prog jobgate/open-gate-1209, v16_program.rs): in-transaction OPEN gate on a DEX-pinned market; explicit
-  // discriminants 150 / 151 (141-144 are the beta-gate codes). Exits never return them. Tail layout: `spotProofTailV22`.
+  // discriminants 150 / 151 (141-144 are the beta-gate codes). LT-1 (longtail/cover-1209): 150 is also returned to a user-chosen
+  // close / reduce (incl. tag 44) on a pinned market that omits the tail; forced closes (liquidation/ADL) never need it. Tail layout: `spotProofTailV22`.
   150: {
     name: "SpotGateUnavailable",
-    hint: "This market needs a live pool price check to open a position and it could not be made. Update the app and retry; closing is always allowed.",
+    hint: "This market needs a live pool price check to open a position and it could not be made. If you were opening or closing a position, the transaction left out the pool price proof; update the app (it must attach the spot-proof accounts, spotProofTailV22) and retry. Forced closes such as liquidation are not affected.",
   },
   151: {
     name: "SpotMarkDivergence",
-    hint: "The market price is more than 0.5% away from the live pool price right now, so new positions are paused. Retry shortly; closing is always allowed.",
+    hint: "The market price is more than 0.5% away from the live pool price right now, so new positions are paused. Retry shortly. (A close that would book a better price than the pool price is refused with a different error until the market price catches up.)",
   },
   // P2b E7 (percolator-prog #525, engine #276): explicit discriminants 120..=122; each was Custom(21).
   120: {
