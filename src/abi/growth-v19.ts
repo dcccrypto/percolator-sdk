@@ -3194,7 +3194,8 @@ export interface GrowthOpenFeePreview {
  * @param sizeQ        Signed order size (Q).
  * @param tradeFeeBaseBps  The market's `trade_fee_base_bps`.
  * @returns {@link GrowthOpenFeePreview}.
- * @throws RangeError for an open when the vault LP's conservative equity is `null` (the program refuses it).
+ * @throws RangeError for an open when the vault LP's conservative equity is `null` (the program refuses it with
+ *   EngineArithmeticOverflow; with rent or the clamp on, a close against that LP fails the same way).
  * @example
  * ```ts
  * const p = previewGrowthOpenFee(input, 0n, 100_000_000n, 30n);
@@ -3211,7 +3212,8 @@ export function previewGrowthOpenFee(input: QuoteMaxLeverageInput, takerEffQ: bi
   let utilFeeBps = 0;
   if (g !== null && input.assetBound && openingQ > 0n) {
     const cM = conservativeEquity(input.lpCapital, input.lpPnl, input.lpFeeCredits);
-    // v16_program.rs:50893: None -> EngineArithmeticOverflow, the open is refused; no fee to preview
+    // v16_program.rs:49796 (trade preflight N_cap): None -> EngineArithmeticOverflow, the open is refused; no fee to preview.
+    // The post-fill rent route (:50893) fails the same way, so a close against this LP can fail on-chain too.
     if (cM === null) throw new RangeError("vault LP conservative equity overflows i128: the program refuses this open");
     // the wrapper prices on the G8 N_cap (v16_program.rs `GrowthUtilIn.n_cap_q` = `growth_clip_n_cap_view`), as the quote does
     const nCap = quoteNCapQ(input, g, cM, quoteCeilingView(input, g, cM));
