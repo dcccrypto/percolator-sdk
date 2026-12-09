@@ -180,11 +180,11 @@ describe("computePortfolioLiqPrice branches", () => {
     });
   });
 
-  it("zero capital long and short are liquidatable at once in range or cross near entry", () => {
+  it("zero capital: long crosses just above entry, short just below", () => {
     const l = computePortfolioLiqPrice({ ...base, capital: 0n });
-    expect(l.liqPriceDown).toBeGreaterThan(0n);
+    expect(l.liqPriceDown).toBe(105_263_158n);
     const s = computePortfolioLiqPrice({ ...shortBook, capital: 0n });
-    expect(s.liqPriceUp).toBeGreaterThan(0n);
+    expect(s.liqPriceUp).toBe(95_238_095n);
     expect(s.liqPrice).toBe(s.liqPriceUp);
   });
 
@@ -224,7 +224,7 @@ describe("computePortfolioLiqPrice branches", () => {
   });
 
   it("two crossings picks the up side when isolated price is nearer to it", () => {
-    // Capital 5, +20 pending, fully unbacked PnL: down ~78, up ~100, isolated 100.
+    // Capital 5, +20 pending, fully unbacked PnL: down ~78.95, up ~100, isolated 100.
     const r = computePortfolioLiqPrice({
       ...base,
       capital: 5n * E6,
@@ -239,9 +239,25 @@ describe("computePortfolioLiqPrice branches", () => {
   });
 
   it("two crossings with a zero isolated price falls back to the down crossing", () => {
-    // Solved asset has no net position (hedge on asset 1 only): isolated is 0.
-    // Use a book where solved asset price drives nothing; instead force isolated 0
-    // via an unsolved solveAssetIndex and check the single-asset search is flat.
+    // Un-netted hedge: the short leg carries a lag target, net solved-asset quantity is 0
+    // so isolated is 0, yet the book still has a safe band.
+    const r = computePortfolioLiqPrice({
+      ...base,
+      capital: 50n * E6,
+      netOpposingLegs: false,
+      maxPrice: 1_000n * E6,
+      legs: [
+        { positionSize: E6, entryPrice: 100n * E6, assetIndex: 0 },
+        { positionSize: -E6, entryPrice: 100n * E6, assetIndex: 0, rawTargetPrice: 200n * E6 },
+      ],
+    });
+    expect(r.isolatedLiqPrice).toBe(0n);
+    expect(r.liqPriceDown).toBe(166_666_668n);
+    expect(r.liqPriceUp).toBe(500_000_000n);
+    expect(r.liqPrice).toBe(r.liqPriceDown);
+  });
+
+  it("solved asset with no position: no crossing at all", () => {
     const legs = [{ positionSize: E6, entryPrice: 100n * E6, assetIndex: 1, markPrice: 100n * E6 }];
     const r = computePortfolioLiqPrice({ ...base, legs, solveAssetIndex: 0 });
     expect(r.isolatedLiqPrice).toBe(0n);
