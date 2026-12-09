@@ -376,12 +376,14 @@ export async function resolvePrice(
   // and Array.prototype.sort is stable, so an equal score leaves the DEX source
   // ahead and bestSource unchanged.
   const DISTRUST_CONFIDENCE_MARGIN = 1;
+  // Pools demoted for diverging from a credible Jupiter price. Enrichment must not
+  // use them as its reference.
+  const demotedDex = new Set<PriceSource>();
   if (jupiterSource && jupiterSource.price > 0) {
     // SCOPE: this runs before the Pyth branch and therefore also reorders sources
-    // for Pyth-listed mints. That is intentional and harmless to the Pyth price
-    // itself — enrichment reads dexSources[0].price, which is untouched; only
-    // ranking weight changes, and Pyth's own confidence (95) still outranks
-    // everything here.
+    // for Pyth-listed mints. Enrichment below skips demoted pools (see
+    // `demotedDex`), so a divergent deepest pool cannot block an honest pair;
+    // Pyth's own confidence (95) still outranks everything here.
     //
     // CREDIBILITY GATE: only demote when Jupiter reports real routable liquidity.
     // Jupiter is an aggregate across venues, so it is normally the better
@@ -401,6 +403,7 @@ export async function resolvePrice(
         const nonPythDeviation = Math.abs(dex.price - jupiterSource.price) / nonPythMid;
         if (nonPythDeviation > MAX_ENRICHMENT_DEVIATION) {
           dex.confidence = Math.min(dex.confidence, distrusted);
+          demotedDex.add(dex);
         }
       }
     }
@@ -416,7 +419,13 @@ export async function resolvePrice(
     // Guard: only push a Pyth source when we have at least one live price
     // reference — pushing price=0 would cause encodePushOraclePrice to throw
     // at crank time on devnet/mainnet.
-    const dexPrice = dexSources[0]?.price ?? 0;
+    // Reference pool: the deepest pool NOT demoted above. dexSources is sorted by
+    // liquidity, so dexSources[0] may be a demoted (divergent) pool while a shallower
+    // pool agrees with Jupiter; using [0] then skipped Pyth for no reason.
+    // If every pool was demoted, fall back to [0] so the divergence check below
+    // still refuses enrichment.
+    const enrichDex = dexSources.find((d) => !demotedDex.has(d)) ?? dexSources[0];
+    const dexPrice = enrichDex?.price ?? 0;
     const jupPrice = jupiterSource?.price ?? 0;
     // #227: cross-validate the enrichment reference so a single manipulable DEX
     // source cannot poison the Pyth price. When BOTH DEX and Jupiter are present,
