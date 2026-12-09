@@ -12,6 +12,19 @@ if (what === "lh") {
   const a = await conn.getAccountInfo(sdk.LIGHTHOUSE_PROGRAM_ID);
   console.log("lighthouse on devnet:", a ? { exec: a.executable, owner: a.owner.toBase58(), len: a.data.length } : null);
 }
+if (what === "lhix") {
+  const sigs = (await conn.getSignaturesForAddress(sdk.LIGHTHOUSE_PROGRAM_ID, { limit: 60 })).filter((s) => !s.err).slice(0, 6);
+  for (const s of sigs) {
+    await sleep(2000);
+    const tx = await conn.getTransaction(s.signature, { maxSupportedTransactionVersion: 0 });
+    const keys = tx!.transaction.message.getAccountKeys({ accountKeysFromLookups: tx!.meta!.loadedAddresses });
+    for (const ix of tx!.transaction.message.compiledInstructions) {
+      if (!keys.get(ix.programIdIndex)!.equals(sdk.LIGHTHOUSE_PROGRAM_ID)) continue;
+      console.log(s.signature.slice(0, 10), "keys", ix.accountKeyIndexes.length, "data", Buffer.from(ix.data).toString("hex"));
+    }
+    console.log("  logs:", (tx!.meta!.logMessages ?? []).filter((l) => l.includes("L2TEx") || l.includes("Program log")).slice(0, 4).join(" | ").slice(0, 300));
+  }
+}
 if (what === "trades") {
   const sigs = await conn.getSignaturesForAddress(SLAB, { limit: 100 });
   console.log("slab sigs", sigs.length, "failed", sigs.filter((s) => s.err).length, "newest", sigs[0]?.blockTime);
@@ -19,7 +32,7 @@ if (what === "trades") {
   for (const s of sigs.slice(0, 40)) {
     if (s.err) continue;
     const tx = await conn.getTransaction(s.signature, { maxSupportedTransactionVersion: 0 });
-    await sleep(300);
+    await sleep(1200);
     const keys = tx!.transaction.message.getAccountKeys({ accountKeysFromLookups: tx!.meta!.loadedAddresses });
     for (const ix of tx!.transaction.message.compiledInstructions) {
       if (!keys.get(ix.programIdIndex)!.equals(WRAPPER)) continue;
@@ -52,7 +65,7 @@ if (what === "stake") {
   for (const s of sigs) {
     if (s.err || shown >= 6) continue;
     const tx = await conn.getTransaction(s.signature, { maxSupportedTransactionVersion: 0 });
-    await sleep(300);
+    await sleep(1200);
     const keys = tx!.transaction.message.getAccountKeys({ accountKeysFromLookups: tx!.meta!.loadedAddresses });
     for (const ix of tx!.transaction.message.compiledInstructions) {
       if (!keys.get(ix.programIdIndex)!.equals(pid) || ix.data[0] !== 1) continue;
