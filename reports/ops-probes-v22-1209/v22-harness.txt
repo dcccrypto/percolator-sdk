@@ -1,0 +1,18 @@
+market BYFuWyuoUGhP1n8wpD8gXH2ciDsegyF1UJCQvBiVx7T5 owner=6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM len=4059
+[runtime] parseConfig(v2.2 market): THROWS parseConfig: invalid slab magic
+[runtime] parseEngine(v2.2 market): THROWS parseEngine: invalid slab magic
+[runtime] encodeResolveMarket() [probe-resolve2:22]: THROWS Cannot read properties of undefined (reading 'assetGenerationFrontier')
+[runtime] encodeCloseSlab() [probe-closeslab:46, closeslab2:24]: THROWS encU64: value must be bigint or decimal integer string
+[runtime] encodeWithdrawInsurance() [probe-closeslab:54]: THROWS Cannot read properties of undefined (reading 'amount')
+[runtime] encodeCloseAccount({userIdx:0}) [probe-close-account:53]: THROWS encU64: value must be bigint or decimal integer string
+[runtime] buildAccountMetas(ACCOUNTS_CLOSE_SLAB,{admin,slab}) [probe-closeslab:47]: THROWS buildAccountMetas: missing key for account "dest". Provided keys: [admin, slab]
+sim fee payer (unsigned) FbTbDe…
+[sim] bare [19] ResolveMarket (probe-resolve-live): err={"InstructionError":[0,"InvalidInstructionData"]} | Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: invalid instruction data
+[sim] bare [21] (probe-close-account 'AdminForceClose'): err={"InstructionError":[0,"InvalidInstructionData"]} | Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: invalid instruction data
+[sim] bare [22] (probe-close-account): err={"InstructionError":[0,"InvalidInstructionData"]} | Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: invalid instruction data
+[sim] bare [23] (probe-close-account): err={"InstructionError":[0,"InvalidInstructionData"]} | Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: invalid instruction data
+[sim] bare [13] CloseSlab (v17 1-byte form): err={"InstructionError":[0,"InvalidInstructionData"]} | Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: invalid instruction data
+[sim] bare [8] CloseAccount (v17 1-byte form, 8 accts): err={"InstructionError":[0,"InvalidInstructionData"]} | Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: invalid instruction data
+[sim] CONTROL encodeResolveMarket({0,0}) 17B: err={"InstructionError":[0,{"Custom":65}]} | Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x41
+[sim] CONTROL encodeCloseSlab(0n) 9B: err={"InstructionError":[0,{"Custom":7}]} | Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x7
+[sim] CONTROL encodeCloseAccount({0,0,0}) 25B: err={"InstructionError":[0,{"Custom":7}]} | Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x7

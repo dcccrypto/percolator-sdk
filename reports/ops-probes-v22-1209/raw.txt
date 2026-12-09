@@ -1,0 +1,31 @@
+== tsc probe-resolve-live
+== devnet run probe-resolve-live
+TypeError: Cannot read properties of null (reading 'data')
+    at main (scripts/probe-resolve-live.ts:39:41)
+== tsc probe-resolve2
+scripts/probe-resolve2.ts(22,23): error TS2554: Expected 1 arguments, but got 0.
+== devnet run probe-resolve2
+TypeError: Cannot read properties of null (reading 'data')
+    at main (scripts/probe-resolve2.ts:40:41)
+== tsc probe-closeslab
+scripts/probe-closeslab.ts(46,18): error TS2554: Expected 1 arguments, but got 0.
+scripts/probe-closeslab.ts(54,18): error TS2554: Expected 1 arguments, but got 0.
+== devnet run probe-closeslab
+TypeError: Cannot read properties of null (reading 'data')
+    at main (scripts/probe-closeslab.ts:38:41)
+== tsc probe-closeslab2
+scripts/probe-closeslab2.ts(24,23): error TS2554: Expected 1 arguments, but got 0.
+== devnet run probe-closeslab2
+TypeError: Cannot read properties of null (reading 'data')
+    at main (scripts/probe-closeslab2.ts:46:41)
+== tsc probe-close-account
+scripts/probe-close-account.ts(53,40): error TS2345: Argument of type '{ userIdx: number; }' is not assignable to parameter of type 'CloseAc
+scripts/probe-close-account.ts(69,7): error TS2740: Type 'Uint8Array<ArrayBufferLike>' is missing the following properties from type 'Buffer
+scripts/probe-close-account.ts(87,7): error TS2740: Type 'Uint8Array<ArrayBufferLike>' is missing the following properties from type 'Buffer
+scripts/probe-close-account.ts(105,7): error TS2740: Type 'Uint8Array<ArrayBufferLike>' is missing the following properties from type 'Buffe
+scripts/probe-close-account.ts(123,7): error TS2740: Type 'Uint8Array<ArrayBufferLike>' is missing the following properties from type 'Buffe
+scripts/probe-close-account.ts(140,7): error TS2740: Type 'Uint8Array<ArrayBufferLike>' is missing the following properties from type 'Buffe
+scripts/probe-close-account.ts(156,7): error TS2740: Type 'Uint8Array<ArrayBufferLike>' is missing the following properties from type 'Buffe
+== devnet run probe-close-account
+TypeError: Cannot read properties of null (reading 'data')
+    at main (scripts/probe-close-account.ts:45:41)
