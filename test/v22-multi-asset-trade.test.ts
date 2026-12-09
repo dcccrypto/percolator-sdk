@@ -180,6 +180,7 @@ describe("stalePeers duplicates (lead 3 measurement)", () => {
 describe("refineMultiAssetTradePlanV22: out of compute (J-20261209-SDK-REPORT-MULTIASSETCULIMIT)", () => {
   // LiteSVM replay of devnet 2xhsLP9N (deployed wrapper ELF, programdata C6yjMeto, deploy slot 511,471,118): taker and LP at
   // 4 legs, reduce asset 1 -1000. Cranks 392,363 + 363,017 + 281,156 CU, then the trade runs out of the 1.4M limit.
+  // Those logs are paired with the 3-leg fixture plan below, so the reason reports 3 legs.
   const plan = buildMultiAssetTradeIxsV22(input(tradeOf(FX.cases[0]!)));
   const at = plan.budgetIxs.length + plan.cranks.length;
   const w = W.toBase58(), m = "AsHvEJ8zNctKmdeS57H5E4w6nkTLi3bPVpd6ZCLc2ayN";
@@ -199,6 +200,10 @@ describe("refineMultiAssetTradePlanV22: out of compute (J-20261209-SDK-REPORT-MU
     const r = refineMultiAssetTradePlanV22(plan, { InstructionError: [at, "ProgramFailedToComplete"] }, logs);
     expect(r).toMatchObject({ action: "fail", code: null });
     expect(r.reason).toMatch(/^out of compute/);
+  });
+  it("negative control: a program's own log line with the meter text is not the runtime's (the 19 still grows the plan)", () => {
+    const r = refineMultiAssetTradePlanV22(plan, { InstructionError: [at, { Custom: 19 }] }, [`Program log: exceeded CUs meter`, `Program ${w} failed: custom program error: 0x13`]);
+    expect(r.action).toBe("retry");
   });
   it("negative control: another non-Custom error without the meter message stays the generic refusal", () => {
     const r = refineMultiAssetTradePlanV22(plan, { InstructionError: [at, "InvalidArgument"] }, logs.slice(0, 3));

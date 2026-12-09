@@ -213,7 +213,7 @@ export function refineMultiAssetTradePlanV22(plan: MultiAssetTradePlanV22, err: 
   const code = typeof inner === "object" && inner !== null && typeof (inner as { Custom?: unknown }).Custom === "number" ? (inner as { Custom: number }).Custom : null;
   if (!ie) return { action: "fail", plan, code, reason: "not an instruction error" };
   // The limit is already the 1.4M transaction maximum, so neither a retry nor a larger limit can fix this.
-  if (inner === "ComputationalBudgetExceeded" || logs?.some((l) => /exceeded CUs meter|Computational budget exceeded/.test(l))) {
+  if (inner === "ComputationalBudgetExceeded" || logs?.some((l) => /^Program (?!log:)\S+ (failed: )?(exceeded CUs meter|.*Computational budget exceeded)/.test(l))) {
     const legs = Math.max(plan.takerActiveLegs, plan.lpActiveLegs);
     return { action: "fail", plan, code: null, reason: `out of compute: the plan needs more than the ${MULTI_ASSET_TRADE_COMPUTE_UNITS_V22.toLocaleString("en-US")} CU transaction limit (${legs} legs, ${plan.cranks.length} cranks); close a leg first` };
   }
