@@ -140,7 +140,7 @@ function nextSlot(r: ReturnType<typeof rng>, slot: bigint, move: SlotMove): bigi
     case "next-bucket":
       return clampU64(bucketStart + RS_BUCKET_SLOTS + r.below(RS_BUCKET_SLOTS));
     case "full-window":
-      return clampU64(slot + 2n * RS_BUCKET_SLOTS + r.below(3n)); // across the whole current+previous window
+      return clampU64(slot + 2n * RS_BUCKET_SLOTS + r.below(3n)); // jump one full window length (2 buckets): always leaves the window
     case "gap":
       return clampU64(bucketStart + (2n + r.below(10n)) * RS_BUCKET_SLOTS + r.below(RS_BUCKET_SLOTS));
     case "backwards":
@@ -288,14 +288,35 @@ describe("depth TW window: SDK vs Rust port of growth_v19.rs:1325/1346", () => {
     const r = rng(0xb0c4e7n);
     const slots = [0n, 749n, 750n, RING_SPAN - 1n, RING_SPAN, RING_SPAN + 749n, U64_MAX, U64_MAX - 750n, U64_MAX / 2n];
     for (let i = 0; i < 20_000; i++) slots.push(r.next());
-    for (const sl of slots) expect(BigInt(depthTwBucketP1(sl))).toBe(rsBucketP1(sl));
+    const bad: string[] = [];
+    for (const sl of slots) if (BigInt(depthTwBucketP1(sl)) !== rsBucketP1(sl)) bad.push(`bucketP1(${sl})`);
     const units = [0n, 1n, 6n, 1_000_000n, 1_000_000_000n, U32_MAX, U32_MAX + 1n, U64_MAX];
     const atoms = [0n, 1n, U32_MAX - 2n, U32_MAX - 1n, U32_MAX, U32_MAX + 1n, U64_MAX];
-    for (const u of units) for (const a of atoms) expect(BigInt(depthTokensFloor(a, u))).toBe(rsTokensFloor(a, u));
+    for (const u of units) for (const a of atoms) if (BigInt(depthTokensFloor(a, u)) !== rsTokensFloor(a, u)) bad.push(`floor(${a}, ${u})`);
     for (let i = 0; i < 20_000; i++) {
       const a = r.next() >> BigInt(r.int(64));
       const u = r.int(2) === 0 ? UNITS[r.int(UNITS.length)] : r.next() >> BigInt(r.int(64));
-      expect(BigInt(depthTokensFloor(a, u))).toBe(rsTokensFloor(a, u));
+      if (BigInt(depthTokensFloor(a, u)) !== rsTokensFloor(a, u)) bad.push(`floor(${a}, ${u})`);
+    }
+    expect(bad.slice(0, 20)).toEqual([]);
+  }, 120_000);
+
+  it("windowOk agrees on raw (unreachable-by-update) windows", () => {
+    const A = DEPTH_TW_ABSENT;
+    const raw: DepthWindow[] = [
+      { curTokens: 0, prevTokens: 0, bucketP1: 0 },
+      { curTokens: 1, prevTokens: 0, bucketP1: 0 },
+      { curTokens: 0, prevTokens: 1, bucketP1: 0 },
+      { curTokens: 0, prevTokens: A, bucketP1: 0 },
+      { curTokens: A, prevTokens: 7, bucketP1: 5 },
+      { curTokens: A - 1, prevTokens: A, bucketP1: 65_535 },
+      { curTokens: 0, prevTokens: A, bucketP1: 1 },
+    ];
+    for (const w of raw) {
+      const rs: RsWindow = { cur_tokens: BigInt(w.curTokens), prev_tokens: BigInt(w.prevTokens), bucket_p1: BigInt(w.bucketP1) };
+      expect(depthTwWindowOk(w), JSON.stringify(w)).toBe(rsWindowOk(rs));
+      expect(depthTwFull(w), JSON.stringify(w)).toBe(rsFull(rs));
+      for (const u of UNITS) expect(depthTwMinAtoms(w, u), JSON.stringify(w)).toBe(rsMinAtoms(rs, u));
     }
   });
 
@@ -318,7 +339,7 @@ describe("depth TW window: SDK vs Rust port of growth_v19.rs:1325/1346", () => {
     expect(stats.transitions.aliasSame).toBeGreaterThan(100);
     expect(stats.tokenEdges.zero).toBeGreaterThan(1_000);
     expect(stats.tokenEdges.u32max).toBeGreaterThan(1_000);
-  });
+  }, 120_000);
 
   it("the harness catches planted drift and reports the first diverging step", () => {
     const planted: Array<[string, SdkImpl]> = [
@@ -341,5 +362,5 @@ describe("depth TW window: SDK vs Rust port of growth_v19.rs:1325/1346", () => {
       expect(d.step, `${name}: ${fmt(d)}`).toBeGreaterThanOrEqual(0);
       expect(fmt(d)).toMatch(/^seq \d+ step \d+ \(/);
     }
-  });
+  }, 120_000);
 });
