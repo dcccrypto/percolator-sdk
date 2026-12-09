@@ -3,7 +3,7 @@
  *
  * Source: percolator-prog `feat/v22-rc23-2026-10-22` @ c7442467, `src/growth_v19.rs`, read with
  * `git show` (no cargo). The Rust body is ported line by line below (`rustDynImrBps`, lines
- * :292-:320) together with its primitive `mul_div_ceil_u128` (:243-:248) and its Kani spec
+ * :292-:319) together with its primitive `mul_div_ceil_u128` (:243-:248) and its Kani spec
  * `spec::dyn_imr_bps` (:3038-:3067, with `spec::mul_div_ceil` :2969 and `spec::ceil_rel` :2940).
  * Constants: `BPS = 10_000` (:33), `MAX_IMR_BPS = 10_000` (:35).
  *
@@ -54,7 +54,7 @@ function rustMulDivCeilU128(a: bigint, b: bigint, d: bigint): bigint | null {
 }
 
 /**
- * :292-:320 `pub fn dyn_imr_bps(lp_abs_after: u128, n_cap: u128, base_imr_bps: u64, kink_bps: u16)
+ * :292-:319 `pub fn dyn_imr_bps(lp_abs_after: u128, n_cap: u128, base_imr_bps: u64, kink_bps: u16)
  * -> Option<u64>`. Inputs must lie in the Rust types; `null` is `None`.
  */
 function rustDynImrBps(lpAbsAfter: bigint, nCap: bigint, baseImrBps: bigint, kinkBps: bigint): bigint | null {
@@ -157,7 +157,7 @@ function genRows(seed: bigint, count: number): Row[] {
     return b === 0n ? 0n : u128() & ((1n << b) - 1n);
   };
   const pickBase = (): bigint => {
-    switch (Number(r() % 8n)) {
+    switch (Number(r() % 16n)) {
       case 0: return 0n;
       case 1: return MAX_IMR_BPS;
       case 2: return MAX_IMR_BPS + 1n + below(5n); // out of range -> None
@@ -166,7 +166,7 @@ function genRows(seed: bigint, count: number): Row[] {
     }
   };
   const pickKink = (): bigint => {
-    switch (Number(r() % 8n)) {
+    switch (Number(r() % 16n)) {
       case 0: return 0n;
       case 1: return BPS;
       case 2: return BPS + 1n + below(5n); //        out of range -> None
@@ -314,7 +314,8 @@ describe("dynImrBps vs prog growth_v19.rs:292 dyn_imr_bps (c7442467)", () => {
     const inRange = (r: Row) => r.base <= MAX_IMR_BPS && r.kink <= BPS;
     const cov = {
       lp0: count((r) => r.lp === 0n),
-      kinkExact: count((r) => r.n > 0n && r.lp * BPS === r.kink * r.n && r.lp > 0n && inRange(r)),
+      kinkExact: count((r) => r.n > 0n && r.lp * BPS === r.kink * r.n && r.lp > 0n && r.kink < BPS && inRange(r)),
+      reachesArithmetic: count((r) => inRange(r) && r.n > 0n && r.lp <= r.n),
       lpEqN: count((r) => r.n > 0n && r.lp === r.n),
       lpEqNPlus1: count((r) => r.lp === r.n + 1n),
       kink0: count((r) => r.kink === 0n),
