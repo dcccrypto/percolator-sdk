@@ -34,7 +34,7 @@ import { STAKE_ERRORS } from "../src/solana/stake.js";
 const fixedKey = (i: number) => new PublicKey(Uint8Array.from({ length: 32 }, (_, j) => (i * 31 + j * 7 + 1) & 0xff));
 
 // Pinned from percolator-prog feat/v22-rc23-2026-10-22 src/v16_program.rs `pub enum PercolatorError` (implicit discriminants count up; codes 100+ are explicit in the prog).
-// Checked 2026-12-09 against rc23 tip 144d8a21: exactly codes 0..138 below, nothing else.
+// Checked 2026-12-09 against rc23 tip c7442467 (enum unchanged since 144d8a21): exactly codes 0..138 below, nothing else.
 export const PROG_RC23_ERROR_TABLE: ReadonlyArray<readonly [number, string]> = [
   [0, "InvalidMagic"],
   [1, "InvalidVersion"],
@@ -180,8 +180,11 @@ export const PROG_RC23_ERROR_TABLE: ReadonlyArray<readonly [number, string]> = [
 // SDK codes that rc23 does not have yet, each with the prog branch that defines it
 // (`const _: () = assert!(PercolatorError::X as u32 == N)` there). Move an entry into the rc23
 // table when its prog PR lands on rc23. Not carried by the SDK yet: 140 OracleStaleOpen
-// (jobgate/open-gate-1209, feat/v22-dev-gate-beta-gate-1208) and 141..148 beta gate
-// (feat/v22-dev-gate-beta-gate-1208); add them here, with their branch, when the SDK adds them.
+// (jobgate/open-gate-1209, feat/v22-dev-gate-beta-gate-1208) and the beta gate 141..145, 147..153
+// (feat/v22-dev-gate-beta-gate-1208 5604601e); add them here, with their branch, when the SDK adds them.
+// CLASH: beta-gate 5604601e also asserts BetaFeeRaise == 150 and BetaMarketNotTerminal == 151, the
+// same numbers as jobgate's 150/151 below. One prog branch must renumber before both land on rc23;
+// if jobgate's codes move, this list and src/abi/errors.ts must move with them.
 export const AHEAD_OF_RC23: ReadonlyArray<readonly [number, string, string]> = [
   [150, "SpotGateUnavailable", "jobgate/open-gate-1209 f1362d07"],
   [151, "SpotMarkDivergence", "jobgate/open-gate-1209 f1362d07"],
