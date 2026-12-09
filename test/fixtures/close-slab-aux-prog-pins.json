@@ -28,6 +28,12 @@
    "text": "pub backing_top_up: u64,"
   },
   {
+   "id": "profile.structEnd",
+   "file": "src/v16_program.rs",
+   "line": 3139,
+   "text": "}"
+  },
+  {
    "id": "profile.len",
    "file": "src/v16_program.rs",
    "line": 244,
@@ -224,6 +230,18 @@
    "file": "src/v16_program.rs",
    "line": 14626,
    "text": "|| asset_index >= group.markets.len()"
+  },
+  {
+   "id": "cfp.createCallsPhysical",
+   "file": "src/v16_program.rs",
+   "line": 25260,
+   "text": "require_asset_generation_view(&group, idx, market_id)?;"
+  },
+  {
+   "id": "cfp.configuredLeCapacity",
+   "file": "src/v16_program.rs",
+   "line": 5460,
+   "text": "if configured == 0 || configured > capacity {"
   },
   {
    "id": "cfp.countOnCreate",

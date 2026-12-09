@@ -61,6 +61,7 @@ describe("prog pins (percolator-prog c7442467, feat/v22-rc23-2026-10-22)", () =>
     const lines = order.map((id) => pin(id).line);
     expect([...lines].sort((a, b) => a - b)).toEqual(lines);
     expect(pin("profile.backingTopUp").line).toBe(pin("profile.insuranceTopUp").line + 1);
+    expect(pin("profile.structEnd").line).toBe(pin("profile.backingTopUp").line + 1); // backing_top_up is the last field
     const padOff = len - fieldBytes("profile.backingTopUp") - fieldBytes("profile.insuranceTopUp") - fieldBytes("profile.padding2");
     expect(padOff).toBe(A.AUX_RENT_MARKER_PROFILE_OFF_V22);
     expect(len - fieldBytes("profile.backingTopUp") - fieldBytes("profile.insuranceTopUp") - fieldBytes("profile.padding2") - fieldBytes("profile.nextPortfolioId")).toBe(480);
@@ -132,9 +133,47 @@ describe("prog pins (percolator-prog c7442467, feat/v22-rc23-2026-10-22)", () =>
     // order.cfpBound iterates configured (max_market_slots) slots; tag 125 refuses idx >= max_market_slots
     // (cfp.createBound) AND idx >= group.markets.len() (cfp.createPhysical, require_asset_generation_view). So every
     // payee that can exist has index < physical slots, which is the SDK bound: the SDK list never misses one.
+    // market_view_mut also refuses configured > capacity (cfp.configuredLeCapacity), so the prog list is a prefix of
+    // the SDK list.
     expect(pin("order.cfpBound").text).toContain("configured_slots");
     expect(pin("cfp.createBound").text).toContain("max_market_slots");
     expect(pin("cfp.createPhysical").text).toContain("group.markets.len()");
+    expect(pin("cfp.createCallsPhysical").line).toBe(pin("cfp.createBound").line + 3);
+    expect(pin("cfp.configuredLeCapacity").text).toContain("configured > capacity");
+    const c = CENSUS.markets[FIVE_SLOTS];
+    const data = Uint8Array.from(Buffer.from(c.dataB64, "base64"));
+    const n = resolveMarketGeometry(data, { parser: "test", strictLength: false }).slotCount;
+    expect(A.closeSlabAuxAccountsV22(DEVNET, new PublicKey(FIVE_SLOTS), data)).toHaveLength(2 + n);
+  });
+
+  it("CreatorFeePayee in the tail only when program-owned with lamports (tail.cfpLive); ins / registry by address whatever the owner", () => {
+    expect(pin("tail.cfpLive").text).toBe("&& ai.lamports() != 0");
+    expect(pin("tail.cfpLive").line - 1).toBeGreaterThan(pin("tail.registryForeignOk").line);
+    expect(pin("tail.insForeignOk").text).toBe("if ai.owner == program_id {"); // drained only if owned, accepted either way
+    expect(pin("tail.registryForeignOk").text).toBe("if ai.owner != program_id {");
+    expect(pin("cfp.countOnCreate").text).toContain("creator_fee_payee_open");
+    const c = CENSUS.markets[FIVE_SLOTS];
+    const data = Uint8Array.from(Buffer.from(c.dataB64, "base64"));
+    const mk = new PublicKey(FIVE_SLOTS);
+    const g = resolveMarketGeometry(data, { parser: "test", strictLength: false });
+    const d = Uint8Array.from(data);
+    d.set([0b11, 4, 0, 0, 0], g.slotOff(0) + g.layout.wrapperSlot.oracleProfile + A.AUX_RENT_MARKER_PROFILE_OFF_V22);
+    const other = pk();
+    const t = A.selectCloseSlabAuxTailV22({
+      programId: DEVNET, market: mk, marketData: d,
+      creatorFeePayees: [
+        { owner: DEVNET, lamports: 1 }, // live -> in
+        { owner: DEVNET, lamports: 0 }, // drained -> out (prog skips lamports == 0)
+        { owner: other, lamports: 5 }, // foreign -> out (prog requires ai.owner == program_id)
+        null, // absent -> out
+        { owner: DEVNET, lamports: 7 }, // live -> in
+      ],
+    });
+    expect(t.metas.map((m) => m.pubkey.toBase58())).toEqual([
+      deriveInsuranceUnitsV22(DEVNET, mk)[0], deriveLpVaultRegistry(DEVNET, mk)[0],
+      deriveCreatorFeePayeeV22(DEVNET, mk, 0)[0], deriveCreatorFeePayeeV22(DEVNET, mk, 4)[0],
+    ].map((k) => k.toBase58()));
+    expect(t.missingCreatorFeePayees).toBe(2);
   });
 
   it("aux tail goes after the six fixed accounts and every aux meta is writable", () => {
@@ -214,6 +253,9 @@ describe(`devnet v2.2 markets (wrapper 6kpg2wi7…, slot ${CENSUS.slot})`, () =>
         expect(dv.getBigUint64(prof + 496, true) + dv.getBigUint64(prof + 504, true)).toBeGreaterThan(0n);
       });
 
+      // The captured addresses were derived by the SDK, so the equality below only pins the capture; the independent
+      // evidence for the ins_units / lp_vault seeds is that the account at each address exists on chain, owned by the
+      // wrapper, with kind 13 / 5. No CreatorFeePayee exists on devnet, so that seed is checked against the pin only.
       it("derived aux addresses match the captured accounts; live ones are program-owned with the right kind", () => {
         const all = A.closeSlabAuxAccountsV22(DEVNET, mk, data);
         expect(all.map((k) => k.toBase58())).toEqual(c.aux.map((a) => a.pda));

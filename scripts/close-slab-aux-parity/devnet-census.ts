@@ -6,8 +6,11 @@
  * Writes a summary JSON (argv[2]) and, for the markets named in argv[3..] (or the first three plus the first one with a
  * registry), a capture fixture with the raw market bytes and the aux account views (argv[2] with `.capture.json`).
  *
- * Only getProgramAccounts / getMultipleAccountsInfo (reads). Run:
- *   PERCOLATOR_RPC_URL=https://api.devnet.solana.com npx tsx scripts/close-slab-aux-parity/devnet-census.ts /tmp/out.json
+ * Only getProgramAccounts / getMultipleAccountsInfo (reads). The committed fixture is the capture file of:
+ *   PERCOLATOR_RPC_URL=https://api.devnet.solana.com npx tsx scripts/close-slab-aux-parity/devnet-census.ts /tmp/out.json \
+ *     BYFuWyuoUGhP1n8wpD8gXH2ciDsegyF1UJCQvBiVx7T5 Su3emGX1YuyfEevu4HB1ANMXrnGdxcjXcR2JbRvAoGC \
+ *     K6xMbo6GUNhhAf2Krrm6pUCiFj1qbdZPSnrXig1scHi 2xhsLP9NLkUMMsCsyzkHM9R1zsVU2V2vDo6v9WuPBzVw
+ *   cp /tmp/out.capture.json test/fixtures/close-slab-aux-devnet-census.json
  */
 import { writeFileSync } from "node:fs";
 import { Connection, PublicKey } from "@solana/web3.js";
@@ -91,7 +94,7 @@ async function main(): Promise<void> {
     : [...new Set([...ok.filter((r) => r.registry.exists).slice(0, 1), ...ok.slice(0, 3)].map((r) => r.market))];
   writeFileSync(
     out.replace(/\.json$/, ".capture.json"),
-    JSON.stringify({ slot, programId: programId.toBase58(), markets: Object.fromEntries(chosen.map((m) => [m, captures[m]])) }),
+    JSON.stringify({ source: "devnet getProgramAccounts/getMultipleAccountsInfo (read-only), scripts/close-slab-aux-parity/devnet-census.ts", slot, programId: programId.toBase58(), markets: Object.fromEntries(chosen.map((m) => [m, captures[m]])) }),
   );
   console.log(`slot ${slot}; accounts by kind ${JSON.stringify(kinds)}; markets ${marketKeys.length}; decoded ${ok.length}`);
 }
