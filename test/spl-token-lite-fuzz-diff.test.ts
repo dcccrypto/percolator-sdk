@@ -341,11 +341,21 @@ function big(_k: string, v: unknown) {
 }
 
 describe("spl-token-lite fuzz-diff: ATA derivation and create-idempotent ix vs @solana/spl-token", () => {
-  it(`${N_ATA} seeded (owner, mint, programId, allowOwnerOffCurve) derivations and instructions match`, () => {
-    const counts = new Map<string, number>();
-    const bump = (k: string) => counts.set(k, (counts.get(k) ?? 0) + 1);
-    const mismatches: string[] = [];
-    rand = rng(SEED ^ 0xa7a);
+  // The N_ATA cases run as N_CHUNKS consecutive tests so each gets its own testTimeout budget
+  // (under v8 coverage on a loaded host the single 2,000-case test exceeded 60 s). The chunks share
+  // one seeded rng stream plus the pools and counters, so the case sequence, the seed and every
+  // comparison match the unchunked test; the last chunk runs the coverage checks.
+  const N_CHUNKS = 8;
+  const CHUNK = N_ATA / N_CHUNKS;
+  const counts = new Map<string, number>();
+  const bump = (k: string) => counts.set(k, (counts.get(k) ?? 0) + 1);
+  const mismatches: string[] = [];
+  const usedWallets = new Set<number>();
+  const usedPdas = new Set<number>();
+  let wallets: { key: PublicKey; onCurve: boolean }[] = [];
+  let pdas: { key: PublicKey; onCurve: boolean }[] = [];
+  for (let chunk = 0; chunk < N_CHUNKS; chunk++) {
+    it(`${N_ATA} seeded (owner, mint, programId, allowOwnerOffCurve) derivations and instructions match [chunk ${chunk + 1}/${N_CHUNKS}]`, () => {
     const run = (f: () => PublicKey) => {
       try {
         return f().toBase58();
@@ -369,14 +379,15 @@ describe("spl-token-lite fuzz-diff: ATA derivation and create-idempotent ix vs @
         const key = make();
         return { key, onCurve: PublicKey.isOnCurve(key.toBuffer()) };
       });
-    const wallets = pool(N_ATA_POOL, walletKey);
-    const pdas = pool(N_ATA_POOL, () => PublicKey.findProgramAddressSync([bytes(8)], pick(PROGRAMS))[0]);
-    expect(wallets.every((w) => w.onCurve)).toBe(true);
-    expect(pdas.some((p) => p.onCurve)).toBe(false);
-    const usedWallets = new Set<number>();
-    const usedPdas = new Set<number>();
+    if (chunk === 0) {
+      rand = rng(SEED ^ 0xa7a);
+      wallets = pool(N_ATA_POOL, walletKey);
+      pdas = pool(N_ATA_POOL, () => PublicKey.findProgramAddressSync([bytes(8)], pick(PROGRAMS))[0]);
+      expect(wallets.every((w) => w.onCurve)).toBe(true);
+      expect(pdas.some((p) => p.onCurve)).toBe(false);
+    }
 
-    for (let i = 0; i < N_ATA; i++) {
+    for (let i = chunk * CHUNK; i < (chunk + 1) * CHUNK; i++) {
       const ownerKind = pick(["wallet", "random", "pda"] as const);
       let owner: PublicKey;
       let onCurve: boolean;
@@ -417,6 +428,7 @@ describe("spl-token-lite fuzz-diff: ATA derivation and create-idempotent ix vs @
       }
     }
     expect(mismatches, mismatches.slice(0, 10).join("\n")).toEqual([]);
+    if (chunk < N_CHUNKS - 1) return;
     // The pools are actually spread over, not one or two keys reused.
     expect(usedWallets.size).toBeGreaterThan(N_ATA_POOL * 0.75);
     expect(usedPdas.size).toBeGreaterThan(N_ATA_POOL * 0.75);
@@ -439,5 +451,6 @@ describe("spl-token-lite fuzz-diff: ATA derivation and create-idempotent ix vs @
       "ata:throw",
     ])
       expect(counts.get(k) ?? 0, `category ${k}`).toBeGreaterThan(0);
-  });
+    });
+  }
 });
