@@ -1,0 +1,126 @@
+/**
+ * Credential forms table for redactSecretsInText / redactUrlError (src/solana/redact-url.ts).
+ * Follow-up of keeper #498, which found its error redactor leaking keys written as
+ * `{"x-api-key":"K"}`, `{ apiKey: 'K' }`, `token: K`, `key = K`. The SDK redactor is URL-anchored
+ * (it masks the secret parts of the URL it was given wherever they appear), so every #498 form is
+ * checked here with the key taken from the URL, plus re-encoded echoes: JSON `\/` slashes,
+ * percent-encoding (upper/lower hex, double, form-encoded, WHATWG href), header dumps, upper-case
+ * host/scheme and the key in the path. Fake keys only, no network.
+ */
+import { describe, it, expect } from "vitest";
+import { inspect } from "node:util";
+import { redactSecretsInText, redactUrlError } from "../src/solana/redact-url.js";
+
+/** Fake keys: a uuid-style key (Helius/Triton) and a base64-style key with `+ / = ~ ' ( )`. */
+const KEYS = {
+  uuid: "fake0000-1111-2222-3333-444455556666",
+  b64: "FAKEab+cd/ef=gh~ij'kl(mn)op",
+} as const;
+
+/** Where the key sits in the configured URL. Raw query keeps `+ / =` unencoded, as users paste it. */
+const PLACES: Record<string, (k: string) => string> = {
+  queryEncoded: (k) => `https://rpc.example/?api-key=${encodeURIComponent(k)}`,
+  queryRaw: (k) => `https://rpc.example/?api-key=${k}`,
+  path: (k) => `https://rpc.example/v2/${encodeURIComponent(k)}`,
+  userinfo: (k) => `https://u:${encodeURIComponent(k)}@rpc.example/`,
+};
+
+const lowerHex = (s: string) => s.replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase());
+const jsonSlash = (s: string) => s.replace(/\//g, "\\/");
+
+/** How the key (or the URL) shows up in a message, log line or response body. */
+const FORMS: Record<string, (k: string, url: string) => string> = {
+  // keeper #498 forms
+  jsonQuotedHeader: (k) => `{"x-api-key":"${k}"}`,
+  objectLiteral: (k) => `{ apiKey: '${k}' }`,
+  tokenColon: (k) => `token: ${k}`,
+  keySpacedEquals: (k) => `key = ${k}`,
+  // forms named in this job
+  apiKeyColon: (k) => `api-key: ${k}`,
+  apiKeyQuotedEquals: (k) => `apiKey="${k}"`,
+  headersInspect: (k) => inspect(new Headers({ "x-api-key": k })),
+  authHeaderInspect: (k) => inspect({ headers: { Authorization: `Bearer ${k}` } }),
+  jsonBody: (k) => JSON.stringify({ error: "unauthorized", key: k }),
+  jsonEscapedSlashesKey: (k) => jsonSlash(JSON.stringify({ key: k })),
+  jsonEscapedSlashesUrl: (_k, url) => jsonSlash(JSON.stringify({ url })),
+  percentUpper: (k) => encodeURIComponent(k),
+  percentLower: (k) => lowerHex(encodeURIComponent(k)),
+  percentDouble: (k) => encodeURIComponent(encodeURIComponent(k)),
+  formEncoded: (k) => new URLSearchParams({ key: k }).toString(),
+  hrefNormalized: (_k, url) => new URL(url).href,
+  upperCaseHost: (_k, url) => url.replace("rpc.example", "RPC.EXAMPLE"),
+  upperCaseScheme: (_k, url) => url.replace("https://", "HTTPS://"),
+  cannotGetPath: (k) => `Cannot GET /v2/${k}`,
+};
+
+/** Every 10-char window of the key: any one left in the text is a leak. */
+function windows(k: string): string[] {
+  return Array.from({ length: k.length - 9 }, (_, i) => k.slice(i, i + 10));
+}
+
+/** The text with JSON `\/` undone and percent-encoding undone (repeatedly, any hex case). */
+function decodedViews(text: string): string[] {
+  const views = [text, text.replace(/\\\//g, "/")];
+  for (const base of [...views]) {
+    let s = base;
+    for (let i = 0; i < 3; i++) {
+      s = s.replace(/%[0-9a-fA-F]{2}/g, (m) => String.fromCharCode(parseInt(m.slice(1), 16)));
+      views.push(s, s.replace(/\+/g, " "));
+    }
+  }
+  return views;
+}
+
+function leaked(text: string, k: string): boolean {
+  const views = decodedViews(text);
+  const keyViews = [k, k.replace(/\+/g, " ")];
+  return keyViews.some((kv) => windows(kv).some((w) => views.some((v) => v.includes(w))));
+}
+
+interface Row {
+  key: string;
+  place: string;
+  form: string;
+  text: string;
+  url: string;
+  k: string;
+}
+
+const ROWS: Row[] = Object.entries(KEYS).flatMap(([key, k]) =>
+  Object.entries(PLACES).flatMap(([place, mkUrl]) =>
+    Object.entries(FORMS).map(([form, mk]) => {
+      const url = mkUrl(k);
+      return { key, place, form, url, k, text: `RPC error: ${mk(k, url)} (retrying)` };
+    }),
+  ),
+);
+
+describe("redact-url: credential forms table (keeper #498 follow-up)", () => {
+  it("the test oracle sees the unredacted key in every row", () => {
+    for (const r of ROWS) expect(leaked(r.text, r.k), `${r.key}/${r.place}/${r.form}`).toBe(true);
+  });
+
+  it.each(ROWS.map((r) => [`${r.key} ${r.place} ${r.form}`, r] as const))(
+    "redactSecretsInText masks %s",
+    (_name, r) => {
+      const out = redactSecretsInText(r.text, r.url);
+      expect(leaked(out, r.k), out).toBe(false);
+    },
+  );
+
+  it.each(ROWS.map((r) => [`${r.key} ${r.place} ${r.form}`, r] as const))(
+    "redactUrlError masks %s in message, stack and cause",
+    (_name, r) => {
+      const err = new Error(r.text, { cause: new Error(`at ${r.text}`) });
+      const out = redactUrlError(err, r.url) as Error;
+      const all = `${out.message}\n${out.stack ?? ""}\n${(out.cause as Error).message}`;
+      expect(leaked(all, r.k), all).toBe(false);
+    },
+  );
+
+  it("keeps the non-secret text around the key", () => {
+    const k = KEYS.b64;
+    const out = redactSecretsInText(`{"x-api-key":"${lowerHex(encodeURIComponent(k))}"} status 401`, PLACES.queryRaw(k));
+    expect(out).toBe(`{"x-api-key":"***"} status 401`);
+  });
+});
