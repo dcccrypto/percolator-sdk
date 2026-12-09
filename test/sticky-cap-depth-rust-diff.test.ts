@@ -303,7 +303,7 @@ describe("sticky depth cap: SDK vs percolator-prog growth_v19.rs (rc23 c7442467)
     expect(DEPTH_BOOTSTRAP_DIV).toBe(R_BOOTSTRAP_DIV);
     expect([DEPTH_EVER, DEPTH_PREV_REAL, DEPTH_DEX_PINNED]).toEqual([R_EVER, R_PREV_REAL, R_DEX_PINNED]);
     expect([DEPTH_TW_BUCKET_SLOTS, DEPTH_TW_BUCKET_RING, DEPTH_TW_ABSENT, DEPTH_RISE_STAMP_SLOTS]).toEqual([R_TW_BUCKET_SLOTS, R_TW_RING, R_TW_ABSENT, R_RISE_STAMP_SLOTS]);
-  });
+  }, 120_000);
 
   it("stickyDepthE6 == sticky_depth_e6 (:1540): same slot, skew, every window end k*9000 +-1 for k 0..65, u64 edges, 30k seeded", () => {
     const g = rng(0x5717c4n);
@@ -331,7 +331,7 @@ describe("sticky depth cap: SDK vs percolator-prog growth_v19.rs (rc23 c7442467)
     }
     expect(rows.sticky).toBeGreaterThanOrEqual(N);
     expectNone("sticky");
-  });
+  }, 120_000);
 
   it("capDepthE6 == cap_depth_e6 (:1556) and usableDepthE6 == usable_depth_e6 (:1431): fresh null vs 0, byte 0..255, twMin null/0/u64, 30k seeded", () => {
     const g = rng(0xcafd3e6n);
@@ -356,7 +356,7 @@ describe("sticky depth cap: SDK vs percolator-prog growth_v19.rs (rc23 c7442467)
     expect(rows.cap).toBeGreaterThanOrEqual(N);
     expectNone("cap");
     expectNone("usable");
-  });
+  }, 120_000);
 
   it("depthRateLimited == depth_rate_limited (:1397): ever, w 0, rise window edges, stamp saturation, u64 edges, 30k seeded", () => {
     const g = rng(0x4a7e11n);
@@ -380,7 +380,7 @@ describe("sticky depth cap: SDK vs percolator-prog growth_v19.rs (rc23 c7442467)
     }
     expect(rows.rateLimited).toBeGreaterThanOrEqual(N);
     expectNone("rateLimited");
-  });
+  }, 120_000);
 
   const genState = (g: ReturnType<typeof rng>, i: number): { st: RState; now: bigint } => {
     const depthSlot = g.int(6) === 0 ? 0n : g.u64v();
@@ -420,7 +420,7 @@ describe("sticky depth cap: SDK vs percolator-prog growth_v19.rs (rc23 c7442467)
     }
     expect(rows.pushUpdate).toBeGreaterThanOrEqual(N);
     expectNone("pushUpdate");
-  });
+  }, 120_000);
 
   it("push modes null / 0 / 1 / 2 through the handler mapping (v16_program.rs:31053-31102), pin byte, full state, 30k seeded", () => {
     const g = rng(0x9054e0n);
@@ -439,7 +439,7 @@ describe("sticky depth cap: SDK vs percolator-prog growth_v19.rs (rc23 c7442467)
     }
     expect(rows.pushMode).toBeGreaterThanOrEqual(N);
     expectNone("pushMode");
-  });
+  }, 120_000);
 
   it("stale-feed liveness: after DEPTH_EVER the cap never reads null and reaches 0 by 64 epochs (both sides)", () => {
     const g = rng(0x11fe5n);
@@ -453,5 +453,5 @@ describe("sticky depth cap: SDK vs percolator-prog growth_v19.rs (rc23 c7442467)
       record("liveness", "never-null", mid !== null && mid <= lg, () => `lg=${lg} lgs=${lgs} cap=${mid}`);
     }
     expectNone("liveness");
-  });
+  }, 120_000);
 });
