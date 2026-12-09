@@ -233,7 +233,7 @@ const sameState = (a: DepthState, r: RState): boolean => {
 function sdk_handler_push(st: DepthState, mode: number | null, depth: bigint, now: bigint, seed: bigint, unit: bigint): DepthState | null | "128" {
   if (!depthPushModeAllowed(st.depthSource, mode)) return null;
   const s = mode === 2 ? { ...st, depthSource: st.depthSource | DEPTH_DEX_PINNED } : st;
-  if (mode === 0 && depth !== 0n) return "128";
+  if (mode !== null && mode !== 1 && mode !== 2 && !(mode === 0 && depth === 0n)) return "128";
   return depthPushUpdate(s, mode ?? 0, mode === null || mode === 0 ? 0n : depth, now, seed, unit);
 }
 
@@ -422,11 +422,11 @@ describe("sticky depth cap: SDK vs percolator-prog growth_v19.rs (rc23 c7442467)
     expectNone("pushUpdate");
   }, 120_000);
 
-  it("push modes null / 0 / 1 / 2 through the handler mapping (v16_program.rs:31053-31102), pin byte, full state, 30k seeded", () => {
+  it("push modes null / 0 / 1 / 2: SDK depthPushModeAllowed + depthPushUpdate under a test-side copy of the handler mapping (v16_program.rs:31053-31102), pin byte, full state, 30k seeded", () => {
     const g = rng(0x9054e0n);
     for (let i = 0; i < N; i++) {
       const { st, now } = genState(g, i);
-      const mode = ([null, 0, 1, 2] as const)[i & 3] as number | null;
+      const mode = i % 64 === 63 ? 3 : (([null, 0, 1, 2] as const)[i & 3] as number | null);
       const depth = g.pick([0n, 0n, 1n, g.u64v()]);
       const seed = g.pick([U64_MAX, 24_999_999_999n, g.u64v()]);
       const unit = g.pick(units);
