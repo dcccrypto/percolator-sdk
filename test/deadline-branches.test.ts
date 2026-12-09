@@ -139,6 +139,19 @@ describe("raceSignal", () => {
     expect(rm).toHaveBeenCalledTimes(2);
   });
 
+  it("already-aborted signal rejects with its reason and swallows p", async () => {
+    const u = trackUnhandled();
+    try {
+      const c = new AbortController();
+      c.abort("pre");
+      await expect(raceSignal(Promise.reject(new Error("x")), c.signal)).rejects.toBe("pre");
+      await new Promise((r) => setTimeout(r, 10));
+      expect(u.seen).toEqual([]);
+    } finally {
+      u.stop();
+    }
+  });
+
   it("p rejecting after the abort is not an unhandled rejection", async () => {
     vi.useFakeTimers();
     const u = trackUnhandled();
@@ -285,7 +298,7 @@ describe("createTimeoutFetch", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("base fetch rejecting after the deadline fired is not an unhandled rejection", async () => {
+  it("base fetch that rejects after the deadline fired surfaces its own error, no unhandled rejection", async () => {
     vi.useFakeTimers();
     const u = trackUnhandled();
     try {
