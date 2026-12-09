@@ -178,6 +178,8 @@ describe("Num edge forms: never a usable number for a non-Rust input", () => {
     for (const v of [1.5, NaN, Infinity, "550", "0x226", "550n", ""]) {
       expect(() => imrBpsForLeverageX100(v as never)).toThrow();
       expect(() => leverageX100ForImrBps(v as never)).toThrow();
+      expect(() => ceilingImrBps(1_000n, v as never)).toThrow();
+      expect(() => ceilingImrBps(v as never, 1_000n)).toThrow();
     }
   });
 
@@ -191,7 +193,9 @@ describe("round trip never shows a leverage the program refuses", () => {
   /**
    * The program admits leverage L (x100) at IMR `imr` iff a position of notional = equity * L / 100
    * passes `equity >= leg_im_req(notional, imr)`. Checked at equity = 1e6 * 100 atoms so the notional
-   * is exact; equivalent to L * imr <= 1e6.
+   * is exact; equivalent to L * imr <= 1e6. Scope: the three pure conversions only. The
+   * min_nonzero_im_req floor, risk_notional_ceil rounding (:337) and the cross-margin cert form can
+   * refuse an order sized exactly at the shown max by about one atom; that is the order sizer's job.
    */
   const admits = (lX100: bigint, imr: bigint): boolean => {
     const equity = 100_000_000n;
