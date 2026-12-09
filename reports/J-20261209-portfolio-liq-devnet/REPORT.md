@@ -20,7 +20,7 @@ I used `getProgramAccounts` with a memcmp on magic + VERSION 19 + kind (1 = mark
 
 ## Findings (no product change made)
 
-1. **Lag penalty held fixed moves liquidation onto the wrong side** (`portfolio-liq.ts:252`, `raw = leg.rawTargetPrice ?? P`).
+1. **Lag penalty held fixed moves liquidation onto the wrong side** (`portfolio-liq.ts:254`, `raw = leg.rawTargetPrice ?? P`).
    - When a caller passes the on-chain raw target for the solved asset, it stays fixed while the trial P moves. For a long, the lag `q·(P − raw)` then grows 1:1 with the PnL gain, so every long gets an up-crossing.
    - Example, 5NGg 3MXX…5adM: long q=10, mark 1.00, capital 30. Liq price = **30.00 (up)**. With zero lag it has no crossing.
    - Affected: 11/42 books (8Dov, AJiE, GZQj, 3MXX, 425N, 9J5f, 9Jgx, Ctfk, Czaa, FKsi, GCmN).
