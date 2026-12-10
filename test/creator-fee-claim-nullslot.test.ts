@@ -3,8 +3,8 @@
  *
  * Caller census (src/ at 8b1aa69 / dbe129c):
  *   - `readCreatorFeeClaimStateV22`: NO in-repo caller. It is exported for apps; nothing in src/ feeds its result into a
- *     planner. The scan below fails if a caller is added that omits `nowSlot`.
- *   - `planCloseSlabAttempt`: one in-repo caller, `planPayeeGraceCloseSequenceV22`, which forces `payeeGraceOver: true`.
+ *     planner. The scan below (a tripwire: counts direct-call args only) fails on a new direct call with fewer than 3 args.
+ *   - `planCloseSlabAttempt`: two in-repo calls, both in `planPayeeGraceCloseSequenceV22`, both forcing `payeeGraceOver: true`.
  *   - `buildClaimCreatorFeeToPayeeIxsV22`: one in-repo caller, `planCloseSlabAttempt` (default `createPayeeAta`).
  *
  * Why null is safe for routing: `nowSlot` feeds only `payeeGraceOver`; `route` (asset_admin + p4 bit 3) and `owed` (pots)
