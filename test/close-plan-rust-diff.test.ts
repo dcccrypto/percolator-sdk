@@ -36,7 +36,9 @@
  *
  * The program side is a small executable model of those handlers (account checks + the fee-leg state machine). Each
  * plan the SDK produces is run through it, transaction by transaction (atomic), across resolved / not resolved, grace
- * over / not over, fees owed / none and pool backed / empty.
+ * over / not over, fees owed / none and pool full / partial / empty.
+ * Not modelled: the aux-PDA tail check at :27045 (error 137; covered by test/close-slab-aux-v22.test.ts). A real
+ * payee-route market has a CreatorFeePayee record, so its final CloseSlab also needs `auxAccounts`.
  */
 import { describe, it, expect } from "vitest";
 import { Keypair, PublicKey, TransactionInstruction } from "@solana/web3.js";
@@ -122,6 +124,14 @@ describe("isClosedMarketTombstone vs write_closed_market_tombstone (:4119) / wri
     const got = cases.map(([n, d]) => [n, isClosedMarketTombstone(d)]);
     expect(got).toEqual(cases.map(([n, , want]) => [n, want]));
     expect(cases.map(([n, d]) => [n, rsIsTombstone(d)])).toEqual(cases.map(([n, , want]) => [n, want]));
+  });
+
+  it("known divergence (unreachable): the SDK does not check MAGIC / VERSION (:4075)", () => {
+    // A program-owned market account is only ever written through write_header, so a 16 B kind-8 image without the
+    // magic cannot exist on chain; the SDK's length + kind check is enough for the caller's re-read.
+    const noMagic = new Uint8Array(16);
+    noMagic[10] = RS_KIND_CLOSED_MARKET;
+    expect([isClosedMarketTombstone(noMagic), rsIsTombstone(noMagic)]).toEqual([true, false]);
   });
 
   it("tombstone in a subarray of a larger buffer (RPC Buffer views) is still detected", () => {
@@ -223,6 +233,7 @@ function applyIx(c: Ctx, s: Mkt, ix: TransactionInstruction): void {
     expect(ix.data.length === 1 && ix.data[0] === 1, "ATA CreateIdempotent").toBe(true);
     expect(ix.keys[0]!.pubkey.equals(c.closer) && ix.keys[0]!.isSigner).toBe(true);
     expect(ix.keys[1]!.pubkey.equals(canonicalAta(c.payee, c.mint))).toBe(true);
+    expect(ix.keys[2]!.pubkey.equals(c.payee) && ix.keys[3]!.pubkey.equals(c.mint)).toBe(true);
     return;
   }
   const d = Buffer.from(ix.data);
@@ -342,20 +353,20 @@ function driveClose(c: Ctx, s: Mkt, poolTracked: boolean, maxTx = 4): { txs: num
 }
 
 describe("close plans executed against the handler model (resolved x grace x fees x pool)", () => {
-  const rows: { resolved: boolean; graceOver: boolean; protocolOwed: bigint; payeePot: bigint; refusedPot: bigint; poolEmpty: boolean }[] = [];
+  const rows: { resolved: boolean; graceOver: boolean; protocolOwed: bigint; payeePot: bigint; refusedPot: bigint; pool: bigint }[] = [];
   for (const resolved of [true, false])
     for (const graceOver of [false, true])
       for (const protocolOwed of [0n, 7n])
         for (const payeePot of [0n, 11n])
           for (const refusedPot of [0n, 5n])
-            for (const poolEmpty of [false, true]) rows.push({ resolved, graceOver, protocolOwed, payeePot, refusedPot, poolEmpty });
+            for (const pool of [FULL_POOL, 0n, 3n, 8n, 18n]) rows.push({ resolved, graceOver, protocolOwed, payeePot, refusedPot, pool });
 
   it(`resolved: every case closes within 3 tx with no failing tx (${rows.filter((r) => r.resolved).length} cases)`, () => {
     const out: string[] = [];
     for (const r of rows.filter((x) => x.resolved)) {
-      for (const poolTracked of r.poolEmpty ? [true] : [false, true]) {
+      for (const poolTracked of r.pool === FULL_POOL ? [false, true] : [true]) {
         const c = ctx();
-        const s: Mkt = { ...r, pool: r.poolEmpty ? 0n : FULL_POOL, closed: false };
+        const s: Mkt = { ...r, closed: false };
         const res = driveClose(c, s, poolTracked);
         const bad = !s.closed || res.failures.length > 0 || res.txs > 3;
         if (bad) out.push(`${JSON.stringify({ ...r, poolTracked }, (_, v) => (typeof v === "bigint" ? `${v}` : v))} -> ${JSON.stringify(res)}`);
@@ -401,7 +412,7 @@ describe("close plans executed against the handler model (resolved x grace x fee
 
   it("not resolved: CloseSlab refuses (:27096) and the grace is never over (:142), so no plan re-books", () => {
     const out: string[] = [];
-    for (const r of rows.filter((x) => !x.resolved && !x.poolEmpty)) {
+    for (const r of rows.filter((x) => !x.resolved && x.pool === FULL_POOL)) {
       const c = ctx();
       const s: Mkt = { ...r, pool: FULL_POOL, closed: false };
       const a = argsFromState(c, s, false);
