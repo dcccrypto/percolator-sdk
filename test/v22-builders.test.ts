@@ -182,6 +182,8 @@ describe("atomic launch bundle 74 + 94 + 107", () => {
     const create = plan.instructions.find((i) => i.programId.toBase58() === "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL")!;
     expect(create.keys[1]!.pubkey.equals(ata)).toBe(true);
     expect(create.keys[2]!.pubkey.equals(depositor)).toBe(true);
+    const dep = plan.instructions.find((i) => i.programId.equals(P) && i.data[0] === 75)!;
+    expect(dep.keys[4]!.pubkey.equals(ata)).toBe(true); // ACCOUNTS_LP_VAULT_DEPOSIT [4] depositorLpAta
   });
   it("never splits: an oversized bundle is a typed error; wrong tags refused; 75 needs the vault LP", () => {
     const r = real();
