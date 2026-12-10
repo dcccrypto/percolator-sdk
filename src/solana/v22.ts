@@ -177,14 +177,14 @@ export interface RedemptionAccountsV22 {
  * @param keeperOk        Allow an unsigned (keeper) execution, loss-gated and at the floor.
  * @returns Instruction: 8 base accounts, then the exit-cap quote accounts (read-only, REQUIRED by the exit-cap wrapper,
  *   ignored by the rc23 wrapper): `[8]` market, `[9]` own backing ledger (`registryDomain`), `[10]` sibling ledger
- *   (`registryDomain ^ 1`); a bound vault (`m.lpPortfolio` set) adds `[11]` `vault_lp_state` and `[12]` the vault LP portfolio.
- *   Order and seeds mirror `tests/exit_cap_accts/mod.rs` and `v16_program.rs` `derive_lp_backing_ledger` / `derive_vault_lp_state`.
+ *   (`registryDomain ^ 1`), for every vault (bound too).
+ *   Order and seeds mirror `tests/exit_cap_accts/mod.rs` and `v16_program.rs` `derive_lp_backing_ledger`.
  * @example
  * ```ts
  * const ix = buildRequestRedeemLpSharesIxV22(m, user, userLpAta, shares, defaultMinPayoutV22(quote), false);
  * ```
  */
-export function buildRequestRedeemLpSharesIxV22(m: Pick<MarketV22, "programId" | "market" | "registryDomain" | "lpPortfolio">, redeemer: PublicKey, redeemerLpAta: PublicKey, shares: bigint, minPayoutAtoms: bigint, keeperOk = false): TransactionInstruction {
+export function buildRequestRedeemLpSharesIxV22(m: Pick<MarketV22, "programId" | "market" | "registryDomain">, redeemer: PublicKey, redeemerLpAta: PublicKey, shares: bigint, minPayoutAtoms: bigint, keeperOk = false): TransactionInstruction {
   const [registry] = deriveLpVaultRegistry(m.programId, m.market);
   const metas = buildAccountMetas(ACCOUNTS_REQUEST_REDEEM_LP_SHARES_V22, {
     redeemer, registry, lpMint: deriveInsuranceLpMint(m.programId, m.market)[0], redeemerLpAta, escrow: deriveLpEscrow(m.programId, m.market)[0],
@@ -192,7 +192,6 @@ export function buildRequestRedeemLpSharesIxV22(m: Pick<MarketV22, "programId" |
   });
   const { ledger, siblingLedger } = ledgers(m);
   metas.push(r(m.market), r(ledger), r(siblingLedger));
-  if (m.lpPortfolio) metas.push(r(deriveVaultLpStateP3(m.programId, m.market)[0]), r(m.lpPortfolio));
   return ix(m.programId, metas, encodeRequestRedeemLpSharesV22({ shares, minPayoutAtoms, keeperOk }));
 }
 
@@ -340,7 +339,7 @@ export function planEarnExitV22(i: EarnExitPlanInputV22): EarnExitPlanV22 {
       const minPayoutAtoms = defaultMinPayoutV22(quotedPayout, slippageBps);
       return {
         minPayoutAtoms,
-        requestIx: buildRequestRedeemLpSharesIxV22({ ...i.market, lpPortfolio: i.boundLpPortfolio }, i.redeemer, i.redeemerLpAta, i.shares, minPayoutAtoms, i.keeperOk === true),
+        requestIx: buildRequestRedeemLpSharesIxV22(i.market, i.redeemer, i.redeemerLpAta, i.shares, minPayoutAtoms, i.keeperOk === true),
         executeIx: exec(minPayoutAtoms),
       };
     },
