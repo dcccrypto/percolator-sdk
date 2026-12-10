@@ -131,7 +131,7 @@ function big(name: string, v: bigint, max: bigint, min = 0n): void {
  * allows". Refused with Custom 100 (`VaultLpAllocateRefused`) during a draw, when impaired, with
  * an insolvent LP, a junior below 5% of C_eff, or with no room: a keeper treats 100 as "skip".
  *
- * @param amount  Atoms requested, `1..=u128::MAX`. The program refuses 0 with 100 before any other
+ * @param amount  Atoms requested, `1..=u128::MAX`. The program refuses 0 with 100 before loading any state
  *   check (percolator-prog `fa45d739` `v16_program.rs:43715`), so 0 throws here instead of paying for a failing tx.
  * @returns Instruction data.
  * @throws If `amount` is 0 or above `u128::MAX`.
