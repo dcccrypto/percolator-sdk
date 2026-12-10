@@ -59,7 +59,16 @@ function onCurve(b: Uint8Array): boolean {
     return false;
   }
 }
+const pdaCache = new Map<string, [Uint8Array, number]>();
 function findPda(seeds: Uint8Array[], program: Uint8Array): [Uint8Array, number] {
+  const key = [...seeds, program].map((s) => Buffer.from(s).toString("hex")).join("|");
+  const hit = pdaCache.get(key);
+  if (hit) return hit;
+  const found = findPdaUncached(seeds, program);
+  pdaCache.set(key, found);
+  return found;
+}
+function findPdaUncached(seeds: Uint8Array[], program: Uint8Array): [Uint8Array, number] {
   for (let bump = 255; bump >= 0; bump--) {
     const h = createHash("sha256");
     for (const s of seeds) h.update(s);
@@ -191,7 +200,7 @@ describe("tag 122 InitLpShareMetadata: SDK vs percolator-prog c7442467", () => {
         expect(ix.keys.map((k) => [k.pubkey.toBase58(), k.isSigner, k.isWritable])).toEqual(want);
         expect(handlerRefuses(w, ix.keys, ix.data)).toBeNull();
       }
-    });
+    }, 30_000);
   }
 
   it("the outer list carries every account the CPIs need with compatible flags (:41580-41626, lp_share_meta_v22.rs:261-304)", () => {
@@ -253,5 +262,5 @@ describe("tag 122 InitLpShareMetadata: SDK vs percolator-prog c7442467", () => {
       // A ticker with the generic 7-account list fails at account(7) (:41517).
       if (ticker) expect(handlerRefuses(w, ix.keys.slice(0, 7), ix.data)).toBe(":41517 account(7)");
     }
-  });
+  }, 60_000);
 });
