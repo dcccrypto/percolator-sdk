@@ -64,12 +64,17 @@ for (const [set, cs] of [["classic", classic], ["t22", t22]] as const) {
 }
 console.log(`identity: ${checked} comparisons (4 variants x ${classic.length + t22.length} accounts x 2 programIds) vs spl-token, mismatches ${mism}`);
 
+// Timing/alloc set for Token-2022: the few real accounts replicated into ~10k fresh Buffers (identity ran on the real ones).
+const T22_REP = t22.length ? Math.ceil(10000 / t22.length) : 0;
+const t22Scan = mk(Array.from({ length: T22_REP }, () => t22Rows).flat(), spl.TOKEN_2022_PROGRAM_ID);
+console.log(`t22 timing set: ${t22.length} real accounts x ${T22_REP} = ${t22Scan.length}`);
+
 // ---- timing: interleaved rounds, median ----
 let sink = 0;
 // The scan reads every field (as a portfolio/holder scan that keys by owner would), so lazy getters pay their cost.
 const scan = (f: Fn, cs: Case[]) => { for (let p = 0; p < PASSES; p++) for (const c of cs) { const a = f(c.address, c.info, c.programId) as any; sink += a.tlvData.length + (a.mint ? 1 : 0) + (a.owner ? 1 : 0) + (a.delegate ? 1 : 0) + (a.closeAuthority ? 1 : 0) + Number(a.amount & 1n); } };
 const med = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
-for (const [set, cs] of [["classic", classic], ["t22", t22]] as const) {
+for (const [set, cs] of [["classic", classic], ["t22", t22Scan]] as const) {
   if (!cs.length) continue;
   for (const [, f] of V) scan(f, cs); // warm-up
   const t: Record<string, number[]> = Object.fromEntries(V.map(([n]) => [n, []]));
@@ -91,7 +96,7 @@ let gcs = 0;
 const HOLD: unknown[] = [];
 new PerformanceObserver((l) => { gcs += l.getEntries().length; }).observe({ entryTypes: ["gc"] });
 await new Promise((r) => setTimeout(r, 0));
-for (const [set, cs] of [["classic", classic], ["t22", t22]] as const) {
+for (const [set, cs] of [["classic", classic], ["t22", t22Scan]] as const) {
   if (!cs.length) continue;
   console.log(`alloc ${set} (one pass, ${cs.length} calls):`);
   for (const [n, f] of V) {
