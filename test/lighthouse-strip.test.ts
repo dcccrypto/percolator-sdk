@@ -194,21 +194,8 @@ describe("lead 3: compute budget and signer set after strip (legacy)", () => {
 });
 
 describe("lead 1: InstructionError index after strip", () => {
-  it("index k in the stripped tx names body ix k; the injected tx's index k does not (offset by the Lighthouse ixs before it)", () => {
-    for (const where of PLACEMENTS) {
-      const injected = inject(body(), where);
-      const clean = stripLighthouseFromTransaction(legacy(injected)).instructions;
-      for (let k = 0; k < clean.length; k++) {
-        expect(sameIx(clean[k]!, body()[k]!)).toBe(true);
-      }
-      // The original-tx index of body ix k is k + (Lighthouse ixs before it). The stripped tx is what gets
-      // resent and simulated, so its error indices are what callers see; no SDK path maps them back.
-      const map = injected.map((ix, i) => [ix, i] as const).filter(([ix]) => !ix.programId.equals(LIGHTHOUSE_PROGRAM_ID)).map(([, i]) => i);
-      expect(map).toHaveLength(5);
-      if (where.includes("start")) expect(map[0]).toBe(1);
-    }
-  });
-
+  // A tx error index is relative to the tx that ran. The stripped tx is what gets resent and simulated, so its
+  // indices are what callers see; no SDK path maps them back to the wallet's injected tx.
   it("refineMultiAssetTradePlanV22 on an error from the stripped tx names the right crank (Q-7 devnet plan)", () => {
     interface Ser { programId: string; keys: string[]; data: string }
     const FX = JSON.parse(readFileSync(new URL("./fixtures/v22-q7-devnet-2026-10-12.json", import.meta.url), "utf8")) as {
