@@ -6,8 +6,8 @@ so absolute ms are noisy; the ratios held in every round. No src change.
 ## Verdict
 
 The bench fixture measures the wrong path. On devnet v2.2, discoverMarkets() never decodes a legacy slab. Every account it
-gets comes from the PERCV16 memcmp query, and 87% of them are non-market kinds that it skips. The bench sends 90% of its CPU
-through the legacy slab decoders (parseEngineLight/parseConfig/parseParams/parseHeader). Those never run on the real mix. Its
+gets comes from the PERCV16 memcmp query, and 87% of them are non-market kinds that it skips. The bench sends 90% of its accounts (~59% of its CPU,
+inclusive) through the legacy slab decoders (parseEngineLight/parseConfig/parseParams/parseHeader). Those never run on the real mix. Its
 other 10% are VERSION-17 accounts that take the "unknown wrapper version" skip, not parseWrapperConfigV17. So the
 real hot path (parseWrapperConfigV17 + the v17 header checks) has no coverage in the bench.
 
@@ -48,7 +48,7 @@ Scratch scripts and the fixture are outside the repo in `~/agent-worker/reports/
 | magic | TALOCREP (legacy) 900, PERCV16 100 | PERCV16 797, TALOCREP 0 |
 | wrapper version | legacy n/a 900; ver 17 (unknown to SDK) 100 | ver 19: 797 |
 | slice length | 1940 for all | 1940: 396; 88-272 B: 401 |
-| account size | 22 tier sizes 17,064-1,495,024 B | 10603/10607 (kind 2 portfolio) 291, 240 (kind 3) 145, 4059/4107/14703 (kind 1 market) 105, 88 (kind 7) 74, 176 (kind 5) 72, 272 (kind 9) 58, 144 (kinds 10/11) 33, 208 (kind 13) 13, other 6 |
+| account size | 22 tier sizes 17,064-1,495,024 B | 10603/10607 (kind 2 portfolio) 291, 240 (kind 3) 145, 4059/4107/14703 (kind 1 market) 105, 88 (kinds 7/19) 74, 176 (kind 5) 72, 272 (kind 9) 58, 144 (kinds 10/11) 33, 208 (kind 13) 13, other 6 |
 | decode branch | legacy slab parse 900; unknown-version skip (warn + toBase58) 100 | v17 market parseWrapperConfigV17 105; v17 non-market skip 692 |
 | markets decoded | 900 | 105 (71 on 6kpg + 34 on 5NGg, matches the live scan) |
 
@@ -86,7 +86,7 @@ real1000 (4,793 ms sampled):
 | 4.0 | parseWrapperConfigV17 |
 | 2.9 | (program) |
 | 2.7 | latin1Slice (dedup key) |
-| 2.4 | Buffer toString (dedup key) |
+| 2.5 | Buffer toString (dedup key) |
 | 2.4 | bn.js _toArrayLikeBE (PublicKey) |
 | 2.3 | inspector post (profiler overhead) |
 | 2.3 | (garbage collector) |
@@ -95,7 +95,8 @@ Inclusive: parseWrapperConfigV17 27.5%, PublicKey construction 10.8%, unknownMar
 isV17MarketAccount 3.6%.
 **Dominant real branch:** the v17 market decode (parseWrapperConfigV17, ~28%). Next is the per-account loop overhead
 in discoverMarketsInner, which runs for all 797 accounts, including the 87% that are skipped non-markets. That overhead is
-the slice copy, the dedup key, and unknownMarketVersion + isV17MarketAccount reading the same 11-byte header twice (11.6% together).
+the slice copy, the dedup key, and unknownMarketVersion + isV17MarketAccount reading the same 11-byte header twice
+(the two header checks alone are 11.6%).
 
 synthetic (11,930 ms sampled), for contrast: discoverMarketsInner 17.3, dv 13.1, `__name` (esbuild keepNames helper) 10.9,
 `set resolve` 8.8, GC 8.1, bn.js _initArray 5.1, base58 encode 3.1, vU128 3.0, parseHeader 2.9, parseConfig 2.5 (self %).
@@ -116,5 +117,5 @@ run on the real v2.2 mix.
    moves ±13% run to run.
 4. **The perf target on the real mix is RPC, not decode.** 43 empty tier gPA calls per scan cost far more than ~3 ms
    of CPU. After that, the cheap CPU wins are an early exit on the kind byte for non-market v17 accounts (before the
-   1940-byte copy and the second header read), and avoiding PublicKey construction for fields callers rarely read.
+   slice copy, which is 1940 B for kinds 1/2 and 88-272 B for the rest, and before the second header read), and avoiding PublicKey construction for fields callers rarely read.
    Both touch discovery.ts, so they wait until #628/#632 land.
