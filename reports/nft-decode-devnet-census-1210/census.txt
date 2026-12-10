@@ -1,0 +1,24 @@
+rpc api.devnet.solana.com fetched 2026-12-10T12:52:22.759Z slots 531548596..531548823
+program 27LWmR72Ru1NCkbN2xgxB7BgYcTUrU7qeEJoV3D8sZh1: 0 accounts (v2.2 devnet nft (PROGRAM_IDS_DEVNET_V22.nft / NFT_PROGRAM_IDS.devnet, SDK default))
+program EMYT15LZWaP7Mmmm245kQPbrTyVjG16yZiU9kfNTF3GZ: 16 accounts (v1 devnet nft (PROGRAM_IDS_DEVNET_V1.nft, allowlisted, close-only))
+
+by kind/size
+     8  ExtraAccountMetaList 261B EMYT15LZ  e.g. 5f6BjA6CezJcULm2zgajnz3vppUGgMNJDiQLPoNQmWdA, 8zvesoLoxZRYt11EoKXpPcWjMSbFU5HR2sNzyPMpE8Un, BKCGJF94Mf6hcaQ7uGXaoDZRnbP3hG9zQLazkLe6pYRd
+     8  PositionNft 199B EMYT15LZ  e.g. 3XprVPHutJGeHKNXpM1LQAaCE2RXcEpcETFbYZNzezc1, A1FUdhEBm1ZeKFo9SBrrH5bK5TUuGDmYoLtgbcepM935, AHLZocSJ1sn99MM1qLKkaN3bNNa1jmAkDGRrU9ZUxCPd
+
+decode status
+     8  ExtraAccountMetaList: refused-ok  e.g. 5f6BjA6CezJcULm2zgajnz3vppUGgMNJDiQLPoNQmWdA, 8zvesoLoxZRYt11EoKXpPcWjMSbFU5HR2sNzyPMpE8Un, BKCGJF94Mf6hcaQ7uGXaoDZRnbP3hG9zQLazkLe6pYRd
+     8  PositionNft: ok  e.g. 3XprVPHutJGeHKNXpM1LQAaCE2RXcEpcETFbYZNzezc1, A1FUdhEBm1ZeKFo9SBrrH5bK5TUuGDmYoLtgbcepM935, AHLZocSJ1sn99MM1qLKkaN3bNNa1jmAkDGRrU9ZUxCPd
+
+throws by reason
+  (none)
+
+field sanity failures
+  (none)
+
+cross-check facts (not failures)
+     2  live leg matches (marketId+assetIndex)  e.g. CeZkFMvG7ztKg37RPDTJHsRpSG6strxrifWevitmAtvv, d32xYZZ31j4eZnyLnckkWvsmRKFYA7us4Pe7kp1PECv
+     6  no active leg with marketIdAtMint  e.g. 3XprVPHutJGeHKNXpM1LQAaCE2RXcEpcETFbYZNzezc1, A1FUdhEBm1ZeKFo9SBrrH5bK5TUuGDmYoLtgbcepM935, AHLZocSJ1sn99MM1qLKkaN3bNNa1jmAkDGRrU9ZUxCPd
+     8  portfolio via parsePortfolioV17  e.g. 3XprVPHutJGeHKNXpM1LQAaCE2RXcEpcETFbYZNzezc1, A1FUdhEBm1ZeKFo9SBrrH5bK5TUuGDmYoLtgbcepM935, AHLZocSJ1sn99MM1qLKkaN3bNNa1jmAkDGRrU9ZUxCPd
+
+TOTAL 16  PositionNft 8  ok 8  throws 0  sanity-failing accounts 0
