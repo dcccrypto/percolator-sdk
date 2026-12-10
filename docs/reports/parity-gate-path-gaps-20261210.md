@@ -172,7 +172,7 @@ Thin fixture coverage (fixture tests execute only a small share of the functions
 ## 5. What would close it (not done here; for a follow-up change job)
 
 1. `pull_request.branches: [main, feat/v22-sdk-growth]` and add `src/math/**`, `scripts/*-parity/**`, `test/fixtures/*-parity.json`, the checker script and the workflow file to `paths`.
-2. Make the gate test the SDK side: add a step that runs the parity vitest files (the 20 distinct test files (abi.test.ts excluded) in `/tmp/pgcov/run.sh`). As it stands, an SDK-only PR cannot fail the gate.
+2. Make the gate test the SDK side: add a step that runs the parity vitest files (the 19 distinct vitest files, excluding abi.test.ts). As it stands, an SDK-only PR cannot fail the gate.
 3. For v22, check out prog and stake at the v22 release refs pinned in the SDK, compare `specs/wrapper-tags-v22.json`, and run the 7 `scripts/*-parity` crates with a regenerate-and-diff check. Overlaps with the PARITYFIXTURESSTALE follow-up.
 4. Main's nightly has been red since 09-28 because main's workflow lacks the engine-pin step. Fixing it means a push to main, which needs Khubair's approval. Recorded here, not acted on.
 
