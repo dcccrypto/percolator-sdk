@@ -254,7 +254,9 @@ describe("tag 122 InitLpShareMetadata: SDK vs percolator-prog c7442467", () => {
         }
         expect(handlerRefuses(w, ix.keys.slice(0, i), ix.data), `${ticker || "generic"} truncate to ${i}`).not.toBeNull();
       }
-      for (const [i, flag] of [[0, "isSigner"], [0, "isWritable"], [3, "isWritable"], [6, "isWritable"], ...(ticker ? [[8, "isSigner"]] : [])] as const) {
+      const flips: [number, "isSigner" | "isWritable"][] = [[0, "isSigner"], [0, "isWritable"], [3, "isWritable"], [6, "isWritable"]];
+      if (ticker) flips.push([8, "isSigner"]);
+      for (const [i, flag] of flips) {
         const ks = ix.keys.map((k) => ({ ...k }));
         ks[i] = { ...ks[i], [flag]: false };
         expect(handlerRefuses(w, ks, ix.data), `${ticker || "generic"} clear [${i}].${flag}`).not.toBeNull();
