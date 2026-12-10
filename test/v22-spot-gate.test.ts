@@ -1,5 +1,5 @@
 /**
- * In-transaction OPEN gate: spot-proof tail (percolator-prog jobgate/open-gate-1209 `spot_proof_pool_accounts`, errors 150 / 151).
+ * In-transaction OPEN gate: spot-proof tail (percolator-prog jobgate/open-gate-1209 `spot_proof_pool_accounts`, errors 162 / 163).
  */
 import { describe, it, expect } from "vitest";
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
@@ -77,10 +77,10 @@ describe("withSpotProofTailV22", () => {
   });
 });
 
-describe("error codes 150 / 151", () => {
+describe("error codes 162 / 163", () => {
   it("decode to the wrapper names", () => {
-    expect(decodeError(150)?.name).toBe("SpotGateUnavailable");
-    expect(decodeError(151)?.name).toBe("SpotMarkDivergence");
-    expect(decodeError(150)?.hint).not.toBe(decodeError(151)?.hint);
+    expect(decodeError(162)?.name).toBe("SpotGateUnavailable");
+    expect(decodeError(163)?.name).toBe("SpotMarkDivergence");
+    expect(decodeError(162)?.hint).not.toBe(decodeError(163)?.hint);
   });
 });

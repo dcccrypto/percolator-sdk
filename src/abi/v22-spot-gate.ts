@@ -2,13 +2,13 @@
  * v2.2 in-transaction OPEN gate: the trailing read-only "spot proof".
  *
  * Source of truth: wrapper branch `jobgate/open-gate-1209`: `src/depth_src_v22.rs` (`spot_proof_pool_accounts`, `SPOT_GATE_BPS`,
- * `PYTH_SOL_USD_PUSH_FEED`, `WSOL_MINT`) and `src/v16_program.rs` (`spot_proof_split`, `read_spot_proof_inner`, errors 150 / 151).
+ * `PYTH_SOL_USD_PUSH_FEED`, `WSOL_MINT`) and `src/v16_program.rs` (`spot_proof_split`, `read_spot_proof_inner`, errors 162 / 163).
  *
  * On a market whose depth-source pin ({@link decodeDepthSourceV22}) is ACTIVE, every opening TradeCpi (10), EvictAndTradeCpi (119),
  * BatchTradeCpi (67), TradeNoCpi and BatchTradeNoCpi carries `[pool, baseVault, quoteVault, (Pyth SOL/USD push feed when the pin is
  * WSOL-quoted), depthSource]`, all read-only, AFTER any matcher tail and BEFORE an optional LevGuard (which stays the last account).
- * Without it an opening fill fails Custom(150) `SpotGateUnavailable`; with spot more than {@link SPOT_GATE_BPS_V22} from the mark,
- * Custom(151) `SpotMarkDivergence`. Exits never need it.
+ * Without it an opening fill fails Custom(162) `SpotGateUnavailable`; with spot more than {@link SPOT_GATE_BPS_V22} from the mark,
+ * Custom(163) `SpotMarkDivergence`. Exits never need it.
  *
  * @module v22-spot-gate
  */
