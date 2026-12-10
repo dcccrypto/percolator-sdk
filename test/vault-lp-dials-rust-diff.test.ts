@@ -4,7 +4,7 @@
  * origin/feat/v22-rc23-2026-10-22 @ c7442467 (read with `git show`, not built):
  *
  *   src/growth_v19.rs   ALLOC_ALPHA_MAX_BAND_BPS :956-959 (devnet 7000 / mainnet 6000), F3_PROVEN :966,
- *                       ALLOC_ALPHA_MAX_UNPROVEN_BPS :968, alloc_alpha_max_bps_for :975-985,
+ *                       ALLOC_ALPHA_MAX_UNPROVEN_BPS :968, alloc_alpha_max_bps_for :975-983,
  *                       alloc_alpha_max_bps :988-990, alloc_alpha_in_force_bps_for :997-1003,
  *                       alloc_alpha_in_force_bps :1006-1008
  *   src/vault_lp_v18.rs ALLOC_ALPHA_DEFAULT_BPS :712, ALLOC_ALPHA_MAX_BPS :714, ALLOC_BUFFER_MIN_BPS :717,
@@ -53,7 +53,7 @@ const RS = {
   VAULT_LP_MAX_LEV_BPS: 50_000, // v16_program.rs:571
 } as const;
 
-// growth_v19.rs:975-985
+// growth_v19.rs:975-983
 function rs_alloc_alpha_max_bps_for(f3_proven: boolean, band_on: boolean): number {
   if (band_on && f3_proven) return RS.ALLOC_ALPHA_MAX_BAND_BPS;
   else if (band_on) return RS.ALLOC_ALPHA_MAX_UNPROVEN_BPS;
@@ -236,6 +236,8 @@ describe("LP vault allocation dials: SDK vs percolator-prog c7442467 (growth_v19
     expect(refusedAt99).toBeGreaterThan(1_000);
     expect(ROWS.length - refusedAt99).toBeGreaterThan(1_000);
     expect(clamped).toBeGreaterThan(100);
+    expect(ROWS.length - extRefused).toBeGreaterThan(1_000);
+    expect(f3OnStricter).toBeGreaterThan(0); // the f3-build branch stays live
   }, 120_000);
 
   it("ext validator: version and zero market_group refuse in both (v16_program.rs:7431-7432)", () => {
@@ -304,6 +306,7 @@ describe("LP vault allocation dials: SDK vs percolator-prog c7442467 (growth_v19
     const cr = new PublicKey(new Uint8Array(32).fill(1));
     const ix = buildVaultLpAllocateIxP2b(m, cr, 5n, { bondTranche: true });
     expect(ix.keys).toHaveLength(10);
+    expect(ix.keys.map((k) => [k.isSigner, k.isWritable])).toEqual([...rust, ["bondTranche", false, false]].map(([, s, w]) => [s, w]));
     expect(ix.keys[2].pubkey.equals(deriveLpVaultRegistry(P, M)[0])).toBe(true);
     expect(ix.keys[7].pubkey.equals(deriveVaultLpExtP2b(P, M)[0])).toBe(true);
     expect(ix.keys[8].pubkey.equals(SystemProgram.programId)).toBe(true);
