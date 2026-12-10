@@ -9,7 +9,8 @@ import {
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { PROGRAM_IDS_DEVNET_V22 } from "../../src/config/program-id-strings.js";
-import { WRAPPER_ACCOUNT_MAGIC, resolveMarketGeometry } from "../../src/abi/layout.js";
+import { WRAPPER_ACCOUNT_MAGIC, resolveMarketGeometry, LAYOUT_V22_VARIANT_B } from "../../src/abi/layout.js";
+import { parseBackingBucketsV17 } from "../../src/solana/backing-bucket.js";
 import {
   parsePortfolioV17, parseWrapperConfigV17, parseAssetControlSequencesV17, parseProtocolFeeAuthorityEpoch,
 } from "../../src/solana/slab.js";
@@ -78,7 +79,7 @@ async function sim(ixs: TransactionInstruction[]) {
 }
 
 async function main() {
-  const startSlot = await conn.getSlot("confirmed");
+  const startSlot = await retry(() => conn.getSlot("confirmed"), "slot");
   // Fee payer: fee payer of a recent landed 5NGg tx, used as a pubkey only (never signed; no key exists here).
   const sigs = await retry(() => conn.getSignaturesForAddress(new PublicKey(PROGRAMS[1][1]), { limit: 20 }), "sigs");
   for (const s of sigs.filter((x) => !x.err)) {
@@ -90,6 +91,7 @@ async function main() {
   let pfBudget = CAP;
 
   for (const [label, pidStr] of PROGRAMS) {
+    if (process.env.ONLY && !label.startsWith(process.env.ONLY)) continue;
     const pid = new PublicKey(pidStr);
     const P: any = { label, pid: pidStr, counts: {}, markets: [], tombstones: [], portfolioRows: [] };
     out.programs.push(P);
@@ -97,7 +99,7 @@ async function main() {
     const markets = await gpa(1); await sleep(2500);
     const portfolios = await gpa(2); await sleep(2500);
     const tombs = await gpa(8); await sleep(2500);
-    const nowSlot = BigInt(await conn.getSlot("confirmed"));
+    const nowSlot = BigInt(await retry(() => conn.getSlot("confirmed"), "slot"));
     P.counts = { markets: markets.length, portfolios: portfolios.length, tombstones: tombs.length, nowSlot };
     const byMarket = new Map<string, typeof portfolios>();
     for (const p of portfolios) {
@@ -122,6 +124,15 @@ async function main() {
         portfolios: (byMarket.get(mk.toBase58()) ?? []).length,
       };
       P.markets.push(row);
+      {
+        const G = g.groupOff, Lg = g.layout.group, dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+        const u128 = (o: number) => dv.getBigUint64(o, true) + (dv.getBigUint64(o + 8, true) << 64n);
+        const insurance = u128(G + Lg.insurance), credit = u128(G + Lg.sourceInsuranceCreditReservedTotalAtoms), budget = u128(G + Lg.insuranceDomainBudgetRemainingTotal);
+        const sat = (a: bigint, b: bigint) => (a > b ? a - b : 0n);
+        let lpFloor: boolean | string = false;
+        try { lpFloor = parseBackingBucketsV17(data, { chainSlot: nowSlot }).buckets.some((b: any) => (b.status !== 0 || b.freshUnlienedBackingNum > 0n || b.validLienedBackingNum > 0n || b.consumedLienedBackingNum > 0n || b.impairedLienedBackingNum > 0n) && b.expirySlot === 9223372036854775807n); } catch (e) { lpFloor = "read error " + (e as Error).message.slice(0, 80); }
+        row.state = { cTot: u128(G + Lg.cTot), materializedPortfolios: dv.getBigUint64(G + Lg.materializedPortfolioCount, true), insurance, credit, budget, poolExRent: sat(sat(insurance, credit), budget), lpFloor };
+      }
       // ---- close plan ----
       try {
         const mint = cfg.collateralMint;
@@ -150,6 +161,8 @@ async function main() {
           payeeGraceOver: s0.payeeGraceOver,
           auxAccounts: aux.metas,
         };
+        const accts = await retry(() => conn.getMultipleAccountsInfo([vaultToken, args.closerDestToken, args.protocolFee.destToken]), "accts"); await sleep(1500);
+        row.tokenAccts = { vault: !!accts[0], closerDest: !!accts[1], protocolDest: !!accts[2] };
         const payeeUnpaid = creatorFees.some((l) => l.route === "Payee" && l.owed > 0n);
         if (s0.payeeGraceOver && payeeUnpaid) {
           const [tx1] = planPayeeGraceCloseSequenceV22(args);
@@ -159,6 +172,12 @@ async function main() {
           const ixs = planCloseSlabAttempt(args);
           row.planKind = "closeSlabAttempt"; row.planTags = ixs.map((i) => i.data[0]);
           row.close = await sim(ixs);
+          // Same plan with the program's fee-backing pool passed (excluding rent_unrouted, which no SDK reader exposes).
+          try {
+            const inf = planCloseSlabAttempt({ ...args, feeBackingAtoms: row.state.poolExRent });
+            row.informedTags = inf.map((i) => i.data[0]);
+            if (row.informedTags.join() !== row.planTags.join()) row.closeInformed = await sim(inf);
+          } catch (e) { row.informedError = (e as Error).message.slice(0, 160); }
         }
       } catch (e) { row.planKind = "SDK threw"; row.planError = (e as Error).message.slice(0, 200); }
       // ---- reduce-only exit plan per portfolio ----
@@ -169,7 +188,27 @@ async function main() {
         const pr: any = { market: mk.toBase58(), portfolio: p.pubkey.toBase58() };
         P.portfolioRows.push(pr);
         let parsed;
-        try { parsed = parsePortfolioV17(pd); } catch (e) { pr.planKind = "SDK threw (parse)"; pr.planError = (e as Error).message.slice(0, 160); continue; }
+        try { parsed = parsePortfolioV17(pd); } catch (e) {
+          pr.planKind = "SDK threw (parse)"; pr.planError = (e as Error).message.slice(0, 160);
+          // Reverse check: would the program act? Read the disc-19 (variant B) account with the variant-B row:
+          // ids/epoch from a disc-patched copy, legs at the variant-B stride.
+          try {
+            const c = Uint8Array.from(pd); c[114] = 20; c[115] = 0;
+            const ids = parsePortfolioV17(c);
+            const Gp = LAYOUT_V22_VARIANT_B.portfolio, o = Gp.leg, dvp = new DataView(pd.buffer, pd.byteOffset, pd.byteLength);
+            const legs = [];
+            for (let i = 0; i < Gp.legCount; i++) {
+              const b = Gp.legsOff + i * Gp.legStride;
+              const q = dvp.getBigUint64(b + o.basisPosQ, true) + (dvp.getBigInt64(b + o.basisPosQ + 8, true) << 64n);
+              if (pd[b + o.active] !== 0 && q !== 0n) legs.push({ a: dvp.getUint32(b + o.assetIndex, true), q });
+            }
+            pr.fallbackLegs = legs;
+            const l = legs[0];
+            const ix = buildRebalanceReduceIx({ programId: pid, owner: ids.owner, market: mk, portfolio: p.pubkey, portfolioId: ids.portfolioId, positionEpoch: ids.matcherPositionEpoch, assetIndex: l ? l.a : 0, reduceQ: l ? (l.q < 0n ? -l.q : l.q) : 1n });
+            pr.probe = await sim([ix]);
+          } catch (e2) { pr.probeError = (e2 as Error).message.slice(0, 160); }
+          continue;
+        }
         pr.activeLegs = parsed.legs.filter((l) => l.active && l.basisPosQ !== 0n).map((l) => ({ a: l.assetIndex, q: l.basisPosQ }));
         let any = false;
         for (let a = 0; a < g.slotCount; a++) {
@@ -199,7 +238,7 @@ async function main() {
     console.log(label, J(P.counts));
     writeFileSync(`${outDir}/result.json`, J(out));
   }
-  out.endSlot = await conn.getSlot("confirmed");
+  out.endSlot = await retry(() => conn.getSlot("confirmed"), "slot");
   out.sims = simCount;
   out.finishedAt = new Date().toISOString();
   writeFileSync(`${outDir}/result.json`, J(out));
