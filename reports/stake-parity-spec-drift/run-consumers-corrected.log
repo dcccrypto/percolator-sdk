@@ -1,0 +1,87 @@
+
+ RUN  v4.1.12 /Users/khubair/agent-work/wt/J-20261210-SDK-REPORT-STAKEPARITYSPECDRIFT
+
+ ❯ test/parity-fixtures.test.ts (4 tests | 1 failed) 71ms
+     × stake tags and layout match percolator-stake 37ms
+ ❯ test/stake-parity-rust-static.test.ts (27 tests | 2 failed) 580ms
+       × v2.2 live tags missing from the spec: exactly 31/32/33 (v5), which the SDK carries in STAKE_IX_V5 40ms
+       × layout: spec stake_pool_size 408 is v4; the v2.2 StakePool is 480 (v5 appends at 408) 8ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/parity-fixtures.test.ts > Rust parity fixtures > stake tags and layout match percolator-stake
+AssertionError: expected 408 to be 480 // Object.is equality
+
+- Expected
++ Received
+
+- 480
++ 408
+
+ ❯ test/parity-fixtures.test.ts:240:32
+    238|     // runs `cargo run --bin sdk_parity_fixtures` against the sibling …
+    239|     // branch), NOT the deployed program. main is d0c6ecb / v4, so it …
+    240|     expect(STAKE_POOL_SIZE_V4).toBe(fixture.stake_pool_size);
+       |                                ^
+    241|     // Pin the DEPLOYED layout separately, as a literal, so it stays g…
+    242|     // though the fixture has moved ahead of chain.
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  test/stake-parity-rust-static.test.ts > stake v2.2 Rust (percolator-stake 214c3e3) static parity > tags: emulated sdk_parity_fixtures output at 214c3e3 vs specs/stake-parity.json > v2.2 live tags missing from the spec: exactly 31/32/33 (v5), which the SDK carries in STAKE_IX_V5
+AssertionError: expected [] to deeply equal [ { …(2) }, { …(2) }, { …(2) } ]
+
+- Expected
++ Received
+
+- [
+-   {
+-     "name": "SyncInsuranceDeployment",
+-     "tag": 31,
+-   },
+-   {
+-     "name": "ProposeDeployTarget",
+-     "tag": 32,
+-   },
+-   {
+-     "name": "CommitDeployTarget",
+-     "tag": 33,
+-   },
+- ]
++ []
+
+ ❯ test/stake-parity-rust-static.test.ts:461:23
+    459|     it("v2.2 live tags missing from the spec: exactly 31/32/33 (v5), w…
+    460|       const missing = rustLive.filter((t) => !specByTag.has(t.tag));
+    461|       expect(missing).toEqual([
+       |                       ^
+    462|         { name: "SyncInsuranceDeployment", tag: 31 },
+    463|         { name: "ProposeDeployTarget", tag: 32 },
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  test/stake-parity-rust-static.test.ts > stake v2.2 Rust (percolator-stake 214c3e3) static parity > tags: emulated sdk_parity_fixtures output at 214c3e3 vs specs/stake-parity.json > layout: spec stake_pool_size 408 is v4; the v2.2 StakePool is 480 (v5 appends at 408)
+AssertionError: expected 480 to be 408 // Object.is equality
+
+- Expected
++ Received
+
+- 408
++ 480
+
+ ❯ test/stake-parity-rust-static.test.ts:499:36
+    497|       expect(/assert!\(STAKE_POOL_SIZE == 480\);/.test(stateRs)).toBe(…
+    498|       expect(/assert!\(offset_of!\(StakePool, risk_mode\) == 408\);/.t…
+    499|       expect(spec.stake_pool_size).toBe(408);
+       |                                    ^
+    500|       const disc = /STAKE_POOL_DISCRIMINATOR: \[u8; 8\] = \[([^\]]+)\]…
+    501|       expect(disc).toEqual(spec.stake_pool_discriminator);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  2 failed | 1 passed (3)
+      Tests  3 failed | 35 passed (38)
+   Start at  22:45:03
+   Duration  5.03s (transform 3.75s, setup 0ms, import 7.13s, tests 703ms, environment 0ms)
+

@@ -1,0 +1,936 @@
+{
+ "unpack": {
+  "0": {
+   "variants": [
+    "InitPoolV5",
+    "InitPool"
+   ],
+   "lens": [
+    16,
+    23
+   ],
+   "names": [
+    "InitPool"
+   ]
+  },
+  "1": {
+   "variants": [
+    "DepositWithConsent",
+    "Deposit"
+   ],
+   "lens": [
+    8,
+    15
+   ],
+   "names": [
+    "Deposit"
+   ]
+  },
+  "2": {
+   "variants": [
+    "Withdraw"
+   ],
+   "lens": [
+    8
+   ],
+   "names": [
+    "Withdraw"
+   ]
+  },
+  "3": {
+   "variants": [
+    "FlushToInsurance"
+   ],
+   "lens": [
+    8
+   ],
+   "names": [
+    "FlushToInsurance"
+   ]
+  },
+  "4": {
+   "variants": [
+    "UpdateConfig"
+   ],
+   "lens": [
+    18
+   ],
+   "names": [
+    "UpdateConfig"
+   ]
+  },
+  "5": {
+   "variants": [
+    "ProposeAdmin"
+   ],
+   "lens": [
+    32
+   ],
+   "names": [
+    "ProposeAdmin"
+   ]
+  },
+  "6": {
+   "variants": [
+    "AcceptAdmin"
+   ],
+   "lens": [
+    0
+   ],
+   "names": [
+    "AcceptAdmin"
+   ]
+  },
+  "7": {
+   "variants": [
+    "ProposeCooldownIncrease"
+   ],
+   "lens": [
+    8
+   ],
+   "names": [
+    "ProposeCooldownIncrease"
+   ]
+  },
+  "8": {
+   "variants": [
+    "CommitCooldownIncrease"
+   ],
+   "lens": [
+    0
+   ],
+   "names": [
+    "CommitCooldownIncrease"
+   ]
+  },
+  "9": {
+   "variants": [
+    "CancelCooldownIncrease"
+   ],
+   "lens": [
+    0
+   ],
+   "names": [
+    "CancelCooldownIncrease"
+   ]
+  },
+  "10": {
+   "variants": [
+    "ReturnInsurance"
+   ],
+   "lens": [
+    8
+   ],
+   "names": [
+    "ReturnInsurance"
+   ]
+  },
+  "12": {
+   "variants": [
+    "AccrueFees"
+   ],
+   "lens": [
+    0
+   ],
+   "names": [
+    "AccrueFees"
+   ]
+  },
+  "13": {
+   "variants": [
+    "InitTradingPool"
+   ],
+   "lens": [
+    16
+   ],
+   "names": [
+    "InitTradingPool"
+   ]
+  },
+  "14": {
+   "variants": [
+    "AdminSetHwmConfig"
+   ],
+   "lens": [
+    3
+   ],
+   "names": [
+    "AdminSetHwmConfig"
+   ]
+  },
+  "15": {
+   "variants": [
+    "AdminSetTrancheConfig"
+   ],
+   "lens": [
+    2
+   ],
+   "names": [
+    "AdminSetTrancheConfig"
+   ]
+  },
+  "16": {
+   "variants": [
+    "DepositJunior"
+   ],
+   "lens": [
+    8
+   ],
+   "names": [
+    "DepositJunior"
+   ]
+  },
+  "18": {
+   "variants": [
+    "SetMarketResolved"
+   ],
+   "lens": [
+    0
+   ],
+   "names": [
+    "SetMarketResolved"
+   ]
+  },
+  "19": {
+   "variants": [
+    "BindInsuranceAuthority"
+   ],
+   "lens": [
+    0
+   ],
+   "names": [
+    "BindInsuranceAuthority"
+   ]
+  },
+  "20": {
+   "variants": [
+    "RotateInsuranceAuthority"
+   ],
+   "lens": [
+    0
+   ],
+   "names": [
+    "RotateInsuranceAuthority"
+   ]
+  },
+  "21": {
+   "variants": [
+    "BurnAssetAdmin"
+   ],
+   "lens": [
+    0
+   ],
+   "names": [
+    "BurnAssetAdmin"
+   ]
+  },
+  "22": {
+   "variants": [
+    "RotateInsuranceOperator"
+   ],
+   "lens": [
+    0
+   ],
+   "names": [
+    "RotateInsuranceOperator"
+   ]
+  },
+  "23": {
+   "variants": [
+    "RecoverFlushedInsurance"
+   ],
+   "lens": [
+    8
+   ],
+   "names": [
+    "RecoverFlushedInsurance"
+   ]
+  },
+  "24": {
+   "variants": [
+    "AdminResolveMarket"
+   ],
+   "lens": [
+    0
+   ],
+   "names": [
+    "AdminResolveMarket"
+   ]
+  },
+  "25": {
+   "variants": [
+    "AdminUpdateFeeSplit"
+   ],
+   "lens": [
+    6
+   ],
+   "names": [
+    "AdminUpdateFeeSplit"
+   ]
+  },
+  "26": {
+   "variants": [
+    "AdminUpdateMaintenanceFeePerSlot"
+   ],
+   "lens": [
+    16
+   ],
+   "names": [
+    "AdminUpdateMaintenanceFeePerSlot"
+   ]
+  },
+  "27": {
+   "variants": [
+    "AdminUpdateBackingFeePolicy"
+   ],
+   "lens": [
+    6
+   ],
+   "names": [
+    "AdminUpdateBackingFeePolicy"
+   ]
+  },
+  "28": {
+   "variants": [
+    "AdminUpdateTradeFeePolicy"
+   ],
+   "lens": [
+    8
+   ],
+   "names": [
+    "AdminUpdateTradeFeePolicy"
+   ]
+  },
+  "29": {
+   "variants": [
+    "RecoverTerminalInsurance"
+   ],
+   "lens": [
+    8
+   ],
+   "names": [
+    "RecoverTerminalInsurance"
+   ]
+  },
+  "30": {
+   "variants": [
+    "AdminCloseSlab"
+   ],
+   "lens": [
+    0
+   ],
+   "names": [
+    "AdminCloseSlab"
+   ]
+  },
+  "31": {
+   "variants": [
+    "SyncInsuranceDeployment"
+   ],
+   "lens": [
+    0
+   ],
+   "names": [
+    "SyncInsuranceDeployment"
+   ]
+  },
+  "32": {
+   "variants": [
+    "ProposeDeployTarget"
+   ],
+   "lens": [
+    2
+   ],
+   "names": [
+    "ProposeDeployTarget"
+   ]
+  },
+  "33": {
+   "variants": [
+    "CommitDeployTarget"
+   ],
+   "lens": [
+    0
+   ],
+   "names": [
+    "CommitDeployTarget"
+   ]
+  }
+ },
+ "handlers": {
+  "0": {
+   "fn": "process_init_pool",
+   "list": "admin:r,slab:r,pool_pda:r,lp_mint:r,vault:r,vault_auth:r,collateral_mint:r,percolator_program:r,token_program:r,system_program:r,rent_sysvar:r",
+   "req": 11,
+   "max": 11,
+   "signers": "admin",
+   "writable": "slab",
+   "demandable": ""
+  },
+  "1": {
+   "fn": "process_deposit",
+   "list": "user:r,pool_pda:r,user_ata:r,vault:r,lp_mint:r,user_lp_ata:r,vault_auth:r,deposit_pda:r,token_program:r,clock_sysvar:r,system_program:r,fee_slab:o,v5_units_ai:o,v5_wrapper_ai:o",
+   "req": 11,
+   "max": 14,
+   "signers": "user",
+   "writable": "pool_pda",
+   "demandable": "fee_slab,v5_units_ai,v5_wrapper_ai"
+  },
+  "2": {
+   "fn": "process_withdraw",
+   "list": "user:r,pool_pda:r,user_lp_ata:r,lp_mint:r,vault:r,user_ata:r,vault_auth:r,deposit_pda:r,token_program:r,clock_sysvar:r,fee_slab:o,v5_units_ai:o,v5_wrapper_ai:o,v5_system_ai:o",
+   "req": 10,
+   "max": 14,
+   "signers": "user",
+   "writable": "deposit_pda,pool_pda",
+   "demandable": "fee_slab,v5_system_ai,v5_units_ai,v5_wrapper_ai"
+  },
+  "3": "Deprecated:DeprecatedV5",
+  "4": {
+   "fn": "process_update_config",
+   "list": "admin:r,pool_pda:r",
+   "req": 2,
+   "max": 2,
+   "signers": "admin",
+   "writable": "pool_pda",
+   "demandable": ""
+  },
+  "5": {
+   "fn": "process_propose_admin",
+   "list": "admin:r,pool_pda:r",
+   "req": 2,
+   "max": 2,
+   "signers": "admin",
+   "writable": "pool_pda",
+   "demandable": ""
+  },
+  "6": {
+   "fn": "process_accept_admin",
+   "list": "new_admin:r,pool_pda:r",
+   "req": 2,
+   "max": 2,
+   "signers": "new_admin",
+   "writable": "pool_pda",
+   "demandable": ""
+  },
+  "7": {
+   "fn": "process_propose_cooldown_increase",
+   "list": "admin:r,pool_pda:r,clock_sysvar:r",
+   "req": 3,
+   "max": 3,
+   "signers": "admin",
+   "writable": "pool_pda",
+   "demandable": ""
+  },
+  "8": {
+   "fn": "process_commit_cooldown_increase",
+   "list": "admin:r,pool_pda:r,clock_sysvar:r",
+   "req": 3,
+   "max": 3,
+   "signers": "admin",
+   "writable": "pool_pda",
+   "demandable": ""
+  },
+  "9": {
+   "fn": "process_cancel_cooldown_increase",
+   "list": "admin:r,pool_pda:r",
+   "req": 2,
+   "max": 2,
+   "signers": "admin",
+   "writable": "pool_pda",
+   "demandable": ""
+  },
+  "10": {
+   "fn": "process_return_insurance",
+   "list": "admin:r,pool_pda:r,admin_ata:r,vault:r,token_program:r",
+   "req": 5,
+   "max": 5,
+   "signers": "admin",
+   "writable": "pool_pda,vault",
+   "demandable": ""
+  },
+  "12": {
+   "fn": "process_accrue_fees",
+   "list": "caller:r,pool_ai:r,vault_ai:r,clock_ai:r,slab_ai:o",
+   "req": 4,
+   "max": 5,
+   "signers": "caller",
+   "writable": "pool_ai",
+   "demandable": "slab_ai"
+  },
+  "13": {
+   "fn": "process_init_trading_pool",
+   "list": "admin:r,slab:r,pool_pda:r,lp_mint:r,vault:r,vault_auth:r,collateral_mint:r,percolator_program:r,token_program:r,system_program:r,rent_sysvar:r",
+   "req": 11,
+   "max": 11,
+   "signers": "admin",
+   "writable": "slab",
+   "demandable": ""
+  },
+  "14": {
+   "fn": "process_admin_set_hwm_config",
+   "list": "admin:r,pool_pda:r",
+   "req": 2,
+   "max": 2,
+   "signers": "admin",
+   "writable": "pool_pda",
+   "demandable": ""
+  },
+  "15": {
+   "fn": "process_admin_set_tranche_config",
+   "list": "admin:r,pool_ai:r",
+   "req": 2,
+   "max": 2,
+   "signers": "admin",
+   "writable": "pool_ai",
+   "demandable": ""
+  },
+  "16": {
+   "fn": "process_deposit_junior",
+   "list": "user:r,pool_pda:r,user_ata:r,vault:r,lp_mint:r,user_lp_ata:r,vault_auth:r,deposit_pda:r,token_program:r,clock_sysvar:r,system_program:r,fee_slab:o",
+   "req": 11,
+   "max": 12,
+   "signers": "user",
+   "writable": "pool_pda",
+   "demandable": "fee_slab"
+  },
+  "18": {
+   "fn": "process_set_market_resolved",
+   "list": "admin:r,pool_pda:r",
+   "req": 2,
+   "max": 2,
+   "signers": "admin",
+   "writable": "pool_pda",
+   "demandable": ""
+  },
+  "19": {
+   "fn": "process_bind_insurance_authority",
+   "list": "admin:r,pool_pda:r,vault_auth:r,slab:r,percolator_program:r",
+   "req": 5,
+   "max": 5,
+   "signers": "admin",
+   "writable": "pool_pda",
+   "demandable": ""
+  },
+  "20": {
+   "fn": "process_rotate_insurance_authority",
+   "list": "admin:r,pool_pda:r,vault_auth:r,new_target:r,slab:r,percolator_program:r",
+   "req": 6,
+   "max": 6,
+   "signers": "admin,new_target",
+   "writable": "pool_pda",
+   "demandable": ""
+  },
+  "21": {
+   "fn": "process_burn_asset_admin",
+   "list": "admin:r,pool_pda:r,vault_auth:r,slab:r,percolator_program:r",
+   "req": 5,
+   "max": 5,
+   "signers": "admin",
+   "writable": "pool_pda",
+   "demandable": ""
+  },
+  "22": {
+   "fn": "process_rotate_insurance_operator",
+   "list": "admin:r,pool_pda:r,vault_auth:r,new_target:r,slab:r,percolator_program:r",
+   "req": 6,
+   "max": 6,
+   "signers": "admin,new_target",
+   "writable": "pool_pda",
+   "demandable": ""
+  },
+  "23": "Deprecated:DeprecatedV5",
+  "24": {
+   "fn": "process_admin_resolve_market",
+   "list": "admin:r,pool_pda:r,slab:r,percolator_program:r",
+   "req": 4,
+   "max": 4,
+   "signers": "admin",
+   "writable": "",
+   "demandable": ""
+  },
+  "25": {
+   "fn": "process_admin_update_fee_split",
+   "list": "admin:r,pool_pda:r,slab:r,percolator_program:r",
+   "req": 4,
+   "max": 4,
+   "signers": "admin",
+   "writable": "",
+   "demandable": ""
+  },
+  "26": {
+   "fn": "process_admin_update_maintenance_fee_per_slot",
+   "list": "admin:r,pool_pda:r,slab:r,percolator_program:r",
+   "req": 4,
+   "max": 4,
+   "signers": "admin",
+   "writable": "",
+   "demandable": ""
+  },
+  "27": {
+   "fn": "process_admin_update_backing_fee_policy",
+   "list": "admin:r,pool_pda:r,vault_auth:r,slab:r,percolator_program:r",
+   "req": 5,
+   "max": 5,
+   "signers": "admin",
+   "writable": "",
+   "demandable": ""
+  },
+  "28": {
+   "fn": "process_admin_update_trade_fee_policy",
+   "list": "admin:r,pool_pda:r,vault_auth:r,slab:r,percolator_program:r",
+   "req": 5,
+   "max": 5,
+   "signers": "admin",
+   "writable": "",
+   "demandable": ""
+  },
+  "29": {
+   "fn": "process_recover_terminal_insurance",
+   "list": "_caller:r,pool_pda:r,vault:r,vault_auth:r,market:r,wrapper_vault:r,wrapper_vault_auth:r,token_program:r,percolator_program:r,rest[0]:t,rest[1]:t,rest[2]:t",
+   "req": 9,
+   "max": 12,
+   "signers": "",
+   "writable": "creator,pool_pda,stray,vault",
+   "demandable": "rest[0],rest[1]"
+  },
+  "30": {
+   "fn": "process_admin_close_slab",
+   "list": "admin:r,pool_pda:r,market:r,wrapper_vault:r,wrapper_vault_auth:r,pool_dest:r,token_program:r,mint:r,vault:r,percolator_program:r",
+   "req": 10,
+   "max": 10,
+   "signers": "admin",
+   "writable": "admin,pool_dest,pool_pda,vault",
+   "demandable": ""
+  },
+  "31": {
+   "fn": "process_sync_insurance_deployment",
+   "list": "caller:r,pool_pda:r,vault:r,vault_auth:r,market:r,wrapper_vault:r,wrapper_vault_auth:r,ins_units:r,token_program:r,percolator_program:r,system_program:r",
+   "req": 11,
+   "max": 11,
+   "signers": "caller",
+   "writable": "pool_pda,vault",
+   "demandable": ""
+  },
+  "32": {
+   "fn": "process_propose_deploy_target",
+   "list": "signer:r,pool_pda:r,program_data:o",
+   "req": 2,
+   "max": 3,
+   "signers": "signer",
+   "writable": "pool_pda",
+   "demandable": ""
+  },
+  "33": {
+   "fn": "process_commit_deploy_target",
+   "list": "signer:r,pool_pda:r",
+   "req": 2,
+   "max": 2,
+   "signers": "signer",
+   "writable": "pool_pda",
+   "demandable": ""
+  }
+ },
+ "size": "480",
+ "rm": "408",
+ "disc": "0x53, 0x50, 0x4F, 0x4F, 0x4C, 0x5F, 0x56, 0x31",
+ "asserts": [
+  "offset_of!(StakePool, is_initialized) == 0",
+  "offset_of!(StakePool, slab) == 8",
+  "offset_of!(StakePool, vault) == 136",
+  "offset_of!(StakePool, percolator_program) == 224",
+  "offset_of!(StakePool, pool_mode) == 280",
+  "offset_of!(StakePool, _reserved) == 320",
+  "offset_of!(StakePool, _reserved) + 8 == 328",
+  "offset_of!(StakePool, risk_mode) == 408",
+  "offset_of!(StakePool, deploy_target_bps) == 410",
+  "offset_of!(StakePool, last_sync_slot) == 416",
+  "offset_of!(StakePool, creator_forwarded_atoms) == 448",
+  "STAKE_POOL_SIZE == 480"
+ ],
+ "sdk": [
+  {
+   "builder": "initPoolAccounts",
+   "tag": 0,
+   "mode": "InitPool / InitPoolV5",
+   "count": 11,
+   "dataLen": null,
+   "dataTag": null
+  },
+  {
+   "builder": "initPoolAccounts",
+   "tag": 13,
+   "mode": "InitTradingPool",
+   "count": 11,
+   "dataLen": null,
+   "dataTag": null
+  },
+  {
+   "builder": "depositAccounts",
+   "tag": 1,
+   "mode": "legacy/FEE_ONLY (mode-0 slab)",
+   "count": 12,
+   "dataLen": 9,
+   "dataTag": 1
+  },
+  {
+   "builder": "depositAccounts",
+   "tag": 1,
+   "mode": "FIRST_LOSS",
+   "count": 14,
+   "dataLen": null,
+   "dataTag": null
+  },
+  {
+   "builder": "ACCOUNTS_STAKE_DEPOSIT_V5",
+   "tag": 1,
+   "mode": "FIRST_LOSS",
+   "count": 14,
+   "dataLen": null,
+   "dataTag": null
+  },
+  {
+   "builder": "depositJuniorAccounts",
+   "tag": 16,
+   "mode": "FEE_ONLY tranche",
+   "count": 12,
+   "dataLen": 9,
+   "dataTag": 16
+  },
+  {
+   "builder": "withdrawAccounts",
+   "tag": 2,
+   "mode": "legacy/FEE_ONLY (with slab)",
+   "count": 11,
+   "dataLen": 9,
+   "dataTag": 2
+  },
+  {
+   "builder": "withdrawAccounts",
+   "tag": 2,
+   "mode": "FIRST_LOSS",
+   "count": 14,
+   "dataLen": null,
+   "dataTag": null
+  },
+  {
+   "builder": "ACCOUNTS_STAKE_WITHDRAW_V5",
+   "tag": 2,
+   "mode": "FIRST_LOSS",
+   "count": 14,
+   "dataLen": null,
+   "dataTag": null
+  },
+  {
+   "builder": "accrueFeesAccounts",
+   "tag": 12,
+   "mode": "any",
+   "count": 5,
+   "dataLen": null,
+   "dataTag": null
+  },
+  {
+   "builder": "flushToInsuranceAccounts",
+   "tag": 3,
+   "mode": "any",
+   "count": 8,
+   "dataLen": null,
+   "dataTag": null
+  },
+  {
+   "builder": "recoverFlushedInsuranceAccounts",
+   "tag": 23,
+   "mode": "any",
+   "count": 9,
+   "dataLen": null,
+   "dataTag": null
+  },
+  {
+   "builder": "bindInsuranceAuthorityAccounts",
+   "tag": 19,
+   "mode": "any",
+   "count": 5,
+   "dataLen": null,
+   "dataTag": null
+  },
+  {
+   "builder": "rotateInsuranceAccounts",
+   "tag": 20,
+   "mode": "authority",
+   "count": 6,
+   "dataLen": null,
+   "dataTag": null
+  },
+  {
+   "builder": "rotateInsuranceAccounts",
+   "tag": 22,
+   "mode": "operator",
+   "count": 6,
+   "dataLen": null,
+   "dataTag": null
+  },
+  {
+   "builder": "burnAssetAdminAccounts",
+   "tag": 21,
+   "mode": "any",
+   "count": 5,
+   "dataLen": null,
+   "dataTag": null
+  },
+  {
+   "builder": "adminResolveMarketCpiAccounts",
+   "tag": 24,
+   "mode": "any",
+   "count": 4,
+   "dataLen": null,
+   "dataTag": null
+  },
+  {
+   "builder": "stakeGroupAProxyAccounts",
+   "tag": 25,
+   "mode": "AdminUpdateFeeSplit",
+   "count": 4,
+   "dataLen": null,
+   "dataTag": null
+  },
+  {
+   "builder": "stakeGroupAProxyAccounts",
+   "tag": 26,
+   "mode": "AdminUpdateMaintenanceFeePerSlot",
+   "count": 4,
+   "dataLen": null,
+   "dataTag": null
+  },
+  {
+   "builder": "stakeGroupBProxyAccounts",
+   "tag": 27,
+   "mode": "AdminUpdateBackingFeePolicy",
+   "count": 5,
+   "dataLen": null,
+   "dataTag": null
+  },
+  {
+   "builder": "stakeGroupBProxyAccounts",
+   "tag": 28,
+   "mode": "AdminUpdateTradeFeePolicy",
+   "count": 5,
+   "dataLen": null,
+   "dataTag": null
+  },
+  {
+   "builder": "recoverTerminalInsuranceAccounts",
+   "tag": 29,
+   "mode": "legacy (+stray)",
+   "count": 10,
+   "dataLen": null,
+   "dataTag": null
+  },
+  {
+   "builder": "recoverTerminalInsuranceAccounts",
+   "tag": 29,
+   "mode": "FIRST_LOSS",
+   "count": 12,
+   "dataLen": null,
+   "dataTag": null
+  },
+  {
+   "builder": "recoverTerminalInsuranceAccounts",
+   "tag": 29,
+   "mode": "FEE_ONLY",
+   "count": 10,
+   "dataLen": null,
+   "dataTag": null
+  },
+  {
+   "builder": "buildRecoverTerminalInsuranceIx",
+   "tag": 29,
+   "mode": "FIRST_LOSS",
+   "count": 11,
+   "dataLen": 9,
+   "dataTag": 29
+  },
+  {
+   "builder": "buildAdminCloseSlabIx",
+   "tag": 30,
+   "mode": "any",
+   "count": 10,
+   "dataLen": 1,
+   "dataTag": 30
+  },
+  {
+   "builder": "adminCloseSlabAccounts",
+   "tag": 30,
+   "mode": "any",
+   "count": 10,
+   "dataLen": null,
+   "dataTag": null
+  },
+  {
+   "builder": "ACCOUNTS_STAKE_SYNC_V5",
+   "tag": 31,
+   "mode": "FIRST_LOSS",
+   "count": 11,
+   "dataLen": null,
+   "dataTag": null
+  },
+  {
+   "builder": "ACCOUNTS_STAKE_PROPOSE_DEPLOY_TARGET_V5",
+   "tag": 32,
+   "mode": "lower",
+   "count": 2,
+   "dataLen": null,
+   "dataTag": null
+  },
+  {
+   "builder": "ACCOUNTS_STAKE_COMMIT_DEPLOY_TARGET_V5",
+   "tag": 33,
+   "mode": "any",
+   "count": 3,
+   "dataLen": null,
+   "dataTag": null
+  }
+ ],
+ "STAKE_IX": {
+  "InitPool": 0,
+  "Deposit": 1,
+  "Withdraw": 2,
+  "FlushToInsurance": 3,
+  "UpdateConfig": 4,
+  "ProposeAdmin": 5,
+  "AcceptAdmin": 6,
+  "ProposeCooldownIncrease": 7,
+  "CommitCooldownIncrease": 8,
+  "CancelCooldownIncrease": 9,
+  "TransferAdmin": 5,
+  "AdminSetOracleAuthority": 6,
+  "AdminSetRiskThreshold": 7,
+  "AdminSetMaintenanceFee": 8,
+  "AdminResolveMarket": 9,
+  "ReturnInsurance": 10,
+  "AdminWithdrawInsurance": 10,
+  "AdminSetInsurancePolicy": 11,
+  "AccrueFees": 12,
+  "InitTradingPool": 13,
+  "AdminSetHwmConfig": 14,
+  "AdminSetTrancheConfig": 15,
+  "DepositJunior": 16,
+  "BindInsuranceAuthority": 19,
+  "RotateInsuranceAuthority": 20,
+  "BurnAssetAdmin": 21,
+  "RotateInsuranceOperator": 22,
+  "RecoverFlushedInsurance": 23,
+  "AdminResolveMarketCpi": 24,
+  "SetMarketResolved": 18,
+  "AdminUpdateFeeSplit": 25,
+  "AdminUpdateMaintenanceFeePerSlot": 26,
+  "AdminUpdateBackingFeePolicy": 27,
+  "AdminUpdateTradeFeePolicy": 28,
+  "RecoverTerminalInsurance": 29,
+  "AdminCloseSlab": 30
+ },
+ "STAKE_IX_V5": {
+  "SyncInsuranceDeployment": 31,
+  "ProposeDeployTarget": 32,
+  "CommitDeployTarget": 33
+ }
+}

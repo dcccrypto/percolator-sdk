@@ -1,0 +1,164 @@
+{
+  "layout": {
+    "offsets": {
+      "epoch_high_water_tvl": 336,
+      "hwm_enabled": 330,
+      "hwm_floor_bps": 331,
+      "hwm_last_epoch": 344,
+      "junior_balance": 353,
+      "junior_fee_mult_bps": 369,
+      "junior_total_lp": 361,
+      "market_resolved": 329,
+      "total_recovered_from_wrapper": 384,
+      "tranche_enabled": 352
+    },
+    "reserved_start": 320
+  },
+  "live_tags": [
+    {
+      "name": "InitPool",
+      "tag": 0
+    },
+    {
+      "name": "Deposit",
+      "tag": 1
+    },
+    {
+      "name": "Withdraw",
+      "tag": 2
+    },
+    {
+      "name": "FlushToInsurance",
+      "tag": 3
+    },
+    {
+      "name": "UpdateConfig",
+      "tag": 4
+    },
+    {
+      "name": "ProposeAdmin",
+      "tag": 5
+    },
+    {
+      "name": "AcceptAdmin",
+      "tag": 6
+    },
+    {
+      "name": "ProposeCooldownIncrease",
+      "tag": 7
+    },
+    {
+      "name": "CommitCooldownIncrease",
+      "tag": 8
+    },
+    {
+      "name": "CancelCooldownIncrease",
+      "tag": 9
+    },
+    {
+      "name": "ReturnInsurance",
+      "tag": 10
+    },
+    {
+      "name": "AccrueFees",
+      "tag": 12
+    },
+    {
+      "name": "InitTradingPool",
+      "tag": 13
+    },
+    {
+      "name": "AdminSetHwmConfig",
+      "tag": 14
+    },
+    {
+      "name": "AdminSetTrancheConfig",
+      "tag": 15
+    },
+    {
+      "name": "DepositJunior",
+      "tag": 16
+    },
+    {
+      "name": "SetMarketResolved",
+      "tag": 18
+    },
+    {
+      "name": "BindInsuranceAuthority",
+      "tag": 19
+    },
+    {
+      "name": "RotateInsuranceAuthority",
+      "tag": 20
+    },
+    {
+      "name": "BurnAssetAdmin",
+      "tag": 21
+    },
+    {
+      "name": "RotateInsuranceOperator",
+      "tag": 22
+    },
+    {
+      "name": "RecoverFlushedInsurance",
+      "tag": 23
+    },
+    {
+      "name": "AdminResolveMarket",
+      "tag": 24
+    },
+    {
+      "name": "AdminUpdateFeeSplit",
+      "tag": 25
+    },
+    {
+      "name": "AdminUpdateMaintenanceFeePerSlot",
+      "tag": 26
+    },
+    {
+      "name": "AdminUpdateBackingFeePolicy",
+      "tag": 27
+    },
+    {
+      "name": "AdminUpdateTradeFeePolicy",
+      "tag": 28
+    },
+    {
+      "name": "RecoverTerminalInsurance",
+      "tag": 29
+    },
+    {
+      "name": "AdminCloseSlab",
+      "tag": 30
+    },
+    {
+      "name": "SyncInsuranceDeployment",
+      "tag": 31
+    },
+    {
+      "name": "ProposeDeployTarget",
+      "tag": 32
+    },
+    {
+      "name": "CommitDeployTarget",
+      "tag": 33
+    }
+  ],
+  "program": "percolator-stake",
+  "removed_tags": [
+    11,
+    17
+  ],
+  "stake_deposit_size": 152,
+  "stake_pool_discriminator": [
+    83,
+    80,
+    79,
+    79,
+    76,
+    95,
+    86,
+    49
+  ],
+  "stake_pool_size": 480
+}
