@@ -2,7 +2,8 @@
  * readInsuranceAuthStateV22 on a multi-asset market. percolator-prog feat/v22-rc23-2026-10-22 (fa998d2f) keeps the
  * insurance keys per asset and freezes only asset 0:
  * - each asset's profile carries its own insurance_authority / insurance_operator (v16_program.rs:5545-5600
- *   activate_dynamic_asset_slot; :29980-29984 permissionless activation writes the activator's keys);
+ *   activate_dynamic_asset_slot; :29728-29729 permissionless re-activation and :29980-29984 privileged
+ *   re-activation write the activator's keys);
  * - tag 9 domain top-up checks the TARGET asset's own key and authority_epoch (v16_program.rs:22875-22887);
  * - InitMarket births and freezes asset 0 only (v16_program.rs:18199-18219, "Only asset 0's profile is touched");
  * - tag 65 refuses kinds 1/2 for asset_index == 0 only (insurance_auth_freeze_v22.rs:86-90; v16_program.rs:28816).
