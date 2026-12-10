@@ -1,5 +1,5 @@
 /**
- * In-transaction OPEN gate: spot-proof tail (percolator-prog jobgate/open-gate-1209 `spot_proof_pool_accounts`, errors 150 / 151).
+ * In-transaction OPEN gate: spot-proof tail (percolator-prog jobgate/open-gate-1209 `spot_proof_pool_accounts`, errors 162 / 163).
  */
 import { describe, it, expect } from "vitest";
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
@@ -26,7 +26,7 @@ const ixOf = (n: number): TransactionInstruction =>
 
 describe("constants", () => {
   it("match the wrapper", () => {
-    expect(SPOT_GATE_BPS_V22).toBe(50);
+    expect(SPOT_GATE_BPS_V22).toBe(30);
     expect(SPOT_PYTH_MAX_AGE_SECS_V22).toBe(60);
     expect(PYTH_SOL_USD_PUSH_FEED_V22.toBase58()).toBe("7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE");
     expect(WSOL_MINT_V22.toBase58()).toBe("So11111111111111111111111111111111111111112");
@@ -77,11 +77,11 @@ describe("withSpotProofTailV22", () => {
   });
 });
 
-describe("error codes 150 / 151", () => {
+describe("error codes 162 / 163", () => {
   it("decode to the wrapper names", () => {
-    expect(decodeError(150)?.name).toBe("SpotGateUnavailable");
-    expect(decodeError(151)?.name).toBe("SpotMarkDivergence");
-    expect(decodeError(150)?.hint).not.toBe(decodeError(151)?.hint);
+    expect(decodeError(162)?.name).toBe("SpotGateUnavailable");
+    expect(decodeError(163)?.name).toBe("SpotMarkDivergence");
+    expect(decodeError(162)?.hint).not.toBe(decodeError(163)?.hint);
   });
 });
 
@@ -112,14 +112,14 @@ describe("close proof: RebalanceReduce (tag 44)", () => {
 });
 
 describe("error hints after close-proof", () => {
-  it("150 no longer claims closing always works and names the tail", () => {
-    const h = decodeError(150)!.hint;
+  it("162 no longer claims closing always works and names the tail", () => {
+    const h = decodeError(162)!.hint;
     expect(h).not.toMatch(/closing is always allowed/i);
     expect(h).toMatch(/closing|close/i);
     expect(h).toMatch(/update the app|price check/i);
   });
-  it("151 no longer claims closing is always allowed", () => {
-    expect(decodeError(151)!.hint).not.toMatch(/closing is always allowed/i);
+  it("163 no longer claims closing is always allowed", () => {
+    expect(decodeError(163)!.hint).not.toMatch(/closing is always allowed/i);
   });
   it("104 on a close says price is catching up and to retry", () => {
     expect(decodeError(104)!.hint).toMatch(/catching up|caught up/i);

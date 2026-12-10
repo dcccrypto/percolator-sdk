@@ -2,7 +2,7 @@
  * v2.2 in-transaction OPEN/CLOSE gate: the trailing read-only "spot proof".
  *
  * Source of truth: wrapper branch `jobgate/open-gate-1209`: `src/depth_src_v22.rs` (`spot_proof_pool_accounts`, `SPOT_GATE_BPS`,
- * `PYTH_SOL_USD_PUSH_FEED`, `WSOL_MINT`) and `src/v16_program.rs` (`spot_proof_split`, `read_spot_proof_inner`, errors 150 / 151).
+ * `PYTH_SOL_USD_PUSH_FEED`, `WSOL_MINT`) and `src/v16_program.rs` (`spot_proof_split`, `read_spot_proof_inner`, errors 162 / 163).
  *
  * On a market whose depth-source pin ({@link decodeDepthSourceV22}) is ACTIVE, every user-chosen open AND every user-chosen
  * close/reduce carries `[pool, baseVault, quoteVault, (Pyth SOL/USD push feed when the pin is WSOL-quoted), depthSource]`, all
@@ -10,8 +10,8 @@
  * For tags 10/119/67 and the NoCpi trades the tail goes AFTER any matcher tail and BEFORE an optional LevGuard (which stays the
  * last account). RebalanceReduce (44) has no LevGuard: the tail is appended after its 3 fixed accounts `[owner, market, portfolio]`
  * ({@link buildRebalanceReduceIxV22}; use `levGuardLast = false` with {@link withSpotProofTailV22}).
- * Without it a trade on a pinned market fails Custom(150) `SpotGateUnavailable` (opens and closes alike); an open with spot more
- * than {@link SPOT_GATE_BPS_V22} from the mark gets Custom(151) `SpotMarkDivergence`; a close that would book better than the
+ * Without it a trade on a pinned market fails Custom(162) `SpotGateUnavailable` (opens and closes alike); an open with spot more
+ * than {@link SPOT_GATE_BPS_V22} from the mark gets Custom(163) `SpotMarkDivergence`; a close that would book better than the
  * pinned spot by more than that (or while the target lags on the closer's favourable side) gets Custom(104) `PriceBandPinned`
  * until the mark catches up. Liquidation, ADL and other forced closes never need the tail.
  *
@@ -24,8 +24,8 @@ import type { RebalanceReduceArgs } from "./instructions.js";
 import { deriveDepthSourceV22 } from "./v22-depth-source.js";
 import type { DepthSourceV22 } from "./v22-depth-source.js";
 
-/** `depth_src_v22::SPOT_GATE_BPS`: an open books only while `|spot - mark| <= 50 bps`. */
-export const SPOT_GATE_BPS_V22 = 50;
+/** `depth_src_v22::SPOT_GATE_BPS`: an open books only while `|spot - mark| <= 30 bps`. */
+export const SPOT_GATE_BPS_V22 = 30;
 /** `depth_src_v22::SPOT_PYTH_MAX_AGE_SECS`: the Pyth SOL/USD push feed of a WSOL-quoted pin may be at most this old. */
 export const SPOT_PYTH_MAX_AGE_SECS_V22 = 60;
 /** `depth_src_v22::PYTH_SOL_USD_PUSH_FEED`: the only accepted SOL/USD conversion account (Pyth shard-0 push feed). */

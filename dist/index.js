@@ -3713,15 +3713,15 @@ var PERCOLATOR_ERRORS = {
     hint: "This market's insurance authority is frozen. It was set to the market's staking pool when the market was created and can never change."
   },
   // jobgate (percolator-prog jobgate/open-gate-1209, v16_program.rs): in-transaction OPEN gate on a DEX-pinned market; explicit
-  // discriminants 150 / 151 (141-144 are the beta-gate codes). LT-1 (longtail/cover-1209): 150 is also returned to a user-chosen
-  // close / reduce (incl. tag 44) on a pinned market that omits the tail; forced closes (liquidation/ADL) never need it. Tail layout: `spotProofTailV22`.
-  150: {
+  // discriminants 162 / 163 (141-153 are reserved for the beta gate, prog #832). LT-1 (longtail/cover-1209): 162 is also returned to a
+  // user-chosen close / reduce (incl. tag 44) on a pinned market that omits the tail; forced closes (liquidation/ADL) never need it. Tail layout: `spotProofTailV22`.
+  162: {
     name: "SpotGateUnavailable",
     hint: "This market needs a live pool price check (to open, or to close) and the transaction did not carry it. Update the app and retry; liquidation is not affected."
   },
-  151: {
+  163: {
     name: "SpotMarkDivergence",
-    hint: "The market price is more than 0.5% away from the live pool price right now, so new positions are paused. Retry shortly."
+    hint: "The market price is more than 0.3% away from the live pool price right now, so new positions are paused. Retry shortly."
   },
   // P2b E7 (percolator-prog #525, engine #276): explicit discriminants 120..=122; each was Custom(21).
   120: {
@@ -7966,7 +7966,7 @@ function reserveValueE6(path, baseAtoms, quoteAtoms, markE6, baseDecimals, lotEx
 
 // src/abi/v22-spot-gate.ts
 import { PublicKey as PublicKey12, TransactionInstruction as TransactionInstruction6 } from "@solana/web3.js";
-var SPOT_GATE_BPS_V22 = 50;
+var SPOT_GATE_BPS_V22 = 30;
 var SPOT_PYTH_MAX_AGE_SECS_V22 = 60;
 var PYTH_SOL_USD_PUSH_FEED_V22 = new PublicKey12("7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE");
 var PYTH_SOL_USD_FEED_ID_V22 = Uint8Array.from(
@@ -19581,6 +19581,8 @@ function buildRequestRedeemLpSharesIxV22(m, redeemer, redeemerLpAta, shares, min
     tokenProgram: TOKEN_PROGRAM_ID,
     systemProgram: SystemProgram11.programId
   });
+  const { ledger, siblingLedger } = ledgers2(m);
+  metas.push(r2(m.market), r2(ledger), r2(siblingLedger));
   return ix2(m.programId, metas, encodeRequestRedeemLpSharesV22({ shares, minPayoutAtoms, keeperOk }));
 }
 function buildExecuteRedemptionIxV22(m, cranker, redeemer, redeemerDest, vaultToken, sourceDomain, o) {
