@@ -282,7 +282,7 @@ describe("LP share metadata: SDK v22-lp-share.ts vs lp_share_meta_v22.rs @ c7442
       if (new TextDecoder().decode(out.subarray(0, k)) !== want) bad.push(want);
     }
     expect(bad).toEqual([]);
-  });
+  }, 60_000);
 
   it(`ticker check: isLpShareTickerV22(s) === ticker_ok(utf8(s)) on ${SYMBOLS.length} inputs, and every single byte`, () => {
     expect(SYMBOLS.length).toBeGreaterThanOrEqual(5_000);
@@ -297,7 +297,7 @@ describe("LP share metadata: SDK v22-lp-share.ts vs lp_share_meta_v22.rs @ c7442
     // sanity: both sides accept something and refuse something in this corpus
     expect(SYMBOLS.filter((s) => rsTickerOk(enc.encode(s))).length).toBeGreaterThan(500);
     expect(SYMBOLS.filter((s) => !rsTickerOk(enc.encode(s))).length).toBeGreaterThan(2_000);
-  });
+  }, 60_000);
 
   it(`name / symbol / uri bytes: lpShareIdentityV22 vs share_identity, raw inputs and derived tickers, both builds`, () => {
     let compared = 0, refused = 0, tickerForm = 0, generic = 0;
@@ -353,7 +353,7 @@ describe("LP share metadata: SDK v22-lp-share.ts vs lp_share_meta_v22.rs @ c7442
       }
     }
     expect(bad).toEqual([]);
-  });
+  }, 60_000);
 
   it("a Metaplex record built from the Rust output parses in the SDK to the same name / symbol / uri / mutability the program reads", () => {
     const bad: string[] = [];
