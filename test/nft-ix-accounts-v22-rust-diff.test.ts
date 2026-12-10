@@ -269,7 +269,8 @@ describe.each(BRANCHES)("v2.2 NFT account lists vs processor.rs @ %s (%s)", (bra
   });
 });
 
-describe("table sanity", () => {
+// Self-checks on this file's own tables/parser (they guard transcription edits, not the SDK).
+describe("table sanity (test-table self-checks)", () => {
   it("every row cites a line on both branches; sizes match instruction.rs doc headers", () => {
     for (const [, , , rust] of CASES) for (const row of [...rust]) expect(row.A && row.B).toBeTruthy();
     expect([RUST_MINT.length, RUST_BURN.length, RUST_EMERGENCY_BURN.length, RUST_RECONCILE.length, RUST_SETTLE_FUNDING.length])
