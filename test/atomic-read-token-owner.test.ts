@@ -124,7 +124,7 @@ describe("lead 2: fetchNonboundVaultPricingP2b refuses a domain change between t
   };
   const w = (domain: number): World => new Map([[MARKET.toBase58(), { data: MARKET_BYTES, owner: PROGRAM_ID }], [REG.toBase58(), { data: registry(domain), owner: PROGRAM_ID }]]);
 
-  it("pre-read sees domain 0, the one-slot read sees domain 2: throws (atomic-read.ts:282), never prices domain 0's ledgers", async () => {
+  it("pre-read sees domain 0, the one-slot read sees domain 2: throws (fetchNonboundVaultPricingP2b domain re-check), never prices domain 0's ledgers", async () => {
     const conn = new SlotConnection(new Map([[N, w(0)], [K, w(2)]]), [N, K]);
     await expect(SDK.fetchNonboundVaultPricingP2b(conn, PROGRAM_ID, MARKET)).rejects.toThrow(/registry domain 2 != expected 0/);
     // The second read fetched domain 0's ledgers (keys 3, 4) and was refused because the registry in that same slot disagrees.
