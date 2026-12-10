@@ -101,7 +101,30 @@ const rows: Row[] = [
   { name: "23 index past the list falls back to the code rule (6400)", input: statusErr(5, 6400), ctx: signedTx, expected: true },
   { name: "24 index past the list, 6001 stays unknown -> false", input: statusErr(5, 6001), ctx: signedTx, expected: false },
   { name: "25 logs beat the index: guard OK, Percolator failed line", input: simError(2, "0x31", [...lhOk, ...percFail("0x31")]), ctx: signedTx, expected: false },
+  // wallet-adapter WalletSendTransactionError(message, rawRpcError): logs at error.data.logs
+  { name: "26 wallet-adapter wrapper: guard single assert in error.data.logs", input: Object.assign(new Error(rpcError(2, 0x1771, []).message), { error: rpcError(2, 0x1771, [...cb, ...percOk, ...lhFail("0x1771")]) }), expected: true },
+  { name: "27 wallet-adapter wrapper: guard OK, Percolator 0x31 in error.data.logs", input: Object.assign(new Error(rpcError(1, 0x31, []).message), { error: rpcError(1, 0x31, [...cb, ...lhOk, ...percFail("0x31")]) }), expected: false },
 ];
+
+describe("lighthouse: attached-log edge cases", () => {
+  it("a throwing logs getter falls back to the message", () => {
+    const e = Object.defineProperty(new Error("custom program error: 0x1900"), "logs", { get() { throw new Error("boom"); } });
+    expect(isLighthouseError(e)).toBe(true);
+  });
+  it("non-string or empty log arrays are ignored", () => {
+    expect(isLighthouseError({ message: "custom program error: 0x1771", logs: [1, 2] })).toBe(false);
+    expect(isLighthouseError({ message: "custom program error: 0x1771", data: { logs: [] } })).toBe(false);
+  });
+  it("SendTransactionError logs already in the message are not appended twice", () => {
+    const e = simError(2, "0x1771", [...percOk, ...lhFail("0x1771")]);
+    expect(e.message.split(`Program ${L} failed`).length - 1).toBe(1);
+    expect(isLighthouseError(e)).toBe(true);
+  });
+  it("an empty instruction list falls back to the code rule", () => {
+    expect(isLighthouseError(statusErr(0, 6400), [])).toBe(true);
+    expect(isLighthouseError(statusErr(0, 6001), [])).toBe(false);
+  });
+});
 
 describe("lighthouse: who failed, guard or program (expected vs actual)", () => {
   it.each(rows)("$name", ({ input, ctx, expected }) => {
