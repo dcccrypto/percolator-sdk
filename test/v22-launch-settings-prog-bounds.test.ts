@@ -15,7 +15,8 @@
  * unchanged since bc657392 / 0e19e36; only prog line numbers moved (+31 constants, +~1,000 handlers).
  *
  * Not in the table, so not checked here: stake InitPoolV5 FEE_ONLY also requires
- * deploy_target_bps == 0 (stake processor.rs:554), and tag 38 bounds force_close_delay_slots
+ * deploy_target_bps == 0, hysteresis_bps <= HYSTERESIS_MAX_BPS and liquid_buffer_bps <= 10,000
+ * (stake processor.rs:554-557), and tag 38 bounds force_close_delay_slots
  * to 1..=10,000,000 (prog v16_program.rs:30314-30315).
  *
  * BOUNDS is a pinned snapshot: each entry carries repo, commit, file:line and the exact source
@@ -202,7 +203,7 @@ const tag38Accepts = (s: number) =>
 /** stake processor.rs:154-164 validate_cooldown_slots, called at :631 by process_init_pool. */
 const stakeInitAcceptsCooldown = (c: number) =>
   !(c === 0 || c > BOUNDS.stakeCooldownMax.value);
-/** stake processor.rs:549-555 V5Init::validate risk-mode arm (FEE_ONLY with target 0). */
+/** stake processor.rs:549-555 V5Init::validate risk-mode arm only. */
 const stakeInitAcceptsMode = (m: number) =>
   m === BOUNDS.riskModeFirstLoss.value || m === BOUNDS.riskModeFeeOnly.value;
 /** prog :33034 (CreateLpVault, <= max) and :39566 (InitVaultLp bind, >= 150): both must pass. */
@@ -213,7 +214,7 @@ const CLASSES = Object.keys(V22_LAUNCH_SETTINGS) as V22AssetClass[];
 
 describe(`v22 launch settings inside program bounds (prog ${PROG.sha.slice(0, 8)}, stake ${STAKE.sha.slice(0, 8)})`, () => {
   it("table has exactly the four fields this file checks, for exactly major and meme", () => {
-    expect(CLASSES.sort()).toEqual(["major", "meme"]);
+    expect([...CLASSES].sort()).toEqual(["major", "meme"]);
     const fields: (keyof V22LaunchSettings)[] = [
       "earnRedemptionCooldownSlots",
       "stakeCooldownSlots",
