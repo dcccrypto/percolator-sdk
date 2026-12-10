@@ -1,0 +1,965 @@
+{
+ "startSlot": 531708672,
+ "A": [
+  {
+   "portfolio": "dUzcprUmfHWuG8H3ioUCeWraJWbjPrz5mvvGP4yBG8r",
+   "market": "DZfeLdFFz3DMCKcBCtfpDSAq1Fnz4RHDoDtiNBFLc3o",
+   "len": 10603,
+   "plan": "nothing to do",
+   "flatProbe": {
+    "ok": false,
+    "ixTag": 44,
+    "code": 21,
+    "name": "EngineLockActive",
+    "cu": 21669,
+    "logs": [
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 21519 of 1399850 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+    ]
+   }
+  },
+  {
+   "portfolio": "Dfb7TwxaRcnA97MxLYzMkiZ5JZkoZ3jZ516PEUiydUbW",
+   "market": "DZfeLdFFz3DMCKcBCtfpDSAq1Fnz4RHDoDtiNBFLc3o",
+   "len": 10603,
+   "plan": "nothing to do",
+   "flatProbe": {
+    "ok": false,
+    "ixTag": 44,
+    "code": 21,
+    "name": "EngineLockActive",
+    "cu": 21629,
+    "logs": [
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 21479 of 1399850 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+    ]
+   }
+  },
+  {
+   "portfolio": "12DqU5FmFJBuC73khrHsQW4uxkkFqzKGtCBNmcXJHcxx",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do",
+   "flatProbe": {
+    "ok": false,
+    "ixTag": 44,
+    "code": 21,
+    "name": "EngineLockActive",
+    "cu": 21670,
+    "logs": [
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 21520 of 1399850 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+    ]
+   }
+  },
+  {
+   "portfolio": "3VhPR74hhioXFxQCY432NcZYRzTUuJY5HCWAyn6xmeQ4",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "4QZeYoo8egY8YqkASqeMM18GUkuyL7q1WoNoDyQEd9Ny",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "5ZswyLF9f95wXMTHz5757dzUrExKAq32ZeavYbYUoJQP",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "5juXML1fVJarSPhfEt9PskAqVK3KUUbQPdQzKoonDAxT",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "5tBgk2qw2paS9z361bTJzgLmLA8vfHhbwTvX5gcWMYyu",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "5yARqECkvSBvP9Dt3SKHP9R7m7JT1z8qiZnxrfJRFXyK",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "6KZRnd12vMrKFKFrkDGN5yoF2gaPTBUgranBiKCb6bzr",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "6XiN7pTB7Nwmp4kgb6k7s4T1mnyLbfQVwWNuS6EgjXHH",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "6jSXYx2HQxmBWYZxz725vz9C9wqqmMn3S64gm9F4NfyA",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "7foAKDMGckPdLdzJNqDBRoeiGGxVyLSEvaLoje3Q7Ks9",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "87JYd2Y3sZKhxhbAQ7DGuNFyeJQzwbzbyLoFr2nCdQdY",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "89tgzcFPp9yvVaM3w7mYp3Us4UovP2ievT5tYFnujosJ",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "8gVVhbkPcHevpzDVmJsCK6vTDsFynFaF5mayfrAKyYq1",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "AeJK5peCperXuUKLyRZJBVgwNBJUQKLHbd8GDxjrdLSd",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "As6GguZpcz1rVzqicHHoYzpQoUsA7dvvcTMpuyRtAxsZ",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "BW2odvz33Lj57XE8n5Mjarhy5zvKSardFj9TipizDeBh",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "C5AYck9KJiEUxsSZqFuaRrQuUMKa1DjXLy8ER2buE3ej",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "D8v9YVYzt4GugtDoMfvCDnTH5SRtkKs97C2XVofbbXQC",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "DBrDgt1fkVz64T6jJgvWdvvTxZgbDShUFBhkx1WhoCef",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "DZSyZ7SxVrySFg9w9DsC3BumZWcu2gCqN8XvCT8JHJsn",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "DvcEHuNaVn8ZTgiVm24mSjxSnSPGZ33UKBqbt4d3GKwB",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "E6EnGDXBZeb8GoivDCgQ8BpF67b6tWP5kUrVs1JBLtmG",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "EKMGdyjW1tkwxTzx4VVK4PDU3j4nq86GMN4PVKvNmJZG",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "Ehu5h7rC5XsTkpKoc1i4SPuq7kSffCtDbC1nGMPr1jTs",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "GDjsLCLhntCwAKf7zG1wyVj7vYLDiKUSGXNVDQoRMyjH",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "GdG6PfVu49CDycg7NuoGaN7qs1Afy8eEfQhuQw14txPd",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "GwT2wdbQLCQW76icTGSxLxnFJLsN3hQs3Zwn5pdBGmQu",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "HTozBEy8CDg1S4zSMZZe4FzxvZQ4BbzTZS3X3mCR1c7C",
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "95r7u6X6GPWjKMLw7pMzPkw6eeZ2NGoy6kdtFF7b1JG",
+   "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "wX7UAaEAF4sdPeTU1TbCU3UVZAwoF1e7mZsgkcEJ7Hs",
+   "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "2MpnQmoHcKnoRKZRrF8ivVxSvE6JMSL8jPYops8WgsLD",
+   "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "2SumSWM81TYBFVqw7VEEoz8frueLfdzAVdVkBTrzUVR5",
+   "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "417Jm7ivMqodVSXbBcjnjKYBJXfrBEmM6AKmv7Nfrw27",
+   "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "5mda5HwQqjy3X7qvkDcm4ybiUhYDuuScVesDbNBmeSFo",
+   "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "6SGJkhNcx6dsu1xk1cQQbL2JDJ85WN7EWRg1wxvw4Cwf",
+   "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "7FiYZP2hhs35UDQzH4EHea9n9XqtjMgBVbAcpbyoHPzh",
+   "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "7VwzUQCH9NPifsk95Kn1fBw99FobS6Wu7SAaEZWCvJX4",
+   "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "86G1bGkcAF4kSio8VrUBRQ2ce633Ni3KABB2AJ5iE4od",
+   "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "8AUXBsMqsxxvPcr3wSmsFdJAguxDiNnDbBF7ESHC1kax",
+   "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "8ck8m1s3bLP6wgjfHnngmg7txhbpDgnLd1iLQ1Fr62XA",
+   "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "9ic4pCF4RmMTWH4CwBszfMm3VtCvKKUfmMry41rGF2Q8",
+   "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "AQkT8rjeKPiav2VE3sCa7DJ8Ku6eKBp7An4edXq9SsVz",
+   "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "B6VJRTGYi6pAtxfyLK1reQxdQ2W2RiDREeAo7WZfB4VS",
+   "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "BBDfXRG6SLZSwqXuQjHzMvPCHHQ9gGC4Vw9BzrBqWiq1",
+   "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "BYhoGqCfUVkcx9YnGktnLDBJBtHjL35Tpk9Pcgt2FwD5",
+   "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "Bpi7Bda9J5gG6LrvCagLxZFRWFnfcxBh6JpXQW9p3M5z",
+   "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "CXMcqrqRrF6gvd5Br6VNQnRpxnFhrd49ZPkK3LDizGvk",
+   "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "ENySsGVtvpiMZ6hCBJsK3duKpvBnMjXex6Dtoj1qMtwr",
+   "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "EyP9A5FFrR7RdXfdp3v6nrkog5KMewvDbDnAzY8kRWi6",
+   "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "EyrPNVrxUFf6f6ZvyYRKyQHjJV9JckBeGSzPcnp145wF",
+   "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "FCJy5nvBvF61RAmTyJVB4HPM2pca3AwcNvEqF6YKWuMw",
+   "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "GAepGhTn4wmgrL1E2xv6axshSaVNsCmer3oCSApPuLZU",
+   "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "HxYBmA1tKkMeHjv9SShCNUAmqiUwfbDtNQxk1g7Ypbz1",
+   "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "CKx5hPwHnV1d5ijtaPGbrLXreh3F84phRasD3Gnp3zrW",
+   "market": "7szMk5jm6piFEGLnowwbAVSBYiLY5RH7QMdnJ9Xjyoht",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "CqNXzYyh44pifNkqyq5UqySyH6G4Dk2bZZwf2WhMzD91",
+   "market": "7szMk5jm6piFEGLnowwbAVSBYiLY5RH7QMdnJ9Xjyoht",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "6eyAuA4QqEYkv65mHCtD8TyoJchoP2weDiF9ZoHS4mNh",
+   "market": "DBm9EhroVbVPJyRjQUpje9DWHmm79Jds7YXPsQEPRrRi",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "GZQjydMq39R8fECeGnH2zEETvWg5uHHcJUSDStP4E5TF",
+   "market": "DBm9EhroVbVPJyRjQUpje9DWHmm79Jds7YXPsQEPRrRi",
+   "len": 10603,
+   "plan": {
+    "reduceQ": "455584",
+    "side": "long"
+   },
+   "sim": {
+    "ok": false,
+    "ixTag": 44,
+    "code": 14,
+    "name": "EngineInvalidConfig",
+    "cu": 30077,
+    "logs": [
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 29927 of 1399850 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0xe"
+    ]
+   }
+  },
+  {
+   "portfolio": "GfrroQSzDyEv1phVFnz7c8Q4xr6UoJYYFjmjJFjjYomR",
+   "market": "DBm9EhroVbVPJyRjQUpje9DWHmm79Jds7YXPsQEPRrRi",
+   "len": 10603,
+   "plan": {
+    "reduceQ": "455584",
+    "side": "short"
+   },
+   "sim": {
+    "ok": false,
+    "ixTag": 44,
+    "code": 14,
+    "name": "EngineInvalidConfig",
+    "cu": 30037,
+    "logs": [
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 29887 of 1399850 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0xe"
+    ]
+   }
+  },
+  {
+   "portfolio": "D5SdY8qozDyoK6wmg8UddEjLfAomDybHet9bFy3bvnTr",
+   "market": "DK7FJjVWsMvbriMwmC5ixpT9topuBzBfevD2hqrd3hZ2",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "8Dov1HhoMkR2BXq13dk1ZFthT7VpjFVHxAS2GqZ8JGwG",
+   "market": "FRVP35ujCY5bX4k5e5BWwpsJsiGaBeLZ6K3VckJNemEz",
+   "len": 10603,
+   "plan": {
+    "reduceQ": "5000000",
+    "side": "long"
+   },
+   "sim": {
+    "ok": false,
+    "ixTag": 44,
+    "code": 104,
+    "name": "PriceBandPinned",
+    "cu": 49707,
+    "logs": [
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 49557 of 1399850 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x68"
+    ]
+   }
+  },
+  {
+   "portfolio": "8N1n7T4gqEM5g3JMYDvSzNibkF39w5myTbYn9sVwVnNL",
+   "market": "FRVP35ujCY5bX4k5e5BWwpsJsiGaBeLZ6K3VckJNemEz",
+   "len": 10603,
+   "plan": {
+    "reduceQ": "27500000",
+    "side": "short"
+   },
+   "sim": {
+    "ok": false,
+    "ixTag": 44,
+    "code": 21,
+    "name": "EngineLockActive",
+    "cu": 49730,
+    "logs": [
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 49580 of 1399850 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+    ]
+   }
+  },
+  {
+   "portfolio": "9fACEgcDreafEqxH5JHK3ykzgfTW5cyLhpbiRJW6otfM",
+   "market": "FRVP35ujCY5bX4k5e5BWwpsJsiGaBeLZ6K3VckJNemEz",
+   "len": 10603,
+   "plan": {
+    "reduceQ": "11250000",
+    "side": "long"
+   },
+   "sim": {
+    "ok": false,
+    "ixTag": 44,
+    "code": 104,
+    "name": "PriceBandPinned",
+    "cu": 49747,
+    "logs": [
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 49597 of 1399850 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x68"
+    ]
+   }
+  },
+  {
+   "portfolio": "EWVGzvss1BjUTqEMJ8wjBWLuzUGdWHArY7erMHNwtyKB",
+   "market": "FRVP35ujCY5bX4k5e5BWwpsJsiGaBeLZ6K3VckJNemEz",
+   "len": 10603,
+   "plan": {
+    "reduceQ": "11250000",
+    "side": "long"
+   },
+   "sim": {
+    "ok": false,
+    "ixTag": 44,
+    "code": 104,
+    "name": "PriceBandPinned",
+    "cu": 49747,
+    "logs": [
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 49597 of 1399850 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x68"
+    ]
+   }
+  },
+  {
+   "portfolio": "2KRPcBepAw9yTFdYAus9feCEyEo85nFAu8qAd3N1LZSB",
+   "market": "GSJ5Z7CBYjCepi8HLE5DjwyTPCRiVVofptXFQZ4iM8on",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "AaSDnuWq1fou8Kb53NWPJDnsYzGa1ZDLZ3LHiC9MR3x",
+   "market": "HGcBU3LXdfQL3FtceKmHEWJCLKU4QxodJwUpyxCTvGgs",
+   "len": 10603,
+   "plan": {
+    "reduceQ": "3333333",
+    "side": "short"
+   },
+   "sim": {
+    "ok": false,
+    "ixTag": 44,
+    "code": 21,
+    "name": "EngineLockActive",
+    "cu": 21714,
+    "logs": [
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 21564 of 1399850 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+    ]
+   }
+  },
+  {
+   "portfolio": "kydH658j3kWWtzLv6c5biDPH7qMaV8BnjPw5s7DHSh5",
+   "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "4BKKEDu72xt65fmorepqtuhEHqhnXjQVHC5wrMiPcbm7",
+   "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "4hhEN2EwR2iKfNLTtUauGpjYXPahc4DawHQ4U1KkivwG",
+   "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "5KkpM5BuPfjy7UxWsUMmvPBniFQT9Wybs1nquyCAJdLb",
+   "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "7EFTnGeSREq3fLERnqjYwwXvdvzn98Zk3MC1mAZWWUHF",
+   "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "7uw7drWhWH5mram1Hqjsw7ZKtnH5nFx1B74Sp1Nfrzak",
+   "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "8eUAcNmEmngAaQTXUx2hMwNqkvihoWQCrz3dARdkn9PH",
+   "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "9HhTvRvxQJpmLRz7b8apZXVh1uE1aXsFALR2mz6WJeq2",
+   "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "BAR9sJ1xTij6c96un62igBRUW9YePCdhPUWmsD16Pwmd",
+   "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "BtGZqv4ii137aHuJRNFc7LMNL5DJ37qc5jWFfFGKgsx4",
+   "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "CbJkDyGF9DSRMdHLHk4SuZAkHTzzrajSdwoWG9iJchnL",
+   "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "Dc5oGD8rjwVh73u7KrmuwPpeexFTxkrwyrD4qikciDFB",
+   "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "EebbpSe69wvYbAqWQ4gjzPnsPUbEbPTwmqLWCEV3p9B7",
+   "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "EpytGzzo7Tu1A1HSDZdQ4xUR7azgVTpntF2CAaqaWnNz",
+   "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "GWD9QRZvczbqJPUH44Yn6BZrHdWccHaUPxVei94weXRV",
+   "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+   "len": 10603,
+   "plan": "nothing to do"
+  },
+  {
+   "portfolio": "3eCDvn7z8mHGbD3QGcn2NskQkFNSxFpZKnSkgFJWFjxM",
+   "market": "J1b5LxLKipxiM5QzXB5147poLxQneSF6c5F2HuPLQrec",
+   "len": 10603,
+   "plan": {
+    "reduceQ": "666666",
+    "side": "short"
+   },
+   "sim": {
+    "ok": false,
+    "ixTag": 44,
+    "code": 21,
+    "name": "EngineLockActive",
+    "cu": 24032,
+    "logs": [
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 23882 of 1399850 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+    ]
+   }
+  },
+  {
+   "portfolio": "APB7j5UHAzokox8Agng41i5YB5JjUQbvHLFoLYjho25C",
+   "market": "J1b5LxLKipxiM5QzXB5147poLxQneSF6c5F2HuPLQrec",
+   "len": 10603,
+   "plan": "nothing to do"
+  }
+ ],
+ "B": [
+  {
+   "market": "6mqz4o7juaYYv78oQtrz5fNFPZtvYp8sC1UgdSmWvbNX",
+   "withAta": {
+    "ok": true,
+    "ixTag": null,
+    "code": null,
+    "name": null,
+    "cu": 33948,
+    "logs": [
+     "Program log: Initialize the associated token account",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 37 of 1387834 compute units",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 233 of 1385373 compute units",
+     "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL consumed 15014 of 1399850 compute units",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 118 of 1366730 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 18784 of 1384836 compute units"
+    ]
+   }
+  },
+  {
+   "market": "HxmbddqVGpims4DAYx3nxiSeNfBCyfpngdojhz3yWGCJ",
+   "withAta": {
+    "ok": true,
+    "ixTag": null,
+    "code": null,
+    "name": null,
+    "cu": 35448,
+    "logs": [
+     "Program log: Initialize the associated token account",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 37 of 1387834 compute units",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 233 of 1385373 compute units",
+     "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL consumed 15014 of 1399850 compute units",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 118 of 1365230 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 20284 of 1384836 compute units"
+    ]
+   }
+  },
+  {
+   "market": "J7wb6DhRV1WdtQkYXwb5BqA1jBF2mPZ3F8F5XpEDJZbE",
+   "withAta": {
+    "ok": true,
+    "ixTag": null,
+    "code": null,
+    "name": null,
+    "cu": 33948,
+    "logs": [
+     "Program log: Initialize the associated token account",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 37 of 1386334 compute units",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 233 of 1383873 compute units",
+     "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL consumed 16514 of 1399850 compute units",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 118 of 1366730 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 17284 of 1383336 compute units"
+    ]
+   }
+  }
+ ],
+ "C": [
+  {
+   "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+   "bareClose": {
+    "ok": false,
+    "ixTag": 13,
+    "code": 21,
+    "name": "EngineLockActive",
+    "cu": 34588,
+    "logs": [
+     "Program log: Initialize the associated token account",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 37 of 1389334 compute units",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 233 of 1386873 compute units",
+     "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL consumed 13514 of 1399850 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 20924 of 1386336 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+    ]
+   }
+  },
+  {
+   "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+   "bareClose": {
+    "ok": false,
+    "ixTag": 13,
+    "code": 21,
+    "name": "EngineLockActive",
+    "cu": 30012,
+    "logs": [
+     "Program log: Initialize the associated token account",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 37 of 1386334 compute units",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 233 of 1383873 compute units",
+     "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL consumed 16514 of 1399850 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 13348 of 1383336 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+    ]
+   }
+  },
+  {
+   "market": "68Jqwvd7o5gvsgG9y5d1W4WR141KkhmNNAkhsB5LGkPu",
+   "bareClose": {
+    "ok": false,
+    "ixTag": 13,
+    "code": 21,
+    "name": "EngineLockActive",
+    "cu": 23266,
+    "logs": [
+     "Program log: Initialize the associated token account",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 37 of 1389334 compute units",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 233 of 1386873 compute units",
+     "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL consumed 13514 of 1399850 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 9602 of 1386336 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+    ]
+   }
+  },
+  {
+   "market": "6fonYScxUpeN8782wm1DQMPJVZj5vUGXnKg75GTRSBUF",
+   "bareClose": {
+    "ok": false,
+    "ixTag": 13,
+    "code": 21,
+    "name": "EngineLockActive",
+    "cu": 27768,
+    "logs": [
+     "Program log: Initialize the associated token account",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 37 of 1389334 compute units",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 233 of 1386873 compute units",
+     "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL consumed 13514 of 1399850 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 14104 of 1386336 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+    ]
+   }
+  },
+  {
+   "market": "7szMk5jm6piFEGLnowwbAVSBYiLY5RH7QMdnJ9Xjyoht",
+   "bareClose": {
+    "ok": false,
+    "ixTag": 13,
+    "code": 21,
+    "name": "EngineLockActive",
+    "cu": 28580,
+    "logs": [
+     "Program log: Initialize the associated token account",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 37 of 1389334 compute units",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 233 of 1386873 compute units",
+     "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL consumed 13514 of 1399850 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 14916 of 1386336 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+    ]
+   }
+  },
+  {
+   "market": "8JAjikNFneRQXCXAfkEpXMHMX6wB5bXnFKhatwnw4277",
+   "bareClose": {
+    "ok": false,
+    "ixTag": 13,
+    "code": 21,
+    "name": "EngineLockActive",
+    "cu": 15679,
+    "logs": [
+     "Program log: CreateIdempotent",
+     "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL consumed 5935 of 1399850 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 9594 of 1393915 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+    ]
+   }
+  },
+  {
+   "market": "DBm9EhroVbVPJyRjQUpje9DWHmm79Jds7YXPsQEPRrRi",
+   "bareClose": {
+    "ok": false,
+    "ixTag": 13,
+    "code": 21,
+    "name": "EngineLockActive",
+    "cu": 25584,
+    "logs": [
+     "Program log: Initialize the associated token account",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 37 of 1389334 compute units",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 233 of 1386873 compute units",
+     "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL consumed 13514 of 1399850 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 11920 of 1386336 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+    ]
+   }
+  },
+  {
+   "market": "DJM81s8hi5KnozZrgL5MzdJ8sN1mnxBzAY17VBTVkxwU",
+   "bareClose": {
+    "ok": false,
+    "ixTag": 13,
+    "code": 21,
+    "name": "EngineLockActive",
+    "cu": 29262,
+    "logs": [
+     "Program log: Initialize the associated token account",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 37 of 1386334 compute units",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 233 of 1383873 compute units",
+     "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL consumed 16514 of 1399850 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 12598 of 1383336 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+    ]
+   }
+  },
+  {
+   "market": "EC9VKYTz4omiCPacX5hYrHoReETeTeWPX9rbU4ukYM48",
+   "bareClose": {
+    "ok": false,
+    "ixTag": 13,
+    "code": 21,
+    "name": "EngineLockActive",
+    "cu": 14177,
+    "logs": [
+     "Program log: CreateIdempotent",
+     "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL consumed 4435 of 1399850 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 9592 of 1395415 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+    ]
+   }
+  },
+  {
+   "market": "FRVP35ujCY5bX4k5e5BWwpsJsiGaBeLZ6K3VckJNemEz",
+   "bareClose": {
+    "ok": false,
+    "ixTag": 13,
+    "code": 21,
+    "name": "EngineLockActive",
+    "cu": 26740,
+    "logs": [
+     "Program log: Initialize the associated token account",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 37 of 1389334 compute units",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 233 of 1386873 compute units",
+     "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL consumed 13514 of 1399850 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 13076 of 1386336 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+    ]
+   }
+  },
+  {
+   "market": "HGcBU3LXdfQL3FtceKmHEWJCLKU4QxodJwUpyxCTvGgs",
+   "bareClose": {
+    "ok": false,
+    "ixTag": 13,
+    "code": 21,
+    "name": "EngineLockActive",
+    "cu": 27762,
+    "logs": [
+     "Program log: Initialize the associated token account",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 37 of 1389334 compute units",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 233 of 1386873 compute units",
+     "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL consumed 13514 of 1399850 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 14098 of 1386336 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+    ]
+   }
+  },
+  {
+   "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+   "bareClose": {
+    "ok": false,
+    "ixTag": 13,
+    "code": 21,
+    "name": "EngineLockActive",
+    "cu": 27008,
+    "logs": [
+     "Program log: Initialize the associated token account",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 37 of 1389334 compute units",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 233 of 1386873 compute units",
+     "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL consumed 13514 of 1399850 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 13344 of 1386336 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+    ]
+   }
+  },
+  {
+   "market": "J1b5LxLKipxiM5QzXB5147poLxQneSF6c5F2HuPLQrec",
+   "bareClose": {
+    "ok": false,
+    "ixTag": 13,
+    "code": 21,
+    "name": "EngineLockActive",
+    "cu": 28242,
+    "logs": [
+     "Program log: Initialize the associated token account",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 37 of 1389334 compute units",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 233 of 1386873 compute units",
+     "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL consumed 13514 of 1399850 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 14578 of 1386336 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+    ]
+   }
+  },
+  {
+   "market": "J5vfVELevNZ5TUZjzPekB1czphR8W8tgVXZNQRBfSojs",
+   "bareClose": {
+    "ok": false,
+    "ixTag": 13,
+    "code": 21,
+    "name": "EngineLockActive",
+    "cu": 20402,
+    "logs": [
+     "Program log: CreateIdempotent",
+     "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL consumed 4435 of 1399850 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15817 of 1395415 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+    ]
+   }
+  }
+ ],
+ "endSlot": 531710835
+}

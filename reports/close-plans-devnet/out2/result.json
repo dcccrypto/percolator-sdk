@@ -1,0 +1,3585 @@
+{
+ "rpcHost": "api.devnet.solana.com",
+ "startedAt": "2026-12-10T23:01:28.206Z",
+ "startSlot": 531701237,
+ "feePayer": "FbTbDeGWQpjrEqJdqoBHX3sTWHoAmU2xywD7wyxH6WC7",
+ "programs": [
+  {
+   "label": "6kpg (src/config PROGRAM_IDS_DEVNET_V22)",
+   "pid": "6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM",
+   "counts": {
+    "markets": 71,
+    "portfolios": 211,
+    "tombstones": 0,
+    "nowSlot": "531701272",
+    "resolved": 24,
+    "live": 47,
+    "unreadable": 0
+   },
+   "markets": [
+    {
+     "market": "DZfeLdFFz3DMCKcBCtfpDSAq1Fnz4RHDoDtiNBFLc3o",
+     "len": 4059,
+     "slots": 1,
+     "resolvedSlot": "515571919",
+     "payeeGraceOver": true,
+     "marketauth": "HeVwj8mXPUnbNjC1moDCotHMBexEWbRggLXztdcZNV1A",
+     "marketauthOnCurve": false,
+     "protocolFeeOwed": "120000",
+     "marker": {
+      "insUnitsOpen": false,
+      "lpVaultRegistryOpen": false,
+      "creatorFeePayeeOpen": 0
+     },
+     "portfolios": 2,
+     "state": {
+      "cTot": "1499399812",
+      "materializedPortfolios": "2",
+      "insurance": "50600000",
+      "credit": "0",
+      "budget": "50000000",
+      "poolExRent": "600000",
+      "lpFloor": true
+     },
+     "creatorFees": [
+      {
+       "a": 0,
+       "route": "Refused",
+       "owed": "96000"
+      }
+     ],
+     "auxMetas": 0,
+     "tokenAccts": {
+      "vault": true,
+      "closerDest": false,
+      "protocolDest": true
+     },
+     "planKind": "closeSlabAttempt",
+     "planTags": [
+      84,
+      13
+     ],
+     "close": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 21
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 84,
+      "code": 21,
+      "name": "EngineLockActive",
+      "cu": 9238,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 9088 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+      ]
+     },
+     "informedTags": [
+      84,
+      13
+     ]
+    },
+    {
+     "market": "Su3emGX1YuyfEevu4HB1ANMXrnGdxcjXcR2JbRvAoGC",
+     "len": 4059,
+     "slots": 1,
+     "resolvedSlot": "512161439",
+     "payeeGraceOver": true,
+     "marketauth": "DUnuf6zpJ9NpUUhRPmhJWkt1NMvRvtMsRibrN71ERxFi",
+     "marketauthOnCurve": false,
+     "protocolFeeOwed": "2700000",
+     "marker": {
+      "insUnitsOpen": false,
+      "lpVaultRegistryOpen": false,
+      "creatorFeePayeeOpen": 0
+     },
+     "portfolios": 0,
+     "state": {
+      "cTot": "0",
+      "materializedPortfolios": "0",
+      "insurance": "4860000",
+      "credit": "0",
+      "budget": "0",
+      "poolExRent": "4860000",
+      "lpFloor": true
+     },
+     "creatorFees": [
+      {
+       "a": 0,
+       "route": "Refused",
+       "owed": "2160000"
+      }
+     ],
+     "auxMetas": 0,
+     "tokenAccts": {
+      "vault": true,
+      "closerDest": true,
+      "protocolDest": true
+     },
+     "planKind": "closeSlabAttempt",
+     "planTags": [
+      84,
+      13
+     ],
+     "close": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        2,
+        {
+         "Custom": 21
+        }
+       ]
+      },
+      "ixIndex": 1,
+      "ixTag": 13,
+      "code": 21,
+      "name": "EngineLockActive",
+      "cu": 35829,
+      "logs": [
+       "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 76 of 1379005 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 21358 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 14321 of 1378492 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+      ]
+     },
+     "informedTags": [
+      84,
+      13
+     ]
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "len": 4059,
+     "slots": 1,
+     "resolvedSlot": "515571944",
+     "payeeGraceOver": true,
+     "marketauth": "BT9ahswNVdEG4AhFs6yXvhswze3MnzL4wGQ7xgBNooya",
+     "marketauthOnCurve": false,
+     "protocolFeeOwed": "2572424",
+     "marker": {
+      "insUnitsOpen": false,
+      "lpVaultRegistryOpen": false,
+      "creatorFeePayeeOpen": 0
+     },
+     "portfolios": 29,
+     "state": {
+      "cTot": "3236617380",
+      "materializedPortfolios": "29",
+      "insurance": "58097346",
+      "credit": "0",
+      "budget": "50000000",
+      "poolExRent": "8097346",
+      "lpFloor": true
+     },
+     "creatorFees": [
+      {
+       "a": 0,
+       "route": "AdminSigned",
+       "owed": "2057940"
+      }
+     ],
+     "auxMetas": 0,
+     "tokenAccts": {
+      "vault": true,
+      "closerDest": false,
+      "protocolDest": true
+     },
+     "planKind": "SDK threw",
+     "planError": "planCloseSlabAttempt: asset 0 owes 2057940 creator-fee atoms under a live asset_admin. Only that key can claim them (tag 90); CloseSlab refuses (71) until it does."
+    },
+    {
+     "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+     "len": 4059,
+     "slots": 1,
+     "resolvedSlot": "515571968",
+     "payeeGraceOver": true,
+     "marketauth": "7Qnho4A9BMyvobRnZNcnDssLZEjurMG7iEn8YULmMNZx",
+     "marketauthOnCurve": false,
+     "protocolFeeOwed": "2530170",
+     "marker": {
+      "insUnitsOpen": false,
+      "lpVaultRegistryOpen": false,
+      "creatorFeePayeeOpen": 0
+     },
+     "portfolios": 25,
+     "state": {
+      "cTot": "1773510176",
+      "materializedPortfolios": "25",
+      "insurance": "59031740",
+      "credit": "0",
+      "budget": "49973994",
+      "poolExRent": "9057746",
+      "lpFloor": true
+     },
+     "creatorFees": [
+      {
+       "a": 0,
+       "route": "AdminSigned",
+       "owed": "2024136"
+      }
+     ],
+     "auxMetas": 0,
+     "tokenAccts": {
+      "vault": true,
+      "closerDest": false,
+      "protocolDest": true
+     },
+     "planKind": "SDK threw",
+     "planError": "planCloseSlabAttempt: asset 0 owes 2024136 creator-fee atoms under a live asset_admin. Only that key can claim them (tag 90); CloseSlab refuses (71) until it does."
+    },
+    {
+     "market": "63jCwsLasFSHB1cSgNbZaveKZnpZahxMUiMciMDFJoqL",
+     "len": 4059,
+     "slots": 1,
+     "resolvedSlot": "512165424",
+     "payeeGraceOver": true,
+     "marketauth": "3fRsTiSRc2NRcEEUxzV2GB3eYm3BBY9ZvAKCvsKrCvMf",
+     "marketauthOnCurve": false,
+     "protocolFeeOwed": "1200000",
+     "marker": {
+      "insUnitsOpen": false,
+      "lpVaultRegistryOpen": false,
+      "creatorFeePayeeOpen": 0
+     },
+     "portfolios": 0,
+     "state": {
+      "cTot": "0",
+      "materializedPortfolios": "0",
+      "insurance": "2160000",
+      "credit": "0",
+      "budget": "0",
+      "poolExRent": "2160000",
+      "lpFloor": true
+     },
+     "creatorFees": [
+      {
+       "a": 0,
+       "route": "AdminSigned",
+       "owed": "0"
+      }
+     ],
+     "auxMetas": 0,
+     "tokenAccts": {
+      "vault": true,
+      "closerDest": true,
+      "protocolDest": true
+     },
+     "planKind": "closeSlabAttempt",
+     "planTags": [
+      84,
+      13
+     ],
+     "close": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        2,
+        {
+         "Custom": 21
+        }
+       ]
+      },
+      "ixIndex": 1,
+      "ixTag": 13,
+      "code": 21,
+      "name": "EngineLockActive",
+      "cu": 31307,
+      "logs": [
+       "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 76 of 1380523 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 19840 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 11317 of 1380010 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+      ]
+     },
+     "informedTags": [
+      84,
+      13
+     ]
+    },
+    {
+     "market": "68Jqwvd7o5gvsgG9y5d1W4WR141KkhmNNAkhsB5LGkPu",
+     "len": 4059,
+     "slots": 1,
+     "resolvedSlot": "511363489",
+     "payeeGraceOver": true,
+     "marketauth": "GnUiqoSHT4mz1w9Qy72jWFTPvkNsJySaT7nSpeSmJstB",
+     "marketauthOnCurve": false,
+     "protocolFeeOwed": "2632852",
+     "marker": {
+      "insUnitsOpen": false,
+      "lpVaultRegistryOpen": false,
+      "creatorFeePayeeOpen": 0
+     },
+     "portfolios": 0,
+     "state": {
+      "cTot": "0",
+      "materializedPortfolios": "0",
+      "insurance": "8289056",
+      "credit": "0",
+      "budget": "0",
+      "poolExRent": "8289056",
+      "lpFloor": true
+     },
+     "creatorFees": [
+      {
+       "a": 0,
+       "route": "AdminSigned",
+       "owed": "2106277"
+      }
+     ],
+     "auxMetas": 0,
+     "tokenAccts": {
+      "vault": true,
+      "closerDest": false,
+      "protocolDest": true
+     },
+     "planKind": "SDK threw",
+     "planError": "planCloseSlabAttempt: asset 0 owes 2106277 creator-fee atoms under a live asset_admin. Only that key can claim them (tag 90); CloseSlab refuses (71) until it does."
+    },
+    {
+     "market": "6fonYScxUpeN8782wm1DQMPJVZj5vUGXnKg75GTRSBUF",
+     "len": 4059,
+     "slots": 1,
+     "resolvedSlot": "511363411",
+     "payeeGraceOver": true,
+     "marketauth": "9C88EXXEDcdoUE96NxyV5weMeKacm2grJSLCDY9GmcrK",
+     "marketauthOnCurve": false,
+     "protocolFeeOwed": "8931522",
+     "marker": {
+      "insUnitsOpen": false,
+      "lpVaultRegistryOpen": false,
+      "creatorFeePayeeOpen": 0
+     },
+     "portfolios": 0,
+     "state": {
+      "cTot": "0",
+      "materializedPortfolios": "0",
+      "insurance": "31164256",
+      "credit": "0",
+      "budget": "0",
+      "poolExRent": "31164256",
+      "lpFloor": true
+     },
+     "creatorFees": [
+      {
+       "a": 0,
+       "route": "AdminSigned",
+       "owed": "7145208"
+      }
+     ],
+     "auxMetas": 0,
+     "tokenAccts": {
+      "vault": true,
+      "closerDest": false,
+      "protocolDest": true
+     },
+     "planKind": "SDK threw",
+     "planError": "planCloseSlabAttempt: asset 0 owes 7145208 creator-fee atoms under a live asset_admin. Only that key can claim them (tag 90); CloseSlab refuses (71) until it does."
+    },
+    {
+     "market": "6mqz4o7juaYYv78oQtrz5fNFPZtvYp8sC1UgdSmWvbNX",
+     "len": 4059,
+     "slots": 1,
+     "resolvedSlot": "511367778",
+     "payeeGraceOver": true,
+     "marketauth": "Eu4a9jTBPjbaPhf6hSKqUwcPUggjjRFPVLKRQ2HKj53u",
+     "marketauthOnCurve": false,
+     "protocolFeeOwed": "0",
+     "marker": {
+      "insUnitsOpen": false,
+      "lpVaultRegistryOpen": false,
+      "creatorFeePayeeOpen": 0
+     },
+     "portfolios": 0,
+     "state": {
+      "cTot": "0",
+      "materializedPortfolios": "0",
+      "insurance": "0",
+      "credit": "0",
+      "budget": "0",
+      "poolExRent": "0",
+      "lpFloor": false
+     },
+     "creatorFees": [
+      {
+       "a": 0,
+       "route": "AdminSigned",
+       "owed": "0"
+      }
+     ],
+     "auxMetas": 0,
+     "tokenAccts": {
+      "vault": true,
+      "closerDest": false,
+      "protocolDest": true
+     },
+     "planKind": "closeSlabAttempt",
+     "planTags": [
+      13
+     ],
+     "close": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 11
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 13,
+      "code": 11,
+      "name": "InvalidTokenAccount",
+      "cu": 10524,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 10374 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0xb"
+      ]
+     },
+     "informedTags": [
+      13
+     ]
+    },
+    {
+     "market": "7szMk5jm6piFEGLnowwbAVSBYiLY5RH7QMdnJ9Xjyoht",
+     "len": 4059,
+     "slots": 1,
+     "resolvedSlot": "515571599",
+     "payeeGraceOver": true,
+     "marketauth": "D1hp438xiwNig25bz9munr5k5JXjeVJbYPxUoUTS8Hiy",
+     "marketauthOnCurve": false,
+     "protocolFeeOwed": "120000",
+     "marker": {
+      "insUnitsOpen": false,
+      "lpVaultRegistryOpen": false,
+      "creatorFeePayeeOpen": 0
+     },
+     "portfolios": 2,
+     "state": {
+      "cTot": "1499399813",
+      "materializedPortfolios": "2",
+      "insurance": "600000",
+      "credit": "0",
+      "budget": "0",
+      "poolExRent": "600000",
+      "lpFloor": true
+     },
+     "creatorFees": [
+      {
+       "a": 0,
+       "route": "AdminSigned",
+       "owed": "96000"
+      }
+     ],
+     "auxMetas": 0,
+     "tokenAccts": {
+      "vault": true,
+      "closerDest": false,
+      "protocolDest": true
+     },
+     "planKind": "SDK threw",
+     "planError": "planCloseSlabAttempt: asset 0 owes 96000 creator-fee atoms under a live asset_admin. Only that key can claim them (tag 90); CloseSlab refuses (71) until it does."
+    },
+    {
+     "market": "8JAjikNFneRQXCXAfkEpXMHMX6wB5bXnFKhatwnw4277",
+     "len": 4059,
+     "slots": 1,
+     "resolvedSlot": "512160317",
+     "payeeGraceOver": true,
+     "marketauth": "G3UFZH4TD8vUpW2D1FgoNQdvRcV7ysiWj9EcM5sho2yA",
+     "marketauthOnCurve": true,
+     "protocolFeeOwed": "300000",
+     "marker": {
+      "insUnitsOpen": false,
+      "lpVaultRegistryOpen": false,
+      "creatorFeePayeeOpen": 0
+     },
+     "portfolios": 0,
+     "state": {
+      "cTot": "0",
+      "materializedPortfolios": "0",
+      "insurance": "780000",
+      "credit": "0",
+      "budget": "0",
+      "poolExRent": "780000",
+      "lpFloor": true
+     },
+     "creatorFees": [
+      {
+       "a": 0,
+       "route": "AdminSigned",
+       "owed": "240000"
+      }
+     ],
+     "auxMetas": 0,
+     "tokenAccts": {
+      "vault": true,
+      "closerDest": true,
+      "protocolDest": true
+     },
+     "planKind": "SDK threw",
+     "planError": "planCloseSlabAttempt: asset 0 owes 240000 creator-fee atoms under a live asset_admin. Only that key can claim them (tag 90); CloseSlab refuses (71) until it does."
+    },
+    {
+     "market": "CRC2sowKoJaMt388iovH3ZkLeHSEYAmHp15nokwrz9Zk",
+     "len": 4059,
+     "slots": 1,
+     "resolvedSlot": "513266676",
+     "payeeGraceOver": true,
+     "marketauth": "6upTAUcP61v1gXD1Z3wu4jLYquRzhyTLcJDretiD4bKL",
+     "marketauthOnCurve": false,
+     "protocolFeeOwed": "1500000",
+     "marker": {
+      "insUnitsOpen": false,
+      "lpVaultRegistryOpen": false,
+      "creatorFeePayeeOpen": 0
+     },
+     "portfolios": 0,
+     "state": {
+      "cTot": "0",
+      "materializedPortfolios": "0",
+      "insurance": "2700000",
+      "credit": "0",
+      "budget": "0",
+      "poolExRent": "2700000",
+      "lpFloor": true
+     },
+     "creatorFees": [
+      {
+       "a": 0,
+       "route": "Refused",
+       "owed": "1200000"
+      }
+     ],
+     "auxMetas": 0,
+     "tokenAccts": {
+      "vault": true,
+      "closerDest": true,
+      "protocolDest": true
+     },
+     "planKind": "closeSlabAttempt",
+     "planTags": [
+      84,
+      13
+     ],
+     "close": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        2,
+        {
+         "Custom": 21
+        }
+       ]
+      },
+      "ixIndex": 1,
+      "ixTag": 13,
+      "code": 21,
+      "name": "EngineLockActive",
+      "cu": 31329,
+      "logs": [
+       "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 76 of 1382005 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 18358 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 12821 of 1381492 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+      ]
+     },
+     "informedTags": [
+      84,
+      13
+     ]
+    },
+    {
+     "market": "DBm9EhroVbVPJyRjQUpje9DWHmm79Jds7YXPsQEPRrRi",
+     "len": 4059,
+     "slots": 1,
+     "resolvedSlot": "515571993",
+     "payeeGraceOver": true,
+     "marketauth": "6FXivhmZjjzH6KrA6ErzWCHcAF3Pej6N3bzsukRCzGvA",
+     "marketauthOnCurve": false,
+     "protocolFeeOwed": "90000",
+     "marker": {
+      "insUnitsOpen": false,
+      "lpVaultRegistryOpen": false,
+      "creatorFeePayeeOpen": 0
+     },
+     "portfolios": 3,
+     "state": {
+      "cTot": "1999542580",
+      "materializedPortfolios": "3",
+      "insurance": "50450000",
+      "credit": "0",
+      "budget": "50000000",
+      "poolExRent": "450000",
+      "lpFloor": true
+     },
+     "creatorFees": [
+      {
+       "a": 0,
+       "route": "AdminSigned",
+       "owed": "72000"
+      }
+     ],
+     "auxMetas": 0,
+     "tokenAccts": {
+      "vault": true,
+      "closerDest": false,
+      "protocolDest": true
+     },
+     "planKind": "SDK threw",
+     "planError": "planCloseSlabAttempt: asset 0 owes 72000 creator-fee atoms under a live asset_admin. Only that key can claim them (tag 90); CloseSlab refuses (71) until it does."
+    },
+    {
+     "market": "DJM81s8hi5KnozZrgL5MzdJ8sN1mnxBzAY17VBTVkxwU",
+     "len": 4059,
+     "slots": 1,
+     "resolvedSlot": "509455455",
+     "payeeGraceOver": true,
+     "marketauth": "FVgEjgGXt3ydQ7jGXkS99gSpcMcyEAQhwycScRUjzcrq",
+     "marketauthOnCurve": false,
+     "protocolFeeOwed": "120000",
+     "marker": {
+      "insUnitsOpen": false,
+      "lpVaultRegistryOpen": false,
+      "creatorFeePayeeOpen": 0
+     },
+     "portfolios": 0,
+     "state": {
+      "cTot": "0",
+      "materializedPortfolios": "0",
+      "insurance": "600000",
+      "credit": "0",
+      "budget": "0",
+      "poolExRent": "600000",
+      "lpFloor": true
+     },
+     "creatorFees": [
+      {
+       "a": 0,
+       "route": "AdminSigned",
+       "owed": "96000"
+      }
+     ],
+     "auxMetas": 0,
+     "tokenAccts": {
+      "vault": true,
+      "closerDest": false,
+      "protocolDest": true
+     },
+     "planKind": "SDK threw",
+     "planError": "planCloseSlabAttempt: asset 0 owes 96000 creator-fee atoms under a live asset_admin. Only that key can claim them (tag 90); CloseSlab refuses (71) until it does."
+    },
+    {
+     "market": "DK7FJjVWsMvbriMwmC5ixpT9topuBzBfevD2hqrd3hZ2",
+     "len": 4059,
+     "slots": 1,
+     "resolvedSlot": "515572047",
+     "payeeGraceOver": true,
+     "marketauth": "8JfAef1AYK3oUYhy7BbCTmiLoLr5eJ8CCnaw3mLhUHPs",
+     "marketauthOnCurve": false,
+     "protocolFeeOwed": "0",
+     "marker": {
+      "insUnitsOpen": false,
+      "lpVaultRegistryOpen": false,
+      "creatorFeePayeeOpen": 0
+     },
+     "portfolios": 1,
+     "state": {
+      "cTot": "1000000000",
+      "materializedPortfolios": "1",
+      "insurance": "100000000",
+      "credit": "0",
+      "budget": "100000000",
+      "poolExRent": "0",
+      "lpFloor": true
+     },
+     "creatorFees": [
+      {
+       "a": 0,
+       "route": "AdminSigned",
+       "owed": "0"
+      }
+     ],
+     "auxMetas": 0,
+     "tokenAccts": {
+      "vault": true,
+      "closerDest": false,
+      "protocolDest": true
+     },
+     "planKind": "closeSlabAttempt",
+     "planTags": [
+      13
+     ],
+     "close": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 21
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 13,
+      "code": 21,
+      "name": "EngineLockActive",
+      "cu": 6301,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 6151 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+      ]
+     },
+     "informedTags": [
+      13
+     ]
+    },
+    {
+     "market": "EC9VKYTz4omiCPacX5hYrHoReETeTeWPX9rbU4ukYM48",
+     "len": 4059,
+     "slots": 1,
+     "resolvedSlot": "513081070",
+     "payeeGraceOver": true,
+     "marketauth": "Dac37vF16CmtMdUv1psUAdcTQbFM7SvZq9n2QRvDTkaC",
+     "marketauthOnCurve": true,
+     "protocolFeeOwed": "180000",
+     "marker": {
+      "insUnitsOpen": false,
+      "lpVaultRegistryOpen": false,
+      "creatorFeePayeeOpen": 0
+     },
+     "portfolios": 0,
+     "state": {
+      "cTot": "0",
+      "materializedPortfolios": "0",
+      "insurance": "468000",
+      "credit": "0",
+      "budget": "0",
+      "poolExRent": "468000",
+      "lpFloor": true
+     },
+     "creatorFees": [
+      {
+       "a": 0,
+       "route": "AdminSigned",
+       "owed": "144000"
+      }
+     ],
+     "auxMetas": 0,
+     "tokenAccts": {
+      "vault": true,
+      "closerDest": true,
+      "protocolDest": true
+     },
+     "planKind": "SDK threw",
+     "planError": "planCloseSlabAttempt: asset 0 owes 144000 creator-fee atoms under a live asset_admin. Only that key can claim them (tag 90); CloseSlab refuses (71) until it does."
+    },
+    {
+     "market": "FRVP35ujCY5bX4k5e5BWwpsJsiGaBeLZ6K3VckJNemEz",
+     "len": 4059,
+     "slots": 1,
+     "resolvedSlot": "513187580",
+     "payeeGraceOver": true,
+     "marketauth": "4BRqagpyQneBzXLWmbNhGBGs1RWwoyXtS7JmZmzZ2xaP",
+     "marketauthOnCurve": false,
+     "protocolFeeOwed": "660000",
+     "marker": {
+      "insUnitsOpen": false,
+      "lpVaultRegistryOpen": false,
+      "creatorFeePayeeOpen": 0
+     },
+     "portfolios": 4,
+     "state": {
+      "cTot": "10667616598",
+      "materializedPortfolios": "4",
+      "insurance": "3300000",
+      "credit": "0",
+      "budget": "0",
+      "poolExRent": "3300000",
+      "lpFloor": true
+     },
+     "creatorFees": [
+      {
+       "a": 0,
+       "route": "AdminSigned",
+       "owed": "528000"
+      }
+     ],
+     "auxMetas": 0,
+     "tokenAccts": {
+      "vault": true,
+      "closerDest": false,
+      "protocolDest": true
+     },
+     "planKind": "SDK threw",
+     "planError": "planCloseSlabAttempt: asset 0 owes 528000 creator-fee atoms under a live asset_admin. Only that key can claim them (tag 90); CloseSlab refuses (71) until it does."
+    },
+    {
+     "market": "GSJ5Z7CBYjCepi8HLE5DjwyTPCRiVVofptXFQZ4iM8on",
+     "len": 4059,
+     "slots": 1,
+     "resolvedSlot": "515572051",
+     "payeeGraceOver": true,
+     "marketauth": "FbTbDeGWQpjrEqJdqoBHX3sTWHoAmU2xywD7wyxH6WC7",
+     "marketauthOnCurve": true,
+     "protocolFeeOwed": "0",
+     "marker": {
+      "insUnitsOpen": false,
+      "lpVaultRegistryOpen": false,
+      "creatorFeePayeeOpen": 0
+     },
+     "portfolios": 1,
+     "state": {
+      "cTot": "1000000000",
+      "materializedPortfolios": "1",
+      "insurance": "0",
+      "credit": "0",
+      "budget": "0",
+      "poolExRent": "0",
+      "lpFloor": true
+     },
+     "creatorFees": [
+      {
+       "a": 0,
+       "route": "AdminSigned",
+       "owed": "0"
+      }
+     ],
+     "auxMetas": 0,
+     "tokenAccts": {
+      "vault": true,
+      "closerDest": true,
+      "protocolDest": true
+     },
+     "planKind": "closeSlabAttempt",
+     "planTags": [
+      13
+     ],
+     "close": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 21
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 13,
+      "code": 21,
+      "name": "EngineLockActive",
+      "cu": 11248,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 11098 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+      ]
+     },
+     "informedTags": [
+      13
+     ]
+    },
+    {
+     "market": "HGcBU3LXdfQL3FtceKmHEWJCLKU4QxodJwUpyxCTvGgs",
+     "len": 4059,
+     "slots": 1,
+     "resolvedSlot": "513633048",
+     "payeeGraceOver": true,
+     "marketauth": "863pEHGyj3mjwmhGSrrCSrLvHTjEN8UmMBHL7aVVZkAL",
+     "marketauthOnCurve": false,
+     "protocolFeeOwed": "300000",
+     "marker": {
+      "insUnitsOpen": false,
+      "lpVaultRegistryOpen": false,
+      "creatorFeePayeeOpen": 0
+     },
+     "portfolios": 1,
+     "state": {
+      "cTot": "1001450000",
+      "materializedPortfolios": "1",
+      "insurance": "21500000",
+      "credit": "0",
+      "budget": "20000000",
+      "poolExRent": "1500000",
+      "lpFloor": true
+     },
+     "creatorFees": [
+      {
+       "a": 0,
+       "route": "AdminSigned",
+       "owed": "240000"
+      }
+     ],
+     "auxMetas": 0,
+     "tokenAccts": {
+      "vault": true,
+      "closerDest": false,
+      "protocolDest": true
+     },
+     "planKind": "SDK threw",
+     "planError": "planCloseSlabAttempt: asset 0 owes 240000 creator-fee atoms under a live asset_admin. Only that key can claim them (tag 90); CloseSlab refuses (71) until it does."
+    },
+    {
+     "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+     "len": 4059,
+     "slots": 1,
+     "resolvedSlot": "510898867",
+     "payeeGraceOver": true,
+     "marketauth": "GQXLPf4QLkqpFc9LyckpqUN4McwXq37yRkTLtUBY2q5k",
+     "marketauthOnCurve": false,
+     "protocolFeeOwed": "1561497",
+     "marker": {
+      "insUnitsOpen": false,
+      "lpVaultRegistryOpen": false,
+      "creatorFeePayeeOpen": 0
+     },
+     "portfolios": 15,
+     "state": {
+      "cTot": "2051606221",
+      "materializedPortfolios": "15",
+      "insurance": "4547246",
+      "credit": "0",
+      "budget": "0",
+      "poolExRent": "4547246",
+      "lpFloor": true
+     },
+     "creatorFees": [
+      {
+       "a": 0,
+       "route": "AdminSigned",
+       "owed": "1249198"
+      }
+     ],
+     "auxMetas": 0,
+     "tokenAccts": {
+      "vault": true,
+      "closerDest": false,
+      "protocolDest": true
+     },
+     "planKind": "SDK threw",
+     "planError": "planCloseSlabAttempt: asset 0 owes 1249198 creator-fee atoms under a live asset_admin. Only that key can claim them (tag 90); CloseSlab refuses (71) until it does."
+    },
+    {
+     "market": "HtaexRpm2aEJ79smhFVRbLDcj8KktreysjeUeaYVnrYE",
+     "len": 4059,
+     "slots": 1,
+     "resolvedSlot": "512168100",
+     "payeeGraceOver": true,
+     "marketauth": "EguWt5J9UHPfa33DBcE81266ou6bGNB1MCpnbVLvFCgJ",
+     "marketauthOnCurve": false,
+     "protocolFeeOwed": "0",
+     "marker": {
+      "insUnitsOpen": false,
+      "lpVaultRegistryOpen": false,
+      "creatorFeePayeeOpen": 0
+     },
+     "portfolios": 0,
+     "state": {
+      "cTot": "0",
+      "materializedPortfolios": "0",
+      "insurance": "0",
+      "credit": "0",
+      "budget": "0",
+      "poolExRent": "0",
+      "lpFloor": true
+     },
+     "creatorFees": [
+      {
+       "a": 0,
+       "route": "AdminSigned",
+       "owed": "0"
+      }
+     ],
+     "auxMetas": 0,
+     "tokenAccts": {
+      "vault": true,
+      "closerDest": true,
+      "protocolDest": true
+     },
+     "planKind": "closeSlabAttempt",
+     "planTags": [
+      13
+     ],
+     "close": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 21
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 13,
+      "code": 21,
+      "name": "EngineLockActive",
+      "cu": 9643,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 9493 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x15"
+      ]
+     },
+     "informedTags": [
+      13
+     ]
+    },
+    {
+     "market": "HxmbddqVGpims4DAYx3nxiSeNfBCyfpngdojhz3yWGCJ",
+     "len": 4059,
+     "slots": 1,
+     "resolvedSlot": "511367984",
+     "payeeGraceOver": true,
+     "marketauth": "5gYB337qmaMmhnb3an5sZmgj7kMB6i3mSR3HWWCgMqKe",
+     "marketauthOnCurve": false,
+     "protocolFeeOwed": "0",
+     "marker": {
+      "insUnitsOpen": false,
+      "lpVaultRegistryOpen": false,
+      "creatorFeePayeeOpen": 0
+     },
+     "portfolios": 0,
+     "state": {
+      "cTot": "0",
+      "materializedPortfolios": "0",
+      "insurance": "0",
+      "credit": "0",
+      "budget": "0",
+      "poolExRent": "0",
+      "lpFloor": false
+     },
+     "creatorFees": [
+      {
+       "a": 0,
+       "route": "AdminSigned",
+       "owed": "0"
+      }
+     ],
+     "auxMetas": 0,
+     "tokenAccts": {
+      "vault": true,
+      "closerDest": false,
+      "protocolDest": true
+     },
+     "planKind": "closeSlabAttempt",
+     "planTags": [
+      13
+     ],
+     "close": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 11
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 13,
+      "code": 11,
+      "name": "InvalidTokenAccount",
+      "cu": 12024,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 11874 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0xb"
+      ]
+     },
+     "informedTags": [
+      13
+     ]
+    },
+    {
+     "market": "J1b5LxLKipxiM5QzXB5147poLxQneSF6c5F2HuPLQrec",
+     "len": 4059,
+     "slots": 1,
+     "resolvedSlot": "512237029",
+     "payeeGraceOver": true,
+     "marketauth": "9K1bQ1r3fXxJJu8CusuPSb9zsQQvEaZ5Dca6Lgd6w3So",
+     "marketauthOnCurve": false,
+     "protocolFeeOwed": "252000",
+     "marker": {
+      "insUnitsOpen": false,
+      "lpVaultRegistryOpen": false,
+      "creatorFeePayeeOpen": 0
+     },
+     "portfolios": 2,
+     "state": {
+      "cTot": "1115197837",
+      "materializedPortfolios": "2",
+      "insurance": "20799200",
+      "credit": "0",
+      "budget": "20000000",
+      "poolExRent": "799200",
+      "lpFloor": true
+     },
+     "creatorFees": [
+      {
+       "a": 0,
+       "route": "AdminSigned",
+       "owed": "201600"
+      }
+     ],
+     "auxMetas": 0,
+     "tokenAccts": {
+      "vault": true,
+      "closerDest": false,
+      "protocolDest": true
+     },
+     "planKind": "SDK threw",
+     "planError": "planCloseSlabAttempt: asset 0 owes 201600 creator-fee atoms under a live asset_admin. Only that key can claim them (tag 90); CloseSlab refuses (71) until it does."
+    },
+    {
+     "market": "J5vfVELevNZ5TUZjzPekB1czphR8W8tgVXZNQRBfSojs",
+     "len": 4059,
+     "slots": 1,
+     "resolvedSlot": "513346386",
+     "payeeGraceOver": true,
+     "marketauth": "CSVUS8urDTVkGV56cV6F4dpR7pcMn6DKErYhWKdosj8F",
+     "marketauthOnCurve": false,
+     "protocolFeeOwed": "1200000",
+     "marker": {
+      "insUnitsOpen": false,
+      "lpVaultRegistryOpen": false,
+      "creatorFeePayeeOpen": 0
+     },
+     "portfolios": 0,
+     "state": {
+      "cTot": "0",
+      "materializedPortfolios": "0",
+      "insurance": "3120000",
+      "credit": "0",
+      "budget": "0",
+      "poolExRent": "3120000",
+      "lpFloor": true
+     },
+     "creatorFees": [
+      {
+       "a": 0,
+       "route": "AdminSigned",
+       "owed": "960000"
+      }
+     ],
+     "auxMetas": 0,
+     "tokenAccts": {
+      "vault": true,
+      "closerDest": true,
+      "protocolDest": true
+     },
+     "planKind": "SDK threw",
+     "planError": "planCloseSlabAttempt: asset 0 owes 960000 creator-fee atoms under a live asset_admin. Only that key can claim them (tag 90); CloseSlab refuses (71) until it does."
+    },
+    {
+     "market": "J7wb6DhRV1WdtQkYXwb5BqA1jBF2mPZ3F8F5XpEDJZbE",
+     "len": 4059,
+     "slots": 1,
+     "resolvedSlot": "511367532",
+     "payeeGraceOver": true,
+     "marketauth": "CtHBjVZo7fvJ4cE7cAHt2eN1YdtegA8u9Seai3wqFEtd",
+     "marketauthOnCurve": false,
+     "protocolFeeOwed": "0",
+     "marker": {
+      "insUnitsOpen": false,
+      "lpVaultRegistryOpen": false,
+      "creatorFeePayeeOpen": 0
+     },
+     "portfolios": 0,
+     "state": {
+      "cTot": "0",
+      "materializedPortfolios": "0",
+      "insurance": "0",
+      "credit": "0",
+      "budget": "0",
+      "poolExRent": "0",
+      "lpFloor": false
+     },
+     "creatorFees": [
+      {
+       "a": 0,
+       "route": "AdminSigned",
+       "owed": "0"
+      }
+     ],
+     "auxMetas": 0,
+     "tokenAccts": {
+      "vault": true,
+      "closerDest": false,
+      "protocolDest": true
+     },
+     "planKind": "closeSlabAttempt",
+     "planTags": [
+      13
+     ],
+     "close": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 11
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 13,
+      "code": 11,
+      "name": "InvalidTokenAccount",
+      "cu": 9024,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 8874 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0xb"
+      ]
+     },
+     "informedTags": [
+      13
+     ]
+    }
+   ],
+   "tombstones": [],
+   "portfolioRows": [
+    {
+     "market": "DZfeLdFFz3DMCKcBCtfpDSAq1Fnz4RHDoDtiNBFLc3o",
+     "portfolio": "dUzcprUmfHWuG8H3ioUCeWraJWbjPrz5mvvGP4yBG8r",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16099,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15949 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "DZfeLdFFz3DMCKcBCtfpDSAq1Fnz4RHDoDtiNBFLc3o",
+     "portfolio": "Dfb7TwxaRcnA97MxLYzMkiZ5JZkoZ3jZ516PEUiydUbW",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16099,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15949 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "12DqU5FmFJBuC73khrHsQW4uxkkFqzKGtCBNmcXJHcxx",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "3VhPR74hhioXFxQCY432NcZYRzTUuJY5HCWAyn6xmeQ4",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "4QZeYoo8egY8YqkASqeMM18GUkuyL7q1WoNoDyQEd9Ny",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "5ZswyLF9f95wXMTHz5757dzUrExKAq32ZeavYbYUoJQP",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "5juXML1fVJarSPhfEt9PskAqVK3KUUbQPdQzKoonDAxT",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "5tBgk2qw2paS9z361bTJzgLmLA8vfHhbwTvX5gcWMYyu",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "5yARqECkvSBvP9Dt3SKHP9R7m7JT1z8qiZnxrfJRFXyK",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "6KZRnd12vMrKFKFrkDGN5yoF2gaPTBUgranBiKCb6bzr",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "6XiN7pTB7Nwmp4kgb6k7s4T1mnyLbfQVwWNuS6EgjXHH",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "6jSXYx2HQxmBWYZxz725vz9C9wqqmMn3S64gm9F4NfyA",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "7foAKDMGckPdLdzJNqDBRoeiGGxVyLSEvaLoje3Q7Ks9",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "87JYd2Y3sZKhxhbAQ7DGuNFyeJQzwbzbyLoFr2nCdQdY",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "89tgzcFPp9yvVaM3w7mYp3Us4UovP2ievT5tYFnujosJ",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "8gVVhbkPcHevpzDVmJsCK6vTDsFynFaF5mayfrAKyYq1",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "AeJK5peCperXuUKLyRZJBVgwNBJUQKLHbd8GDxjrdLSd",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "As6GguZpcz1rVzqicHHoYzpQoUsA7dvvcTMpuyRtAxsZ",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "BW2odvz33Lj57XE8n5Mjarhy5zvKSardFj9TipizDeBh",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "C5AYck9KJiEUxsSZqFuaRrQuUMKa1DjXLy8ER2buE3ej",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "D8v9YVYzt4GugtDoMfvCDnTH5SRtkKs97C2XVofbbXQC",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "DBrDgt1fkVz64T6jJgvWdvvTxZgbDShUFBhkx1WhoCef",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "DZSyZ7SxVrySFg9w9DsC3BumZWcu2gCqN8XvCT8JHJsn",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "DvcEHuNaVn8ZTgiVm24mSjxSnSPGZ33UKBqbt4d3GKwB",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "E6EnGDXBZeb8GoivDCgQ8BpF67b6tWP5kUrVs1JBLtmG",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "EKMGdyjW1tkwxTzx4VVK4PDU3j4nq86GMN4PVKvNmJZG",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "Ehu5h7rC5XsTkpKoc1i4SPuq7kSffCtDbC1nGMPr1jTs",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "GDjsLCLhntCwAKf7zG1wyVj7vYLDiKUSGXNVDQoRMyjH",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "GdG6PfVu49CDycg7NuoGaN7qs1Afy8eEfQhuQw14txPd",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "GwT2wdbQLCQW76icTGSxLxnFJLsN3hQs3Zwn5pdBGmQu",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "25xGmJg5ZaAckSXCnnvhSwsvzJqi82UqpR82UFtsZiNC",
+     "portfolio": "HTozBEy8CDg1S4zSMZZe4FzxvZQ4BbzTZS3X3mCR1c7C",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16100,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15950 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+     "portfolio": "95r7u6X6GPWjKMLw7pMzPkw6eeZ2NGoy6kdtFF7b1JG",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16063,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15913 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+     "portfolio": "wX7UAaEAF4sdPeTU1TbCU3UVZAwoF1e7mZsgkcEJ7Hs",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16063,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15913 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+     "portfolio": "2MpnQmoHcKnoRKZRrF8ivVxSvE6JMSL8jPYops8WgsLD",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16063,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15913 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+     "portfolio": "2SumSWM81TYBFVqw7VEEoz8frueLfdzAVdVkBTrzUVR5",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16063,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15913 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+     "portfolio": "417Jm7ivMqodVSXbBcjnjKYBJXfrBEmM6AKmv7Nfrw27",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16063,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15913 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+     "portfolio": "5mda5HwQqjy3X7qvkDcm4ybiUhYDuuScVesDbNBmeSFo",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16063,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15913 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+     "portfolio": "6SGJkhNcx6dsu1xk1cQQbL2JDJ85WN7EWRg1wxvw4Cwf",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16063,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15913 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+     "portfolio": "7FiYZP2hhs35UDQzH4EHea9n9XqtjMgBVbAcpbyoHPzh",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16063,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15913 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+     "portfolio": "7VwzUQCH9NPifsk95Kn1fBw99FobS6Wu7SAaEZWCvJX4",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16063,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15913 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+     "portfolio": "86G1bGkcAF4kSio8VrUBRQ2ce633Ni3KABB2AJ5iE4od",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16063,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15913 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+     "portfolio": "8AUXBsMqsxxvPcr3wSmsFdJAguxDiNnDbBF7ESHC1kax",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16063,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15913 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+     "portfolio": "8ck8m1s3bLP6wgjfHnngmg7txhbpDgnLd1iLQ1Fr62XA",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16063,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15913 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+     "portfolio": "9ic4pCF4RmMTWH4CwBszfMm3VtCvKKUfmMry41rGF2Q8",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16063,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15913 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+     "portfolio": "AQkT8rjeKPiav2VE3sCa7DJ8Ku6eKBp7An4edXq9SsVz",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16063,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15913 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+     "portfolio": "B6VJRTGYi6pAtxfyLK1reQxdQ2W2RiDREeAo7WZfB4VS",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16063,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15913 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+     "portfolio": "BBDfXRG6SLZSwqXuQjHzMvPCHHQ9gGC4Vw9BzrBqWiq1",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16063,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15913 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+     "portfolio": "BYhoGqCfUVkcx9YnGktnLDBJBtHjL35Tpk9Pcgt2FwD5",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16063,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15913 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+     "portfolio": "Bpi7Bda9J5gG6LrvCagLxZFRWFnfcxBh6JpXQW9p3M5z",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16063,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15913 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+     "portfolio": "CXMcqrqRrF6gvd5Br6VNQnRpxnFhrd49ZPkK3LDizGvk",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16063,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15913 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+     "portfolio": "ENySsGVtvpiMZ6hCBJsK3duKpvBnMjXex6Dtoj1qMtwr",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16063,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15913 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+     "portfolio": "EyP9A5FFrR7RdXfdp3v6nrkog5KMewvDbDnAzY8kRWi6",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16063,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15913 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+     "portfolio": "EyrPNVrxUFf6f6ZvyYRKyQHjJV9JckBeGSzPcnp145wF",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16063,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15913 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+     "portfolio": "FCJy5nvBvF61RAmTyJVB4HPM2pca3AwcNvEqF6YKWuMw",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16063,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15913 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+     "portfolio": "GAepGhTn4wmgrL1E2xv6axshSaVNsCmer3oCSApPuLZU",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16063,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15913 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "5DWaFGSEZ3VesmWuk2Rr2k35nios4R8zz5sx5B4FwFkf",
+     "portfolio": "HxYBmA1tKkMeHjv9SShCNUAmqiUwfbDtNQxk1g7Ypbz1",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16063,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15913 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "7szMk5jm6piFEGLnowwbAVSBYiLY5RH7QMdnJ9Xjyoht",
+     "portfolio": "CKx5hPwHnV1d5ijtaPGbrLXreh3F84phRasD3Gnp3zrW",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16099,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15949 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "7szMk5jm6piFEGLnowwbAVSBYiLY5RH7QMdnJ9Xjyoht",
+     "portfolio": "CqNXzYyh44pifNkqyq5UqySyH6G4Dk2bZZwf2WhMzD91",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16099,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15949 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "DBm9EhroVbVPJyRjQUpje9DWHmm79Jds7YXPsQEPRrRi",
+     "portfolio": "6eyAuA4QqEYkv65mHCtD8TyoJchoP2weDiF9ZoHS4mNh",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16097,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15947 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "DBm9EhroVbVPJyRjQUpje9DWHmm79Jds7YXPsQEPRrRi",
+     "portfolio": "GZQjydMq39R8fECeGnH2zEETvWg5uHHcJUSDStP4E5TF",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [
+      {
+       "a": 0,
+       "q": "455584"
+      }
+     ],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16097,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15947 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "DBm9EhroVbVPJyRjQUpje9DWHmm79Jds7YXPsQEPRrRi",
+     "portfolio": "GfrroQSzDyEv1phVFnz7c8Q4xr6UoJYYFjmjJFjjYomR",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [
+      {
+       "a": 0,
+       "q": "-455584"
+      }
+     ],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 16097,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 15947 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "DK7FJjVWsMvbriMwmC5ixpT9topuBzBfevD2hqrd3hZ2",
+     "portfolio": "D5SdY8qozDyoK6wmg8UddEjLfAomDybHet9bFy3bvnTr",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 11492,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 11342 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "FRVP35ujCY5bX4k5e5BWwpsJsiGaBeLZ6K3VckJNemEz",
+     "portfolio": "8Dov1HhoMkR2BXq13dk1ZFthT7VpjFVHxAS2GqZ8JGwG",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [
+      {
+       "a": 0,
+       "q": "5000000"
+      }
+     ],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 23387,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 23237 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "FRVP35ujCY5bX4k5e5BWwpsJsiGaBeLZ6K3VckJNemEz",
+     "portfolio": "8N1n7T4gqEM5g3JMYDvSzNibkF39w5myTbYn9sVwVnNL",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [
+      {
+       "a": 0,
+       "q": "-27500000"
+      }
+     ],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 23387,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 23237 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "FRVP35ujCY5bX4k5e5BWwpsJsiGaBeLZ6K3VckJNemEz",
+     "portfolio": "9fACEgcDreafEqxH5JHK3ykzgfTW5cyLhpbiRJW6otfM",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [
+      {
+       "a": 0,
+       "q": "11250000"
+      }
+     ],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 23387,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 23237 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "FRVP35ujCY5bX4k5e5BWwpsJsiGaBeLZ6K3VckJNemEz",
+     "portfolio": "EWVGzvss1BjUTqEMJ8wjBWLuzUGdWHArY7erMHNwtyKB",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [
+      {
+       "a": 0,
+       "q": "11250000"
+      }
+     ],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 23387,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 23237 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "GSJ5Z7CBYjCepi8HLE5DjwyTPCRiVVofptXFQZ4iM8on",
+     "portfolio": "2KRPcBepAw9yTFdYAus9feCEyEo85nFAu8qAd3N1LZSB",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 14936,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 14786 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "HGcBU3LXdfQL3FtceKmHEWJCLKU4QxodJwUpyxCTvGgs",
+     "portfolio": "AaSDnuWq1fou8Kb53NWPJDnsYzGa1ZDLZ3LHiC9MR3x",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [
+      {
+       "a": 0,
+       "q": "-3333333"
+      }
+     ],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 14936,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 14786 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+     "portfolio": "kydH658j3kWWtzLv6c5biDPH7qMaV8BnjPw5s7DHSh5",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 22187,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 22037 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+     "portfolio": "4BKKEDu72xt65fmorepqtuhEHqhnXjQVHC5wrMiPcbm7",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 22187,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 22037 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+     "portfolio": "4hhEN2EwR2iKfNLTtUauGpjYXPahc4DawHQ4U1KkivwG",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 22187,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 22037 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+     "portfolio": "5KkpM5BuPfjy7UxWsUMmvPBniFQT9Wybs1nquyCAJdLb",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 22187,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 22037 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+     "portfolio": "7EFTnGeSREq3fLERnqjYwwXvdvzn98Zk3MC1mAZWWUHF",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 22187,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 22037 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+     "portfolio": "7uw7drWhWH5mram1Hqjsw7ZKtnH5nFx1B74Sp1Nfrzak",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 22187,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 22037 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+     "portfolio": "8eUAcNmEmngAaQTXUx2hMwNqkvihoWQCrz3dARdkn9PH",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 22187,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 22037 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+     "portfolio": "9HhTvRvxQJpmLRz7b8apZXVh1uE1aXsFALR2mz6WJeq2",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 22187,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 22037 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+     "portfolio": "BAR9sJ1xTij6c96un62igBRUW9YePCdhPUWmsD16Pwmd",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 22187,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 22037 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+     "portfolio": "BtGZqv4ii137aHuJRNFc7LMNL5DJ37qc5jWFfFGKgsx4",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 22187,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 22037 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+     "portfolio": "CbJkDyGF9DSRMdHLHk4SuZAkHTzzrajSdwoWG9iJchnL",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 22187,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 22037 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+     "portfolio": "Dc5oGD8rjwVh73u7KrmuwPpeexFTxkrwyrD4qikciDFB",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 22187,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 22037 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+     "portfolio": "EebbpSe69wvYbAqWQ4gjzPnsPUbEbPTwmqLWCEV3p9B7",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probeError": "simulate: 429 Too Many Requests:  {\"jsonrpc\":\"2.0\",\"error\":{\"code\": 429, \"message\":\"Connection rate limits exceeded\"}, \"id\": \"bbef0796-44f1-42ea-a89a-42abdc2c44"
+    },
+    {
+     "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+     "portfolio": "EpytGzzo7Tu1A1HSDZdQ4xUR7azgVTpntF2CAaqaWnNz",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 22187,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 22037 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "HKpBepzgPNXJmJjBXRDeAMPLbkyizM1q56gXBKqs7B3o",
+     "portfolio": "GWD9QRZvczbqJPUH44Yn6BZrHdWccHaUPxVei94weXRV",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 22187,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 22037 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "J1b5LxLKipxiM5QzXB5147poLxQneSF6c5F2HuPLQrec",
+     "portfolio": "3eCDvn7z8mHGbD3QGcn2NskQkFNSxFpZKnSkgFJWFjxM",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [
+      {
+       "a": 0,
+       "q": "-666666"
+      }
+     ],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 17255,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 17105 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    },
+    {
+     "market": "J1b5LxLKipxiM5QzXB5147poLxQneSF6c5F2HuPLQrec",
+     "portfolio": "APB7j5UHAzokox8Agng41i5YB5JjUQbvHLFoLYjho25C",
+     "planKind": "SDK threw (parse)",
+     "planError": "parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19",
+     "fallbackLegs": [],
+     "probe": {
+      "ok": false,
+      "err": {
+       "InstructionError": [
+        1,
+        {
+         "Custom": 16
+        }
+       ]
+      },
+      "ixIndex": 0,
+      "ixTag": 44,
+      "code": 16,
+      "name": "EngineProvenanceMismatch",
+      "cu": 17255,
+      "logs": [
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 17105 of 1399850 compute units",
+       "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM failed: custom program error: 0x10"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "label": "5NGg (live devnet wrapper, prog 30081c90)",
+   "pid": "5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe",
+   "counts": {
+    "markets": 34,
+    "portfolios": 91,
+    "tombstones": 0,
+    "nowSlot": "531708273",
+    "resolved": 0,
+    "live": 34,
+    "unreadable": 0
+   },
+   "markets": [],
+   "tombstones": [],
+   "portfolioRows": []
+  }
+ ],
+ "endSlot": 531708275,
+ "sims": 94,
+ "finishedAt": "2026-12-10T23:29:29.749Z"
+}

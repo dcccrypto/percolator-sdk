@@ -1,0 +1,60 @@
+A {
+ "nothing to do": 77,
+ "plan 44:14 EngineInvalidConfig": 2,
+ "plan 44:104 PriceBandPinned": 3,
+ "plan 44:21 EngineLockActive": 3
+}
+A flat probes [
+ [
+  "dUzcpr",
+  false,
+  21,
+  "EngineLockActive",
+  21669
+ ],
+ [
+  "Dfb7Tw",
+  false,
+  21,
+  "EngineLockActive",
+  21629
+ ],
+ [
+  "12DqU5",
+  false,
+  21,
+  "EngineLockActive",
+  21670
+ ]
+]
+B [
+ [
+  "6mqz4o",
+  true,
+  null,
+  null,
+  null,
+  33948
+ ],
+ [
+  "Hxmbdd",
+  true,
+  null,
+  null,
+  null,
+  35448
+ ],
+ [
+  "J7wb6D",
+  true,
+  null,
+  null,
+  null,
+  33948
+ ]
+]
+C {
+ "13:21 EngineLockActive": 14
+}
+slots 531708672 531710835
+exit 0

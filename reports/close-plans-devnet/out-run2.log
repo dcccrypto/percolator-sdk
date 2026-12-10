@@ -1,0 +1,20 @@
+6kpg (src/config PROGRAM_IDS_DEVNET_V22) {
+ "markets": 71,
+ "portfolios": 211,
+ "tombstones": 0,
+ "nowSlot": "531701272",
+ "resolved": 24,
+ "live": 47,
+ "unreadable": 0
+}
+5NGg (live devnet wrapper, prog 30081c90) {
+ "markets": 34,
+ "portfolios": 91,
+ "tombstones": 0,
+ "nowSlot": "531708273",
+ "resolved": 0,
+ "live": 34,
+ "unreadable": 0
+}
+done 531701237 531708275 sims 94
+exit 0

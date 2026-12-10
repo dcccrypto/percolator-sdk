@@ -1,0 +1,68 @@
+{
+ "startSlot": 531711124,
+ "A": [],
+ "B": [
+  {
+   "market": "6mqz4o7juaYYv78oQtrz5fNFPZtvYp8sC1UgdSmWvbNX",
+   "withAta": {
+    "ok": true,
+    "ixTag": null,
+    "code": null,
+    "name": null,
+    "cu": 33948,
+    "postLen": 16,
+    "postKind": 8,
+    "logs": [
+     "Program log: Initialize the associated token account",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 37 of 1387834 compute units",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 233 of 1385373 compute units",
+     "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL consumed 15014 of 1399850 compute units",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 118 of 1366730 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 18784 of 1384836 compute units"
+    ]
+   }
+  },
+  {
+   "market": "HxmbddqVGpims4DAYx3nxiSeNfBCyfpngdojhz3yWGCJ",
+   "withAta": {
+    "ok": true,
+    "ixTag": null,
+    "code": null,
+    "name": null,
+    "cu": 35448,
+    "postLen": 16,
+    "postKind": 8,
+    "logs": [
+     "Program log: Initialize the associated token account",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 37 of 1387834 compute units",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 233 of 1385373 compute units",
+     "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL consumed 15014 of 1399850 compute units",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 118 of 1365230 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 20284 of 1384836 compute units"
+    ]
+   }
+  },
+  {
+   "market": "J7wb6DhRV1WdtQkYXwb5BqA1jBF2mPZ3F8F5XpEDJZbE",
+   "withAta": {
+    "ok": true,
+    "ixTag": null,
+    "code": null,
+    "name": null,
+    "cu": 33948,
+    "postLen": 16,
+    "postKind": 8,
+    "logs": [
+     "Program log: Initialize the associated token account",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 37 of 1386334 compute units",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 233 of 1383873 compute units",
+     "Program ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL consumed 16514 of 1399850 compute units",
+     "Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 118 of 1366730 compute units",
+     "Program 6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM consumed 17284 of 1383336 compute units"
+    ]
+   }
+  }
+ ],
+ "C": [],
+ "endSlot": 531711785
+}
