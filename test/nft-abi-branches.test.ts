@@ -46,7 +46,12 @@ describe("PDA memo cache eviction (nft.ts:328)", () => {
       return [new PublicKey(seeds[1]), 255];
     });
     // 4096 entries are cached after key index 4095; key index 4096 triggers clear()
-    for (let i = 1; i < keys.length; i++) nft.deriveNftPda(keys[i], 7n, NFT_PID);
+    for (let i = 1; i < keys.length - 1; i++) nft.deriveNftPda(keys[i], 7n, NFT_PID);
+    expect(spy).toHaveBeenCalledTimes(4095);
+    // 4096 entries cached: not cleared yet, so key 0 is still a hit (pins the cap from below).
+    nft.deriveNftPda(keys[0], 7n, NFT_PID);
+    expect(spy).toHaveBeenCalledTimes(4095);
+    nft.deriveNftPda(keys[4096], 7n, NFT_PID);
     expect(spy).toHaveBeenCalledTimes(4096);
     spy.mockClear();
     spy.mockImplementation(realFind);
