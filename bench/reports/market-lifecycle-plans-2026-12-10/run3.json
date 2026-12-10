@@ -1,0 +1,200 @@
+{
+ "node": "v25.6.1",
+ "cpu": "Apple M4 Pro",
+ "loadStart": 25.42626953125,
+ "slot": 531568637,
+ "fetchedAt": "2026-12-10T14:12:17.313Z",
+ "results": {
+  "planReduceOnlyExit_real": {
+   "med": 126495,
+   "p95": 197598
+  },
+  "parsePortfolioV17_real": {
+   "med": 99943,
+   "p95": 126691
+  },
+  "buildRebalanceReduceIx": {
+   "med": 4009,
+   "p95": 5914
+  },
+  "planReduceOnlyExit_lean_real": {
+   "med": 7032,
+   "p95": 8623
+  },
+  "isClosedMarketTombstone_real": {
+   "med": 50,
+   "p95": 177
+  },
+  "pda_planReduceOnlyExit": 0,
+  "planCloseSlabAttempt_real": {
+   "med": 778827,
+   "p95": 871639
+  },
+  "planCloseSlabAttempt_heavy4payee": {
+   "med": 9906233,
+   "p95": 16301979
+  },
+  "planPayeeGraceCloseSequenceV22": {
+   "med": 1608769,
+   "p95": 25738126
+  },
+  "cand_planCloseSlabAttempt_real": {
+   "med": 1062615,
+   "p95": 1469293
+  },
+  "cand_planCloseSlabAttempt_heavy4payee": {
+   "med": 6063004,
+   "p95": 11731607
+  },
+  "cand_planPayeeGraceCloseSequenceV22": {
+   "med": 639231,
+   "p95": 2097759
+  },
+  "deriveVaultAuthority_real": {
+   "med": 686484,
+   "p95": 2148250
+  },
+  "deriveCreatorFeePayeeV22_real": {
+   "med": 347236,
+   "p95": 597945
+  },
+  "creatorFeePayeeDestinationV22": {
+   "med": 538626,
+   "p95": 1094280
+  },
+  "pda_planCloseSlabAttempt_real": 1,
+  "pda_planCloseSlabAttempt_heavy4payee": 13,
+  "pda_planPayeeGraceCloseSequenceV22": 2,
+  "pda_cand_heavy4payee": 9,
+  "pda_cand_grace": 1,
+  "fetchCloseSlabAuxTailV22_payeeMarker_cpu": {
+   "med": 5161447
+  },
+  "cand_fetchCloseSlabAuxTail_payeeMarker_cpu": {
+   "med": 2449857
+  },
+  "fetchCloseSlabAuxTailV22_real_cpu": {
+   "med": 12779
+  },
+  "sweep10k_perAsset_current": {
+   "medMs": 4102.2,
+   "minMs": 3552.2,
+   "maxMs": 5284.4
+  },
+  "sweep10k_asset0_current": {
+   "medMs": 1374.8,
+   "minMs": 1319.8,
+   "maxMs": 1484.3
+  },
+  "sweep10k_parseOnly_x4": {
+   "medMs": 2495.8,
+   "minMs": 2460.8,
+   "maxMs": 6551.8
+  },
+  "sweep10k_buildIxOnly": {
+   "medMs": 122.7,
+   "minMs": 101.9,
+   "maxMs": 126.7
+  },
+  "sweep10k_perAsset_lean": {
+   "medMs": 157.5,
+   "minMs": 107.2,
+   "maxMs": 168.2
+  },
+  "sweep10k_allLegs_oneParse": {
+   "medMs": 62.5,
+   "minMs": 58.2,
+   "maxMs": 114.5
+  },
+  "sweep10k_asset0_lean": {
+   "medMs": 68.3,
+   "minMs": 66.5,
+   "maxMs": 71.6
+  }
+ },
+ "census": {
+  "portfolios": 291,
+  "parseable": 80,
+  "parseErrors": {
+   "6kpg: parsePortfolioV17: engine layout discriminator 19 !== 20 expected for wrapper VERSION 19": 211
+  },
+  "lens": {
+   "6kpg 10603B": 211,
+   "5NGg 10607B": 80
+  },
+  "markets": 105,
+  "activeLegs": 23,
+  "legHist": {
+   "0": 57,
+   "1": 23
+  },
+  "legCount": 16
+ },
+ "closeCensus": {
+  "routes": {
+   "Refused+owed": 4,
+   "AdminSigned": 55,
+   "AdminSigned+owed": 55,
+   "Refused": 1,
+   "Payee+owed": 2
+  },
+  "markerNonEmpty": 0,
+  "markerPayees": 0,
+  "slotCounts": {
+   "1": 102,
+   "5": 3
+  },
+  "realPlannable": 105
+ },
+ "rpc": [
+  {
+   "label": "no marketData",
+   "markets": 105,
+   "getAccountInfo": 105,
+   "getMultipleAccountsInfo": 0,
+   "keysRequested": 0
+  },
+  {
+   "label": "marketData passed",
+   "markets": 105,
+   "getAccountInfo": 0,
+   "getMultipleAccountsInfo": 0,
+   "keysRequested": 0
+  },
+  {
+   "label": "marker: ins+registry+2 payees, slotCount 5",
+   "getAccountInfo": 0,
+   "getMultipleAccountsInfo": 1,
+   "keysRequested": 5,
+   "pdaSearches": 14,
+   "candPdaSearches": 7,
+   "candKeysRequested": 5
+  }
+ ],
+ "identity": {
+  "reduceExit": {
+   "cases": 107142,
+   "mismatches": 0,
+   "throwsCurrent": 34356
+  },
+  "allLegs": {
+   "cases": 78513,
+   "mismatches": 0
+  },
+  "close": {
+   "cases": 4095,
+   "mismatches": 0,
+   "throws": 1962
+  },
+  "grace": {
+   "cases": 4095,
+   "mismatches": 0,
+   "throws": 2300
+  },
+  "aux": {
+   "cases": 1575,
+   "mismatches": 0
+  }
+ },
+ "loadEnd": 14.94287109375
+}

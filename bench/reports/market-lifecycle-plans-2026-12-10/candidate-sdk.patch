@@ -1,0 +1,202 @@
+diff --git a/src/solana/close-slab-aux-v22.ts b/src/solana/close-slab-aux-v22.ts
+index 5d11920..4c95fba 100644
+--- a/src/solana/close-slab-aux-v22.ts
++++ b/src/solana/close-slab-aux-v22.ts
+@@ -163,6 +163,8 @@ export function selectCloseSlabAuxTailV22(a: {
+   market: PublicKey;
+   marketData: Uint8Array;
+   creatorFeePayees: readonly AuxAccountViewV22[];
++  /** The payee PDAs already derived for the fetch (index i = asset i); skips re-deriving them. */
++  creatorFeePayeeKeys?: readonly PublicKey[];
+ }): CloseSlabAuxTailV22 {
+   const marker = readAuxRentMarkerV22(a.marketData);
+   const metas: AccountMeta[] = [];
+@@ -176,7 +178,7 @@ export function selectCloseSlabAuxTailV22(a: {
+     for (let i = 0; i < n; i++) {
+       const info = a.creatorFeePayees[i];
+       if (!info || info.lamports <= 0 || !info.owner.equals(a.programId)) continue;
+-      metas.push(w(deriveCreatorFeePayeeV22(a.programId, a.market, i)[0]));
++      metas.push(w(a.creatorFeePayeeKeys?.[i] ?? deriveCreatorFeePayeeV22(a.programId, a.market, i)[0]));
+       found++;
+     }
+   }
+@@ -214,14 +216,17 @@ export async function fetchCloseSlabAuxTailV22(
+   }
+   const marker = readAuxRentMarkerV22(marketData);
+   let creatorFeePayees: AuxAccountViewV22[] = [];
++  let keys: PublicKey[] = [];
+   if (marker.creatorFeePayeeOpen > 0) {
+-    const keys = closeSlabAuxAccountsV22(programId, market, marketData).slice(2);
++    // Payee PDAs only (closeSlabAuxAccountsV22 also derives InsuranceUnits + registry, which this path never reads).
++    const g = resolveMarketGeometry(marketData, { parser: "closeSlabAuxAccountsV22", strictLength: false });
++    for (let i = 0; i < Math.min(g.slotCount, 0xffff); i++) keys.push(deriveCreatorFeePayeeV22(programId, market, i)[0]);
+     for (let i = 0; i < keys.length; i += 100) {
+       const got = await connection.getMultipleAccountsInfo(keys.slice(i, i + 100), opts.commitment);
+       creatorFeePayees = creatorFeePayees.concat(got.map((x) => (x ? { owner: x.owner, lamports: x.lamports } : null)));
+     }
+   }
+-  return selectCloseSlabAuxTailV22({ programId, market, marketData, creatorFeePayees });
++  return selectCloseSlabAuxTailV22({ programId, market, marketData, creatorFeePayees, creatorFeePayeeKeys: keys });
+ }
+ 
+ /**
+diff --git a/src/solana/creator-fee-payee-v22.ts b/src/solana/creator-fee-payee-v22.ts
+index cb0bf73..ed68e08 100644
+--- a/src/solana/creator-fee-payee-v22.ts
++++ b/src/solana/creator-fee-payee-v22.ts
+@@ -89,6 +89,8 @@ export interface ClaimCreatorFeeToPayeeArgsV22 {
+   authorityEpoch: bigint;
+   /** Prepend an idempotent create of the payee ATA (default true: tag 90 needs the account to exist). */
+   createPayeeAta?: boolean;
++  /** The `["vault", market]` PDA if the caller already derived it (skips one PDA search). */
++  vaultAuthority?: PublicKey;
+ }
+ 
+ /**
+@@ -108,7 +110,7 @@ export interface ClaimCreatorFeeToPayeeArgsV22 {
+ export function buildClaimCreatorFeeToPayeeIxsV22(a: ClaimCreatorFeeToPayeeArgsV22): TransactionInstruction[] {
+   if (a.amount <= 0n) throw new Error("buildClaimCreatorFeeToPayeeIxsV22: amount must be > 0 (tag 90 refuses a zero claim)");
+   const [payeeRecord] = deriveCreatorFeePayeeV22(a.programId, a.market, a.assetIndex);
+-  const [vaultAuthority] = deriveVaultAuthority(a.programId, a.market);
++  const vaultAuthority = a.vaultAuthority ?? deriveVaultAuthority(a.programId, a.market)[0];
+   const payeeToken = creatorFeePayeeDestinationV22(a.payee, a.vaultMint);
+   const ixs: TransactionInstruction[] = [];
+   if (a.createPayeeAta ?? true) {
+diff --git a/src/solana/market-lifecycle.ts b/src/solana/market-lifecycle.ts
+index 93043aa..1751417 100644
+--- a/src/solana/market-lifecycle.ts
++++ b/src/solana/market-lifecycle.ts
+@@ -31,7 +31,7 @@ import type { CreatorFeeClaimRouteV22 } from "../abi/creator-fee-payee-v22.js";
+ import { buildClaimCreatorFeeToPayeeIxsV22 } from "./creator-fee-payee-v22.js";
+ import { deriveVaultAuthority } from "./pda.js";
+ import { assertClassicTokenProgram } from "./stake.js";
+-import { parsePortfolioV17, V17_HEADER_LEN, V17_KIND_OFF } from "./slab.js";
++import { readPortfolioExitLegV17, V17_HEADER_LEN, V17_KIND_OFF } from "./slab.js";
+ 
+ // ============================================================================
+ // Tag 44 RebalanceReduce
+@@ -113,14 +113,15 @@ export function planReduceOnlyExit(
+   portfolioData: Uint8Array,
+   assetIndex = 0,
+ ): { ix: TransactionInstruction; reduceQ: bigint; side: "long" | "short" } | null {
+-  const p = parsePortfolioV17(portfolioData);
+-  const leg = p.legs.find((l) => l.active && l.assetIndex === assetIndex && l.basisPosQ !== 0n);
+-  if (!leg) return null;
+-  const reduceQ = leg.basisPosQ < 0n ? -leg.basisPosQ : leg.basisPosQ;
++  // Only 5 fields are needed; parsePortfolioV17 decodes the whole ~10.6 KB account (~97% of this call).
++  const p = readPortfolioExitLegV17(portfolioData, assetIndex);
++  const q = p.basisPosQ;
++  if (q === null) return null;
++  const reduceQ = q < 0n ? -q : q;
+   return {
+     ix: buildRebalanceReduceIx({ programId, owner, market, portfolio, portfolioId: p.portfolioId, positionEpoch: p.matcherPositionEpoch, assetIndex, reduceQ }),
+     reduceQ,
+-    side: leg.basisPosQ > 0n ? "long" : "short",
++    side: q > 0n ? "long" : "short",
+   };
+ }
+ 
+@@ -284,6 +285,10 @@ export interface CloseSlabCreatorFeeLegV22 {
+  * ```
+  */
+ export function planCloseSlabAttempt(a: CloseSlabAttemptArgs): TransactionInstruction[] {
++  return planCloseSlabAttemptWith(a);
++}
++
++function planCloseSlabAttemptWith(a: CloseSlabAttemptArgs, knownVaultAuthority?: PublicKey): TransactionInstruction[] {
+   if (a.hasLpVault) {
+     throw new Error(
+       "planCloseSlabAttempt: this market has an Earn LP vault — CloseSlab can never retire it (LP-vault dead-share floor, by design). Its slab rent is unrecoverable; do not promise reclaim.",
+@@ -301,7 +306,7 @@ export function planCloseSlabAttempt(a: CloseSlabAttemptArgs): TransactionInstru
+   // Tag 84 and tag 90 spend the same pool, in plan order. Once nothing is left, CloseSlab no longer refuses for the
+   // remaining legs, and any further tag 84 / tag 90 would fail and sink the tx. `undefined` = not tracked (no cap).
+   let backing = a.feeBackingAtoms;
+-  const [vaultAuthority] = deriveVaultAuthority(a.programId, a.market);
++  const vaultAuthority = knownVaultAuthority ?? deriveVaultAuthority(a.programId, a.market)[0];
+   const ixs: TransactionInstruction[] = [];
+   if (a.protocolFee && a.protocolFee.owed > 0n && backing !== 0n) {
+     // amount 0 = all: the program transfers min(owed, pool, vault).
+@@ -353,7 +358,7 @@ export function planCloseSlabAttempt(a: CloseSlabAttemptArgs): TransactionInstru
+     }
+     ixs.push(...buildClaimCreatorFeeToPayeeIxsV22({
+       programId: a.programId, market: a.market, caller: a.closer, assetIndex: leg.assetIndex, payee: leg.payee,
+-      vaultMint: leg.vaultMint, vaultToken: a.vaultToken, amount, authorityEpoch: leg.authorityEpoch,
++      vaultMint: leg.vaultMint, vaultToken: a.vaultToken, amount, authorityEpoch: leg.authorityEpoch, vaultAuthority,
+     }));
+   }
+   if (adminOwed && backing !== 0n) {
+@@ -413,20 +418,22 @@ export function planPayeeGraceCloseSequenceV22(a: CloseSlabAttemptArgs): [Transa
+   if (rebooked === 0n) {
+     throw new Error("planPayeeGraceCloseSequenceV22: no unpaid payee pot to re-book; use planCloseSlabAttempt");
+   }
+-  const tx1 = planCloseSlabAttempt({ ...a, payeeGraceOver: true });
++  // One ["vault", market] search for both attempts.
++  const [vaultAuthority] = deriveVaultAuthority(a.programId, a.market);
++  const tx1 = planCloseSlabAttemptWith({ ...a, payeeGraceOver: true }, vaultAuthority);
+   // tx1's tag 84 (if any) took the protocol leg owed before; after the re-book the leg owes exactly the payee pots.
+   // tx1's tag 84 spent min(owed, pool) of the fee backing; tx2 sees only the rest.
+   const owed1 = a.protocolFee.owed > 0n ? a.protocolFee.owed : 0n;
+   const backing2 = a.feeBackingAtoms === undefined || a.feeBackingAtoms < 0n
+     ? a.feeBackingAtoms
+     : a.feeBackingAtoms - (owed1 < a.feeBackingAtoms ? owed1 : a.feeBackingAtoms);
+-  const tx2 = planCloseSlabAttempt({
++  const tx2 = planCloseSlabAttemptWith({
+     ...a,
+     feeBackingAtoms: backing2,
+     payeeGraceOver: true,
+     creatorFees: [],
+     insuranceRecredit: undefined,
+     protocolFee: { ...a.protocolFee, owed: rebooked },
+-  });
++  }, vaultAuthority);
+   return [tx1, tx2];
+ }
+diff --git a/src/solana/slab.ts b/src/solana/slab.ts
+index a4d575f..be03c35 100644
+--- a/src/solana/slab.ts
++++ b/src/solana/slab.ts
+@@ -5401,6 +5401,44 @@ export function parsePortfolioV17(data: Uint8Array): PortfolioV17 {
+   };
+ }
+ 
++/**
++ * The few portfolio fields a reduce-only exit needs (tag-44 CAS binding + the first active non-zero leg on `assetIndex`),
++ * read with the same guards and leg walk as {@link parsePortfolioV17} but without decoding the rest of the account.
++ *
++ * @param data        Raw portfolio account bytes.
++ * @param assetIndex  Asset whose leg to find.
++ * @returns CAS fields and the leg's signed basisPosQ (null leg = no active non-zero leg on that asset).
++ * @throws Whatever {@link parsePortfolioV17} throws on the same bytes (short data, unknown layout).
++ * @example
++ * ```ts
++ * const v = readPortfolioExitLegV17(info.data, 0);
++ * ```
++ */
++export function readPortfolioExitLegV17(
++  data: Uint8Array,
++  assetIndex: number,
++): { portfolioId: bigint; matcherPositionEpoch: bigint; basisPosQ: bigint | null } {
++  const MIN_PORTFOLIO_BYTES = PF_RESERVED_PNL_OFF + 16;
++  if (data.length < MIN_PORTFOLIO_BYTES) {
++    throw new Error(`parsePortfolioV17: data too short (${data.length} < ${MIN_PORTFOLIO_BYTES})`);
++  }
++  const G = resolvePortfolioLayout(data, { parser: "parsePortfolioV17" }).portfolio;
++  const ctlOff = G.matcherConfigOff + 96;
++  const idOff = G.matcherConfigOff + PF_MATCHER_CONFIG_LEN;
++  const matcherPositionEpoch = data.length >= ctlOff + 8
++    ? decodePortfolioMatcherControl(readU64LE(data, ctlOff)).positionEpoch : 0n;
++  const portfolioId = data.length >= idOff + 8 ? readU64LE(data, idOff) : 0n;
++  const o = G.leg;
++  for (let i = 0; i < G.legCount; i++) {
++    const b = G.legsOff + i * G.legStride;
++    if (data.length < b + G.legStride) break;
++    if (data[b + o.active] === 0 || readU32LE(data, b + o.assetIndex) !== assetIndex) continue;
++    const q = readI128LE(data, b + o.basisPosQ);
++    if (q !== 0n) return { portfolioId, matcherPositionEpoch, basisPosQ: q };
++  }
++  return { portfolioId, matcherPositionEpoch, basisPosQ: null };
++}
++
+ // =============================================================================
+ // LpVaultRegistryV16 decoder
+ // =============================================================================
