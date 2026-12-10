@@ -6,10 +6,14 @@
  *   - `src/creator_fee_payee_v22.rs`  (quoted as `cfp.rs:LINE`)
  *   - `src/v16_program.rs`            (quoted as `v16.rs:LINE`)
  *
+ * Rows 8-11 re-read the same rules at percolator-prog c7442467 (2026-12-08) and run >= 10k differential rows on real
+ * devnet market bytes; their line citations are `cfp@c744:LINE` / `v16@c744:LINE`.
+ *
  * Every expectation here is written from the Rust, not from the SDK: PDAs and ATAs are derived from literal seeds,
  * account flags come from the handler's `expect_signer` / `expect_writable` calls, and the claim-sum and grace rules are
  * re-implemented from the quoted lines. No cargo is run; this pins the SDK to the source text.
  */
+import { readFileSync } from "node:fs";
 import { Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
 import { describe, expect, it } from "vitest";
 import * as P from "../src/abi/creator-fee-payee-v22.js";
@@ -313,6 +317,309 @@ describe("row 7: grace = Resolved && now >= resolved_slot + 7*216,000 (cfp.rs:13
     setAsset(d, 0, { pot: 0n });
     expect(at(R + G + 1n)).toBe(false);
   });
+});
+
+// ============================================================================
+// Rows 8-11: >= 10k-row differential against percolator-prog c7442467
+// ============================================================================
+//
+// Re-read at percolator-prog c7442467c7c99f502307e395cf7160435fa14e38 (2026-12-08, `git show`, no cargo):
+//   - `src/creator_fee_payee_v22.rs` (quoted `cfp@c744:LINE`): grace :133 + :142-147, route :90-99, orphan :154-167,
+//     payee bit :25 / :38-41, Rust tests :196-276 (grace_rule :229-240), Kani :353-392.
+//   - `src/v16_program.rs` (quoted `v16@c744:LINE`): `handle_withdraw_creator_fee` :24962 (accounts :24969-24983,
+//     mode gate :24988-24989, route :25032-25048, payee ATA :25086, zero claim :25102, claimable :25119-25129),
+//     `read_bound_creator_fee_payee` :25190, `handle_set_creator_fee_payee` :25212 (accounts :25220-25229, fresh
+//     rent payer :25308-25309), CloseSlab grace :26498-26503, decoder tag 125 :10944-10949 / tag 90 :10951-10955,
+//     trailing bytes refused :11185-11187, `derive_creator_fee_payee` :8139, `derive_vault_authority` :52341,
+//     `canonical_vault_address` :52406, `profile_has_creator_fee_payee` :8195, `PROFILE_P4_FLAGS_IDX = 1` :871,
+//     `AssetOracleProfileV16` :2910 (`_padding0` @19, `asset_admin` :2950 @368, `creator_fee_claimable_atoms` :2974 @400),
+//     WrapperConfig tail `568..576 creator_fee_claimable_atoms` :2847, `HEADER_LEN = 16` :149.
+//   - Engine header (`MarketGroupV16HeaderAccount`, engine 514e416d src/v16.rs:11017-11018): `mode: u8` then
+//     `resolved_slot: V16PodU64` back to back, so resolved_slot = mode + 1 on both header lengths (variant B 674/675,
+//     variant D 658/659).
+//
+// Market bytes are REAL devnet captures (variant B): `v22-q7-devnet-2026-10-12.json` `market` (14,703 B, 5 slots,
+// live per-asset pots) and `v22-qa-overnight-2026-10-14.json` `sol` (4,059 B, 1 slot), plus a variant D cap-3 buffer
+// (the default row). Only the bytes a row is about are overwritten; everything else stays as captured.
+
+const C744 = "c7442467c7c99f502307e395cf7160435fa14e38";
+const GRACE = 1_512_000n; // cfp@c744:133 `7 * 216_000`, literal
+
+/** cfp@c744:142-147 `payee_grace_elapsed`, transcribed: `checked_add` -> None above u64::MAX; `(Some, Some)` only. */
+function rustGraceElapsed(resolved: boolean, resolvedSlot: bigint, nowSlot: bigint | null): boolean {
+  const end = resolvedSlot + GRACE <= U64_MAX ? resolvedSlot + GRACE : null; // u64::checked_add
+  if (nowSlot === null || end === null) return false;
+  return resolved && nowSlot >= end;
+}
+/** cfp@c744:90-99 `claim_route` with cfp@c744:38-41 `has_payee_bit` (`& (1 << 3)`). */
+function rustRoute(admin: Uint8Array, p4: number): "AdminSigned" | "Payee" | "Refused" {
+  if (admin.some((b) => b !== 0)) return "AdminSigned";
+  return (p4 & 8) !== 0 ? "Payee" : "Refused";
+}
+/** v16@c744:25119-25126: `profile pot as u128 + (asset_index == 0 ? cfg legacy : 0)`; u64 + u64 never overflows u128. */
+const rustClaimable744 = (assetIndex: number, pot: bigint, legacy: bigint): bigint => pot + (assetIndex === 0 ? legacy : 0n);
+/** cfp@c744:154-167 `creator_pot_orphaned`. */
+function rustOrphan(admin: Uint8Array, p4: number, pot: bigint, graceOver: boolean): boolean {
+  if (pot === 0n) return false;
+  const r = rustRoute(admin, p4);
+  return r === "Refused" || (r === "Payee" && graceOver);
+}
+
+/** xorshift64*: deterministic, so a failing row reproduces. */
+function rng(seed: bigint): () => bigint {
+  let s = seed & U64_MAX;
+  return () => {
+    s ^= s >> 12n; s ^= (s << 25n) & U64_MAX; s ^= s >> 27n;
+    return (s * 0x2545_f491_4f6c_dd1dn) & U64_MAX;
+  };
+}
+const fixture = (name: string): Record<string, unknown> =>
+  JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8")) as Record<string, unknown>;
+const q7Market = (): Uint8Array =>
+  new Uint8Array(Buffer.from((fixture("v22-q7-devnet-2026-10-12.json").accounts as { market: string }).market, "base64"));
+const solMarket = (): Uint8Array =>
+  new Uint8Array(Buffer.from((fixture("v22-qa-overnight-2026-10-14.json").accounts as { sol: { dataBase64: string } }).sol.dataBase64, "base64"));
+
+/** One market shape with every offset as a literal (independent of `resolveMarketGeometry`). */
+interface Shape { name: string; bytes: Uint8Array; slots: number; groupLen: number; stride: number; modeOff: number }
+function shapes(): Shape[] {
+  return [
+    // Variant B (engine with the 16 B chunk field): group 806, stride 2661, mode 674 / resolved_slot 675.
+    { name: "devnet q7 market (variant B, 5 slots)", bytes: q7Market(), slots: 5, groupLen: 806, stride: 2661, modeOff: 674 },
+    { name: "devnet SOL market (variant B, 1 slot)", bytes: solMarket(), slots: 1, groupLen: 806, stride: 2661, modeOff: 674 },
+    // Variant D (engine 514e416d): group 790, stride 2725, mode 658 / resolved_slot 659.
+    { name: "variant D cap-3 market", bytes: stampMarket(new Uint8Array(592 + 790 + 3 * 2725), 19), slots: 3, groupLen: 790, stride: 2725, modeOff: 658 },
+  ];
+}
+const profOf = (s: Shape, i: number): number => 592 + s.groupLen + i * s.stride; // wrapper slot first, profile @0
+function writeU64(d: Uint8Array, off: number, v: bigint): void {
+  new DataView(d.buffer, d.byteOffset, d.byteLength).setBigUint64(off, v, true);
+}
+const readU64 = (d: Uint8Array, off: number): bigint => new DataView(d.buffer, d.byteOffset, d.byteLength).getBigUint64(off, true);
+const fmt = (v: unknown): string => JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x));
+
+describe(`row 8 (prog ${C744.slice(0, 8)}): grace predicate, >= 10k rows, pure rule and reader on real market bytes`, () => {
+  it("cfp@c744:133 grace is still 1,512,000 and the SDK constant matches the literal", () => {
+    expect(P.CREATOR_PAYEE_GRACE_SLOTS_V22).toBe(GRACE);
+  });
+  it("cfp@c744:229-240 grace_rule asserts, verbatim", () => {
+    const r = 1_000n, end = r + GRACE;
+    expect(P.payeeGraceElapsedV22(true, r, end - 1n)).toBe(false); // "end - 1 refused"
+    expect(P.payeeGraceElapsedV22(true, r, end)).toBe(true); // "end allowed"
+    expect(P.payeeGraceElapsedV22(true, r, U64_MAX)).toBe(true);
+    expect(P.payeeGraceElapsedV22(false, r, U64_MAX)).toBe(false); // "not Resolved: never"
+    expect(P.payeeGraceElapsedV22(true, r, null)).toBe(false); // "no Clock: never"
+    expect(P.payeeGraceElapsedV22(true, U64_MAX - 1n, U64_MAX)).toBe(false); // "overflowing end: never"
+  });
+
+  it("(mode, resolved_slot, now_slot | None) rows: SDK == Rust on pure rule AND reader, across 3 market shapes", () => {
+    const next = rng(0xc744_2467n);
+    const edgeR = [
+      0n, 1n, 1_000n, GRACE - 1n, GRACE, GRACE + 1n, 531_537_299n /* devnet slot 2026-12-10 */, 1n << 63n, (1n << 63n) - 1n,
+      U64_MAX - GRACE - 2n, U64_MAX - GRACE - 1n, U64_MAX - GRACE, U64_MAX - GRACE + 1n, U64_MAX - GRACE + 2n, U64_MAX - 1n, U64_MAX,
+    ];
+    const rows: Array<[number, bigint, bigint | null]> = [];
+    const nowsFor = (r: bigint): Array<bigint | null> => {
+      const c = [null, 0n, 1n, r, r - 1n, r + GRACE - 2n, r + GRACE - 1n, r + GRACE, r + GRACE + 1n, U64_MAX - 1n, U64_MAX, next()];
+      return c.filter((x) => x === null || (x >= 0n && x <= U64_MAX));
+    };
+    // v16@c744:24988-24989 / 26500: only mode 1 is Resolved; 0 is Live, anything else is neither.
+    for (const mode of [0, 1, 2, 255]) for (const r of edgeR) for (const now of nowsFor(r)) rows.push([mode, r, now]);
+    // Random rows biased to the boundary: half near u64::MAX - GRACE, half anywhere; now near the end slot.
+    while (rows.length < 12_000) {
+      const near = (next() & 1n) === 0n;
+      const r = near ? U64_MAX - GRACE - 64n + (next() % 128n) : next() >> (next() % 64n);
+      const pick = next() % 5n;
+      const end = r + GRACE;
+      const now = pick === 0n ? null : pick === 1n ? next() : end <= U64_MAX ? (end - 3n + (next() % 7n)) & U64_MAX : U64_MAX - (next() % 4n);
+      // 3 in 4 random rows are Resolved (the interesting case); the rest are Live / 2 / 255.
+      rows.push([(next() & 3n) !== 0n ? 1 : [0, 2, 255][Number(next() % 3n)], r, now]);
+    }
+    expect(rows.length).toBeGreaterThanOrEqual(10_000);
+
+    const S = shapes();
+    const bad: string[] = [];
+    let elapsed = 0;
+    rows.forEach(([mode, r, now], k) => {
+      const want = rustGraceElapsed(mode === 1, r, now);
+      if (want) elapsed++;
+      if (P.payeeGraceElapsedV22(mode === 1, r, now) !== want) bad.push(`pure ${fmt({ mode, r, now, want })}`);
+      const s = S[k % S.length];
+      s.bytes[592 + s.modeOff] = mode;
+      writeU64(s.bytes, 592 + s.modeOff + 1, r);
+      const got = B.readCreatorFeeClaimStateV22(s.bytes, k % s.slots, now);
+      if (got.resolved !== (mode === 1) || got.resolvedSlot !== r || got.payeeGraceOver !== want) {
+        bad.push(`${s.name} ${fmt({ mode, r, now, want, got: [got.resolved, got.resolvedSlot, got.payeeGraceOver] })}`);
+      }
+    });
+    expect(bad.slice(0, 10)).toEqual([]);
+    // Both outcomes are well represented (the rows are not all trivially false).
+    expect(elapsed).toBeGreaterThan(1_000);
+    expect(rows.length - elapsed).toBeGreaterThan(1_000);
+  }, 60_000);
+
+  it("Kani cfp@c744:353-392 properties hold for every row: elapsed => Resolved && Some && end fits && now >= end; monotone in now", () => {
+    const next = rng(0x353n);
+    const bad: string[] = [];
+    for (let k = 0; k < 10_000; k++) {
+      const r = (k & 1) === 0 ? U64_MAX - GRACE - 8n + (next() % 16n) : next();
+      const now = next() % 3n === 0n ? U64_MAX - (next() % 16n) : next();
+      const later = now + ((U64_MAX - now) === 0n ? 0n : next() % (U64_MAX - now + 1n));
+      const e = P.payeeGraceElapsedV22(true, r, now);
+      if (e && !(r <= U64_MAX - GRACE && now >= r + GRACE)) bad.push(fmt({ r, now }));
+      if (e && !P.payeeGraceElapsedV22(true, r, later)) bad.push(`monotone ${fmt({ r, now, later })}`);
+      if (P.payeeGraceElapsedV22(false, r, now) || P.payeeGraceElapsedV22(true, r, null)) bad.push(`gate ${fmt({ r, now })}`);
+    }
+    expect(bad.slice(0, 10)).toEqual([]);
+  }, 60_000);
+});
+
+describe(`row 9 (prog ${C744.slice(0, 8)}): claim route = claim_route(asset_admin, p4 bit 3) on real market bytes`, () => {
+  it("every (asset, asset_admin zero / non-zero, p4 byte 0..255) on every shape: route, payeeFlag, assetAdmin == Rust; orphan rule == Rust", () => {
+    const admins: Array<[string, Uint8Array]> = [
+      ["zero (burned)", new Uint8Array(32)],
+      ["byte 0 only", Uint8Array.from({ length: 32 }, (_, j) => (j === 0 ? 1 : 0))],
+      ["byte 31 only", Uint8Array.from({ length: 32 }, (_, j) => (j === 31 ? 0x80 : 0))],
+      ["all 0xff", new Uint8Array(32).fill(0xff)],
+    ];
+    const bad: string[] = [];
+    let rows = 0;
+    for (const s of shapes()) {
+      const keep = s.bytes.slice();
+      for (let i = 0; i < s.slots; i++) {
+        const prof = profOf(s, i);
+        // The captured admin itself (a real live wallet) is one of the non-zero rows.
+        const cases: Array<[string, Uint8Array]> = [...admins, ["captured", keep.slice(prof + 368, prof + 400)]];
+        for (const [what, admin] of cases) {
+          s.bytes.set(admin, prof + 368); // v16@c744:2950 asset_admin @368
+          for (let p4 = 0; p4 < 256; p4++) {
+            s.bytes[prof + 19 + 1] = p4; // v16@c744:2930 `_padding0` @19, :871 PROFILE_P4_FLAGS_IDX = 1
+            const st = B.readCreatorFeeClaimStateV22(s.bytes, i);
+            rows++;
+            const want = rustRoute(admin, p4);
+            if (st.route !== want || st.payeeFlag !== ((p4 & 8) !== 0) || !Buffer.from(st.assetAdmin.toBytes()).equals(Buffer.from(admin))) {
+              bad.push(`${s.name} asset ${i} admin ${what} p4 ${p4}: got ${st.route}/${st.payeeFlag}, Rust ${want}`);
+            }
+            for (const pot of [0n, 1n, U64_MAX]) for (const g of [false, true]) {
+              if (P.creatorPotOrphanedV22(st.assetAdmin, st.payeeFlag, pot, g) !== rustOrphan(admin, p4, pot, g)) {
+                bad.push(`orphan ${s.name} asset ${i} admin ${what} p4 ${p4} pot ${pot} grace ${g}`);
+              }
+            }
+          }
+        }
+      }
+      s.bytes.set(keep);
+    }
+    expect(bad.slice(0, 10)).toEqual([]);
+    expect(rows).toBe(5 * 9 * 256); // (4 fixed + captured) admins x (5 + 1 + 3) slots x 256 flag bytes
+  }, 60_000);
+});
+
+describe(`row 10 (prog ${C744.slice(0, 8)}): owed = asset pot + legacy pot for asset 0 only, on real market bytes`, () => {
+  it("captured pots: owed == hand-decoded Rust claimable for every captured asset (no overwrite)", () => {
+    for (const s of shapes().slice(0, 2)) {
+      const legacy = readU64(s.bytes, 16 + 568); // v16@c744:149 HEADER_LEN + :2847 568..576
+      for (let i = 0; i < s.slots; i++) {
+        const pot = readU64(s.bytes, profOf(s, i) + 400); // v16@c744:2974 @400
+        expect(B.readCreatorFeeClaimStateV22(s.bytes, i).owed, `${s.name} asset ${i}`).toBe(rustClaimable744(i, pot, legacy));
+      }
+    }
+    // The q7 capture carries non-zero per-asset pots on assets 0..3, so this is not an all-zero check.
+    const q = shapes()[0];
+    expect([0, 1, 2, 3].every((i) => readU64(q.bytes, profOf(q, i) + 400) > 0n)).toBe(true);
+  });
+
+  it("(asset, asset pot, legacy pot) rows incl. 0 / 1 / u64::MAX: owed == Rust; legacy never leaks into assets 1..N", () => {
+    const next = rng(0x2511_9n);
+    const edges = [0n, 1n, 2n, (1n << 63n), U64_MAX - 1n, U64_MAX];
+    const bad: string[] = [];
+    let rows = 0;
+    for (const s of shapes()) {
+      for (let k = 0; k < 1_200; k++) {
+        const i = k % s.slots;
+        const pot = k < 36 ? edges[k % 6] : next() >> (next() % 64n);
+        const legacy = k < 36 ? edges[Math.floor(k / 6) % 6] : next() >> (next() % 64n);
+        writeU64(s.bytes, 16 + 568, legacy);
+        writeU64(s.bytes, profOf(s, i) + 400, pot);
+        const st = B.readCreatorFeeClaimStateV22(s.bytes, i);
+        rows++;
+        if (st.owed !== rustClaimable744(i, pot, legacy)) bad.push(`${s.name} asset ${i} pot ${pot} legacy ${legacy}: ${st.owed}`);
+        // v16@c744:25127 `amount > claimable` is the over-claim: `owed` is the largest amount the builder may ask for.
+        // Builder spot check every 50th row (each call derives two PDAs; the owed comparison runs on every row).
+        if (k % 50 === 0 && st.owed > 0n && B.buildClaimCreatorFeeToPayeeIxsV22({
+          programId: SystemProgram.programId, market: SystemProgram.programId, caller: SystemProgram.programId, assetIndex: i,
+          payee: SystemProgram.programId, vaultMint: SystemProgram.programId, vaultToken: SystemProgram.programId,
+          amount: st.owed, authorityEpoch: st.authorityEpoch, createPayeeAta: false,
+        }).length !== 1) bad.push("builder refused owed");
+      }
+    }
+    expect(bad.slice(0, 10)).toEqual([]);
+    expect(rows).toBe(3_600);
+  }, 60_000);
+});
+
+describe(`row 11 (prog ${C744.slice(0, 8)}): builder accounts / signer / writable / data vs the handlers, random keys`, () => {
+  const next = rng(0x25212n);
+  const key = (): PublicKey => {
+    const b = new Uint8Array(32);
+    for (let j = 0; j < 32; j += 8) new DataView(b.buffer).setBigUint64(j, next(), true);
+    return new PublicKey(b);
+  };
+  const indices = [0, 1, 2, 255, 256, 0x0102, 0xfffe, 0xffff];
+  const N = 120;
+
+  it("tag 125: [admin s+w, market w, payee PDA w, system program r] (v16@c744:25220-25231, :25308-25309); data per :10944-10949, no trailing bytes (:11185)", () => {
+    const bad: string[] = [];
+    for (let k = 0; k < N; k++) {
+      const programId = key(), market = key(), assetAdmin = key(), payee = key();
+      const assetIndex = k < indices.length ? indices[k] : Number(next() % 65536n);
+      const marketId = next(), authorityEpoch = next();
+      const ix = B.buildSetCreatorFeePayeeIxV22({ programId, market, assetAdmin, assetIndex, marketId, payee, authorityEpoch });
+      const want: Array<[PublicKey, boolean, boolean]> = [
+        [assetAdmin, true, true], // :25224 expect_signer; :25309 expect_writable when fresh (rent payer of create_pda_account)
+        [market, false, true], // :25225
+        [rustPayeePda(programId, market, assetIndex)[0], false, true], // :25226 + :25231-25233 key == derive_creator_fee_payee
+        [SystemProgram.programId, false, false], // :25228 key == system_program::ID
+      ];
+      const got = ix.keys.map((m) => [m.pubkey.toBase58(), m.isSigner, m.isWritable]);
+      const exp = want.map(([p, sg, w]) => [p.toBase58(), sg, w]);
+      const d = Buffer.from(ix.data);
+      const dataOk = d.length === 1 + 2 + 8 + 32 + 8 && d[0] === 125 && d.readUInt16LE(1) === assetIndex
+        && d.readBigUInt64LE(3) === marketId && d.subarray(11, 43).equals(payee.toBuffer()) && d.readBigUInt64LE(43) === authorityEpoch;
+      if (fmt(got) !== fmt(exp) || !ix.programId.equals(programId) || !dataOk) bad.push(`asset ${assetIndex}: ${fmt(got)}`);
+    }
+    expect(bad.slice(0, 5)).toEqual([]);
+  }, 60_000);
+
+  it("tag 90 payee route: [caller s, market w, payee ATA w, vault w, vault auth r, spl-token r, payee PDA r] (v16@c744:24969-24983, :25046, :25086, :25190); data per :10951-10955", () => {
+    const bad: string[] = [];
+    for (let k = 0; k < N; k++) {
+      const programId = key(), market = key(), caller = key(), payee = key(), vaultMint = key(), vaultToken = key();
+      const assetIndex = k < indices.length ? indices[k] : Number(next() % 65536n);
+      const amount = k === 0 ? 1n : k === 1 ? (1n << 128n) - 1n : ((next() << 64n) | next()) >> (next() % 128n) || 1n;
+      const authorityEpoch = next();
+      const ata = (k & 1) === 0;
+      const ixs = B.buildClaimCreatorFeeToPayeeIxsV22({ programId, market, caller, assetIndex, payee, vaultMint, vaultToken, amount, authorityEpoch, createPayeeAta: ata });
+      const ix = ixs[ixs.length - 1];
+      const want: Array<[PublicKey, boolean, boolean]> = [
+        [caller, true, false], // :24975 expect_signer only; no expect_writable on [0] (payee route is permissionless)
+        [market, false, true], // :24976
+        [rustCanonicalAta(payee, vaultMint), false, true], // :24977 + :25086 key == canonical_vault_address(payee, mint) (:52406)
+        [vaultToken, false, true], // :24978
+        [rustVaultAuthority(programId, market), false, false], // :24982-24983 expect_key(derive_vault_authority) (:52341)
+        [SPL_TOKEN_ID, false, false], // :24980 verify_token_program == spl_token::ID
+        [rustPayeePda(programId, market, assetIndex)[0], false, false], // :25046 account(accounts, 6); :25190 key == PDA; read only
+      ];
+      const got = ix.keys.map((m) => [m.pubkey.toBase58(), m.isSigner, m.isWritable]);
+      const exp = want.map(([p, sg, w]) => [p.toBase58(), sg, w]);
+      const d = Buffer.from(ix.data);
+      const dataOk = d.length === 1 + 16 + 2 + 8 && d[0] === 90 && d.readBigUInt64LE(1) + (d.readBigUInt64LE(9) << 64n) === amount
+        && d.readUInt16LE(17) === assetIndex && d.readBigUInt64LE(19) === authorityEpoch;
+      const shapeOk = ixs.length === (ata ? 2 : 1) && (!ata || ixs[0].keys[1].pubkey.equals(rustCanonicalAta(payee, vaultMint)));
+      if (fmt(got) !== fmt(exp) || !ix.programId.equals(programId) || !dataOk || !shapeOk) bad.push(`asset ${assetIndex} amount ${amount}: ${fmt(got)}`);
+    }
+    expect(bad.slice(0, 5)).toEqual([]);
+  }, 60_000);
 });
 
 // ============================================================================
