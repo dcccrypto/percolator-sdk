@@ -299,7 +299,9 @@ export function stripLighthouseFromTransaction(
 
   const clean = new Transaction();
   clean.recentBlockhash = transaction.recentBlockhash;
-  clean.feePayer = transaction.feePayer;
+  // web3.js falls back to signatures[0] as fee payer when feePayer is unset;
+  // pin it so the slot filter below cannot drop it and promote another signer.
+  clean.feePayer = transaction.feePayer ?? transaction.signatures[0]?.publicKey;
   // Preserve expiry / durable-nonce context so retries can still confirm.
   clean.lastValidBlockHeight = transaction.lastValidBlockHeight;
   clean.nonceInfo = transaction.nonceInfo;
