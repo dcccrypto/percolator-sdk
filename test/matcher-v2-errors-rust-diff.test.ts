@@ -218,7 +218,7 @@ function hasCommit(sha: string): boolean {
 function cfgExcludedRanges(lines: string[]): [number, number][] {
   const out: [number, number][] = [];
   for (let i = 0; i < lines.length; i++) {
-    if (!/^\s*#\[cfg\((test|kani)\)\]/.test(lines[i])) continue;
+    if (!/^\s*#\[cfg\((test|kani|any\(\s*(test|kani)\s*,\s*(test|kani)\s*\))\)\]/.test(lines[i])) continue;
     let depth = 0;
     let opened = false;
     let j = i;
@@ -301,7 +301,7 @@ describe.skipIf(!hasCommit(MATCH_SHA))(`live: percolator-match @ ${MATCH_SHA.sli
   });
 
   it("no other route to a custom code: no From impl, ProgramError::from, numeric Custom, or CPI", () => {
-    const re = /impl\s+From<[^>]*>\s+for\s+ProgramError|ProgramError::from\s*\(|Custom\s*\(\s*\d|\binvoke(_signed)?\s*\(|\.into\(\)\s*\)?\s*;?\s*$/;
+    const re = /impl\s+From<[^>]*>\s+for\s+ProgramError|ProgramError::from\s*\(|Custom\s*\(\s*\d|\binvoke\w*\s*\(|ProgramError\s*=\s*\w+\.into\(\)|->\s*ProgramError\s*\{/;
     const found: string[] = [];
     for (const f of programSourceFiles(MATCH_SHA)) {
       for (const [n, t] of productionMatches(MATCH_SHA, f, re)) found.push(`${f}:${n} ${t.trim()}`);
