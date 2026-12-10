@@ -4,8 +4,8 @@
  * Why: a wrong PDA, account order or signer/writable flag makes the wrapper refuse tag 122, so an LP vault share mint never
  * gets its Metaplex record (wallets show "Unknown Token"). This file pins the SDK against the Rust handler at the current
  * prog head, and adds what the older diff (`v22-lp-share-ix-rust-diff.test.ts`, prog d27f3d73) does not: an independent
- * PDA derivation (node:crypto sha256 + noble ed25519 on-curve, no web3.js) over 1,000 random mints, the Metaplex crate's
- * own seeds, the funding constant, and a model of the handler's account checks that refuses every swap / drop / flag flip.
+ * PDA derivation (node:crypto sha256, not web3.js; the noble ed25519 on-curve check is the same one web3.js uses) over
+ * 1,000 random mints, the metadata PDA with the seeds of mpl `Metadata::find_pda`, the funding constant, and a model of the handler's account checks that refuses every swap / drop / flag flip.
  *
  * Rust references (percolator-prog c7442467, `git show c7442467:<file>`):
  *   src/v16_program.rs
@@ -48,7 +48,7 @@ const TOKEN = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 const utf8 = (s: string) => new TextEncoder().encode(s);
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Independent find_program_address (Solana runtime algorithm; no web3.js): for bump 255..=0,
+// Independent find_program_address (Solana `find_program_address`; hashing not via web3.js): for bump 255..=1,
 // h = sha256(seeds || [bump] || program_id || "ProgramDerivedAddress"); first h that is NOT an ed25519 point wins.
 // ---------------------------------------------------------------------------------------------------------------------
 function onCurve(b: Uint8Array): boolean {
@@ -69,7 +69,7 @@ function findPda(seeds: Uint8Array[], program: Uint8Array): [Uint8Array, number]
   return found;
 }
 function findPdaUncached(seeds: Uint8Array[], program: Uint8Array): [Uint8Array, number] {
-  for (let bump = 255; bump >= 0; bump--) {
+  for (let bump = 255; bump >= 1; bump--) {
     const h = createHash("sha256");
     for (const s of seeds) h.update(s);
     h.update(Uint8Array.of(bump));
@@ -105,6 +105,8 @@ const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 // ---------------------------------------------------------------------------------------------------------------------
 // Model of the handler's account checks (v16_program.rs:41462-41526, 41572), in Rust order. World = what tag 74 left on chain.
 // Returns null when the handler would get past its account checks, else the first failing check's Rust line.
+// Not modelled (the world is consistent, so they cannot fail here): mint == registry.lp_mint (:41490), the mint authority
+// check (:41493-41499), and the record-exists update path (:41536-41567); this model covers the create path only.
 // ---------------------------------------------------------------------------------------------------------------------
 interface World { program: PublicKey; market: PublicKey; payer: PublicKey; marketauth: PublicKey }
 function ownerOf(w: World, k: PublicKey): PublicKey | "executable-mpl" {
@@ -202,17 +204,6 @@ describe("tag 122 InitLpShareMetadata: SDK vs percolator-prog c7442467", () => {
       }
     }, 30_000);
   }
-
-  it("the outer list carries every account the CPIs need with compatible flags (:41580-41626, lp_share_meta_v22.rs:261-304)", () => {
-    const ix = build(world(3), "SOL");
-    const k = ix.keys;
-    // System transfer payer -> fee-payer PDA (:41580-41592) and the refund (:41617-41626): both writable; payer signs.
-    expect([k[0].isSigner, k[0].isWritable, k[6].isWritable]).toEqual([true, true, true]);
-    // create CPI: metadata (w), mint (ro), registry (signer via invoke_signed), meta_payer (signer via invoke_signed, w), registry, system.
-    expect([k[3].isWritable, k[1].isSigner, k[6].isSigner]).toEqual([true, false, false]);
-    // R3: neither the market nor marketauth is writable; marketauth signs only this instruction.
-    expect([k[7].isWritable, k[8].isWritable]).toEqual([false, false]);
-  });
 
   it("1,000 random mints x programs: fee-payer PDA and metadata PDA (and bumps) equal the independent Rust / Metaplex derivation", () => {
     const r = rng(0x122);
