@@ -3,7 +3,7 @@
 // Writes <outDir>/accounts.json: every selected address with its raw account (base64), owner program, the
 // selection reasons, and the context slot of the getMultipleAccountsInfo batch it was read in.
 import { Connection, PublicKey } from "@solana/web3.js";
-import { writeFileSync, mkdirSync } from "node:fs";
+import { writeFileSync, mkdirSync, existsSync, readFileSync } from "node:fs";
 const S = (process.env.SDK_DIR ?? "/Users/khubair/agent-work/wt/J-20261210-SDK-DIFF-REPORT-SPLTOKENLITEDEVNETACCTS") + "/src";
 const cfg = await import(`${S}/config/program-id-strings.ts`);
 const lay = await import(`${S}/abi/layout.ts`);
@@ -37,6 +37,11 @@ const add = (k: PublicKey | string, why: string) => {
   sel.get(s)!.add(why);
 };
 
+const CK = `${outDir}/selection-checkpoint.json`;
+const RESUME = process.env.RESUME === "1" && existsSync(CK);
+const save = (phase: string) => writeFileSync(CK, JSON.stringify({ phase, sel: [...sel].map(([k, v]) => [k, [...v]]),
+  collateralMints: [...collateralMints].map(([k, v]) => [k, [...v]]), marketauths: [...marketauths], wallets: [...wallets],
+  lpMints: [...lpMints], t22Mints: [...t22Mints], counts }));
 // 1. v2.2 markets: vault authority PDA -> every token account it owns (canonical vault, insurance ATAs, ...),
 //    canonical vault, insurance LP mint, collateral mints.
 const WRAPPERS: [string, string][] = [
@@ -45,8 +50,20 @@ const WRAPPERS: [string, string][] = [
 ];
 const collateralMints = new Map<string, Set<string>>();
 const marketauths = new Set<string>();
+const wallets = new Map<string, string>(); // wallet -> why
 const counts: any = { markets: {}, stakePools: {} };
-for (const [label, pid] of WRAPPERS) {
+const lpMints = new Set<string>();
+const t22Mints = new Set<string>();
+let ck: any = RESUME ? JSON.parse(readFileSync(CK, 'utf8')) : null;
+if (ck) {
+  for (const [k, v] of ck.sel) sel.set(k, new Set(v));
+  for (const [k, v] of ck.collateralMints) collateralMints.set(k, new Set(v));
+  ck.marketauths.forEach((x: string) => marketauths.add(x)); for (const [k, v] of ck.wallets) wallets.set(k, v);
+  ck.lpMints.forEach((x: string) => lpMints.add(x)); ck.t22Mints.forEach((x: string) => t22Mints.add(x)); Object.assign(counts, ck.counts);
+  console.error(`resumed from ${CK} phase ${ck.phase}: ${sel.size} selected`);
+}
+const skipTo3 = !!ck;
+for (const [label, pid] of skipTo3 ? [] : WRAPPERS) {
   const prog = new PublicKey(pid);
   const accts = await retry(() => conn.getProgramAccounts(prog, { commitment: "confirmed" }), `gpa ${label}`);
   await sleep(2000);
@@ -54,7 +71,14 @@ for (const [label, pid] of WRAPPERS) {
   let n = 0;
   for (const { pubkey, account } of accts) {
     const d = Buffer.from(account.data);
-    try { lay.resolveMarketGeometry(d, { parser: "census", strictLength: false }); } catch { continue; }
+    try { lay.resolveMarketGeometry(d, { parser: "census", strictLength: false }); } catch {
+      // not a market: portfolio-like accounts carry provenance owner @80 and owner @116 (slab.ts PF_*_OWNER_OFF)
+      if (d.length >= 148) for (const o of [80, 116]) {
+        const k = new PublicKey(d.subarray(o, o + 32));
+        if (!k.equals(PublicKey.default) && PublicKey.isOnCurve(k.toBytes())) wallets.set(k.toBase58(), `portfolio-owner(${label})`);
+      }
+      continue;
+    }
     n++;
     const cm = new PublicKey(d.subarray(48, 80));
     const cm2 = new PublicKey(d.subarray(80, 112));
@@ -79,9 +103,8 @@ for (const [label, pid] of WRAPPERS) {
 }
 
 // 2. Stake pools: vault + LP mint (+ LP mint holders below).
-const lpMints = new Set<string>();
 const STAKES: [string, string][] = [["7Jrg(sdk v22)", cfg.PROGRAM_IDS_DEVNET_V22.vault], ["A6DV(5NGg)", "A6DVNubvzMMETQinK6bipekkaTTrkUu2RMw2kBoJrdkE"]];
-for (const [label, pid] of STAKES) {
+for (const [label, pid] of skipTo3 ? [] : STAKES) {
   const accts = await retry(() => conn.getProgramAccounts(new PublicKey(pid), { commitment: "confirmed" }), `gpa ${label}`);
   await sleep(2000);
   let n = 0;
@@ -92,44 +115,46 @@ for (const [label, pid] of STAKES) {
     n++;
     add(g.vault, `stake-vault(${label})`);
     add(g.lpMint, `stake-lp-mint(${label})`);
+    if (g.admin && PublicKey.isOnCurve(g.admin.toBytes())) wallets.set(g.admin.toBase58(), `stake-admin(${label})`);
     lpMints.add(g.lpMint.toBase58());
   }
   counts.stakePools[label] = n;
   console.error(`${label}: ${n} pools`);
 }
 
-// 3. Holders of every collateral mint and LP share mint (both token programs; capped per mint).
-async function holders(mint: string, why: string) {
+// 3. Wallets that use v2.2 (market authorities, portfolio owners, stake admins): every token account they hold,
+//    both programs. (Public devnet RPC refuses getProgramAccounts on both token programs, so holders are found
+//    by owner, plus getTokenLargestAccounts per mint below.)
+for (const w of marketauths) if (PublicKey.isOnCurve(new PublicKey(w).toBytes())) wallets.set(w, "marketauth");
+const MAX_WALLETS = Number(process.env.MAX_WALLETS ?? 400);
+let wi = 0;
+if (!skipTo3) save("after-stake");
+for (const [w, why] of skipTo3 ? [] : wallets) {
+  if (wi++ >= MAX_WALLETS) break;
   for (const tp of [TOKEN, T22]) {
-    const r = await retry(() => conn.getProgramAccounts(tp, {
-      commitment: "confirmed",
-      dataSlice: { offset: 0, length: 0 },
-      filters: [{ memcmp: { offset: 0, bytes: mint } }],
-    }), `holders ${mint}`);
-    await sleep(1500);
-    const list = (r ?? []).slice(0, MAX_HOLDERS_PER_MINT);
-    for (const x of list) add(x.pubkey, `${why}-holder(${tp.equals(TOKEN) ? "spl" : "t22"})`);
+    const r = await retry(() => conn.getTokenAccountsByOwner(new PublicKey(w), { programId: tp }), `tabo ${w}`);
+    await sleep(700);
+    for (const x of r?.value ?? []) {
+      add(x.pubkey, `wallet-owned(${why.replace(/\(.*/, "")},${tp.equals(TOKEN) ? "spl" : "t22"})`);
+      if (tp.equals(T22)) t22Mints.add(new PublicKey(x.account.data.subarray(0, 32)).toBase58());
+    }
   }
 }
-for (const m of collateralMints.keys()) await holders(m, "collateral");
-for (const m of lpMints) await holders(m, "lp-share");
+if (!skipTo3) save("after-wallets");
+console.error(`wallets ${wallets.size} (scanned ${Math.min(wi, MAX_WALLETS)}), selected so far ${sel.size}`);
 
-// 4. Token-2022 with extensions: Token-2022 accounts held by market authorities (creator wallets), plus every
-//    holder of each Token-2022 mint those wallets hold (capped).
-const t22Mints = new Set<string>();
-for (const w of marketauths) {
-  const r = await retry(() => conn.getTokenAccountsByOwner(new PublicKey(w), { programId: T22 }), `t22 ${w}`);
-  await sleep(800);
-  for (const x of r?.value ?? []) {
-    add(x.pubkey, "t22-marketauth-owned");
-    t22Mints.add(new PublicKey(x.account.data.subarray(0, 32)).toBase58());
-  }
-  const r2 = await retry(() => conn.getTokenAccountsByOwner(new PublicKey(w), { programId: TOKEN }), `spl ${w}`);
-  await sleep(800);
-  for (const x of r2?.value ?? []) add(x.pubkey, "spl-marketauth-owned");
-}
+// 4. Largest holders of each collateral mint, LP share mint and Token-2022 mint seen above (20 per mint).
 for (const m of (process.env.EXTRA_T22_MINTS ?? "").split(",").filter(Boolean)) t22Mints.add(m);
-for (const m of t22Mints) { add(m, "t22-mint"); await holders(m, "t22-mint"); }
+const largestSkipped: string[] = [];
+async function largest(mint: string, why: string) {
+  let r: any = null;
+  try { r = await conn.getTokenLargestAccounts(new PublicKey(mint)); } catch (e: any) { largestSkipped.push(mint); }
+  await sleep(2500);
+  for (const x of r?.value ?? []) add(x.address, `${why}-largest-holder`);
+}
+for (const m of collateralMints.keys()) await largest(m, "collateral");
+for (const m of lpMints) await largest(m, "lp-share");
+for (const m of t22Mints) { add(m, "t22-mint"); await largest(m, "t22-mint"); }
 
 // 5. Fetch everything (raw bytes + slot).
 const keys = [...sel.keys()];
@@ -150,6 +175,6 @@ for (let i = 0; i < keys.length; i += 100) {
 writeFileSync(`${outDir}/accounts.json`, JSON.stringify({
   rpcHost: new URL(rpc).host, at: new Date().toISOString(), minSlot, maxSlot, counts,
   collateralMints: Object.fromEntries([...collateralMints].map(([k, v]) => [k, [...v]])),
-  lpMints: [...lpMints], t22Mints: [...t22Mints], rows,
+  lpMints: [...lpMints], t22Mints: [...t22Mints], largestSkipped, rows,
 }, null, 0));
 console.error(`selected ${keys.length}, fetched ${rows.length}, slots ${minSlot}..${maxSlot}`);
