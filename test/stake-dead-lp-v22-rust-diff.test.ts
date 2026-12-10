@@ -213,7 +213,8 @@ describe("stake dead-share floor: SDK vs percolator-stake v2.2 state.rs (b3c9d1c
       b5[382] = 0xff;
       const d4 = decodeStakePool(b4);
       const d5 = decodeStakePoolV5(b5);
-      for (const [tag, d] of [["v4", d4], ["v5", d5]] as const) {
+      const d5legacy = decodeStakePool(b5); // decodeStakePool's v5 (480B, version 5) branch
+      for (const [tag, d] of [["v4", d4], ["v5", d5], ["v5/decodeStakePool", d5legacy]] as const) {
         if (d.floorFlags !== flags || d.totalLpSupply !== p.total || d.juniorTotalLp !== p.junior) {
           bad.push(`${tag} flags=${flags}: ${d.floorFlags}/${d.totalLpSupply}/${d.juniorTotalLp}`);
         }
@@ -282,6 +283,9 @@ describe("stake dead-share floor: SDK vs percolator-stake v2.2 state.rs (b3c9d1c
 
   it("lifecycles built with the Rust record_floor_lock stay in agreement", () => {
     // Each step: lock floor if the sub-pool is empty (processor :1256/:4014), then mint.
+    // Models tranche-enabled pools: with tranches off the Rust senior lock keys on
+    // total_lp_supply (processor :1249-1253); every senior step below starts with junior = 0,
+    // so the two agree here.
     type Step = { junior: boolean; mint: bigint };
     const deposit = (p: RPool, s: Step) => {
       const sub = s.junior ? p.junior : rSeniorTotal(p);
