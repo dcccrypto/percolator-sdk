@@ -174,6 +174,15 @@ describe("atomic launch bundle 74 + 94 + 107", () => {
     expect(noSeeds.instructions.filter((i) => i.programId.equals(P)).map((i) => i.data[0])).toEqual([74, 94, 107]);
     expect(noSeeds.bytes).toBeLessThanOrEqual(1232);
   });
+  it("earn seed from an off-curve depositor (Squads vault PDA): LP ATA derives and the create + 75 use it", () => {
+    const depositor = PublicKey.findProgramAddressSync([Buffer.from("multisig_vault")], P)[0];
+    expect(PublicKey.isOnCurve(depositor.toBytes())).toBe(false);
+    const plan = B.buildLaunchBundleV22({ payer, market: m, ...real(), earnSeeds: [{ depositor, sourceToken: pk(), vaultToken: pk(), amount: 1n }], supportsV1: true });
+    const ata = PublicKey.findProgramAddressSync([depositor.toBuffer(), TOKEN_PROGRAM_ID.toBuffer(), deriveInsuranceLpMint(P, MARKET)[0].toBuffer()], new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"))[0];
+    const create = plan.instructions.find((i) => i.programId.toBase58() === "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL")!;
+    expect(create.keys[1]!.pubkey.equals(ata)).toBe(true);
+    expect(create.keys[2]!.pubkey.equals(depositor)).toBe(true);
+  });
   it("never splits: an oversized bundle is a typed error; wrong tags refused; 75 needs the vault LP", () => {
     const r = real();
     const extra = Array.from({ length: 30 }, () => ({ pubkey: pk(), isSigner: false, isWritable: true }));
