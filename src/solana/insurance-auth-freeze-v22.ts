@@ -20,7 +20,7 @@ export function isInsuranceAuthFrozenV22(p4Flags: number): boolean {
 }
 
 /**
- * Asset 0's insurance-authority state.
+ * One asset's insurance-authority state (keys, flag and epoch live in each asset's own profile).
  * - `"module"`: frozen, both keys are the market's stake vault_auth (every market a freeze-aware wrapper creates).
  * - `"wallet"`: frozen to another key (a wrapper build with no pinned stake program births the creator, frozen).
  * - `"unfrozen"`: a market created before the freeze (no migration; old markets keep their keys).
@@ -34,18 +34,24 @@ export interface InsuranceAuthStateV22 {
   insuranceOperator: PublicKey;
   /** The market's derived stake vault_auth (the key a freeze-aware InitMarket writes). */
   stakeVaultAuth: PublicKey;
-  /** Asset 0's live authority_epoch. */
+  /** The asset's live authority_epoch. */
   authorityEpoch: bigint;
 }
 
 /**
- * Read asset 0's insurance-authority freeze state from a v2.2 market account.
+ * Read one asset's insurance-authority freeze state from a v2.2 market account.
+ *
+ * Each asset has its own insurance authority, operator and authority_epoch. The wrapper births and freezes
+ * asset 0 only; assets 1..N keep the keys their activator set and can be rotated with tag 65, so they read
+ * `"unfrozen"` (prog rc23 `insurance_auth_freeze_v22.rs` `refuses`).
  *
  * @param marketData      Raw market account bytes.
  * @param market          The market account address (derives the stake pool + vault_auth).
  * @param stakeProgramId  Stake program id (default: the SDK's stake program id for the network).
+ * @param assetIndex      Asset slot to read (default 0).
  * @returns The state.
  * @throws UnknownLayoutError if the account is not a known market layout.
+ * @throws RangeError if `assetIndex` is not an integer slot present in the account.
  * @example
  * ```ts
  * const s = readInsuranceAuthStateV22(info.data, market);
@@ -56,9 +62,13 @@ export function readInsuranceAuthStateV22(
   marketData: Uint8Array,
   market: PublicKey,
   stakeProgramId?: PublicKey,
+  assetIndex = 0,
 ): InsuranceAuthStateV22 {
   const g = resolveMarketGeometry(marketData, { parser: "readInsuranceAuthStateV22", strictLength: false });
-  const slot = g.slotOff(0);
+  if (!Number.isInteger(assetIndex) || assetIndex < 0 || assetIndex >= g.slotCount) {
+    throw new RangeError(`readInsuranceAuthStateV22: assetIndex ${assetIndex} out of range (account has ${g.slotCount} asset slots)`);
+  }
+  const slot = g.slotOff(assetIndex);
   const profileOff = slot + g.layout.wrapperSlot.oracleProfile;
   const profile = parseAssetOracleProfileV17(marketData, profileOff);
   const frozen = isInsuranceAuthFrozenV22(marketData[profileOff + g.layout.wrapperSlot.profileP4Flags]);
