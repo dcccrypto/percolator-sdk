@@ -17,8 +17,8 @@ import type { AccountMeta } from "@solana/web3.js";
 import { deriveDepthSourceV22 } from "./v22-depth-source.js";
 import type { DepthSourceV22 } from "./v22-depth-source.js";
 
-/** `depth_src_v22::SPOT_GATE_BPS`: an open books only while `|spot - mark| <= 50 bps`. */
-export const SPOT_GATE_BPS_V22 = 50;
+/** `depth_src_v22::SPOT_GATE_BPS`: an open books only while `|spot - mark| <= 30 bps`. */
+export const SPOT_GATE_BPS_V22 = 30;
 /** `depth_src_v22::SPOT_PYTH_MAX_AGE_SECS`: the Pyth SOL/USD push feed of a WSOL-quoted pin may be at most this old. */
 export const SPOT_PYTH_MAX_AGE_SECS_V22 = 60;
 /** `depth_src_v22::PYTH_SOL_USD_PUSH_FEED`: the only accepted SOL/USD conversion account (Pyth shard-0 push feed). */

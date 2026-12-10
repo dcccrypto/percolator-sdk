@@ -26,7 +26,7 @@ const ixOf = (n: number): TransactionInstruction =>
 
 describe("constants", () => {
   it("match the wrapper", () => {
-    expect(SPOT_GATE_BPS_V22).toBe(50);
+    expect(SPOT_GATE_BPS_V22).toBe(30);
     expect(SPOT_PYTH_MAX_AGE_SECS_V22).toBe(60);
     expect(PYTH_SOL_USD_PUSH_FEED_V22.toBase58()).toBe("7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE");
     expect(WSOL_MINT_V22.toBase58()).toBe("So11111111111111111111111111111111111111112");

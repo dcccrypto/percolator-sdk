@@ -3720,7 +3720,7 @@ var PERCOLATOR_ERRORS = {
   },
   163: {
     name: "SpotMarkDivergence",
-    hint: "The market price is more than 0.5% away from the live pool price right now, so new positions are paused. Retry shortly; closing is always allowed."
+    hint: "The market price is more than 0.3% away from the live pool price right now, so new positions are paused. Retry shortly; closing is always allowed."
   },
   // P2b E7 (percolator-prog #525, engine #276): explicit discriminants 120..=122; each was Custom(21).
   120: {
@@ -7965,7 +7965,7 @@ function reserveValueE6(path, baseAtoms, quoteAtoms, markE6, baseDecimals, lotEx
 
 // src/abi/v22-spot-gate.ts
 import { PublicKey as PublicKey12, TransactionInstruction as TransactionInstruction6 } from "@solana/web3.js";
-var SPOT_GATE_BPS_V22 = 50;
+var SPOT_GATE_BPS_V22 = 30;
 var SPOT_PYTH_MAX_AGE_SECS_V22 = 60;
 var PYTH_SOL_USD_PUSH_FEED_V22 = new PublicKey12("7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE");
 var PYTH_SOL_USD_FEED_ID_V22 = Uint8Array.from(

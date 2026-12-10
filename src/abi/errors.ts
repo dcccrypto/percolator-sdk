@@ -710,7 +710,7 @@ export const PERCOLATOR_ERRORS: Record<number, ErrorInfo> = {
   },
   163: {
     name: "SpotMarkDivergence",
-    hint: "The market price is more than 0.5% away from the live pool price right now, so new positions are paused. Retry shortly; closing is always allowed.",
+    hint: "The market price is more than 0.3% away from the live pool price right now, so new positions are paused. Retry shortly; closing is always allowed.",
   },
   // P2b E7 (percolator-prog #525, engine #276): explicit discriminants 120..=122; each was Custom(21).
   120: {
