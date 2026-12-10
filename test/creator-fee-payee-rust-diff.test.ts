@@ -328,7 +328,7 @@ describe("row 7: grace = Resolved && now >= resolved_slot + 7*216,000 (cfp.rs:13
 //     payee bit :25 / :38-41, Rust tests :196-276 (grace_rule :229-240), Kani :353-392.
 //   - `src/v16_program.rs` (quoted `v16@c744:LINE`): `handle_withdraw_creator_fee` :24962 (accounts :24969-24983,
 //     mode gate :24988-24989, route :25032-25048, payee ATA :25086, zero claim :25102, claimable :25119-25129),
-//     `read_bound_creator_fee_payee` :25190, `handle_set_creator_fee_payee` :25212 (accounts :25220-25229, fresh
+//     `read_bound_creator_fee_payee` :25184 (PDA key check :25190-25191), `handle_set_creator_fee_payee` :25212 (accounts :25220-25229, fresh
 //     rent payer :25308-25309), CloseSlab grace :26498-26503, decoder tag 125 :10944-10949 / tag 90 :10951-10955,
 //     trailing bytes refused :11185-11187, `derive_creator_fee_payee` :8139, `derive_vault_authority` :52341,
 //     `canonical_vault_address` :52406, `profile_has_creator_fee_payee` :8195, `PROFILE_P4_FLAGS_IDX = 1` :871,
@@ -544,9 +544,9 @@ describe(`row 10 (prog ${C744.slice(0, 8)}): owed = asset pot + legacy pot for a
         const st = B.readCreatorFeeClaimStateV22(s.bytes, i);
         rows++;
         if (st.owed !== rustClaimable744(i, pot, legacy)) bad.push(`${s.name} asset ${i} pot ${pot} legacy ${legacy}: ${st.owed}`);
-        // v16@c744:25127 `amount > claimable` is the over-claim: `owed` is the largest amount the builder may ask for.
-        // Builder spot check every 50th row (each call derives two PDAs; the owed comparison runs on every row).
-        if (k % 50 === 0 && st.owed > 0n && B.buildClaimCreatorFeeToPayeeIxsV22({
+        // v16@c744:25127 `amount > claimable` is the over-claim, then :25130 `amount_to_u64` caps it, so the largest
+        // claim Rust pays is min(owed, u64::MAX). Builder spot check every 50th row (each call derives two PDAs).
+        if (k % 50 === 0 && st.owed > 0n && st.owed <= U64_MAX && B.buildClaimCreatorFeeToPayeeIxsV22({
           programId: SystemProgram.programId, market: SystemProgram.programId, caller: SystemProgram.programId, assetIndex: i,
           payee: SystemProgram.programId, vaultMint: SystemProgram.programId, vaultToken: SystemProgram.programId,
           amount: st.owed, authorityEpoch: st.authorityEpoch, createPayeeAta: false,
@@ -591,7 +591,7 @@ describe(`row 11 (prog ${C744.slice(0, 8)}): builder accounts / signer / writabl
     expect(bad.slice(0, 5)).toEqual([]);
   }, 60_000);
 
-  it("tag 90 payee route: [caller s, market w, payee ATA w, vault w, vault auth r, spl-token r, payee PDA r] (v16@c744:24969-24983, :25046, :25086, :25190); data per :10951-10955", () => {
+  it("tag 90 payee route: [caller s, market w, payee ATA w, vault w, vault auth r, spl-token r, payee PDA r] (v16@c744:24969-24983, :25046, :25086, :25190-25191); data per :10951-10955", () => {
     const bad: string[] = [];
     for (let k = 0; k < N; k++) {
       const programId = key(), market = key(), caller = key(), payee = key(), vaultMint = key(), vaultToken = key();
