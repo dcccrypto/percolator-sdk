@@ -11,8 +11,12 @@ describe("tracked dist/ is not stale", () => {
   it("dist exports exactly the runtime names src exports", () => {
     const s = Object.keys(src).sort();
     const d = Object.keys(dist).sort();
-    expect(d.filter((k) => !s.includes(k))).toEqual([]);
-    expect(s.filter((k) => !d.includes(k))).toEqual([]);
+    const stale = s.filter((k) => !d.includes(k));
+    const extra = d.filter((k) => !s.includes(k));
+    // The assertion message is the fix instruction: an author who sees this should not have to guess.
+    const fix = "tracked dist/ is stale vs src/. Fix: run `pnpm build` and commit the dist/ changes (git add dist).";
+    expect(stale, `${fix} In src but missing from dist: ${stale.join(", ")}`).toEqual([]);
+    expect(extra, `${fix} In dist but no longer in src: ${extra.join(", ")}`).toEqual([]);
   });
   it("the stake floor helpers and the NFT override resolver are in dist", () => {
     for (const k of ["stakeRealLpSupply", "stakeHasRealLpHolders", "decodeStakePoolV5", "lotExpOfMarketV22", "resolveNftProgramOverride"]) {
