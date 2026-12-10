@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Read-only devnet probe for the v2.2 program ids (refreshes the `devnet` block of
 // test/fixtures/program-ids-declare-id-2026-12-10.json). Only getAccountInfo; sends nothing.
+// IDS mirrors PROGRAM_IDS_DEVNET_V22 (plain node, no TS import). Output is a superset of the
+// fixture rows; copy the matching fields across by hand.
 //
 //   node scripts/probe-program-ids-devnet.mjs [rpcUrl] > /tmp/probe.json
 import { Connection, PublicKey } from "@solana/web3.js";

@@ -41,6 +41,9 @@ const FX = JSON.parse(
 const NAMES = ["percolator", "matcher", "nft", "vault"] as const;
 const UPGRADEABLE = "BPFLoaderUpgradeab1e11111111111111111111111";
 
+const KEYS = ["PROGRAM_ID", "MATCHER_PROGRAM_ID", "STAKE_PROGRAM_ID", "NFT_PROGRAM_ID", "PERCOLATOR_SDK_ALLOW_PROGRAM_OVERRIDE", "NETWORK", "NEXT_PUBLIC_DEFAULT_NETWORK"];
+const SAVED = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
+
 /** The single base58 pubkey literal on a source line (`pubkey!("…")`, `declare_id!("…")` or `KEY=…`). */
 function literalOf(line: string): string {
   const m = [...line.matchAll(/(?:"|=)([1-9A-HJ-NP-Za-km-z]{32,44})(?:"|$)/g)].map((x) => x[1]);
@@ -51,6 +54,8 @@ function literalOf(line: string): string {
 describe("v2.2 program ids vs program sources (fixture-pinned)", () => {
   it("fixture covers exactly the four PROGRAM_IDS_DEVNET_V22 entries, all distinct 32-byte keys", () => {
     expect(Object.keys(PROGRAM_IDS_DEVNET_V22).sort()).toEqual([...NAMES].sort());
+    expect(Object.keys(FX.ids).sort()).toEqual([...NAMES].sort());
+    expect(Object.keys(FX.devnet.ids).sort()).toEqual([...NAMES].sort());
     const vals = NAMES.map((n) => PROGRAM_IDS_DEVNET_V22[n]);
     expect(new Set(vals).size).toBe(4);
     for (const v of vals) {
@@ -92,7 +97,8 @@ describe("v2.2 program ids vs program sources (fixture-pinned)", () => {
     expect(getProgramId("devnet").toBase58()).toBe(FX.ids.percolator.sdk);
     expect(getMatcherProgramId("devnet").toBase58()).toBe(FX.ids.matcher.sdk);
     expect(getStakeProgramId("devnet").toBase58()).toBe(FX.ids.vault.sdk);
-    if (!process.env.NFT_PROGRAM_ID) expect(NFT_PROGRAM_ID.toBase58()).toBe(FX.ids.nft.sdk);
+    // NFT_PROGRAM_ID resolves at import, so only pin it when the ambient env did not override it.
+    if (!SAVED.NFT_PROGRAM_ID) expect(NFT_PROGRAM_ID.toBase58()).toBe(FX.ids.nft.sdk);
   });
 });
 
@@ -119,8 +125,6 @@ describe("v2.2 program ids on devnet (read-only probe, fixture-pinned)", () => {
 // Env overrides: malformed values are refused (throw) or ignored (default / trimmed known id).
 // ---------------------------------------------------------------------------
 
-const KEYS = ["PROGRAM_ID", "MATCHER_PROGRAM_ID", "STAKE_PROGRAM_ID", "NFT_PROGRAM_ID", "PERCOLATOR_SDK_ALLOW_PROGRAM_OVERRIDE", "NETWORK", "NEXT_PUBLIC_DEFAULT_NETWORK"];
-const SAVED = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
 beforeEach(() => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   for (const k of KEYS) delete process.env[k];
@@ -154,7 +158,8 @@ function refusedOrIgnored(resolve: () => string | undefined, allowed: string[]):
   let got: string | undefined;
   try {
     got = resolve();
-  } catch {
+  } catch (e) {
+    expect(String(e)).toMatch(/not a known|Invalid public key|Non-base58/);
     return "refused";
   }
   expect(allowed, `malformed override was USED: ${JSON.stringify(got)}`).toContain(got);

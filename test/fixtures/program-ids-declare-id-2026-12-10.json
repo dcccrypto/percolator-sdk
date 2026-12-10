@@ -3,7 +3,7 @@
   "sources": {
     "prog": { "repo": "dcccrypto/percolator-prog", "branch": "feat/v22-rc23-2026-10-22", "sha": "fa998d2f0b73736f359d1f486bd56cd1c0bfed64" },
     "stake": { "repo": "dcccrypto/percolator-stake", "branch": "devnet/v22-fresh-ids", "sha": "165696cab6405d3034b5ab623e45d90986c0fa54", "deployedPin": "53f548034f188ce3a348bfd37a8f51be6cc82802" },
-    "nft": { "repo": "dcccrypto/percolator-nft", "branch": "devnet/v22-fresh-ids", "sha": "b22280c1eed03df64a66a45d6611c4b2c9d2aa5b", "deployedPin": "b257417f2e873981ce63f4c94ffb3c74f98514cb" },
+    "nft": { "repo": "dcccrypto/percolator-nft", "branch": "devnet/v22-fresh-ids", "sha": "b22280c1eed03df64a66a45d6611c4b2c9d2aa5b", "deployedPin": "b257417f2e873981ce63f4c94ffb3c74f98514cb", "note": "no declare_id! and no own-id literal in src/ at the deployed pin; the id is pinned by the wrapper's NFT_PROGRAM_ID. b22280c1 is only cited for its matching PERCOLATOR_DEVNET at src/cpi_v16.rs:110" },
     "match": { "repo": "dcccrypto/percolator-match", "deployedPin": "2b08537ac193fddf16b859d159902752618a887f", "note": "no declare_id! and no own-id literal in src/ at the deployed pin; the id is pinned by the wrapper's CANONICAL_VAULT_LP_MATCHER_PROGRAM" }
   },
   "wrapperDeclareIdPlaceholder": {
