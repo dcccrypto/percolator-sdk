@@ -2,15 +2,16 @@
  * Differential test: LP / Earn share token identity (tag 122 `InitLpShareMetadata`), SDK `src/abi/v22-lp-share.ts` vs the wrapper.
  *
  * Source of truth: percolator-prog c7442467 `src/lp_share_meta_v22.rs` (transcribed below, byte for byte, as `rs*`):
- *   - constants      :38 LP_SHARE_NAME_PREFIX, :40 NAME_MARKET_CHARS, :45 GENERIC_SYMBOL, :48 TICKER_NAME_PREFIX,
- *                    :50 TICKER_NAME_MARKET_CHARS, :52 SYMBOL_PREFIX, :54 TICKER_MAX, :57-59 MPL limits,
- *                    :70 / :76 uri bases, :83 LP_SHARE_URI_PATH, :106 MPL_KEY_METADATA_V1, :108 B58 alphabet
- *   - base58_encode  :112-141
- *   - ticker_ok      :144-148
- *   - generic_name   :151-157, ticker_name :161-172, ticker_symbol :175-183, share_uri_with_base :191-198,
- *                    share_identity :202-208 (handler: src/v16_program.rs:41528 `meta::share_identity(&registry.market_group, ticker)`)
- *   - create data    :210-235 (push_str / push_data_v2 / create_metadata_v3_data)
- *   - record reader  :322-387 (take / take_str / record_state)
+ *   - constants      :38 LP_SHARE_NAME_PREFIX, :40 NAME_MARKET_CHARS, :44 GENERIC_SYMBOL, :47 TICKER_NAME_PREFIX,
+ *                    :49 TICKER_NAME_MARKET_CHARS, :51 SYMBOL_PREFIX, :53 TICKER_MAX, :56-58 MPL limits,
+ *                    :69 / :75 uri bases, :82 LP_SHARE_URI_PATH, :100 MPL_IX_CREATE, :105 MPL_KEY_METADATA_V1, :107 B58 alphabet
+ *   - base58_encode  :111-140
+ *   - ticker_ok      :143-147
+ *   - generic_name   :150-156, ticker_name :160-171, ticker_symbol :174-182, share_uri_with_base :190-197,
+ *                    share_identity :201-207 (handler: src/v16_program.rs:41528 `meta::share_identity(&registry.market_group, ticker)`)
+ *   - create data    :209-234 (push_str / push_data_v2 / create_metadata_v3_data)
+ *   - record reader  :321-386 (take / take_str / the parse half of record_state; its canonical_generic classification
+ *                    :375-383 has no SDK counterpart and is not compared)
  *
  * The SDK side is the code under test; nothing below builds an expected value from an SDK helper.
  */
@@ -35,18 +36,18 @@ const enc = new TextEncoder();
 const ascii = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
 const RS_NAME_PREFIX = ascii("Percolator Earn Share "); // :38 (22 bytes)
 const RS_NAME_MARKET_CHARS = 8; // :40
-const RS_GENERIC_SYMBOL = ascii("pEARN"); // :45
-const RS_TICKER_NAME_PREFIX = ascii("Percolator Earn "); // :48 (16 bytes)
-const RS_TICKER_NAME_MARKET_CHARS = 6; // :50
-const RS_SYMBOL_PREFIX = ascii("pe"); // :52
-const RS_TICKER_MAX = 8; // :54
-const RS_MPL_MAX_NAME_LEN = 32, RS_MPL_MAX_SYMBOL_LEN = 10, RS_MPL_MAX_URI_LEN = 200; // :57-59
-const RS_URI_BASE_DEVNET = "https://play.percolator.trade"; // :70
-const RS_URI_BASE_MAINNET = "https://percolator.trade"; // :76
-const RS_URI_PATH = "/api/earn-share/"; // :83
-const RS_MPL_KEY_METADATA_V1 = 4; // :106
-const RS_MPL_IX_CREATE_METADATA_ACCOUNT_V3 = 33; // :101
-const RS_B58 = ascii("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"); // :108
+const RS_GENERIC_SYMBOL = ascii("pEARN"); // :44
+const RS_TICKER_NAME_PREFIX = ascii("Percolator Earn "); // :47 (16 bytes)
+const RS_TICKER_NAME_MARKET_CHARS = 6; // :49
+const RS_SYMBOL_PREFIX = ascii("pe"); // :51
+const RS_TICKER_MAX = 8; // :53
+const RS_MPL_MAX_NAME_LEN = 32, RS_MPL_MAX_SYMBOL_LEN = 10, RS_MPL_MAX_URI_LEN = 200; // :56-58
+const RS_URI_BASE_DEVNET = "https://play.percolator.trade"; // :69
+const RS_URI_BASE_MAINNET = "https://percolator.trade"; // :75
+const RS_URI_PATH = "/api/earn-share/"; // :82
+const RS_MPL_KEY_METADATA_V1 = 4; // :105
+const RS_MPL_IX_CREATE_METADATA_ACCOUNT_V3 = 33; // :100
+const RS_B58 = ascii("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"); // :107
 
 const cat = (...parts: Uint8Array[]) => {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
@@ -56,7 +57,7 @@ const cat = (...parts: Uint8Array[]) => {
 };
 const eqBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
 
-/** :112-141 `base58_encode` -> (out[44], k). Returns out[..k] plus the full 44-byte buffer (the name slices `b58[..8]` of it). */
+/** :111-140 `base58_encode` -> (out[44], k). Returns out[..k] plus the full 44-byte buffer (the name slices `b58[..8]` of it). */
 function rsBase58Encode(key: Uint8Array): { out: Uint8Array; k: number } {
   const digits = new Uint8Array(45);
   let len = 0;
@@ -88,30 +89,30 @@ function rsBase58Encode(key: Uint8Array): { out: Uint8Array; k: number } {
   return { out, k };
 }
 
-/** :144-148 */
+/** :143-147 */
 function rsTickerOk(t: Uint8Array): boolean {
   return t.length !== 0 && t.length <= RS_TICKER_MAX && t.every((c) => (c >= 0x41 && c <= 0x5a) || (c >= 0x30 && c <= 0x39));
 }
-/** :151-157 */
+/** :150-156 */
 function rsGenericName(market: Uint8Array): Uint8Array {
   return cat(RS_NAME_PREFIX, rsBase58Encode(market).out.subarray(0, RS_NAME_MARKET_CHARS));
 }
-/** :161-172 */
+/** :160-171 */
 function rsTickerName(market: Uint8Array, t: Uint8Array): Uint8Array | null {
   if (!rsTickerOk(t)) return null;
   return cat(RS_TICKER_NAME_PREFIX, t, ascii(" "), rsBase58Encode(market).out.subarray(0, RS_TICKER_NAME_MARKET_CHARS));
 }
-/** :175-183 */
+/** :174-182 */
 function rsTickerSymbol(t: Uint8Array): Uint8Array | null {
   if (!rsTickerOk(t)) return null;
   return cat(RS_SYMBOL_PREFIX, t);
 }
-/** :191-198 */
+/** :190-197 */
 function rsShareUriWithBase(base: string, market: Uint8Array): Uint8Array {
   const { out, k } = rsBase58Encode(market);
   return cat(enc.encode(base), enc.encode(RS_URI_PATH), out.subarray(0, k));
 }
-/** :202-208, with the build's base passed explicitly (share_uri = share_uri_with_base(LP_SHARE_URI_BASE, _)). */
+/** :201-207, with the build's base passed explicitly (share_uri = share_uri_with_base(LP_SHARE_URI_BASE, _)). */
 function rsShareIdentity(market: Uint8Array, t: Uint8Array, base: string): [Uint8Array, Uint8Array, Uint8Array] | null {
   const uri = rsShareUriWithBase(base, market);
   if (t.length === 0) return [rsGenericName(market), RS_GENERIC_SYMBOL, uri];
@@ -120,13 +121,13 @@ function rsShareIdentity(market: Uint8Array, t: Uint8Array, base: string): [Uint
   if (!name || !sym) return null;
   return [name, sym, uri];
 }
-/** :210-235 */
+/** :209-234 */
 const rsPushStr = (s: Uint8Array) => cat(Uint8Array.of(s.length & 0xff, (s.length >>> 8) & 0xff, (s.length >>> 16) & 0xff, s.length >>> 24), s);
 function rsCreateMetadataV3Data(name: Uint8Array, symbol: Uint8Array, uri: Uint8Array, isMutable: boolean): Uint8Array {
   return cat(Uint8Array.of(RS_MPL_IX_CREATE_METADATA_ACCOUNT_V3), rsPushStr(name), rsPushStr(symbol), rsPushStr(uri), Uint8Array.of(0, 0, 0, 0, 0), Uint8Array.of(isMutable ? 1 : 0, 0));
 }
 
-/** :322-387 record reader: the parse half of `record_state` (registry / mint comparison factored out: both sides read them raw). */
+/** :321-386 record reader: the parse half of `record_state` (registry / mint comparison factored out: both sides read them raw). */
 type RsRecord = { ua: Uint8Array; mint: Uint8Array; name: Uint8Array; symbol: Uint8Array; uri: Uint8Array; fee: Uint8Array; hasCreators: boolean; isMutable: boolean };
 function rsParseRecord(data: Uint8Array): RsRecord | null {
   let o = 0;
@@ -365,12 +366,21 @@ describe("LP share metadata: SDK v22-lp-share.ts vs lp_share_meta_v22.rs @ c7442
       // the record carries exactly what create_metadata_v3_data hands Metaplex; mutability is the form's (:225-226)
       const mutable = t.length === 0 ? 1 : 0;
       const cdata = rsCreateMetadataV3Data(name, symbol, uri, mutable === 1);
-      if (cdata[0] !== 33 || cdata[cdata.length - 2] !== mutable) bad.push(`create data ${i}`);
+      // Metaplex stores the DataV2 strings of the CPI data: read them back out of `cdata` and build the record from those
+      let co = 1;
+      const field = () => {
+        const l = cdata[co] | (cdata[co + 1] << 8) | (cdata[co + 2] << 16) | (cdata[co + 3] << 24);
+        const f = cdata.subarray(co + 4, co + 4 + l);
+        co += 4 + l;
+        return f;
+      };
+      const [cn, cs, cu] = [field(), field(), field()];
+      if (cdata[0] !== 33 || cdata[co + 5] !== mutable || co + 7 !== cdata.length) bad.push(`create data ${i}`);
       const ua = Uint8Array.from({ length: 32 }, () => rnd() & 0xff);
       const mint = Uint8Array.from({ length: 32 }, () => rnd() & 0xff);
       const pad: [number, number, number] =
         i % 3 === 0 ? [0, 0, 0] : [RS_MPL_MAX_NAME_LEN - name.length, RS_MPL_MAX_SYMBOL_LEN - symbol.length, RS_MPL_MAX_URI_LEN - uri.length];
-      const rec = record(ua, mint, name, symbol, uri, { pad, creators: i % 6, mutable: i % 7 === 0 ? 1 - mutable : mutable, tail: i % 61 });
+      const rec = record(ua, mint, cn, cs, cu, { pad, creators: i % 6, mutable: i % 7 === 0 ? 1 - mutable : mutable, tail: i % 61 });
       const r = rsParseRecord(rec);
       const p = parseLpShareMetadataRecordV22(rec);
       n++;
@@ -405,7 +415,8 @@ describe("LP share metadata: SDK v22-lp-share.ts vs lp_share_meta_v22.rs @ c7442
         const hits = 1 + (rnd() % 3);
         for (let h = 0; h < hits; h++) {
           // aim at the structural bytes most of the time: key, the three length words, creators tag / count, is_mutable
-          const structural = [0, 65, 66, 69 + name.length, 73 + name.length + symbol.length, full.length - 2, full.length - 1];
+          const ct = 79 + name.length + symbol.length + uri.length; // creators option tag (then its u32 count when 1)
+          const structural = [0, 65, 66, 67, 68, 69 + name.length, 73 + name.length + symbol.length, ct, ct + 1, full.length - 2, full.length - 1];
           const at = rnd() % 2 ? pick(structural) : rnd() % d.length;
           d[at] = rnd() % 3 ? rnd() & 0xff : pick([0, 1, 2, 4, 5, 6, 0xff]);
         }
