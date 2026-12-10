@@ -48,7 +48,8 @@ export interface InsuranceAuthStateV22 {
  * @param marketData      Raw market account bytes.
  * @param market          The market account address (derives the stake pool + vault_auth).
  * @param stakeProgramId  Stake program id (default: the SDK's stake program id for the network).
- * @param assetIndex      Asset slot to read (default 0).
+ * @param assetIndex      Asset slot to read (default 0). Bounds are the account's physical slots, so a slot that was
+ *                        never activated reads as zeroed keys, `"unfrozen"`.
  * @returns The state.
  * @throws UnknownLayoutError if the account is not a known market layout.
  * @throws RangeError if `assetIndex` is not an integer slot present in the account.
