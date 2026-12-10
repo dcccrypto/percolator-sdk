@@ -235,7 +235,7 @@ export async function fetchVaultLpExtP2b(conn: Pick<Connection, "getAccountInfo"
  *
  * @param m        Market context (`registryDomain`, `lpPortfolio`).
  * @param cranker  Signer; pays the ext rent on the first call.
- * @param amount   Atoms requested (default `u128::MAX`).
+ * @param amount   Atoms requested, `1..=u128::MAX` (default `u128::MAX`; 0 throws, the program refuses it with 100).
  * @param opts     `bondTranche: true` appends the bond tranche PDA at `[9]` (required on a bond market).
  * @returns Instruction (9 accounts, or 10 with the bond tranche).
  * @example
