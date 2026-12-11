@@ -1,0 +1,33 @@
+{
+  "slotStart": 531757013,
+  "slotEnd": 531762531,
+  "counts": {
+    "markets": 105,
+    "decodeErrors": 0,
+    "closable": 13,
+    "nonClosable": 92,
+    "controls": 30
+  },
+  "discovery": [
+    "6kpg: getProgramAccounts memcmp@8 [19,0,1]",
+    "5NGg: getProgramAccounts memcmp@8 [19,0,1]"
+  ],
+  "decodeErrors": [],
+  "markersNonZero": 5,
+  "tailNonEmpty": 5,
+  "tailErrors": [],
+  "roundsHist": {
+    "1": 105
+  },
+  "multiRound": [],
+  "registryLive": 77,
+  "insUnitsLive": 13,
+  "tailWritableAll": true,
+  "attribution": {
+    "control: STATE / A=EngineLockActive": 23,
+    "closable: STATE / A=EngineLockActive": 10,
+    "closable: OK / A=OK": 3,
+    "control: STATE/layout / A=InvalidAccountData": 7
+  },
+  "tailIndependentAll": true
+}

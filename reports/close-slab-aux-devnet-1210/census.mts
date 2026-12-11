@@ -195,12 +195,14 @@ async function sim(m: any, tailKeys: string[]) {
   if (sec) pre.push(spl.createAssociatedTokenAccountIdempotentInstruction(payerKey, spl.getAssociatedTokenAddressSync(sec, closer, true), closer, sec, spl.TOKEN_PROGRAM_ID));
   const msg = new TransactionMessage({ payerKey, recentBlockhash: "11111111111111111111111111111111", instructions: [...pre, close] }).compileToV0Message();
   const tx = new VersionedTransaction(msg);
-  const r = await retry(() => conn.simulateTransaction(tx, { sigVerify: false, replaceRecentBlockhash: true, commitment: "confirmed" }), "sim");
+  const r = await retry(() => conn.simulateTransaction(tx, { sigVerify: false, replaceRecentBlockhash: true, commitment: "confirmed", accounts: { addresses: [m.market], encoding: "base64" } } as any), "sim");
   await sleep(1200);
   const e = errCode(r.value.err);
   const closeIx = pre.length;
   return {
     ok: !r.value.err, closeIxIndex: closeIx, errAtClose: e.ixIndex === closeIx, code: e.code, name: e.name,
+    postMarketLen: r.value.accounts?.[0] ? Buffer.from((r.value.accounts[0] as any).data[0], "base64").length : null,
+    tombstone: r.value.accounts?.[0] ? Buffer.from((r.value.accounts[0] as any).data[0], "base64").length === 16 : null,
     units: r.value.unitsConsumed ?? null, closeKeys: close.keys.length, payer: payerKey.toBase58() === m.marketauth ? "marketauth" : "fallback",
     slot: r.context.slot, logsTail: (r.value.logs ?? []).filter((l: string) => /Program log|failed|consumed|error/i.test(l)).slice(-6),
   };
@@ -219,7 +221,7 @@ for (const m of [...closable, ...controls]) {
     m.tailIndependent = same(m.simA, m.simB) && (!m.simC || same(m.simA, m.simC));
   } catch (e: any) { m.simError = String(e?.message ?? e).slice(0, 200); }
   dump();
-  process.stderr.write(`${m.program} ${m.market.slice(0, 8)} closable=${m.stateClosable} tail=${m.tail?.length} A=${m.simA?.ok ? "OK" : m.simA?.name} B=${m.simB?.ok ? "OK" : m.simB?.name}\n`);
+  process.stderr.write(`${m.program} ${m.market.slice(0, 8)} closable=${m.stateClosable} tail=${m.tail?.length} A=${m.simA?.ok ? `OK post=${m.simA.postMarketLen}` : m.simA?.name} B=${m.simB?.ok ? "OK" : m.simB?.name}\n`);
 }
 const simSlots = all.flatMap((m) => [m.simA?.slot, m.simB?.slot, m.simC?.slot]).filter((x) => typeof x === "number");
 report.simSlotRange = simSlots.length ? [Math.min(...simSlots), Math.max(...simSlots)] : null;
