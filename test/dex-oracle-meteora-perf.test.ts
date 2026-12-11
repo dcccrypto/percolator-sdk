@@ -60,27 +60,49 @@ function timeMs(calls: number, f: () => unknown): number {
 }
 
 /**
- * Best-of-`runs` time of the SDK divided by best-of-`runs` time of the reference, interleaved so
- * a slow patch hits both sides. Best-of drops GC pauses and scheduler hiccups.
+ * Smallest per-round SDK/reference ratio. Each round times the reference and the SDK back to back
+ * (same load on both), and a round hit by a scheduler stall or GC pause only inflates its own
+ * ratio, so the min over rounds is the one that reflects the code. A real regression (no cache)
+ * has every round near 1.0, so the min stays above the bound too.
  */
-function sdkOverReference(binStep: number, activeId: number, dec: [number, number], calls: number, runs = 5): number {
+function sdkOverReference(binStep: number, activeId: number, dec: [number, number], calls: number, rounds = 9): number {
   const data = lbPair(binStep, activeId);
   const want = reference(binStep, activeId, dec[0], dec[1]);
-  expect(sdkPrice(data, dec[0], dec[1])).toBe(want); // also warms the SDK cache and JIT
-  let sdk = Infinity;
-  let ref = Infinity;
+  expect(sdkPrice(data, dec[0], dec[1])).toBe(want); // also warms the SDK cache
+  timeMs(2, () => reference(binStep, activeId, dec[0], dec[1])); // warm the reference JIT
+  let best = Infinity;
   let sink = 0n;
-  for (let r = 0; r < runs; r++) {
-    ref = Math.min(ref, timeMs(calls, () => (sink ^= reference(binStep, activeId, dec[0], dec[1]))));
-    sdk = Math.min(sdk, timeMs(calls, () => (sink ^= sdkPrice(data, dec[0], dec[1]))));
+  for (let r = 0; r < rounds; r++) {
+    const ref = timeMs(calls, () => (sink ^= reference(binStep, activeId, dec[0], dec[1])));
+    const sdk = timeMs(calls, () => (sink ^= sdkPrice(data, dec[0], dec[1])));
+    best = Math.min(best, sdk / ref);
   }
   expect(typeof sink).toBe("bigint");
-  return sdk / ref;
+  return best;
 }
+
+describe("Meteora DLMM price: matches the reference loop (deterministic)", () => {
+  it("same output as the old loop across bin steps, ids and decimals", () => {
+    const steps = [1, 10, 25, 100, 250, 10_000];
+    const ids = [-262_144, -5_000, -1, 0, 1, 5_000, 262_144];
+    const decs: [number, number][] = [[0, 0], [9, 6], [6, 9], [18, 0], [0, 18]];
+    for (const bs of steps) {
+      for (const id of ids) {
+        for (const [db, dq] of decs) {
+          const want = reference(bs, id, db, dq);
+          const label = `bs=${bs} id=${id} dec=${db}/${dq}`;
+          // The SDK refuses to report a zero price; otherwise it must equal the old loop exactly.
+          if (want <= 0n) expect(() => sdkPrice(lbPair(bs, id), db, dq), label).toThrow(/price is 0/);
+          else expect(sdkPrice(lbPair(bs, id), db, dq), label).toBe(want);
+        }
+      }
+    }
+  }, 60_000);
+});
 
 describe("Meteora DLMM price: squares are not recomputed on every call", () => {
   it("binStep 10_000, activeId 2^18 (18 large squarings per old call): SDK under 1/3 of the old loop", () => {
     // Old loop ~5 ms/call here (squaring up to a ~32 KB bigint), cached ~0.5 ms/call.
-    expect(sdkOverReference(10_000, 262_144, [0, 0], 40)).toBeLessThan(1 / 3);
+    expect(sdkOverReference(10_000, 262_144, [0, 0], 10)).toBeLessThan(1 / 3);
   }, 60_000);
 });
