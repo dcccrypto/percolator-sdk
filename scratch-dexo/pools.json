@@ -1,0 +1,104 @@
+[
+ {
+  "symbol": "SOL/USDC",
+  "poolAddress": "5rCf1DM8LjKTw4YqhnoLcngyZYeNnQqztScTogYHAS6",
+  "mint": "So11111111111111111111111111111111111111112",
+  "src": "v22-multiasset"
+ },
+ {
+  "symbol": "LINK",
+  "poolAddress": "6BA6yuymxx8qLdEkMqNPcJQn4ZEQ2pF6DVe6h2GuDxV5",
+  "mint": "LinkhB3afbBKb2EQQu7s7umdZceV3wcvAUJhQAfQ23L",
+  "src": "v22-multiasset"
+ },
+ {
+  "symbol": "cbBTC",
+  "poolAddress": "7ubS3GccjhQY99AYNKXjNJqnXjaokEdfdV915xnCb96r",
+  "mint": "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij",
+  "src": "v22-multiasset"
+ },
+ {
+  "symbol": "SI",
+  "poolAddress": "21bzHy2kRoVKgtYZ8hFoetki2134MG2jyWGC49UV5pyi",
+  "marketAddress": "8WC8vALsDJhNCUVRmqZBDSg5xgFAhDrgy7zWqF512pDx",
+  "mint": "9aqmJjCnnMQv42TXLk921ceUkN35nea2QP969n1caqjj",
+  "src": "relaunch.seed"
+ },
+ {
+  "symbol": "MICRO",
+  "poolAddress": "8rxspmBpgcQ9N3BKzg42x6hcepcFnGXsTsh1xSKQwUXp",
+  "marketAddress": "AwfiVkCVpWcgjQuXh5LvGZuYo7Xn7KRjhDFxV7N7w2Ej",
+  "mint": "DvNcJZTiSMD1RBCtZ2J31mh7s42CVCwrzGapv1Lypump",
+  "src": "relaunch.seed"
+ },
+ {
+  "symbol": "TRENDS",
+  "poolAddress": "CvwDyBp9G4fQvwoGePT3b1vGveYfea1HVhPGUNu7mppR",
+  "marketAddress": "Fz5JfUcbEdt5DNSNwZpBn2dZ7NpN8MnvJMiYjnqMacMh",
+  "mint": "3W3K5i4T2vARM1UzJHh48dw4uNhjtg3Wk8GS2inmNUZV",
+  "src": "relaunch.seed"
+ },
+ {
+  "symbol": "STONK",
+  "poolAddress": "zxTpi4BtaWX3mgdAPoezkMD1hxx8CdeCfrqXMWvSCLX",
+  "marketAddress": "4EGvEGdLY2i9JeApJ8cEjkFehuSXpzfo11BBJarB7MTw",
+  "mint": "6GmAFSYs4gk3FDao5FzzySQpPZaWsa4rUJHacpMpUNgx",
+  "src": "relaunch.seed"
+ },
+ {
+  "symbol": "backpack",
+  "poolAddress": "GaiM9oX6w1NvBWPC4XuoyTu1yohFYzrPgpcGmLi27RjE",
+  "marketAddress": "CzKfk54TNja7UQFyDrHfad8pKSU3QkteZhDhQwkSLDcQ",
+  "mint": "G6autZruJLEzYKRh84qTsbVhrTvLEbjBYdHnBQH1zitp",
+  "src": "relaunch.seed"
+ },
+ {
+  "symbol": "SI",
+  "poolAddress": "9GkbbuLJzy5QNeVoNUfSYsqJkAsLCcSgimfkN2zzCMhG",
+  "marketAddress": "CeRP5hdDuLxmXQ1aNaUmrkBiYASQHumZiNzN8jpZy3CU",
+  "mint": "DEW9dSN6QpWyNthphCpMmAbZP1Q4cEKR9xQXAri98WDP",
+  "src": "relaunch.seed"
+ },
+ {
+  "symbol": "USELESS",
+  "poolAddress": "9Ux4vtd8juEH4NMF4ae3tXYpKBdeCUUipX8z3EficKme",
+  "marketAddress": "2i51AtKPmVVMk6VqZF1FbEknChnhWXZmhmbemHw2vgxR",
+  "mint": "Dz9mQ9NzkBcCsuGPFJ3r1bS4wgqKMHBPiVuniW8Mbonk",
+  "src": "relaunch.seed"
+ },
+ {
+  "symbol": "EMBER",
+  "poolAddress": "5tb9fNLKr2wdJRSTNYRu39kGTjnYVseWo2bGyNgxnLHS",
+  "marketAddress": "Bki3SdtsDMYbPnYqYGdVAwCENR6USB6wwi6QZQJXoLUS",
+  "mint": "5dvXTZ5qwgafnHtwu3Ls3QrWx1U4LQsFeCuJgkk4QEC6",
+  "src": "relaunch.seed"
+ },
+ {
+  "symbol": "SPX",
+  "poolAddress": "62KR7tk1KWARJ9PdCgoK9tTcTJBvDjB1aEcdr8myxKXN",
+  "marketAddress": "E95LsDACpjXtZdpRA5qcpvi3kpcZ44j7ju72pG6iLv1k",
+  "mint": "J3NKxxXZcnNiMjKw9hYb2K4LUxgwB6t1FtPtQVsv3KFr",
+  "src": "relaunch.seed"
+ },
+ {
+  "symbol": "PENGU",
+  "poolAddress": "DdMA1cHcHEqYfttc1z1sJEY978CcU1pyjNuTWTNmdvzU",
+  "marketAddress": "FEvg9DDJ3AKepzEyddZdE9Geyn4wcjsDdsejmPXJdfmt",
+  "mint": "2zMMhcVQEXDtdE6vsFS7S7D5oUodfJHE8vd1gnBouauv",
+  "src": "relaunch.seed"
+ },
+ {
+  "symbol": "JUP",
+  "poolAddress": "C8Gr6AUuq9hEdSYJzoEpNcdjpojPZwqG5MtQbeouNNwg",
+  "marketAddress": "HBU9iugdcxdvQ9tNFuTLTtcB1bYXFdh4d5reD8M2dpop",
+  "mint": "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+  "src": "relaunch.seed"
+ },
+ {
+  "symbol": "WIF",
+  "poolAddress": "ADEjbFryutjfrJTpZfFPRMFhF7XBisPY63Awe79EVhe9",
+  "marketAddress": "6X1yuG4xdX3r1Bdmdii6KktyYBZZg214QmZiWYw376NQ",
+  "mint": "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+  "src": "relaunch.seed"
+ }
+]
