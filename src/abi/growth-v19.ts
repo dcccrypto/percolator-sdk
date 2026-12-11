@@ -247,6 +247,7 @@ export interface AssetGrowthV19 {
  * @param rec  The 120 bytes (record only, not the slot).
  * @returns The decoded record, or `null` when `version == 0` (growth OFF; the wrapper reads only
  *          the version byte on this path and treats the whole record as inert).
+ * @throws On a length other than 120, or a version other than 0 / {@link GROWTH_VERSION} (the program refuses it).
  * @example
  * ```ts
  * const g = decodeAssetGrowthRecordV19(slot.subarray(672, 792));
@@ -259,6 +260,9 @@ export function decodeAssetGrowthRecordV19(rec: Uint8Array): AssetGrowthV19 | nu
   const D = ASSET_GROWTH_DEPTH_FIELD_OFF;
   const version = rec[F.version] as number;
   if (version === 0) return null;
+  // The program refuses any other version on read (validate_asset_growth: InvalidAccountData), so every trade on the asset fails.
+  // Do not hand back numbers from a record the program will not use.
+  if (version !== GROWTH_VERSION) throw new Error(`AssetGrowthV19 version ${version} is not ${GROWTH_VERSION}: the program refuses this record`);
   const v = new DataView(rec.buffer, rec.byteOffset, rec.byteLength);
   const flags = rec[F.flags] as number;
   const r3 = (flags & GROWTH_FLAG_R3_LAYOUT) !== 0;
@@ -304,6 +308,7 @@ export function decodeAssetGrowthRecordV19(rec: Uint8Array): AssetGrowthV19 | nu
  *
  * @param slot  The asset's wrapper slot (>= 792 bytes; normally 1024).
  * @returns Decoded record or `null` when growth is OFF.
+ * @throws When the slot is too short, or the record version is not 0 / 1 (the program refuses it).
  * @example
  * ```ts
  * decodeAssetGrowthFromSlotV19(marketData.subarray(slotStart, slotStart + 1024));
@@ -338,6 +343,7 @@ export function assetGrowthAccountOffsetV19(assetIndex: number, layout: LayoutTa
  * @param marketData  Raw market account bytes.
  * @param assetIndex  Asset slot.
  * @returns Decoded record or `null` when growth is OFF.
+ * @throws When the account is too short, or the record version is not 0 / 1 (the program refuses it).
  * @example
  * ```ts
  * const g = decodeAssetGrowthV19(info.data, 0);
