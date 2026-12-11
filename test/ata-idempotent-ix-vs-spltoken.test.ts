@@ -7,8 +7,9 @@
  * so the claim or deposit never lands.
  *
  * Per seeded case: programId, key count, key order, each pubkey's bytes and signer/writable flags,
- * data bytes, plus the compiled legacy and v0 message bytes (on every payer == owner case, where the compiler merges
- * the two metas so a flag difference would change the header, and every 8th other case). Cases span
+ * data bytes. The compiled legacy and v0 message bytes are a redundant cross-check on every payer == owner
+ * case and every 8th other case (web3.js ORs merged metas and forces the fee payer to a writable signer,
+ * so the compiled header hides payer/owner flag errors; the ix view catches those). Cases span
  * Token / Token-2022 / default / random token program ids, on-curve wallet, off-curve PDA and
  * random owners (wallet pool asserted on-curve, PDA pool off-curve), payer == owner, and default / explicit / custom associatedTokenProgramId.
  *
@@ -148,6 +149,8 @@ describe("createAssociatedTokenAccountIdempotentInstruction: lite vs @solana/spl
     const msg = new Transaction({ feePayer: owner, recentBlockhash: BLOCKHASH }).add(got).compileMessage();
     expect(msg.header).toEqual({ numRequiredSignatures: 1, numReadonlySignedAccounts: 0, numReadonlyUnsignedAccounts: 4 });
     expect(compiled(got, owner)).toEqual(compiled(want, owner));
+    // The merged header cannot show a payer/owner flag difference; the ix view does.
+    expect(ixView(got)).toEqual(ixView(want));
   });
 });
 
@@ -178,14 +181,15 @@ describe("SDK call sites prepend the same ATA-create ix spl would build", () => 
     const depositors = [payer, wallet(8), PublicKey.findProgramAddressSync([Buffer.from("dep")], k(52))[0]];
     const plan = buildLaunchBundleV22({
       payer, market, createAccounts: [], createVaultLp: stub(74), initVaultLp: stub(94), initBondTranche: stub(IX_TAG_V22.InitBondTranche),
-      earnSeeds: depositors.map((depositor, j) => ({ depositor, sourceToken: k(60 + j), vaultToken: k(70), amount: 1n })),
+      // The last seed passes its own LP ATA (depositorLpAta), which goes into the ix as given.
+      earnSeeds: depositors.map((depositor, j) => ({ depositor, sourceToken: k(60 + j), vaultToken: k(70), amount: 1n, ...(j === 2 ? { depositorLpAta: k(80) } : {}) })),
       supportsV1: true,
     });
     const lpMint = deriveInsuranceLpMint(k(50), k(51))[0];
     const ataCreates = plan.instructions.filter((ix) => ix.programId.equals(spl.ASSOCIATED_TOKEN_PROGRAM_ID));
     expect(ataCreates).toHaveLength(depositors.length);
     depositors.forEach((d, j) => {
-      const ata = spl.getAssociatedTokenAddressSync(lpMint, d, true);
+      const ata = j === 2 ? k(80) : spl.getAssociatedTokenAddressSync(lpMint, d, true);
       expect(ixView(ataCreates[j])).toEqual(ixView(spl.createAssociatedTokenAccountIdempotentInstruction(payer, ata, d, lpMint)));
     });
   });
