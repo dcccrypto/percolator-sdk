@@ -29,6 +29,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function retry<T>(f: () => Promise<T>, what: string, n = 6): Promise<T> {
   for (let t = 0; ; t++) {
     try { return await f(); } catch (e: any) {
+      process.stderr.write(`retry ${what} #${t}: ${String(e?.message ?? e).slice(0, 120)}\n`);
       if (t >= n) throw new Error(`${what}: ${String(e?.message ?? e).slice(0, 200)}`);
       await sleep(/429/.test(String(e?.message)) ? 15000 : 3000 * (t + 1));
     }
@@ -59,21 +60,33 @@ const all: any[] = [];
 
 for (const [label, pid] of PROGRAMS) {
   const programId = new PublicKey(pid);
-  const keys = await retry(() => conn.getProgramAccounts(programId, { commitment: "confirmed", dataSlice: { offset: 0, length: 0 },
-    filters: [{ memcmp: { offset: 8, bytes: b58([19, 0, 1]) } }] }), `gPA ${pid}`);
+  let keys: { pubkey: PublicKey }[]; let discovery = "getProgramAccounts memcmp@8 [19,0,1]";
+  try {
+    if (process.env.FORCE_FALLBACK === "1") throw new Error("forced");
+    keys = [...(await retry(() => conn.getProgramAccounts(programId, { commitment: "confirmed", dataSlice: { offset: 0, length: 0 },
+      filters: [{ memcmp: { offset: 8, bytes: b58([19, 0, 1]) } }] }), `gPA ${pid}`, 3))];
+  } catch (e: any) {
+    // Public RPC throttles gPA; fall back to the 2026-12-10 VaultLpExt census market list (slot 531569741).
+    const { readFileSync } = await import("node:fs");
+    const prev = JSON.parse(readFileSync(process.env.MARKETS_FALLBACK ?? "/Users/khubair/agent-work/J-20261210-SDK-REPORT-VAULTLPEXTDEVNETCENSUS-census/out/census.json", "utf8"));
+    keys = prev.programs.find((p: any) => p.pid === pid).markets.map((m: any) => ({ pubkey: new PublicKey(m.market) }));
+    discovery = `fallback: 12-10 VaultLpExt census list (gPA: ${String(e?.message).slice(0, 60)})`;
+  }
   await sleep(2500);
+  process.stderr.write(`gPA ${pid.slice(0, 4)}: ${keys.length}\n`);
   const mkts = keys.map((k) => k.pubkey).sort((a, b) => a.toBase58().localeCompare(b.toBase58()));
   const infos = await getMany(mkts);
   const insKeys = mkts.map((m) => wire.deriveInsuranceUnitsV22(programId, m)[0]);
   const regKeys = mkts.map((m) => pda.deriveLpVaultRegistry(programId, m)[0]);
   const insInfos = await getMany(insKeys);
   const regInfos = await getMany(regKeys);
-  const P: any = { label, pid, gpa: mkts.length };
+  const P: any = { label, pid, gpa: mkts.length, discovery };
   report.programs.push(P);
   for (let i = 0; i < mkts.length; i++) {
     const market = mkts[i]; const info = infos[i];
     const m: any = { program: pid.slice(0, 4), programId: pid, market: market.toBase58() };
     all.push(m);
+    if (i % 10 === 0) process.stderr.write(`decode ${pid.slice(0, 4)} ${i}/${mkts.length}\n`);
     if (!info) { m.error = "vanished"; continue; }
     const d = new Uint8Array(info.data);
     m.len = d.length; m.lamports = info.lamports;
@@ -125,6 +138,8 @@ for (const [label, pid] of PROGRAMS) {
   }
 }
 
+const dump = () => { report.markets = all.map(({ _tailKeys, ...rest }) => rest); writeFileSync(`${outDir}/census.json`, JSON.stringify(report, (_k, v) => (typeof v === "bigint" ? v.toString() : v), 2)); };
+dump();
 // Pick sims: every stateClosable market + 30 non-closable controls spread over both programs and reasons.
 const closable = all.filter((m) => !m.error && m.stateClosable);
 const nonc = all.filter((m) => !m.error && !m.stateClosable);
@@ -203,9 +218,11 @@ for (const m of [...closable, ...controls]) {
     const same = (x: any, y: any) => x.ok === y.ok && x.code === y.code && x.name === y.name;
     m.tailIndependent = same(m.simA, m.simB) && (!m.simC || same(m.simA, m.simC));
   } catch (e: any) { m.simError = String(e?.message ?? e).slice(0, 200); }
+  dump();
   process.stderr.write(`${m.program} ${m.market.slice(0, 8)} closable=${m.stateClosable} tail=${m.tail?.length} A=${m.simA?.ok ? "OK" : m.simA?.name} B=${m.simB?.ok ? "OK" : m.simB?.name}\n`);
 }
-report.slotEnd = await retry(() => conn.getSlot("confirmed"), "getSlot");
-report.markets = all.map(({ _tailKeys, ...rest }) => rest);
-writeFileSync(`${outDir}/census.json`, JSON.stringify(report, (_k, v) => (typeof v === "bigint" ? v.toString() : v), 2));
+const simSlots = all.flatMap((m) => [m.simA?.slot, m.simB?.slot, m.simC?.slot]).filter((x) => typeof x === "number");
+report.simSlotRange = simSlots.length ? [Math.min(...simSlots), Math.max(...simSlots)] : null;
+try { report.slotEnd = await retry(() => conn.getSlot("confirmed"), "getSlot"); } catch { report.slotEnd = report.simSlotRange?.[1] ?? null; }
+dump();
 console.log(JSON.stringify({ slotStart: report.slotStart, slotEnd: report.slotEnd, counts: report.counts, fallbackPayer }, null, 0));
