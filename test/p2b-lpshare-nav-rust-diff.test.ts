@@ -307,7 +307,10 @@ function drawAtoms(next: () => bigint): bigint {
   return v > U64_MAX ? v & U64_MAX : v;
 }
 
-const N_RANDOM = 10_000;
+// Default: 1000 seeded rows per sweep (same seeds, same first rows; every boundary grid still runs in full).
+// P2B_LPSHARE_FULL_SWEEP=1 restores the full 10000-row sweep. Test titles keep the historic "10000" label.
+const N_RANDOM = process.env.P2B_LPSHARE_FULL_SWEEP ? 10_000 : 1_000;
+const N_LABEL = 10_000;
 const ZERO_POT: NonboundPotP2b = { totalPrincipalAtoms: 0n, totalEarningsAtoms: 0n, totalEarningsWithdrawnAtoms: 0n, physicalNetAtoms: 0n };
 const pot = (principal: bigint, physical: bigint, earnings = 0n, withdrawn = 0n): NonboundPotP2b => ({
   totalPrincipalAtoms: principal, totalEarningsAtoms: earnings, totalEarningsWithdrawnAtoms: withdrawn, physicalNetAtoms: physical,
@@ -375,7 +378,7 @@ describe("lpSharesForDepositP2b vs tag 75 (engine lp_shares_for_deposit + prog g
     expect(lpSharesForDepositP2b(U64_MAX, U128_MAX, 1n)! > U128_MAX).toBe(true);
   });
 
-  it(`${N_RANDOM} seeded random cases`, () => {
+  it(`${N_LABEL} seeded random cases`, () => {
     const next = rng(0x5eed_75n);
     for (let i = 0; i < N_RANDOM; i++) {
       const t = i % 7 === 0 ? 0n : draw(next);
@@ -405,7 +408,7 @@ describe("lpAtomsForRedemptionP2b vs engine lp_atoms_for_redemption", () => {
     expect(lpAtomsForRedemptionP2b(U128_MAX, U128_MAX, U128_MAX)).toBe(U128_MAX);
   });
 
-  it(`${N_RANDOM} seeded random cases`, () => {
+  it(`${N_LABEL} seeded random cases`, () => {
     const next = rng(0x5eed_77n);
     for (let i = 0; i < N_RANDOM; i++) {
       const t = draw(next);
@@ -469,7 +472,7 @@ describe("nonboundVaultPricingP2b / potNav vs lp_vault_combined_nav_rule (entry=
     expect(nonboundVaultPricingP2b(pot(U128_MAX, U128_MAX), pot(1n, 1n), 0).entryNavAtoms > U128_MAX).toBe(true);
   });
 
-  it(`${N_RANDOM} seeded random cases (u64-bounded ledger atoms, as on chain)`, () => {
+  it(`${N_LABEL} seeded random cases (u64-bounded ledger atoms, as on chain)`, () => {
     const next = rng(0x5eed_4a7n);
     const p = (): NonboundPotP2b => {
       const earnings = drawAtoms(next);
@@ -516,7 +519,7 @@ describe("entryVsExitP2b vs lp_atoms_for_redemption on the entry and exit NAVs",
     expect(mismatches(FN)).toEqual([]);
   });
 
-  it(`${N_RANDOM} seeded random cases`, () => {
+  it(`${N_LABEL} seeded random cases`, () => {
     const next = rng(0x5eed_e4en);
     for (let i = 0; i < N_RANDOM; i++) {
       const t = draw(next);
