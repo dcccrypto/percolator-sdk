@@ -208,7 +208,9 @@ function pickThresholds(r: () => bigint, depth: bigint): [bigint, bigint, bigint
 // Tests
 // ---------------------------------------------------------------------------------------------
 
-const ROWS = 60_000;
+// default: seeded 3k-row sample per loop (boundary tables, PIN_* check and edge lists stay in full); SDK_HEAVY=1 runs the full 60k sweep.
+const HEAVY = process.env.SDK_HEAVY === "1";
+const ROWS = HEAVY ? 60_000 : 3_000;
 
 describe("book depth / book tier vs Rust growth_v19.rs:1691-1741", () => {
   it("the SDK pins are the Rust PIN_* (vault_lp_v18.rs:637-640)", () => {
@@ -245,7 +247,7 @@ describe("book depth / book tier vs Rust growth_v19.rs:1691-1741", () => {
     expect(truncDiffers).toBeGreaterThan(0);
   });
 
-  it("bookDepthFromPins: >= 60k rows over cap across u64/u128 and fixed / impact / max_total bps edges", () => {
+  it("bookDepthFromPins: >= 60k rows (3k default, SDK_HEAVY=1 for 60k) over cap across u64/u128 and fixed / impact / max_total bps edges", () => {
     const r = rng(0x1209_b00c_d1ffn);
     let mismatches = 0, overflowRows = 0, aboveU64 = 0, satRows = 0;
     const firstBad: string[] = [];
@@ -265,12 +267,12 @@ describe("book depth / book tier vs Rust growth_v19.rs:1691-1741", () => {
     }
     expect(firstBad).toEqual([]);
     expect(mismatches).toBe(0);
-    expect(overflowRows).toBeGreaterThan(500); // the unwrap_or(0) branch is exercised
+    expect(overflowRows).toBeGreaterThan(ROWS / 120); // the unwrap_or(0) branch is exercised
     expect(aboveU64).toBeGreaterThan(ROWS / 4);
-    expect(satRows).toBeGreaterThan(100); // the saturating_mul branch is exercised
+    expect(satRows).toBeGreaterThan(ROWS / 600); // the saturating_mul branch is exercised
   }, 60_000);
 
-  it("bookCapacityE6 / bookDepthE6 / bookTier: >= 60k rows with c_m * lambda across u64::MAX, lambda 0 / u32::MAX, boundary thresholds", () => {
+  it("bookCapacityE6 / bookDepthE6 / bookTier: >= 60k rows (3k default, SDK_HEAVY=1 for 60k) with c_m * lambda across u64::MAX, lambda 0 / u32::MAX, boundary thresholds", () => {
     const r = rng(0xb00c_7135_0064n);
     let mismatches = 0, capAboveU64 = 0, saturated = 0, truncWouldDiffer = 0, tierAtBoundary = 0;
     const lamSeen = new Set<number>();
