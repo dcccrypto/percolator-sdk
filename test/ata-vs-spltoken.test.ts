@@ -206,8 +206,11 @@ const HEAVY = process.env.SDK_HEAVY === "1";
 describe("ata.ts vs spl-token: ATA derivation on 1,000 seeded (owner, mint) pairs per program", { timeout: 180_000 }, () => {
   const N = HEAVY ? 1000 : 100;
   const NAME_N = "1,000";
-  const pairs = Array.from({ length: N }, () => [walletKey(), randKey()] as const);
-  // (the seeded stream is consumed in order, so the first 100 pairs are identical in both modes)
+  // Own generator, so the shared `rand` stream (and every later block's inputs) is identical in both modes,
+  // and the first 100 pairs are the same in both modes.
+  const pr = rng(0xa7a22612);
+  const pb = (n: number) => Buffer.from(Array.from({ length: n }, () => Math.floor(pr() * 256)));
+  const pairs = Array.from({ length: N }, () => [Keypair.fromSeed(pb(32)).publicKey, new PublicKey(pb(32))] as const);
 
   // The 3 x 1,000 derivations per program (spl reference, our getAtaSync, our async getAta) are
   // ~190 us each of pure CPU (owner curve check + PDA bump search), ~1.1 s on one thread. They run
@@ -253,7 +256,6 @@ describe("ata.ts vs spl-token: ATA derivation on 1,000 seeded (owner, mint) pair
         return `ERR:${(e as Error)?.constructor?.name}:${(e as Error)?.message}`;
       }
     };
-    const out = Promise.resolve(d);
     for (const [o, m] of pairs) {
       d.theirs.push(tag(() => spl.getAssociatedTokenAddressSync(m, o, false, program)));
       d.sync.push(tag(() => getAtaSync(o, m, false, program)));
@@ -266,7 +268,7 @@ describe("ata.ts vs spl-token: ATA derivation on 1,000 seeded (owner, mint) pair
           d.async.push(`ERR:${(e as Error)?.constructor?.name}:${(e as Error)?.message}`);
         }
       }
-      return out;
+      return d;
     })();
   };
   for (const [label, program] of PROGRAMS) {
