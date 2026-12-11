@@ -702,6 +702,16 @@ export const PERCOLATOR_ERRORS: Record<number, ErrorInfo> = {
     name: "InsuranceAuthorityFrozen",
     hint: "This market's insurance authority is frozen. It was set to the market's staking pool when the market was created and can never change.",
   },
+  // ── Creator fee and LP vault bound window, v22-allocations (160-161) ─────
+  // Source: percolator-prog #842 (CreatorFeePotOutstanding), prog #843 (LpVaultRedemptionStale).
+  160: {
+    name: "CreatorFeePotOutstanding",
+    hint: "RETIRE is refused while the asset's creator-fee pot is claimable. Claim it via tag 90 (WithdrawCreatorFee) first.",
+  },
+  161: {
+    name: "LpVaultRedemptionStale",
+    hint: "This redemption request expired. Cancel it (tag 81) and re-request (tag 76) if still needed.",
+  },
   // jobgate (percolator-prog jobgate/open-gate-1209, v16_program.rs): in-transaction OPEN gate on a DEX-pinned market; explicit
   // discriminants 162 / 163 (141-153 are reserved for the beta gate, prog #832). Exits never return them. Tail layout: `spotProofTailV22`.
   // Round 3: 162 also covers an open whose fill fee is below the 30 bps band (`reject_spot_fee_floor_view`) and a pool whose live depth can't be read.
