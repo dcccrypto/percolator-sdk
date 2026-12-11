@@ -1,0 +1,28 @@
+--- test/devnet-full-api.test.ts	2026-12-11 03:59:08
++++ test/scratch-dfa-live.test.ts	2026-12-11 04:14:19
+@@ -101,13 +101,24 @@
+   }
+ }
+ 
++// SCRATCH: resolve skipIf inputs at collect time
++devnetReachable = await checkDevnetReachable();
++console.error("[scratch] reachable", devnetReachable, "programId", DEVNET_PROGRAM_ID.toBase58());
++if (devnetReachable) {
++  connection = new Connection(DEVNET_RPC, { commitment: "confirmed" });
++  const t0 = Date.now();
++  try { discoveredMarkets = await discoverMarkets(connection, DEVNET_PROGRAM_ID, process.env.DFA_TIER0 ? { maxTierQueries: 0 } : {}); }
++  catch (err) { console.error("[scratch] discover threw", String(err)); }
++  console.error("[scratch] discovered", discoveredMarkets.length, "in", Date.now()-t0, "ms");
++}
++const __orig = { devnetReachable };
+ // ============================================================================
+ // 1. discoverMarkets() — Full API Coverage
+ // ============================================================================
+ 
+ describe("PERC-8468: discoverMarkets() devnet integration", () => {
+   beforeAll(async () => {
+-    if (SKIP) return;
++    if (SKIP || true) return;
+     devnetReachable = await checkDevnetReachable();
+     if (!devnetReachable) {
+       console.warn("⚠️ Devnet RPC unreachable — skipping live tests");
