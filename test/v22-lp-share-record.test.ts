@@ -27,7 +27,7 @@ function rec(o: Opts = {}): Uint8Array {
   ];
   const c = o.creators ?? "none";
   if (c === "none") parts.push(Uint8Array.of(0));
-  else if (typeof c === "number") parts.push(Uint8Array.of(1), u32(c), new Uint8Array(c * 34).fill(0xff));
+  else if (typeof c === "number") parts.push(Uint8Array.of(1), u32(c), ...Array.from({ length: c }, () => cat(new Uint8Array(32).fill(0xff), Uint8Array.of(1, 0xff)))); // address, verified (bool), share
   else parts.push(Uint8Array.of(c.tag), ...(c.count !== undefined ? [u32(c.count)] : []), new Uint8Array(c.bytes ?? 0));
   parts.push(Uint8Array.of(o.primarySale ? 1 : 0));
   if (o.isMutable !== null) parts.push(Uint8Array.of(o.isMutable ?? 1));
@@ -88,10 +88,11 @@ describe("parseLpShareMetadataRecordV22 edges", () => {
     expect(parseLpShareMetadataRecordV22(rec({ key: 0 }))).toBeNull();
   });
 
-  it("invalid UTF-8 in a string does not throw and decodes with U+FFFD", () => {
+  it("invalid UTF-8 in a string is null without throwing (Borsh String refuses it; see v22-lp-share-meta-borsh-diff)", () => {
     const d = rec({ name: Uint8Array.of(0x41, 0xff, 0x42) });
     expect(() => parseLpShareMetadataRecordV22(d)).not.toThrow();
-    expect(parseLpShareMetadataRecordV22(d)!.name).toBe("A\uFFFDB");
+    expect(parseLpShareMetadataRecordV22(d)).toBeNull();
+    expect(parseLpShareMetadataRecordV22(rec({ name: Uint8Array.of(0x41, 0x42, 0, 0) }))!.name).toBe("AB");
   });
 
   it("a 50-byte record cut inside the mint is null without throwing, even when the rest looks like empty strings + tail", () => {

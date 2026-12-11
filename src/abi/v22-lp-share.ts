@@ -33,6 +33,7 @@ export const LP_SHARE_META_FUND_LAMPORTS_V22 = 30_000_000n;
 /** Metaplex Token Metadata program. */
 export const METAPLEX_TOKEN_METADATA_PROGRAM_ID_V22 = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
 const MPL_KEY_METADATA_V1 = 4;
+const UTF8_FATAL = new TextDecoder("utf-8", { fatal: true });
 
 /**
  * Reduce a market symbol to the ticker the wrapper accepts: drop every character outside ASCII `A-Za-z0-9` (no Unicode case folding), uppercase, keep the first 8.
@@ -89,7 +90,8 @@ export interface LpShareMetadataRecordV22 {
 
 /**
  * Read a Metaplex metadata account. Strict: returns `null` (never throws) for anything that does not parse as a `MetadataV1`
- * (wrong key byte, a string over the Metaplex limit, bad option tags, truncation). The caller must still check the account owner
+ * (wrong key byte, a string over the Metaplex limit, a string that is not valid UTF-8, a bool byte other than 0 / 1, bad option tags,
+ * truncation), matching what the program's Borsh decoder (borsh 0.9.3) refuses. Fields after `is_mutable` are not read. The caller must still check the account owner
  * (Metaplex program), `updateAuthority` (the registry PDA) and `mint` (the share mint) before trusting name / symbol: a record that is
  * not ours says whatever its creator wanted.
  */
@@ -110,7 +112,11 @@ export function parseLpShareMetadataRecordV22(data: Uint8Array): LpShareMetadata
     if (!s) return null;
     let end = s.length;
     while (end > 0 && s[end - 1] === 0) end--;
-    return new TextDecoder("utf-8", { fatal: false }).decode(s.subarray(0, end));
+    try {
+      return UTF8_FATAL.decode(s.subarray(0, end)); // Borsh String: invalid UTF-8 is an error, not U+FFFD
+    } catch {
+      return null;
+    }
   };
   const key = take(1);
   if (!key || key[0] !== MPL_KEY_METADATA_V1) return null;
@@ -125,9 +131,14 @@ export function parseLpShareMetadataRecordV22(data: Uint8Array): LpShareMetadata
     const nl = take(4);
     if (!nl) return null;
     const n = new DataView(nl.buffer, nl.byteOffset, 4).getUint32(0, true);
-    if (n > 5 || !take(n * 34)) return null;
+    if (n > 5) return null;
+    for (let i = 0; i < n; i++) {
+      const c = take(34); // address 32, verified: bool, share: u8
+      if (!c || c[32] > 1) return null;
+    }
   } else if (hc[0] !== 0) return null;
-  if (!take(1)) return null; // primary_sale_happened
+  const ps = take(1); // primary_sale_happened: bool
+  if (!ps || ps[0] > 1) return null;
   const im = take(1);
   if (!im || (im[0] !== 0 && im[0] !== 1)) return null;
   return { updateAuthority: new PublicKey(ua.slice()), mint: new PublicKey(mint.slice()), name, symbol, uri, isMutable: im[0] === 1 };
