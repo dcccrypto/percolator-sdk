@@ -308,6 +308,7 @@ export function decodeAssetGrowthRecordV19(rec: Uint8Array): AssetGrowthV19 | nu
  *
  * @param slot  The asset's wrapper slot (>= 792 bytes; normally 1024).
  * @returns Decoded record or `null` when growth is OFF.
+ * @throws When the slot is too short, or the record version is not 0 / 1 (the program refuses it).
  * @example
  * ```ts
  * decodeAssetGrowthFromSlotV19(marketData.subarray(slotStart, slotStart + 1024));
@@ -342,6 +343,7 @@ export function assetGrowthAccountOffsetV19(assetIndex: number, layout: LayoutTa
  * @param marketData  Raw market account bytes.
  * @param assetIndex  Asset slot.
  * @returns Decoded record or `null` when growth is OFF.
+ * @throws When the account is too short, or the record version is not 0 / 1 (the program refuses it).
  * @example
  * ```ts
  * const g = decodeAssetGrowthV19(info.data, 0);

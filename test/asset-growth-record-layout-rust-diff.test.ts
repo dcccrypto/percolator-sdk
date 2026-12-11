@@ -250,7 +250,7 @@ describe("AssetGrowthV19 layout vs Rust struct (a436ab26 v16_program.rs:8501)", 
 
   it("legacy record (flags bit 0 clear): 0..8 is the retired c_launch u64; Rust reads vol / rent stamp as 0", () => {
     const r = rng(7);
-    for (const flags of [0x00, 0x04]) { // pre-round-3, and LEV_GUARD-only (guard bit survives without R3, :8674)
+    for (const flags of [0x00, 0x04]) { // pre-round-3, and LEV_GUARD-only (passes growth_flags_ok growth_v19.rs:2132; migrations always add bit 0, :8674)
       const rec = seededRustRec(r, 1, flags);
       const raw = rustBytes(rec);
       const g = decodeAssetGrowthRecordV19(raw) as AssetGrowthV19;
