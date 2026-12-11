@@ -82,22 +82,50 @@ function opts() {
   }
 }
 
+// Branch signature: program kind, decoded name (unknown codes collapsed), hint shape, programId presence.
+const sig = (x: { program: string; name: string; hint?: unknown; programId?: string } | null): string | null =>
+  x && `${x.program}|${x.name.replace(/Unknown\(\d+\)/, "U")}|${String(x.hint).replace(/\d+/g, "#")}|${x.programId !== undefined}`;
+
+// Seeded random loop is 4k by default; the original 30k runs with SDK_HEAVY=1.
+const N = process.env.SDK_HEAVY === "1" ? 30_000 : 4_000;
+// Distinct signatures reached by the original 30k loop plus the sweep (measured: 553).
+const EXPECTED_SIGS = 553;
+const sigs = new Set<string | null>(); // shared by the sweep and the random loop
+
 describe("parseErrorFromLogs differential vs frozen pre-perf copy", () => {
-  it("matches on 30k generated log arrays (0 mismatches)", () => {
+  it("exhaustive code sweep (every program id x option set x code) matches legacy; covers all signatures", () => {
+    const optSets: unknown[] = [undefined, {}, { programIds: { wrapper: [extraStr] } }, { programIds: { stake: [extraStr], nft: [extraKey], matcher: [IDS[10]] } }, { programIds: { wrapper: [IDS[5], IDS[6]], matcher: [IDS[0]] } }];
+    for (const a of ["trade", "withdraw", "resolve"] as const) for (let ol = 0; ol < 3; ol++) for (const st of [true, false]) optSets.push({ context: { action: a, openLegs: ol, healthCheckStale: st } });
+    const codes = [...Array.from({ length: 200 }, (_, i) => i), 8000, 8007, 0xffff, 0x10000, 0xffff_fffd, 0xffff_ffff];
+    let mismatches = 0;
+    for (const id of IDS) for (const o of optSets) for (const c of codes) {
+      // context hints only apply to the wrapper table (wrapper or unknown program): skip them for other ids
+      if ((o as { context?: unknown } | undefined)?.context && ![IDS[0], IDS[1], IDS[2], IDS[8], IDS[9], IDS[10], "short", ""].includes(id)) continue;
+      const l = [`Program ${id} failed: custom program error: 0x${c.toString(16)}`];
+      const a = legacy(l, o as never), b = current(l, o as never);
+      if (JSON.stringify(b) !== JSON.stringify(a) || Object.keys(b ?? {}).join() !== Object.keys(a ?? {}).join()) mismatches++;
+      sigs.add(sig(b));
+    }
+    expect(mismatches).toBe(0);
+  }, 60_000);
+
+  it(`matches on ${N} generated log arrays (0 mismatches)`, () => {
     let mismatches = 0, errors = 0, nulls = 0;
-    const N = 30_000;
     for (let i = 0; i < N; i++) {
       const l = logs() as string[];
       const o = opts() as never;
       const a = legacy(l, o);
       const b = current(l, o);
+      sigs.add(sig(b as never));
       if (a === null) nulls++; else errors++;
       if (JSON.stringify(b) !== JSON.stringify(a) || Object.keys(b ?? {}).join() !== Object.keys(a ?? {}).join() || (a === null) !== (b === null)) { if (mismatches++ < 3) console.error(JSON.stringify({ l, a, b }, (_k, v) => (typeof v === "bigint" ? `${v}n` : v))); }
     }
     expect(mismatches).toBe(0);
+    if (N > 4_000) expect(sigs.size).toBeGreaterThanOrEqual(EXPECTED_SIGS);
+    else expect(sigs.size).toBe(EXPECTED_SIGS); // sweep + random loop reach every branch the 30k loop did
     // sanity: the generator exercises both outcomes
-    expect(errors).toBeGreaterThan(3000);
-    expect(nulls).toBeGreaterThan(3000);
+    expect(errors).toBeGreaterThan(N / 10);
+    expect(nulls).toBeGreaterThan(N / 10);
   }, 120_000);
 
   it("repeated calls are stateless (no lastIndex leak) and extras do not pollute the cache", () => {
