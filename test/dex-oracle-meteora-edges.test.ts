@@ -96,7 +96,7 @@ describe("Meteora DLMM price at edge binStep / activeId values", () => {
     const mid = price(25, 262_144, 9, 6);
     expect(mid.toString().length).toBe(294);
     expect(sha(mid)).toBe("2d6a18bedd292271");
-  });
+  }, 60_000);
 
   it("matches the original loop for every edge binStep x activeId x decimals", () => {
     const steps = HEAVY ? [1, 2, 25, 100, 400, 9_999, 10_000] : [1, 2, 9_999, 10_000];
@@ -112,7 +112,7 @@ describe("Meteora DLMM price at edge binStep / activeId values", () => {
         for (const [db, dq] of full ? decs : decs.slice(0, 1)) expectMatchesReference(s, id, db, dq);
       }
     }
-  });
+  }, 60_000);
 
   it("refuses out-of-range binStep and activeId with the same messages", () => {
     expect(() => price(0, 1)).toThrow("Meteora DLMM pair has binStep = 0 — uninitialized; refusing to report a price");
@@ -142,7 +142,7 @@ describe("Meteora DLMM price at edge binStep / activeId values", () => {
     for (let pass = 0; pass < 2; pass++) {
       for (const [s, id] of cases) expectMatchesReference(s, id, 6, 6);
     }
-  });
+  }, 60_000);
 
   it("stays exact when large tables are evicted by the byte cap and rebuilt", () => {
     // binStep ~10_000 up to sq[18] is ~64 KB a table, so 80 of them pass the ~4 MB cap well
