@@ -6,7 +6,7 @@
 //                             96,760 B slab is no v2.2 market size (v17MarketAccountLen(1..4) ≤ 10,650)
 //   init-sim-hyperp-real.mjs  same 14; slab size SLAB_TIERS_V12_19.small (96,784 B)
 // On any cluster they send the 203 B v17 body (the v12 shim drops their v12 fields), not the
-// 304 / 370 B v12 payload they print as expected, so no v12 program decodes them either.
+// 304 / 370 B v12 payload they print as expected (v12 decode not re-checked here).
 // v2.2 markets are created with encodeInitMarket(InitMarketV17Args) and v17MarketAccountLen.
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
