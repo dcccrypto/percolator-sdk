@@ -15,7 +15,11 @@ import { computeDexSpotPriceE6 } from "../src/solana/dex-oracle.js";
 const SCALE = 1_000_000_000_000_000_000n;
 
 /** The pre-cache loop from src/solana/dex-oracle.ts, unchanged. */
-function reference(binStep: number, activeId: number, decBase: number, decQuote: number): bigint {
+const powMemo = new Map<string, bigint>();
+function referencePow(binStep: number, activeId: number): bigint {
+  const key = `${binStep}:${activeId}`;
+  const hit = powMemo.get(key);
+  if (hit !== undefined) return hit;
   const base = SCALE + (BigInt(binStep) * SCALE) / 10_000n;
   const isNeg = activeId < 0;
   let exp = isNeg ? BigInt(-activeId) : BigInt(activeId);
@@ -26,6 +30,14 @@ function reference(binStep: number, activeId: number, decBase: number, decQuote:
     exp >>= 1n;
     if (exp > 0n) b = (b * b) / SCALE;
   }
+  powMemo.set(key, result);
+  return result;
+}
+
+/** Same loop as above, memoised per (binStep, activeId); only the decimal scaling is redone. */
+function reference(binStep: number, activeId: number, decBase: number, decQuote: number): bigint {
+  const isNeg = activeId < 0;
+  const result = referencePow(binStep, activeId);
   const diff = decBase - decQuote;
   if (isNeg) {
     const num = 1_000_000_000_000_000_000_000_000n;
@@ -63,6 +75,9 @@ function expectMatchesReference(binStep: number, activeId: number, decBase: numb
   }
 }
 
+/** Interior sweep points (not edges) run only with SDK_HEAVY=1. */
+const HEAVY = process.env.SDK_HEAVY === "1";
+
 const sha = (v: bigint) => createHash("sha256").update(v.toString()).digest("hex").slice(0, 16);
 
 describe("Meteora DLMM price at edge binStep / activeId values", () => {
@@ -84,10 +99,19 @@ describe("Meteora DLMM price at edge binStep / activeId values", () => {
   });
 
   it("matches the original loop for every edge binStep x activeId x decimals", () => {
-    const steps = [1, 2, 25, 100, 400, 9_999, 10_000];
+    const steps = HEAVY ? [1, 2, 25, 100, 400, 9_999, 10_000] : [1, 2, 9_999, 10_000];
     const ids = [-500_000, -499_999, -262_144, -262_143, -131_072, -1, 0, 1, 131_071, 262_143, 262_144, 499_999, 500_000];
     const decs: [number, number][] = [[0, 0], [0, 24], [24, 0], [9, 6], [6, 9], [24, 24]];
-    for (const s of steps) for (const id of ids) for (const [db, dq] of decs) expectMatchesReference(s, id, db, dq);
+    // Cheap ids get the full decimal matrix. Huge ids (|id| >= 262_143, ~100 ms a case at
+    // binStep ~10_000) get the full matrix only at binStep 1 / 10_000 and plain decimals at the
+    // other steps; SDK_HEAVY=1 restores the full matrix everywhere.
+    for (const s of steps) {
+      for (const id of ids) {
+        const huge = Math.abs(id) >= 262_143;
+        const full = HEAVY || !huge || s === 1 || s === 10_000;
+        for (const [db, dq] of full ? decs : decs.slice(0, 1)) expectMatchesReference(s, id, db, dq);
+      }
+    }
   });
 
   it("refuses out-of-range binStep and activeId with the same messages", () => {
@@ -108,9 +132,9 @@ describe("Meteora DLMM price at edge binStep / activeId values", () => {
   });
 
   it("stays exact across more distinct binSteps than the cache holds (eviction and rebuild)", () => {
-    // 1_500 distinct binSteps, twice: every table is evicted and rebuilt at least once.
+    // 600 distinct binSteps (> the 512-entry cap; 1_500 with SDK_HEAVY=1), twice: every table is evicted and rebuilt at least once.
     const cases: [number, number][] = [];
-    for (let i = 0; i < 1_500; i++) {
+    for (let i = 0; i < (HEAVY ? 1_500 : 600); i++) {
       const s = 1 + ((i * 6_007) % 10_000);
       const maxId = Math.min(500_000, Math.floor(30 / Math.log10(1 + s / 10_000)));
       cases.push([s, ((i * 7_919) % (2 * maxId + 1)) - maxId]);
@@ -124,7 +148,13 @@ describe("Meteora DLMM price at edge binStep / activeId values", () => {
     // binStep ~10_000 up to sq[18] is ~64 KB a table, so 80 of them pass the ~4 MB cap well
     // before the 512-entry cap. Revisit the first ones after they were evicted.
     const steps = Array.from({ length: 80 }, (_, i) => 9_921 + i);
-    for (const s of [...steps, ...steps.slice(0, 10), 9_960, 10_000]) {
+    // The fill pass only has to push tables through the cache; the answers that matter are the
+    // revisits of evicted tables (checked against the loop). SDK_HEAVY=1 checks the fill too.
+    for (const s of steps) {
+      const got = price(s, 262_144, 0, 0);
+      if (HEAVY) expect(got).toBe(reference(s, 262_144, 0, 0));
+    }
+    for (const s of [...steps.slice(0, 10), 9_960, 10_000]) {
       expect(price(s, 262_144, 0, 0)).toBe(reference(s, 262_144, 0, 0));
     }
     expectMatchesReference(9_921, -300_000, 6, 6);
