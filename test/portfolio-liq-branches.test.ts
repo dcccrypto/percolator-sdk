@@ -274,7 +274,7 @@ describe("computePortfolioLiqPrice branches", () => {
     expect(portfolioHealthAtPrice({ ...base, legs, solveAssetIndex: 0 }, r.liqPriceDown).liquidatable).toBe(false);
   });
 
-  it("isolated entry averages same-asset legs when netting is off", () => {
+  it("isolated price uses the netted solved position when netting is off", () => {
     const legs = [
       { positionSize: E6, entryPrice: 100n * E6, assetIndex: 0 },
       { positionSize: -E6 / 2n, entryPrice: 120n * E6, assetIndex: 0 },

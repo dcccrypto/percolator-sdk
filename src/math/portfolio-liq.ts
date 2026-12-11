@@ -283,24 +283,14 @@ export function portfolioHealthAtPrice(input: PortfolioLiqInputs, trialPrice: bi
   return { equity, maintenance, liquidatable: equity < maintenance, markPnl };
 }
 
-function isolatedOf(input: PortfolioLiqInputs, legs: NetLeg[], solved: number): bigint {
-  const net = legs.filter((l) => l.assetIndex === solved).reduce((s, l) => s + l.positionSize, 0n);
-  if (net === 0n) return 0n;
+function isolatedOf(input: PortfolioLiqInputs, solved: number): bigint {
   // When other assets or extras exist, isolated is only a comparison hook on the
-  // solved net plus the same capital (not a portfolio number).
-  const entry = (() => {
-    const same = legs.filter((l) => l.assetIndex === solved && l.positionSize !== 0n);
-    if (same.length === 1) return same[0].entryPrice;
-    let q = 0n;
-    let px = 0n;
-    for (const l of same) {
-      const a = l.positionSize < 0n ? -l.positionSize : l.positionSize;
-      q += a;
-      px += l.entryPrice * a;
-    }
-    return q === 0n ? 0n : px / q;
-  })();
-  return computeLiqPrice(entry, input.capital, net, input.maintenanceMarginBps);
+  // solved net plus the same capital (not a portfolio number). Always the netted
+  // position (net qty at the entry of the side it nets to), whatever
+  // netOpposingLegs says: that flag only nets maintenance.
+  const leg = netLegs(input.legs, true).find((l) => l.assetIndex === solved);
+  if (!leg) return 0n;
+  return computeLiqPrice(leg.entryPrice, input.capital, leg.positionSize, input.maintenanceMarginBps);
 }
 
 function score(input: PortfolioLiqInputs, P: bigint): bigint {
@@ -464,8 +454,7 @@ function safeEdge(input: PortfolioLiqInputs, anchor: bigint, end: bigint, dir: 1
  */
 export function computePortfolioLiqPrice(input: PortfolioLiqInputs): PortfolioLiqPrice {
   const solved = input.solveAssetIndex ?? input.legs[0]?.assetIndex ?? 0;
-  const legs = netLegs(input.legs, input.netOpposingLegs !== false);
-  const isolatedLiqPrice = isolatedOf(input, legs, solved);
+  const isolatedLiqPrice = isolatedOf(input, solved);
   // No position at all: nothing to liquidate. A book whose legs net to zero
   // still has equity (raw-leg PnL, K/F, fees) and is liquidatable if negative.
   if (netLegs(input.legs, false).length === 0) {
