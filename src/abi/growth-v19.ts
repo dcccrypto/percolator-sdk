@@ -1463,14 +1463,14 @@ export function validateTierConfig(i: ValidateTierConfigInput): TierConfigValida
   return { ok: issues.length === 0, issues };
 }
 
-/** `lambda_depth` (bps): 1x at tiers 0 and 1, 2x at tier 2, 3x at tier 3. */
+/** `lambda_depth` (bps): 1x at tiers 0 and 1, 2x at tier 2, 3x at tier 3; any other tier takes the Rust default arm (1x). */
 export function lambdaDepthBps(tier: number): number {
-  return tier >= 3 ? 30_000 : tier === 2 ? 20_000 : 10_000;
+  return tier === 3 ? 30_000 : tier === 2 ? 20_000 : 10_000;
 }
 
-/** `kappa_depth` (bps of the depth): 0.5 at tier 0, 1 at tiers 1 and 2, 2 at tier 3. */
+/** `kappa_depth` (bps of the depth): 0.5 at tier 0, 1 at tiers 1 and 2, 2 at tier 3; any other tier takes the Rust default arm (0.5). */
 export function kappaDepthBps(tier: number): number {
-  return tier >= 3 ? 20_000 : tier >= 1 ? 10_000 : 5_000;
+  return tier === 3 ? 20_000 : tier === 1 || tier === 2 ? 10_000 : 5_000;
 }
 /** Alias of {@link kappaDepthBps} (round-1 name). */
 export const kappaDepth = kappaDepthBps;
