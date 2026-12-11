@@ -109,14 +109,38 @@ describe("coupon rules == the crate", () => {
       return [N(M.bondClaimUpperBoundAtV22(t, B(i[5])))];
     },
   };
-  it("every row", () => {
+  // Default sweep: every non-settle row, plus for `settle` (96% of the grid) the first SIGNATURE_KEEP rows of every
+  // outcome class (output arity, gate, coupon>0, remainder>0, price>0) and every STRIDE-th row. Full grid:
+  // BOND_CARRY_FULL=1 npx vitest run test/bond-carry-571.test.ts
+  const FULL = process.env.BOND_CARRY_FULL === "1";
+  const SIGNATURE_KEEP = 6;
+  const STRIDE = 16;
+  const sigOf = (r: Rule) => [r.out.length, r.in[5], r.out[0] !== "0", r.out[1] !== "0", r.in[2] !== "0"].join();
+  const sweep = ((): Rule[] => {
+    if (FULL) return FX.rules;
+    const perSig = new Map<string, number>();
+    const out: Rule[] = [];
+    FX.rules.forEach((r, i) => {
+      if (r.fn !== "settle") { out.push(r); return; }
+      const k = sigOf(r);
+      const n = perSig.get(k) ?? 0;
+      perSig.set(k, n + 1);
+      if (n < SIGNATURE_KEEP || i % STRIDE === 0) out.push(r);
+    });
+    return out;
+  })();
+  it("every row (sampled by default, all with BOND_CARRY_FULL=1)", () => {
     const seen = new Set<string>();
     expect(FX.rules.length).toBeGreaterThan(1_000);
-    // One cheap string compare per row and a single assertion at the end: a vitest `expect` per row (plus its eager
-    // message template) was ~85% of this test's cost under coverage. Every row is still compared; mismatches are listed.
+    expect(sweep.length).toBeGreaterThan(FULL ? 1_000 : 100);
+    // the sample keeps every function and every settle outcome class of the full grid
+    expect(new Set(sweep.map((r) => r.fn))).toEqual(new Set(FX.rules.map((r) => r.fn)));
+    expect(new Set(sweep.filter((r) => r.fn === "settle").map(sigOf))).toEqual(new Set(FX.rules.filter((r) => r.fn === "settle").map(sigOf)));
+    // One cheap string compare per row and a single assertion at the end (a vitest `expect` per row was ~85% of this
+    // test's cost under coverage). Every swept row is compared; mismatches are listed.
     const bad: string[] = [];
     let compared = 0;
-    for (const r of FX.rules) {
+    for (const r of sweep) {
       seen.add(r.fn);
       const f = fns[r.fn];
       if (!f) { bad.push(`no SDK mapping for ${r.fn}`); continue; }
@@ -125,12 +149,12 @@ describe("coupon rules == the crate", () => {
       compared++;
       if (JSON.stringify(got) !== JSON.stringify(want)) bad.push(`${r.fn}(${r.in.join(",")}): got ${JSON.stringify(got)} want ${JSON.stringify(want)}`);
     }
-    expect(compared).toBe(FX.rules.length);
+    expect(compared).toBe(sweep.length);
     expect(bad).toEqual([]);
     expect([...seen].sort()).toEqual(Object.keys(fns).sort());
     // the grid reaches the cap, the overflow (None) and the closed gate
-    expect(FX.rules.some((r) => r.fn === "settle" && r.out.length === 1 && r.out[0] === null)).toBe(true);
-    expect(FX.rules.some((r) => r.fn === "settle" && r.in[5] === "false" && r.out[0] === "0" && r.out[1] === r.in[2])).toBe(true);
+    expect(sweep.some((r) => r.fn === "settle" && r.out.length === 1 && r.out[0] === null)).toBe(true);
+    expect(sweep.some((r) => r.fn === "settle" && r.in[5] === "false" && r.out[0] === "0" && r.out[1] === r.in[2])).toBe(true);
   });
   it("NEGATIVE CONTROL: the pre-#571 coupon (no remainder, no cap) disagrees with the crate", () => {
     const rows = FX.rules.filter((r) => r.fn === "settle" && r.out.length === 2 && r.in[5] === "true" && r.in[2] !== "0");
@@ -142,18 +166,25 @@ describe("coupon rules == the crate", () => {
 
 /** Replay one scenario through the SDK, chaining the SDK's own tranche, and compare with the program bytes. */
 function replay(sc: { name: string; start: string; steps: Step[] }, quoteDeposit = M.quoteBondDepositV22): number {
+  // Cheap compare per check, one assertion at the end (an `expect` per check cost ~140 ms of the scenario test under load).
+  const bad: string[] = [];
+  const ser = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? `${x}n` : x === undefined ? "<undefined>" : x));
+  const eq = (got: unknown, want: unknown, where: string) => {
+    const g = ser(got), w = ser(want);
+    if (g !== w) bad.push(`${where}: got ${g} want ${w}`);
+  };
   let t: S.BondTrancheV20 = S.decodeBondTrancheV20(unhex(sc.start));
   let checked = 0;
   for (const [n, s] of sc.steps.entries()) {
     const where = `${sc.name} step ${n} ${s.op}`;
-    expect(s.afterReads, where).toBe(true);
+    eq(s.afterReads, true, where);
     const after = S.decodeBondTrancheV20(unhex(s.after));
     const env = { nowSlot: B(s.now), seniorDrawnAtoms: B(s.drawn), seniorClaimEff: B(s.cEff), seniorDrawOutstandingAtoms: B(s.drawOut), backstopOutstandingAtoms: B(s.backstop) };
     if (s.op === "deposit") {
       const q = quoteDeposit({ amount: B(s.p1), tranche: t, vaultValue: B(s.vWorse), ...env });
-      expect([q.refusal?.code ?? null, N(q.settledCoupon), N(q.claimAtPrice)], where).toEqual([s.ok ? null : s.code, s.settled ?? null, s.claimAtPrice ?? null]);
+      eq([q.refusal?.code ?? null, N(q.settledCoupon), N(q.claimAtPrice)], [s.ok ? null : s.code, s.settled ?? null, s.claimAtPrice ?? null], where);
       if (s.ok) {
-        expect(N(q.shares), where).toBe(s.shares);
+        eq(N(q.shares), s.shares, where);
         t = q.trancheAfter!;
       }
     } else if (s.op.startsWith("withdraw")) {
@@ -161,21 +192,22 @@ function replay(sc: { name: string; start: string; steps: Step[] }, quoteDeposit
         ? { nCapAfter: 0n, oiLongQ: 1n, oiShortQ: 0n, lpEffAbsQ: 0n }
         : { nCapAfter: null, oiLongQ: 0n, oiShortQ: 0n, lpEffAbsQ: 0n };
       const q = M.quoteBondWithdrawV22({ shares: B(s.p1), tranche: t, vaultValue: B(s.vWorse), live, ...env });
-      expect([q.refusal?.code ?? null, N(q.settledCoupon)], where).toEqual([s.ok ? null : s.code, s.settled ?? null]);
+      eq([q.refusal?.code ?? null, N(q.settledCoupon)], [s.ok ? null : s.code, s.settled ?? null], where);
       if (s.ok) {
-        expect([N(q.atoms), N(q.claimAfter)], where).toEqual([s.atoms, s.claimAfter]);
+        eq([N(q.atoms), N(q.claimAfter)], [s.atoms, s.claimAfter], where);
         t = q.trancheAfter!;
       }
     } else {
       const r = M.bondCouponTakeV22({ tranche: t, available: B(s.p1), live: s.op === "crank", seniorDrawOutstandingAtoms: B(s.drawOut), seniorDrawnAtoms: B(s.drawn), bondValueBeforeLeg: B(s.p2), nowSlot: B(s.now) });
-      expect(r, where).not.toBeNull();
-      expect([N(r!.coupon), N(r!.rest), N(r!.accrued), r!.openNow, r!.open], where).toEqual([s.coupon, s.rest, s.accrued, s.openNow, s.open]);
+      if (r === null) { bad.push(`${where}: coupon take returned null`); break; }
+      eq([N(r!.coupon), N(r!.rest), N(r!.accrued), r!.openNow, r!.open], [s.coupon, s.rest, s.accrued, s.openNow, s.open], where);
       t = r!.tranche;
-      expect(pick(t, ["lastUtilBps", "couponPaidTotalAtoms"]), where).toEqual(pick(after, ["lastUtilBps", "couponPaidTotalAtoms"]));
+      eq(pick(t, ["lastUtilBps", "couponPaidTotalAtoms"]), pick(after, ["lastUtilBps", "couponPaidTotalAtoms"]), where);
     }
-    expect(pick(t), where).toEqual(pick(after));
+    eq(pick(t), pick(after), where);
     checked++;
   }
+  expect(bad).toEqual([]);
   return checked;
 }
 
