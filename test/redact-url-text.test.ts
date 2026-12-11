@@ -100,10 +100,14 @@ describe("redactSecretsInText / redactUrlError", () => {
     expect(redactUrlError(circular, FORMS.Q)).toBe(circular);
     const big = { n: 1n };
     expect(redactUrlError(big, FORMS.Q)).toBe(big);
-    const withCause = new Error(`wrap ${FORMS.Q}`, { cause: circular });
+    // V8 spends 18-190 ms (under load) naming the constructor in each circular-JSON TypeError for an
+    // Object.prototype object, ~0.02 ms for a null-prototype one; this case stringifies it twice.
+    const bareCircular: Record<string, unknown> = Object.create(null);
+    bareCircular.self = bareCircular;
+    const withCause = new Error(`wrap ${FORMS.Q}`, { cause: bareCircular });
     const safe = redactUrlError(withCause, FORMS.Q) as Error;
     expect(safe.message).not.toContain(SECRET);
-    expect(safe.cause).toBe(circular);
+    expect(safe.cause).toBe(bareCircular);
   });
 
   it("rebuilds an error whose message, stack, props or cause carry the secret, keeping prototype/name/code", () => {
