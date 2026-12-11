@@ -26,6 +26,7 @@ const SEED = Number(opt("--seed", "7"));
 const REPS = Number(opt("--reps", "3"));
 const JSON_OUT = opt("--json", "");
 const PROF = args.includes("--prof");
+const BOOKS_OUT = opt("--books", ""); // dump every generated book (bigints as "123n") for parity checks
 
 const here = dirname(fileURLToPath(import.meta.url));
 const srcDir = join(here, "..", "src", "math");
@@ -210,6 +211,7 @@ async function main() {
   console.log(`worst: legs=${worst.legCount} kind=${worst.kind} ${fmt(worst.ms)} ms health=${worst.health} score=${worst.score} walk=${worst.walk}`);
   const perHealthUs = rows.map((r) => (r.ms * 1000) / r.health);
   console.log(`per health-eval us: p50 ${pct(perHealthUs, 50).toFixed(2)} max ${Math.max(...perHealthUs).toFixed(2)}`);
+  if (BOOKS_OUT) writeFileSync(BOOKS_OUT, ser(books));
   if (JSON_OUT) writeFileSync(JSON_OUT, ser({ seed: SEED, n: N, reps: REPS, rows, worstInput: books[wi].input }));
 
   if (PROF) {
