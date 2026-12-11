@@ -3,6 +3,8 @@
  * `withLevGuardTailV22` (src/solana/lev-guard-v22.ts) append it for exactly those tags?
  *
  * Rust source: dcccrypto/percolator-prog feat/v22-rc23-2026-10-22 @ 4e849bcf, read with `git show` only (no cargo).
+ * The spot-proof helper (src/abi/v22-spot-gate.ts) follows a later wrapper branch (jobgate/open-gate-1209); 4e849bcf has no spot_proof_split,
+ * so the spot tests below check only account ORDER (guard last, spot tail before it), not a program outcome with the spot tail.
  *   P = src/v16_program.rs, G = src/growth_v19.rs, L = src/lev_guard_v22.rs.
  *
  * Every LevGuardRequired site in the program (`git grep LevGuardRequired 4e849bcf -- src`):
@@ -104,7 +106,7 @@ interface Scenario {
 
 type Outcome = "ok" | typeof RUST_LEV_GUARD_REQUIRED | "InvalidInstruction" | "ExpectedWritable";
 
-/** P:48170-48195 `lev_trade_pre`: does the guard apply? (`Some` = yes.) */
+/** P:48166-48199 `lev_trade_pre` (checks at P:48182-48190): does the guard apply? (`Some` = yes.) */
 function rustLevTradePreApplies(s: Scenario): boolean {
   if (!s.growthAsset) return false;
   const guarded = (s.flags & RUST_GROWTH_FLAG_LEV_GUARD) !== 0;
@@ -131,7 +133,7 @@ function rustLevGuardSplit(keys: readonly AccountMeta[], world: World): [readonl
 }
 
 /**
- * P:20886-20907 `validate_matcher_tail`: any tail account that is a signer or program-owned fails InvalidInstruction
+ * P:20872-20910 `validate_matcher_tail` (loop at P:20886-20907): any tail account that is a signer or program-owned fails InvalidInstruction
  * (P:20895 `if ai.is_signer`, P:20904 `|| ai.owner == program_id`). Tail = the accounts after the fixed TradeCpi /
  * BatchTradeCpi list (P:21075 / P:22303 `let tail = accounts.get(tail_start..)`); the model uses 7 fixed accounts
  * (signer, market, taker, LP, matcher program, matcher ctx, delegate) and no NFT holder proof.
@@ -237,7 +239,7 @@ function worldFor(ix: TransactionInstruction, asset: number): World {
   const w: World = new Map();
   for (const k of ix.keys) w.set(k.pubkey.toBase58(), { programOwned: false });
   const off = ix.data[0] === RUST_TAG.EvictAndTradeCpi ? 1 : 0;
-  for (const i of [0, 2 + off, 3 + off]) if (ix.keys[i]) w.set(ix.keys[i].pubkey.toBase58(), { programOwned: true }); // victim, taker, LP
+  for (const i of off ? [0, 3, 4] : [2, 3]) w.set(ix.keys[i].pubkey.toBase58(), { programOwned: true }); // (victim,) taker, LP
   w.set(MARKET.toBase58(), { programOwned: true });
   w.set(GUARD.toBase58(), { programOwned: true, guard: { market: MARKET.toBase58(), asset } });
   return w;
@@ -419,11 +421,11 @@ describe("tail order with the evict and spot-proof helpers", () => {
       expect(B.withLevGuardTailV22(out, MARKET)).toBe(out);
       expect(apply(apply(out, "spot"), "evict")).toBe(out);
     }
-    // the program strips the guard from the inner TradeCpi list (P:28484 accounts[1..] -> P:48059)
-    const s: Scenario = { build: "devnet", growthAsset: true, flags: RUST_GROWTH_FLAG_LEV_GUARD, clamp: false, takerIsLp: false, before: 0n, after: 1n, asset: 0 };
-    const [, g] = rustLevGuardSplit(outs[0].keys.slice(1), worldFor(outs[0], 0));
+    // the program takes the last account of the inner TradeCpi list as the guard (P:28484 accounts[1..] -> P:48059); the spot tail
+    // is not modelled at 4e849bcf (see header), so only the split is checked here
+    const [rest, g] = rustLevGuardSplit(outs[0].keys.slice(1), worldFor(outs[0], 0));
     expect(g?.pubkey.equals(GUARD)).toBe(true);
-    expect(rustOutcome(outs[0], worldFor(outs[0], 0), s)).toBe("ok");
+    expect(rest).toHaveLength(outs[0].keys.length - 2);
   });
 
   it("spot proof inserted with levGuardLast=false after the guard is repaired by re-running the guard helper", () => {
