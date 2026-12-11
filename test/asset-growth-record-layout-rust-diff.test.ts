@@ -227,7 +227,7 @@ describe("AssetGrowthV19 layout vs Rust struct (a436ab26 v16_program.rs:8501)", 
       rows++;
     }
     expect(rows).toBe(4_000);
-  });
+  }, 30_000); // ~1 s idle; 5 s default times out at load 35
 
   it("single-field probes: a value written only into one Rust field moves only the mapped SDK field", () => {
     // all-zero version-1 base, flags R3 so bytes 0..8 are live
