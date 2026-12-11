@@ -188,7 +188,9 @@ describe("discoverMarkets: a scan in which every RPC query failed is an error, n
   it("throws DiscoveryFailedError when the RPC rejects every query and there is no fallback", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const c = new Connection(`${base}/error/discover`, "confirmed");
+      // Injected fetch: every RPC call is answered at once with a JSON-RPC error, no socket involved.
+      const errFetch = ((_u: unknown, init?: { body?: string }) => Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: JSON.parse(String(init?.body)).id, error: { code: -32010, message: "stub: method rejected" } }), { headers: { "content-type": "application/json" } }))) as unknown as typeof fetch;
+      const c = new Connection("http://127.0.0.1:1/error", { commitment: "confirmed", fetch: errFetch });
       const out = await settleWithin(discoverMarkets(c, PID));
       expect(out).toBeInstanceOf(Error);
       expect((out as Error).name).toBe("DiscoveryFailedError");
