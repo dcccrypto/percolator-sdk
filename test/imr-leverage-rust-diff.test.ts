@@ -105,7 +105,7 @@ describe("imrBpsForLeverageX100 vs imr_bps_for_leverage_x100 (:66)", () => {
     expect(outOfU16).toBe(100_000 - 65_535);
     expect(first).toEqual([]);
     expect(mismatches).toBe(0);
-  });
+  }, SWEEP_TIMEOUT_MS);
 
   it("u16 boundaries", () => {
     expect(imrBpsForLeverageX100(99)).toBeNull();
@@ -165,7 +165,7 @@ describe("ceilingImrBps vs ceiling_imr_bps (:91)", () => {
     };
     // all engine IMRs x boundary L, both input forms
     for (let e = 0n; e <= 10_001n; e++) for (const l of lSet) check(e, l, true);
-    // every u16 L (bigint form) x the engine IMRs that sit on the max() flip: c-1, c, c+1 (c = ceil IMR for L), plus fixed edges
+    // every u16 L (bigint form) x the engine IMRs that sit on the max() flip: c-1, c, c+1 (c = ceil IMR for L), plus 0 / 10_000 / 10_001
     for (let l = 1n; l <= U16_MAX; l++) {
       const c = RS_IMR_FOR_LEV[Number(l)];
       const es = c === null ? [0n, 1n, 10_000n, 10_001n] : [c - 1n, c, c + 1n, 0n, 10_000n, 10_001n];
