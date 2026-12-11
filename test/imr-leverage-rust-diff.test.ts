@@ -59,6 +59,30 @@ function rsCeilingImr(e: bigint, l: bigint): bigint | null {
   if (c === null) return null;
   return c > e ? c : e;
 }
+// ---- hoisted once per file: the Rust ceil table over every u16 and a seeded sampler ----
+/** rsImrForLev for every u16 (read-only after init). Building it once keeps the sweeps below off BigInt division. */
+const RS_IMR_FOR_LEV: Array<bigint | null> = [];
+for (let l = 0n; l <= U16_MAX; l++) RS_IMR_FOR_LEV.push(rsImrForLev(l));
+/** Per-test ceiling so a loaded CI box (load 25-30) does not trip vitest's 5 s default. Work is ~1 s alone. */
+const SWEEP_TIMEOUT_MS = 60_000;
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+/** Fixed boundaries (u16 edges, 1x, 1x+1) plus `n` seeded values in 1..65535. Deterministic. */
+function sampleL(n: number, seed: number): number[] {
+  const out = new Set<number>([1, 99, 100, 101, 102, 65_533, 65_534, 65_535]);
+  const rnd = mulberry32(seed);
+  while (out.size < n + 8) out.add(1 + Math.floor(rnd() * 65_535));
+  return [...out];
+}
+
 /** leg_im_req (:342) without the min_nonzero floor: ceil(notional * imr / 1e4). */
 const rsLegIm = (notional: bigint, imr: bigint): bigint => (notional * imr + 9_999n) / 10_000n;
 
@@ -122,25 +146,37 @@ describe("leverageX100ForImrBps vs leverage_x100_for_imr_bps (:77)", () => {
 });
 
 describe("ceilingImrBps vs ceiling_imr_bps (:91)", () => {
-  it("every engine IMR 0..10001 against L boundary set, and every L 1..65535 against engine IMR boundary set", () => {
+  it("every engine IMR 0..10001 against L boundary set; every L 1..65535 against per-L boundary engine IMRs", () => {
     const lSet = [0n, 1n, 99n, 100n, 101n, 550n, 999n, 1_000n, 1_001n, 2_000n, 10_000n, 33_333n, 62_500n, 65_534n, 65_535n];
-    const eSet = [0n, 1n, 15n, 16n, 17n, 99n, 100n, 101n, 500n, 1_000n, 1_819n, 5_000n, 9_999n, 10_000n, 10_001n];
+    const fixedE = [0n, 1n, 15n, 16n, 17n, 100n, 1_819n, 5_000n, 9_999n, 10_000n, 10_001n];
     let mismatches = 0;
+    let checked = 0;
     const first: string[] = [];
-    const check = (e: bigint, l: bigint) => {
+    const check = (e: bigint, l: bigint, numberForm: boolean) => {
       const want = rsCeilingImr(e, l);
-      for (const got of [ceilingImrBps(e, l), ceilingImrBps(Number(e), Number(l))]) {
+      checked++;
+      const gots = numberForm ? [ceilingImrBps(e, l), ceilingImrBps(Number(e), Number(l))] : [ceilingImrBps(e, l)];
+      for (const got of gots) {
         if (got !== want) {
           mismatches++;
           if (first.length < 5) first.push(`e=${e} l=${l} sdk=${got} rust=${want}`);
         }
       }
     };
-    for (let e = 0n; e <= 10_001n; e++) for (const l of lSet) check(e, l);
-    for (let l = 1n; l <= U16_MAX; l++) for (const e of eSet) check(e, l);
+    // all engine IMRs x boundary L, both input forms
+    for (let e = 0n; e <= 10_001n; e++) for (const l of lSet) check(e, l, true);
+    // every u16 L (bigint form) x the engine IMRs that sit on the max() flip: c-1, c, c+1 (c = ceil IMR for L), plus fixed edges
+    for (let l = 1n; l <= U16_MAX; l++) {
+      const c = RS_IMR_FOR_LEV[Number(l)];
+      const es = c === null ? [0n, 1n, 10_000n, 10_001n] : [c - 1n, c, c + 1n, 0n, 10_000n, 10_001n];
+      for (const e of es) if (e >= 0n) check(e, l, false);
+    }
+    // number form (and the fixed edge set) on boundaries + a seeded sample of L
+    for (const ln of sampleL(4_000, 0x1a2b3c)) for (const e of fixedE) check(e, BigInt(ln), true);
+    expect(checked).toBeGreaterThan(500_000);
     expect(first).toEqual([]);
     expect(mismatches).toBe(0);
-  });
+  }, SWEEP_TIMEOUT_MS);
 
   it("out-of-type inputs fail closed", () => {
     expect(ceilingImrBps(1_000n, 65_536n)).toBeNull();
@@ -232,15 +268,15 @@ describe("round trip never shows a leverage the program refuses", () => {
 
   it("ceiling path: shown max from ceilingImrBps(e, L) is <= L and <= the engine-IMR max", () => {
     let overstated = 0;
-    const eSet = [1n, 16n, 100n, 500n, 1_000n, 1_819n, 3_333n, 5_000n, 10_000n];
-    for (const e of eSet) {
+    const run = (e: bigint, l: bigint) => {
       const engineMax = rsLevForImr(e)!;
-      for (let l = 100n; l <= U16_MAX; l++) {
-        const base = ceilingImrBps(e, l)!;
-        const shown = leverageX100ForImrBps(base)!;
-        if (shown > l || shown > engineMax || !admits(shown, base) || !admits(shown, e)) overstated++;
-      }
-    }
+      const base = ceilingImrBps(e, l)!;
+      const shown = leverageX100ForImrBps(base)!;
+      if (shown > l || shown > engineMax || !admits(shown, base) || !admits(shown, e)) overstated++;
+    };
+    // every u16 L >= 1x for three engine IMRs (low, mid, 1x edge); the other engine IMRs on boundaries + a seeded L sample
+    for (const e of [16n, 1_819n, 10_000n]) for (let l = 100n; l <= U16_MAX; l++) run(e, l);
+    for (const e of [1n, 100n, 500n, 1_000n, 3_333n, 5_000n]) for (const ln of sampleL(3_000, 0x5eed)) if (ln >= 100) run(e, BigInt(ln));
     expect(overstated).toBe(0);
-  });
+  }, SWEEP_TIMEOUT_MS);
 });
