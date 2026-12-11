@@ -48,8 +48,9 @@
  *   S  stale: Custom(28) on burn/settle/hook; EmergencyBurn / Reconcile burn or reclaim without releasing the escrow
  *   R  refused by the NFT gate (InvalidAccountData)
  *   D  refused by the portfolio decode
- * Everything else (PDA, holder ATA, verify_bound_leg, eligibility, transfer gate) does not depend on these fields
- * and is the same for every row.
+ * Everything else (PDA, holder ATA, portfolio_account_id == key (#110C / verify_portfolio_account_id),
+ * verify_bound_leg, eligibility, transfer gate) does not depend on these fields and is the same for every row.
+ * portfolio_account_id is stamped by the wrapper and re-checked by its unwrap, so it is not a reachable difference.
  *
  * Results:
  *  - vs T, on every portfolio T decodes: 0 mismatches on all 5 paths. The incarnation rule is the same on both sides.
@@ -63,8 +64,9 @@
  *    WrongLength / OwnerMismatch, :1513) skip verify_portfolio_incarnation and CPI the unwrap. The escrow signer is
  *    the program-wide mint authority, so a STALE NFT may release the LIVE incarnation's escrow whenever the NFT build
  *    cannot decode the wrapper's portfolio layout. A length-only layout move (19 -> 20 kept VERSION 19) exposes
- *    Reconcile only (row L19 on T: TooShort, EmergencyBurn refuses); a VERSION bump exposes both (rows V20, V18). The wrapper does not stop it: UnwrapEscrowedPortfolio (percolator-prog rc23
- *    a901ab01 src/v16_program.rs:47171-47245) checks only the registry and that the portfolio is escrowed to the
+ *    Reconcile only (row L19 on T: TooShort, EmergencyBurn refuses); a VERSION bump exposes both (rows V20, V18).
+ *    The wrapper does not stop it: UnwrapEscrowedPortfolio (percolator-prog rc23 a901ab01
+ *    src/v16_program.rs:47171-47238) checks only the registry and that the portfolio is escrowed to the
  *    pinned NFT mint authority. PROGRAM-SIDE GAP to raise on percolator-nft, not an SDK bug. The SDK refuses to parse those
  *    portfolios, so it never shows such an NFT as current.
  *  - vs A, the deployed build: A pairs with layout 19 portfolios, which the SDK refuses to parse (discriminator 19),
