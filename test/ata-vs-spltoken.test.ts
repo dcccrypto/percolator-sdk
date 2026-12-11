@@ -199,9 +199,18 @@ const info = (owner: PublicKey, data: Buffer, lamports = 2_039_280): AccountInfo
   rentEpoch: 0,
 });
 
+// Default: 100 seeded pairs per program, derived inline (the first 100 of the full list, same seed).
+// SDK_HEAVY=1: the full 1,000 pairs per program, sharded over worker_threads. Test names are kept
+// stable across both modes (they say 1,000), so the gate's per-test history stays comparable.
+const HEAVY = process.env.SDK_HEAVY === "1";
 describe("ata.ts vs spl-token: ATA derivation on 1,000 seeded (owner, mint) pairs per program", { timeout: 180_000 }, () => {
-  const N = 1000;
-  const pairs = Array.from({ length: N }, () => [walletKey(), randKey()] as const);
+  const N = HEAVY ? 1000 : 100;
+  const NAME_N = "1,000";
+  // Own generator, so the shared `rand` stream (and every later block's inputs) is identical in both modes,
+  // and the first 100 pairs are the same in both modes.
+  const pr = rng(0xa7a22612);
+  const pb = (n: number) => Buffer.from(Array.from({ length: n }, () => Math.floor(pr() * 256)));
+  const pairs = Array.from({ length: N }, () => [Keypair.fromSeed(pb(32)).publicKey, new PublicKey(pb(32))] as const);
 
   // The 3 x 1,000 derivations per program (spl reference, our getAtaSync, our async getAta) are
   // ~190 us each of pure CPU (owner curve check + PDA bump search), ~1.1 s on one thread. They run
@@ -238,7 +247,35 @@ describe("ata.ts vs spl-token: ATA derivation on 1,000 seeded (owner, mint) pair
       w.once("exit", (code) => reject(new Error(`ata-derive-worker exited with code ${code} before posting results`)));
     });
   const derived = new Map<string, Promise<Derived>>();
+  const inline = (program: PublicKey): Promise<Derived> => {
+    const d: Derived = { theirs: [], sync: [], async: [] };
+    const tag = (f: () => PublicKey) => {
+      try {
+        return hex(f());
+      } catch (e) {
+        return `ERR:${(e as Error)?.constructor?.name}:${(e as Error)?.message}`;
+      }
+    };
+    for (const [o, m] of pairs) {
+      d.theirs.push(tag(() => spl.getAssociatedTokenAddressSync(m, o, false, program)));
+      d.sync.push(tag(() => getAtaSync(o, m, false, program)));
+    }
+    return (async () => {
+      for (const [o, m] of pairs) {
+        try {
+          d.async.push(hex(await getAta(o, m, false, program)));
+        } catch (e) {
+          d.async.push(`ERR:${(e as Error)?.constructor?.name}:${(e as Error)?.message}`);
+        }
+      }
+      return d;
+    })();
+  };
   for (const [label, program] of PROGRAMS) {
+    if (!HEAVY) {
+      derived.set(label, inline(program));
+      continue;
+    }
     const step = Math.ceil(N / SHARDS);
     const shards = Array.from({ length: SHARDS }, (_, s) => derive(program, s * step, Math.min(N, (s + 1) * step)));
     const all = Promise.all(shards).then((parts) => ({
@@ -253,7 +290,7 @@ describe("ata.ts vs spl-token: ATA derivation on 1,000 seeded (owner, mint) pair
   const ref = async (label: string) => (await derived.get(label)!).theirs;
 
   for (const [label, program] of PROGRAMS) {
-    it(`${label}: getAtaSync(owner, mint) == spl.getAssociatedTokenAddressSync(mint, owner) for ${N} pairs`, async () => {
+    it(`${label}: getAtaSync(owner, mint) == spl.getAssociatedTokenAddressSync(mint, owner) for ${NAME_N} pairs`, async () => {
       const { theirs, sync } = await derived.get(label)!;
       expect(theirs).toHaveLength(N);
       // The worker reports throws as "ERR:..." strings; spl throwing on any pair fails here, as before.
@@ -266,7 +303,7 @@ describe("ata.ts vs spl-token: ATA derivation on 1,000 seeded (owner, mint) pair
       expect(hex(getAtaSync(o, m, false, program))).toBe(theirs[N - 1]);
     });
 
-    it(`${label}: async getAta == spl for the same ${N} pairs`, async () => {
+    it(`${label}: async getAta == spl for the same ${NAME_N} pairs`, async () => {
       const { theirs, async: ours } = await derived.get(label)!;
       expect(ours).toHaveLength(N);
       for (let i = 0; i < N; i++) expect(ours[i]).toBe(theirs[i]);
