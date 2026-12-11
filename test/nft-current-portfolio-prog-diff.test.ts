@@ -14,10 +14,10 @@
  *      slab_types_v16.rs:718-756 decode_portfolio: VERSION 19 header, EXACT 10,603 B (:274), discriminator 19 (:189),
  *                              then owner == provenance owner (OwnerMismatch)
  *      processor.rs:974-978, :1014     Burn: NFT gate, decode, verify_bound_leg
- *      processor.rs:1162-1165, :1242-1244 EmergencyBurn: NFT gate; decode error BadVersion / BadAccountVersion /
+ *      processor.rs:1162-1166, :1242-1244 EmergencyBurn: NFT gate; decode error BadVersion / BadAccountVersion /
  *                                      BadLayoutDiscriminator skips eligibility and unwraps (#110B); others refuse
- *      processor.rs:1398-1401  Reconcile: NFT gate only; never decodes the portfolio; releases escrow to last_holder
- *      processor.rs:1589-1593, :1621   SettleFunding: NFT gate, decode, verify_bound_leg
+ *      processor.rs:1398-1402  Reconcile: NFT gate only; never decodes the portfolio; releases escrow to last_holder
+ *      processor.rs:1589-1594, :1621   SettleFunding: NFT gate, decode, verify_bound_leg
  *      transfer_hook.rs:567-571, :626  Execute: NFT gate, decode, verify_bound_leg, transfer_gate_check
  *    processor.rs:432-483 (mint) only writes a 199 B version-2 account, so a v3 account cannot exist on A.
  *
@@ -54,14 +54,16 @@
  * Results:
  *  - vs T, on every portfolio T decodes: 0 mismatches on all 5 paths. The incarnation rule is the same on both sides.
  *  - SDK current, T refuses (D), only where the SDK parser is looser than decode_portfolio: a layout-20 portfolio
- *    that is not exactly 10,607 B, or one whose owner != provenance owner. parsePortfolioV17 does not pass strictLength
- *    and does not compare owners. The wrapper never creates either shape (it allocates the exact size, and the owner
- *    pair is an engine invariant), so this is not a reachable mismatch. A send would only fail; no funds move.
+ *    that is not exactly 10,607 B, one whose owner != provenance owner (parsePortfolioV17 does not pass strictLength
+ *    and does not compare owners), or a v2.1 VERSION 18 portfolio (the SDK still reads LAYOUT_V21). The wrapper never
+ *    creates the first two (exact-size allocation; the owner pair is an engine invariant), and no v2.2 NFT can be
+ *    bound to a VERSION 18 portfolio, so none is reachable. A send would only fail; no funds move.
  *  - T acts (C), SDK not current: only T's decode-error fallbacks. EmergencyBurn #110B (BadVersion /
- *    BadAccountVersion / BadLayoutDiscriminator, :1276-1285) and Reconcile (any decode error, :1513) skip
- *    verify_portfolio_incarnation and CPI the unwrap. The escrow signer is the program-wide mint authority, so a
- *    STALE NFT may release the LIVE incarnation's escrow whenever the NFT build cannot decode the wrapper's portfolio
- *    layout (rows L19 on T, V20). The wrapper does not stop it: UnwrapEscrowedPortfolio (percolator-prog rc23
+ *    BadAccountVersion / BadLayoutDiscriminator only, :1276-1285) and Reconcile (ANY decode error incl. TooShort /
+ *    WrongLength / OwnerMismatch, :1513) skip verify_portfolio_incarnation and CPI the unwrap. The escrow signer is
+ *    the program-wide mint authority, so a STALE NFT may release the LIVE incarnation's escrow whenever the NFT build
+ *    cannot decode the wrapper's portfolio layout. A length-only layout move (19 -> 20 kept VERSION 19) exposes
+ *    Reconcile only (row L19 on T: TooShort, EmergencyBurn refuses); a VERSION bump exposes both (rows V20, V18). The wrapper does not stop it: UnwrapEscrowedPortfolio (percolator-prog rc23
  *    a901ab01 src/v16_program.rs:47171-47245) checks only the registry and that the portfolio is escrowed to the
  *    pinned NFT mint authority. PROGRAM-SIDE GAP to raise on percolator-nft, not an SDK bug. The SDK refuses to parse those
  *    portfolios, so it never shows such an NFT as current.
@@ -177,9 +179,10 @@ function nftBytes(o: { version: number; len: number; group?: Uint8Array; id?: bi
 }
 
 /** L20 = T's layout (the SDK's LAYOUT_V22); L19 = A/B's layout; V20 = an L20 account after a wrapper VERSION bump. */
-function pf(shape: "L20" | "L19" | "V20", group: Uint8Array, id: bigint, o: { len?: number; owner?: Uint8Array } = {}): Uint8Array {
-  const b = shape === "L19" ? B : T;
-  const d = stampHeader(new Uint8Array(o.len ?? b.pfLen), PF_KIND, PF_VERSION, b.disc);
+function pf(shape: "L20" | "L19" | "V20" | "V18", group: Uint8Array, id: bigint, o: { len?: number; owner?: Uint8Array } = {}): Uint8Array {
+  // V18 = the SDK's LAYOUT_V21 (wrapper VERSION 18, discriminator 18, 9,563 B, portfolio_id @9,539); no v2.2 build decodes it.
+  const b = shape === "L19" ? B : shape === "V18" ? { ...T, pfLen: 9_563, disc: 18, idOff: 9_539 } : T;
+  const d = stampHeader(new Uint8Array(o.len ?? b.pfLen), PF_KIND, shape === "V18" ? 18 : PF_VERSION, b.disc);
   if (o.owner) d.set(o.owner, PF_OWNER_OFF);
   if (shape === "V20") dv(d).setUint16(8, 20, true);
   d.set(group, PF_GROUP_OFF);
@@ -220,6 +223,13 @@ const ROWS: [string, Uint8Array, Uint8Array, Sdk, string, string, string][] = [
   ["L20 10,606 B: v3 bound (G,7)", v3(G, 7n), pf("L20", G, 7n, { len: 10_606 }), "current", "RRRRR", "DDDDC", "DDDDC"],
   ["L20 10,608 B: v3 bound (G,7)", v3(G, 7n), pf("L20", G, 7n, { len: 10_608 }), "current", "RRRRR", "DDDDC", "DDDDC"],
   ["L20 owner != provenance owner: v3 bound (G,7)", v3(G, 7n), pf("L20", G, 7n, { owner: key(0x55) }), "current", "RRRRR", "DDDDC", "DDDDC"],
+  ["L20 10,606 B: v3 stale (7 on live 8)", v3(G, 7n), pf("L20", G, 8n, { len: 10_606 }), "stale", "RRRRR", "DDDDC", "DDDDC"],
+  ["L20 10,608 B: v3 stale (7 on live 8)", v3(G, 7n), pf("L20", G, 8n, { len: 10_608 }), "stale", "RRRRR", "DDDDC", "DDDDC"],
+  ["L20 owner != provenance owner: v3 stale (7 on live 8)", v3(G, 7n), pf("L20", G, 8n, { owner: key(0x55) }), "stale", "RRRRR", "DDDDC", "DDDDC"],
+  // v2.1 portfolio (VERSION 18): the SDK still parses it (LAYOUT_V21); every v2.2 build answers BadVersion (#110B).
+  // Unreachable with a v3 NFT: B/T mint cannot decode a VERSION 18 portfolio, so never bound one.
+  ["V18: v3 bound (G,7)", v3(G, 7n), pf("V18", G, 7n), "current", "RRRRR", "DDDCC", "DDDCC"],
+  ["V18: v3 stale (7 on live 8)", v3(G, 7n), pf("V18", G, 8n), "stale", "RRRRR", "DDDCC", "DDDCC"],
   // Closed portfolio (portfolio_gone): EmergencyBurn burns without the unwrap.
   ["gone: v3 (G,7)", v3(G, 7n), new Uint8Array(0), "unparsed", "RDRRR", "DDDSD", "DDDSD"],
   ["gone: legacy v2 199 B", v2(), new Uint8Array(0), "unparsed", "DDDSD", "RDRRR", "RDRRR"],
@@ -243,7 +253,7 @@ function mismatches(b: Build): Mismatch[] {
 }
 const rowsOf = (ms: Mismatch[], kind: Mismatch["kind"]): string[] => [...new Set(ms.filter((m) => m.kind === kind).map((m) => m.row))];
 const pathsOf = (ms: Mismatch[]): string[] => [...new Set(ms.map((m) => m.path))].sort();
-const UNREACHABLE_SHAPES = ["L20 10,606 B: v3 bound (G,7)", "L20 10,608 B: v3 bound (G,7)", "L20 owner != provenance owner: v3 bound (G,7)"];
+const UNREACHABLE_SHAPES = ["L20 10,606 B: v3 bound (G,7)", "L20 10,608 B: v3 bound (G,7)", "L20 owner != provenance owner: v3 bound (G,7)", "V18: v3 bound (G,7)"];
 const SDK_CURRENT_L20 = ["L20: v3 bound (G,7) on live (G,7)", "L20: v3 id u64::MAX on live u64::MAX", "L20: v3 bound, 240 B NFT (tail ignored)"];
 
 describe("isNftCurrentForPortfolio vs percolator-nft staleness rule, per path", () => {
@@ -276,7 +286,15 @@ describe("isNftCurrentForPortfolio vs percolator-nft staleness rule, per path", 
     expect(ms.filter((m) => m.kind === "sdk-current-prog-not").every((m) => m.prog === "D")).toBe(true);
     // T acts, SDK does not call it current: only T's decode-error fallbacks (program-side gap, see header).
     const fallbacks = ms.filter((m) => m.kind === "sdk-not-prog-current");
-    expect(rowsOf(fallbacks, "sdk-not-prog-current")).toEqual(["L19: v3 bound (G,7)", "L19: v3 recreated, id 7 on live 8", "V20: v3 recreated, id 7 on live 8"]);
+    expect(rowsOf(fallbacks, "sdk-not-prog-current")).toEqual([
+      "L19: v3 bound (G,7)",
+      "L19: v3 recreated, id 7 on live 8",
+      "L20 10,606 B: v3 stale (7 on live 8)",
+      "L20 10,608 B: v3 stale (7 on live 8)",
+      "L20 owner != provenance owner: v3 stale (7 on live 8)",
+      "V18: v3 stale (7 on live 8)",
+      "V20: v3 recreated, id 7 on live 8",
+    ]);
     expect(pathsOf(fallbacks)).toEqual(["emergency", "reconcile"]);
   });
 
