@@ -83,6 +83,12 @@ describe("error codes 162 / 163", () => {
     expect(decodeError(163)?.name).toBe("SpotMarkDivergence");
     expect(decodeError(162)?.hint).not.toBe(decodeError(163)?.hint);
   });
+  it("162 hint names the fee floor and the live pool reading (prog #840 round 3)", () => {
+    const h = decodeError(162)?.hint ?? "";
+    expect(h).toMatch(/fee/i);
+    expect(h).toMatch(/0\.3%/);
+    expect(h).toMatch(/liquidation is not affected/);
+  });
 });
 
 describe("close proof: RebalanceReduce (tag 44)", () => {
