@@ -203,7 +203,7 @@ describe("secret URL error sweep", () => {
     for (const p of PATHS) {
       for (const f of Object.keys(FORMS) as Form[]) {
         const seen = await p.run(FORMS[f]);
-        expect(seen, `${p.id} :: ${f} reached a mocked-out module`).not.toContain("is mocked out in secret-url-error-sweep");
+        expect(seen, `${p.id} :: ${f} reached a mocked-out module`).not.toMatch(/is mocked out in secret-url-error-sweep|export is defined on the .*mock/);
         const leaked = seen.includes(SECRET);
         rows.push(`${leaked ? "LEAK" : "ok  "} ${p.id} :: ${f}`);
         if (leaked) leaks.push(`${p.id} :: ${f}`);
@@ -228,9 +228,11 @@ describe("secret URL error sweep", () => {
     expect(u).toBeInstanceOf(TypeError);
     expect(u.message).toBe(`Request cannot be constructed from a URL that includes credentials: ${FORMS.U}`);
     expect(u.cause).toBeUndefined();
+    expect(Object.getOwnPropertyNames(u)).toEqual(["stack", "message"]);
     const m = thrown(FORMS.M) as TypeError & { cause?: Error & { code?: string; input?: string } };
     expect(m).toBeInstanceOf(TypeError);
     expect(m.message).toBe(`Failed to parse URL from ${FORMS.M}`);
+    expect(Object.getOwnPropertyNames(m)).toEqual(["stack", "message", "cause"]);
     expect(m.cause).toBeInstanceOf(TypeError);
     expect(m.cause?.code).toBe("ERR_INVALID_URL");
     expect(m.cause?.input).toBe(FORMS.M);

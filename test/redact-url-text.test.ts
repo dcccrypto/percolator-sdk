@@ -28,7 +28,7 @@ function errorText(e: unknown, depth = 0): string {
 
 /**
  * The TypeError Node's fetch/Request throws for a URL it refuses (credentials / unparseable), built
- * without touching the global `Request`: the first access lazily loads undici (90-400 ms per test
+ * without touching the global `Request`: the first access lazily loads undici (90-540 ms per test
  * worker, the bulk of this file's run time). Same class, message and own props as undici's; the
  * unparseable form keeps Node's real URL error (code + input) as cause.
  * test/secret-url-error-sweep.test.ts pins this shape against the real `new Request(url)`.
