@@ -4,8 +4,8 @@
  * (`src/v16_program.rs` `handle_*` + `lev_nav_flow_begin(.., guard_idx, ext_idx, ..)`), not derived from the SDK
  * table, so a builder that drifts from the program fails here.
  *
- * Everything is imported from the package root on purpose: run against the pre-#640 SDK (negative control) the
- * existing builders return the old, shorter lists and the new builders are undefined, so every case fails.
+ * Modules are imported directly (not the barrel) to keep the cold import small; keys are fixed, seeded bytes.
+ * Against the pre-#640 SDK the existing builders return the old, shorter lists and the new ones are undefined.
  */
 import { PublicKey, SystemProgram, TransactionInstruction } from "@solana/web3.js";
 import type { AccountMeta } from "@solana/web3.js";
