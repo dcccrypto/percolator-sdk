@@ -5576,7 +5576,9 @@ function utilizationBps(lpAbs, nCap) {
   return lpAbs * GROWTH_BPS / nCap;
 }
 function conservativeEquity(capital, pnl, feeCredits) {
+  if (capital > I128_MAX) return null;
   const c = capital + (pnl < 0n ? pnl : 0n) + (feeCredits < 0n ? feeCredits : 0n);
+  if (c < I128_MIN) return null;
   return c > 0n ? c : 0n;
 }
 var DEPTH_MAX_AGE_SLOTS = 150n;
@@ -6507,6 +6509,7 @@ function quoteMaxLeverage(input, side) {
     return out({ imrBps: e, maxLeverageX100: lev2(e) });
   }
   const cM = conservativeEquity(input.lpCapital, input.lpPnl, input.lpFeeCredits);
+  if (cM === null) return closed("invalid-config", { headroomQ: 0n });
   const view3 = quoteCeilingView(input, g, cM);
   const lCeil = view3 ? view3.ceilingX100 : Math.min(g.lLaunchX100, g.lTierX100);
   meta = {
@@ -6581,6 +6584,7 @@ function previewGrowthOpenFee(input, takerEffQ, sizeQ, tradeFeeBaseBps) {
   let utilFeeBps = 0;
   if (g !== null && input.assetBound && openingQ > 0n) {
     const cM = conservativeEquity(input.lpCapital, input.lpPnl, input.lpFeeCredits);
+    if (cM === null) throw new RangeError("vault LP conservative equity overflows i128: the program refuses this open");
     const nCap = quoteNCapQ(input, g, cM, quoteCeilingView(input, g, cM));
     const f = nCap === null ? 0 : utilisationFeeBps(usersOiAfterQ, nCap, g.kinkBps, utilFeeMaxEffectiveBps(g.utilFeeMaxBps)) ?? 0;
     const fill = sizeQ < 0n ? -sizeQ : sizeQ;

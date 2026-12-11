@@ -378,13 +378,19 @@ export declare function utilizationBps(lpAbs: bigint, nCap: bigint): bigint | nu
  * @param capital     LP capital (atoms).
  * @param pnl         LP PnL (signed).
  * @param feeCredits  LP fee credits (signed).
- * @returns Non-negative conservative equity.
+ * Port of percolator-prog `vault_lp_v18.rs:361` `conservative_equity`, including its `None`: the
+ * program converts `capital` to i128 and uses checked i128 adds, and every gate maps `None` to
+ * EngineArithmeticOverflow (the trade fails closed).
+ *
+ * @returns Non-negative conservative equity, or `null` when the program returns `None`
+ *   (`capital > i128::MAX`, or the sum falls below `i128::MIN`).
  * @example
  * ```ts
  * conservativeEquity(1_000n, -200n, 0n); // 800n
+ * conservativeEquity(1n << 127n, 0n, 0n); // null
  * ```
  */
-export declare function conservativeEquity(capital: bigint, pnl: bigint, feeCredits: bigint): bigint;
+export declare function conservativeEquity(capital: bigint, pnl: bigint, feeCredits: bigint): bigint | null;
 /** G8: a depth reading older than this many slots counts as absent (`DEPTH_MAX_AGE_SLOTS`). */
 export declare const DEPTH_MAX_AGE_SLOTS = 150n;
 /** `AssetGrowthV19.depthSource` values (bits 0-1 of byte 44): 0 none, 1 keeper-attested (PushAuthMark mode 1), 2 on-chain DEX pool (mode 2). */
@@ -2100,6 +2106,8 @@ export interface GrowthOpenFeePreview {
  * @param sizeQ        Signed order size (Q).
  * @param tradeFeeBaseBps  The market's `trade_fee_base_bps`.
  * @returns {@link GrowthOpenFeePreview}.
+ * @throws RangeError for an open when the vault LP's conservative equity is `null` (the program refuses it with
+ *   EngineArithmeticOverflow; with rent or the clamp on, a close against that LP fails the same way).
  * @example
  * ```ts
  * const p = previewGrowthOpenFee(input, 0n, 100_000_000n, 30n);
