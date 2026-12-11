@@ -1,0 +1,17 @@
+fetched 2026-12-11T02:45:20.903Z slot 531757375
+  v2.2 27LWmR72Ru1NCkbN2xgxB7BgYcTUrU7qeEJoV3D8sZh1: 0 accounts
+  v1 EMYT15LZWaP7Mmmm245kQPbrTyVjG16yZiU9kfNTF3GZ: 16 accounts
+PositionNft accounts: 8 (non-NFT skipped: 8); lens 199
+cold: total 0.589 ms for 8; per-account 301.5us 39.1us 34.5us 33.6us 45.3us 33.5us 32.8us 40.5us; errors 0
+warm per-account (n=16000): p50 1583 ns  p95 4542 ns  p99 40042 ns
+hrtime overhead p50 208 ns
+page legacy100: median 0.156 ms  p95 12.173 ms  (1558 ns/parse)
+page v3_100: median 0.212 ms  p95 12.292 ms  (2120 ns/parse)
+page b64v3_100: median 0.266 ms  p95 14.967 ms  (2659 ns/parse)
+page legacy1000: median 12.991 ms  p95 33.733 ms  (12991 ns/parse)
+page v3_1000: median 11.915 ms  p95 30.291 ms  (11915 ns/parse)
+page b64v3_1000: median 22.406 ms  p95 52.916 ms  (22406 ns/parse)
+retained heap per parse (legacy, N=50000): 1256 B
+retained heap per parse (v3, N=50000): 1528 B
+allocated (incl. garbage) per parse (legacy, N=2000, no gc between): 1516 B  [sink 0]
+allocated (incl. garbage) per parse (v3, N=2000, no gc between): 1764 B  [sink 0]

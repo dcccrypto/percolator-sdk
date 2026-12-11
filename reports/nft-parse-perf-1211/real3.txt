@@ -1,0 +1,12 @@
+cold: total 0.266 ms for 8; per-account 152.2us 15.8us 13.4us 13.3us 19.3us 13.5us 13.0us 12.7us; errors 0
+warm per-account (n=16000): p50 625 ns  p95 1916 ns  p99 4208 ns
+page legacy100: median 0.065 ms  p95 0.167 ms  (650 ns/parse)
+page v3_100: median 0.064 ms  p95 1.536 ms  (640 ns/parse)
+page b64v3_100: median 0.114 ms  p95 14.769 ms  (1138 ns/parse)
+page legacy1000: median 0.934 ms  p95 32.056 ms  (934 ns/parse)
+page v3_1000: median 1.819 ms  p95 32.792 ms  (1819 ns/parse)
+page b64v3_1000: median 10.370 ms  p95 37.993 ms  (10370 ns/parse)
+retained heap per parse (legacy, N=50000): 1256 B
+retained heap per parse (v3, N=50000): 1528 B
+allocated (incl. garbage) per parse (legacy, N=2000, no gc between): 1513 B  [sink 0]
+allocated (incl. garbage) per parse (v3, N=2000, no gc between): 1761 B  [sink 0]

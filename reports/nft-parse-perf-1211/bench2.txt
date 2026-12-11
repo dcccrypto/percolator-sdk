@@ -1,0 +1,6 @@
+     name                               hz     min      max    mean     p75      p99     p995     p999      rme  samples
+   · parsePositionNftAccount x1000  123.37  1.9243  87.3687  8.1054  8.8443  87.3687  87.3687  87.3687  ±38.18%       62
+     name                                hz     min      max     mean      p75      p99     p995     p999      rme  samples
+   · deriveNftPda x1000             39.4054  6.9075  61.5478  25.3772  24.6073  61.5478  61.5478  61.5478  ±28.55%       20
+   · deriveExtraAccountMetas x1000  61.9848  6.1993  93.9350  16.1330  14.8806  93.9350  93.9350  93.9350  ±41.76%       31
+   · deriveMintAuthority x1000       125.61  1.6698  90.9780   7.9608   7.0320  90.9780  90.9780  90.9780  ±37.79%       65
