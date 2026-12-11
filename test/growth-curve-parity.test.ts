@@ -83,11 +83,22 @@ const edgeDepths = (th: Triple<bigint>): Set<string> => {
   return out;
 };
 const slice = <T,>(rows: T[], keep: (r: T, i: number) => boolean = () => false): T[] => (STRIDE === 1 ? rows : rows.filter((r, i) => i % STRIDE === 0 || keep(r, i)));
+/** Unsliced sizes, asserted against the original floors in every mode (see "fixture keeps its full size"). */
+const FULL_LEN = { log2: FX.log2.length, curve: FX.curve.reduce((n, c) => n + c.cases.length, 0), dials: FX.dials.length, stress: FX.stress_target.length, venue: FX.venue_cap.length, ncap: FX.ncap.length };
 if (!FULL) {
+  const edgeByCfg = FX.curve.map((c) => edgeDepths(th3(c.th)));
+  const edgeAt = (r: (string | number | null)[], cols: number[]): boolean => cols.some((k) => edgeByCfg[r[0] as number]!.has(String(r[k])));
   for (const c of FX.curve) { const e = edgeDepths(th3(c.th)); c.cases = slice(c.cases, (r) => e.has(r[0] as string)); }
-  FX.log2 = slice(FX.log2, ([x]) => BigInt(x) < 4096n || (BigInt(x) & (BigInt(x) - 1n)) <= 1n);
-  FX.dials = slice(FX.dials); FX.stress_target = slice(FX.stress_target); FX.venue_cap = slice(FX.venue_cap); FX.ncap = slice(FX.ncap);
+  const allEdge = new Set<string>();
+  for (const e of edgeByCfg) for (const x of e) allEdge.add(x);
+  FX.log2 = slice(FX.log2, ([x]) => BigInt(x) < 4096n || allEdge.has(x));
+  FX.dials = slice(FX.dials, (r) => edgeAt(r, [2, 3]));
+  FX.stress_target = slice(FX.stress_target, (r) => edgeAt(r, [2, 3]));
+  FX.venue_cap = slice(FX.venue_cap, (r) => edgeAt(r, [3]));
+  FX.ncap = slice(FX.ncap, (r) => edgeAt(r, [2, 3]));
 }
+/** Floor scale for counts derived from the curve rows: edge rows are kept in full, so the default slice is ~0.45 of the heavy count; assert >= 0.25. */
+const CS = FULL ? 1 : 0.25;
 /** Exhaustive grids: ~1-3 s alone, past the 5 s default once the full suite loads the CPU (measured, see PR). */
 const HEAVY = 30_000;
 const NT = 9; // tables per curve row
@@ -173,8 +184,17 @@ describe("growth curve parity (wrapper 21b8ccfd, contlev3)", () => {
     expect(FX.meta.wrapper_commit).toBe("21b8ccfd");
   });
 
+  it("fixture keeps its full size (original floors, every mode)", () => {
+    expect(FULL_LEN.log2).toBeGreaterThan(3_000);
+    expect(FULL_LEN.curve).toBeGreaterThan(12_000);
+    expect(FULL_LEN.dials).toBeGreaterThan(2_000);
+    expect(FULL_LEN.stress).toBeGreaterThan(5_000);
+    expect(FULL_LEN.venue).toBeGreaterThan(500);
+    expect(FULL_LEN.ncap).toBeGreaterThan(500);
+  });
+
   it("log2Q16 equals log2_q16 at every probed input", () => {
-    expect(FX.log2.length).toBeGreaterThan(3_000 * SC * 0.5);
+    expect(FX.log2.length).toBeGreaterThan(FULL ? 3_000 : 1_000);
     let bad = 0;
     for (const [x, want] of FX.log2) if (log2Q16(BigInt(x)) !== want) bad++;
     expect(bad).toBe(0);
@@ -197,7 +217,7 @@ describe("growth curve parity (wrapper 21b8ccfd, contlev3)", () => {
         }
       }
     }
-    expect(FX.curve.reduce((s, c) => s + c.cases.length, 0)).toBeGreaterThan(12_000 * SC);
+    expect(FX.curve.reduce((s, c) => s + c.cases.length, 0)).toBeGreaterThan(12_000 * CS);
     expect(FX.curve.length).toBe(17);
   }, HEAVY);
 
@@ -222,7 +242,7 @@ describe("growth curve parity (wrapper 21b8ccfd, contlev3)", () => {
     const r = curveMismatches("lead", (d, th, t) => curveU64(d, th, t), false, curvePos);
     expect(r.first).toBeNull();
     expect(r.n).toBe(0);
-    expect(r.total).toBeGreaterThan(80_000 * SC);
+    expect(r.total).toBeGreaterThan(80_000 * CS);
   }, HEAVY);
 
   it("curvePosLag equals curve_pos_lag (seg, num, den) at every depth of every config (κ / λ_depth position, review M-1)", () => {
@@ -250,7 +270,7 @@ describe("growth curve parity (wrapper 21b8ccfd, contlev3)", () => {
     const r = curveMismatches("lag", (d, th, t) => curveLagU64(d, th, t), true, (d, th) => curvePosLag(curvePos(d, th), d, th));
     expect(r.first).toBeNull();
     expect(r.n).toBe(0);
-    expect(r.total).toBeGreaterThan(110_000 * SC);
+    expect(r.total).toBeGreaterThan(110_000 * CS);
   }, HEAVY);
 
   it("the lagging κ / λ_depth are never looser than the round-2 step (review M-1) at every fixture depth", () => {
@@ -274,7 +294,7 @@ describe("growth curve parity (wrapper 21b8ccfd, contlev3)", () => {
     }
     expect(first).toBeNull();
     expect(looser).toBe(0);
-    expect(n).toBeGreaterThan(24_000 * SC);
+    expect(n).toBeGreaterThan(24_000 * CS);
   }, HEAVY);
 
   it("CURVE_POS_FAIL reads t[0] for every table", () => {
@@ -406,17 +426,17 @@ describe("growth curve parity (wrapper 21b8ccfd, contlev3)", () => {
       const o = dials3198539a(BigInt(r[2] as string), BigInt(r[3] as string), th, FX.l_tables[r[1] as number]!);
       if (o.kappaBps !== r[5] || o.lambdaDepthBps !== r[6]) bad++;
     }
-    expect(bad).toBeGreaterThan(1_000 * SC);
+    expect(bad).toBeGreaterThan(1_000 * CS);
     const lead = curveMismatches("lead", (d, th, t) => curveU64(d, th, t), true, curvePos);
-    expect(lead.n).toBeGreaterThan(20_000 * SC);
+    expect(lead.n).toBeGreaterThan(20_000 * CS);
   }, HEAVY);
 
   it("NEGATIVE CONTROL: the removed 25% ramp and the round-2 step table FAIL the same parity check", () => {
     const ramp = curveMismatches("ramp", (d, th, t) => tierRampU64(d, th, t));
     const step = curveMismatches("step", (d, th, t) => t[depthTierFor(d, th)] as bigint);
     // a stale mirror disagrees with the program at a large share of the probed points
-    expect(ramp.n).toBeGreaterThan(10_000 * SC);
-    expect(step.n).toBeGreaterThan(10_000 * SC);
+    expect(ramp.n).toBeGreaterThan(10_000 * CS);
+    expect(step.n).toBeGreaterThan(10_000 * CS);
     // and at the founder's example: $50k on the default table is 7.5x on chain, 5x on the old mirrors
     const th: Triple<bigint> = [25_000_000_000n, 100_000_000_000n, 500_000_000_000n];
     const L: Tab = [500n, 500n, 1_000n, 2_000n];
