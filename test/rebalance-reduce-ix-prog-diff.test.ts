@@ -16,8 +16,8 @@
  *
  * Accounts (dispatch :18094 -> with_matcher_invalidations(&[2]) -> handle_rebalance_reduce
  * :28681 -> with_one_portfolio_view(owner_must_sign = true) :51374):
- *   [0] owner      signer          :51395, expect_signer
- *   [1] market     writable        :51396, expect_writable + expect_owner(program)
+ *   [0] owner      signer          :51395, :51399 expect_signer
+ *   [1] market     writable        :51396, :51401 expect_writable + expect_owner(program)
  *   [2] portfolio  writable         :51397, :51402 expect_writable + expect_owner(program)
  *   [3..5] OPTIONAL NFT-holder trio (registry, PositionNft PDA, signer NFT ATA), used only
  *          when all three are present (:51440 optional_nft_holder_accounts(accounts, 3),
@@ -73,9 +73,13 @@ function progAccountCheck(keys: { isSigner: boolean; isWritable: boolean }[]): s
 
 const pk = (): PublicKey => Keypair.generate().publicKey;
 const W = new PublicKey("ETDLAdiAyWnEUngspYczTXUceT6X8f92eZQvr8nmSkWB");
+// Fixed keys: key generation per sweep row (875 rows) is slow and the keys do not affect the data bytes.
+const OWNER = pk();
+const MARKET = pk();
+const PORTFOLIO = pk();
 function args(over: Partial<RebalanceReduceIxArgs> = {}): RebalanceReduceIxArgs {
   return {
-    programId: W, owner: pk(), market: pk(), portfolio: pk(),
+    programId: W, owner: OWNER, market: MARKET, portfolio: PORTFOLIO,
     portfolioId: 7n, positionEpoch: 3n, assetIndex: 0, reduceQ: 1n, ...over,
   };
 }
