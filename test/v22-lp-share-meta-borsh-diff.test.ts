@@ -49,9 +49,28 @@ class Reader {
   u32(): number { const x = this.bytes(4); return (x[0] | (x[1] << 8) | (x[2] << 16) | (x[3] << 24)) >>> 0; }
   bool(): boolean { const v = this.u8(); if (v === 0) return false; if (v === 1) return true; throw new BorshErr(`Invalid bool representation: ${v}`); }
   pubkey(): Uint8Array { return this.bytes(32); }
-  string(): string { const n = this.u32(); const raw = this.bytes(n); try { return new TextDecoder("utf-8", { fatal: true }).decode(raw); } catch { throw new BorshErr("invalid utf-8"); } }
+  /** Rust String::from_utf8: byte-level validation (isUtf8, not TextDecoder), then a decode that keeps a leading BOM as U+FEFF. */
+  string(): string { const n = this.u32(); const raw = this.bytes(n); if (!isUtf8(raw)) throw new BorshErr("invalid utf-8"); return new TextDecoder("utf-8", { ignoreBOM: true }).decode(raw); }
   option<T>(f: () => T): T | null { const t = this.u8(); if (t === 0) return null; if (t === 1) return f(); throw new BorshErr(`Invalid Option representation: ${t}`); }
   vec<T>(f: () => T): T[] { const n = this.u32(); const out: T[] = []; for (let i = 0; i < n; i++) out.push(f()); return out; }
+}
+
+/** Well-formed UTF-8 per Unicode Table 3-7 (no overlongs, no surrogates, max U+10FFFF). Independent of TextDecoder. */
+function isUtf8(b: Uint8Array): boolean {
+  for (let i = 0; i < b.length; ) {
+    const c = b[i];
+    if (c < 0x80) { i++; continue; }
+    let n: number, lo = 0x80, hi = 0xbf;
+    if (c >= 0xc2 && c <= 0xdf) n = 1;
+    else if (c >= 0xe0 && c <= 0xef) { n = 2; if (c === 0xe0) lo = 0xa0; if (c === 0xed) hi = 0x9f; }
+    else if (c >= 0xf0 && c <= 0xf4) { n = 3; if (c === 0xf0) lo = 0x90; if (c === 0xf4) hi = 0x8f; }
+    else return false;
+    if (i + n >= b.length) return false;
+    if (b[i + 1] < lo || b[i + 1] > hi) return false;
+    for (let k = 2; k <= n; k++) if (b[i + k] < 0x80 || b[i + k] > 0xbf) return false;
+    i += n + 1;
+  }
+  return true;
 }
 
 const KEY_VARIANTS = 14; // state/mod.rs:131 enum Key: Uninitialized .. EditionMarkerV2
@@ -127,7 +146,7 @@ type R = () => number;
 const int = (r: R, lo: number, hi: number) => lo + Math.floor(r() * (hi - lo + 1));
 const pick = <T,>(r: R, xs: readonly T[]): T => xs[int(r, 0, xs.length - 1)];
 const randBytes = (r: R, n: number) => { const b = new Uint8Array(n); for (let i = 0; i < n; i++) b[i] = int(r, 0, 255); return b; };
-const GLYPHS = ["a", "Z", "0", " ", "-", "é", "ß", "日", "本", "€", "🚀", "\u0000", "ı", "ﬁ"];
+const GLYPHS = ["a", "Z", "0", " ", "-", "é", "ß", "日", "本", "€", "🚀", "\u0000", "ı", "ﬁ", "\uFEFF"];
 
 /** Valid UTF-8 string of at most maxBytes bytes; sometimes NUL-padded to exactly maxBytes like Metaplex puff_out_data_fields. */
 function randStr(r: R, maxBytes: number): Uint8Array {
@@ -261,6 +280,21 @@ describe("parseLpShareMetadataRecordV22 vs Borsh reference (Metaplex token-metad
     expect(rows).toBeGreaterThan(10_000);
   }, TIMEOUT);
 
+  it("reference isUtf8 agrees with WHATWG fatal decoding on 200k random short byte strings (the two specs define the same set)", () => {
+    const r = rng(0x0f8);
+    const fatal = new TextDecoder("utf-8", { fatal: true });
+    let valid = 0;
+    for (let i = 0; i < 200_000; i++) {
+      const b = randBytes(r, int(r, 1, 5));
+      if (r() < 0.5) b[0] = int(r, 0xc0, 0xf7);
+      let ok = true;
+      try { fatal.decode(b); } catch { ok = false; }
+      expect(isUtf8(b), hex(b)).toBe(ok);
+      if (ok) valid++;
+    }
+    expect(valid).toBeGreaterThan(1000);
+  }, TIMEOUT);
+
   it("named NUL / non-ASCII cases", () => {
     const r = rng(11);
     const base = withCreators(validSpec(r));
@@ -276,6 +310,11 @@ describe("parseLpShareMetadataRecordV22 vs Borsh reference (Metaplex token-metad
       ["overlong slash", Uint8Array.of(0xc0, 0xaf)],
       ["UTF-16 surrogate", Uint8Array.of(0xed, 0xa0, 0x80)],
       ["U+FFFD literal ok", enc.encode("�")],
+      ["leading BOM kept (String::from_utf8 keeps U+FEFF)", cat(Uint8Array.of(0xef, 0xbb, 0xbf), enc.encode("pEARN"))],
+      ["BOM only", Uint8Array.of(0xef, 0xbb, 0xbf)],
+      ["BOM pushes 30 ascii to 33 bytes", cat(Uint8Array.of(0xef, 0xbb, 0xbf), new Uint8Array(30).fill(0x41))],
+      ["max scalar U+10FFFF", Uint8Array.of(0xf4, 0x8f, 0xbf, 0xbf)],
+      ["above U+10FFFF", Uint8Array.of(0xf4, 0x90, 0x80, 0x80)],
     ];
     for (const [label, name] of cases) {
       const { got, want } = cmp(serialize({ ...base, name }));
