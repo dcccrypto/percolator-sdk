@@ -4,7 +4,7 @@
  *
  * Ported (u128 semantics: every `checked_mul` is `null` past 2^128 - 1; `saturating_mul` clamps):
  *   - vault_lp_v18.rs:20      mul_div_floor          (None on d == 0 or when the PRODUCT a*b overflows)
- *   - vault_lp_v18.rs:649     ENGINE_MAX_POSITION_ABS_Q (== percolator::MAX_POSITION_ABS_Q, v16_program.rs:553)
+ *   - vault_lp_v18.rs:649     ENGINE_MAX_POSITION_ABS_Q (asserted equal to percolator::MAX_POSITION_ABS_Q at v16_program.rs:552-554)
  *   - growth_v19.rs:252       n_cap_q
  *   - growth_v19.rs:268       DEPTH_MULT
  *   - growth_v19.rs:272       liquidity_notional_e6
@@ -254,6 +254,8 @@ describe("growth matcher caps: SDK vs percolator-prog a436ab26 port", () => {
     expect(nullCap).toBeGreaterThan(N / 20);
     expect(nonZeroG8).toBeGreaterThan(N / 10);
     for (const v of Object.values(hit)) expect(v).toBeGreaterThan(N / 100);
-    if (!FULL) expect(ms).toBeLessThan(3_000);
+    // wall-clock bound only outside coverage instrumentation (coverage runs 3-5x slower under load)
+    const coverage = process.env.NODE_V8_COVERAGE !== undefined || "__coverage__" in globalThis;
+    if (!FULL && !coverage) expect(ms).toBeLessThan(3_000);
   }, FULL ? 600_000 : 10_000);
 });
