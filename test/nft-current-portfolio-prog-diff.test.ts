@@ -61,8 +61,9 @@
  *    BadAccountVersion / BadLayoutDiscriminator, :1276-1285) and Reconcile (any decode error, :1513) skip
  *    verify_portfolio_incarnation and CPI the unwrap. The escrow signer is the program-wide mint authority, so a
  *    STALE NFT may release the LIVE incarnation's escrow whenever the NFT build cannot decode the wrapper's portfolio
- *    layout (rows L19 on T, V20), unless the wrapper's UnwrapEscrowedPortfolio refuses (not checked here).
- *    PROGRAM-SIDE GAP to raise on percolator-nft, not an SDK bug. The SDK refuses to parse those
+ *    layout (rows L19 on T, V20). The wrapper does not stop it: UnwrapEscrowedPortfolio (percolator-prog rc23
+ *    a901ab01 src/v16_program.rs:47171-47245) checks only the registry and that the portfolio is escrowed to the
+ *    pinned NFT mint authority. PROGRAM-SIDE GAP to raise on percolator-nft, not an SDK bug. The SDK refuses to parse those
  *    portfolios, so it never shows such an NFT as current.
  *  - vs A, the deployed build: A pairs with layout 19 portfolios, which the SDK refuses to parse (discriminator 19),
  *    so the SDK never calls an A NFT current while A acts on it. That is the safe direction, and it ends when T is
