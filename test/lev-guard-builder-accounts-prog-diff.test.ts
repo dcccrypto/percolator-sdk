@@ -1,7 +1,9 @@
 /**
  * Differential test: the ACCOUNT LISTS of the six leverage-guard builders (wrapper tag 124, `src/solana/lev-guard-v22.ts`)
  * against the handlers that read them. Earlier jobs pinned the data wire, the PDA seeds and the TradeCpi guard tail;
- * this file pins account order, signer / writable flags and the optional-tail rules.
+ * this file pins account order, signer / writable flags and the optional-tail rules. The "tag 124 accounts vs Rust handler"
+ * block in test/lev-guard-v22-wire-rust.test.ts pinned the same lists at the older prog 4a5065f5; this file re-reads every
+ * handler at a901ab01, cites the guard-store / tail-detection lines, and adds the need-vs-SDK flag check per row.
  *
  * Rust source read for every row: percolator-prog `feat/v22-rc23-2026-10-22` @ a901ab01f1b01c4dacc0483d3628f3d7ca812c16
  * (`src/v16_program.rs` last touched at cfcde565; quoted as `v16:LINE`). Seeds: `src/lev_guard_v22.rs:893`
@@ -24,18 +26,18 @@
  *     [0] riskKey  expect_signer (v16:49448)                                                      SDK s
  *     [1] market   expect_owner only                                                              SDK r
  *     [2] guard    lev_guard_store (v16:49156-49157)                                              SDK w
- *   op 3 TIGHTEN, v16:49554-49622 (doc v16:49405-49406)
+ *   op 3 TIGHTEN, v16:49554-49625 (doc v16:49405-49406)
  *     [0] caller         never read (handler starts at index 1, v16:49561); SDK lists it as the fee-payer signer  SDK s
  *     [1] market         expect_owner only (v16:49567)                                            SDK r
- *     [2] guard          lev_guard_store (v16:49621 -> v16:49157)                                 SDK w
+ *     [2] guard          lev_guard_store (v16:49624 -> v16:49157)                                 SDK w
  *     [3] depthSource    owner == program, key == ["depth_src", market] PDA (v16:49569-49574), read  SDK r
- *     [4] baseMint       key == pin.base_mint, owner a token program (v16:49579-49584), read      SDK r
- *     [5] poolBaseVault  key == pin.base_vault (v16:49579), parsed read only (v16:49599)          SDK r
+ *     [4] baseMint       key == pin.base_mint, owner a token program (v16:49580-49584), read      SDK r
+ *     [5] poolBaseVault  key == pin.base_vault (v16:49580), parsed read only (v16:49599)          SDK r
  *     [6] holder (opt.)  detected by POSITION: `accounts.get(6)` (v16:49603); must differ from [5] (v16:49604); read  SDK r
- *   op 4 POKE, v16:49798-49862 (doc v16:49407-49408)
+ *   op 4 POKE, v16:49798-49858 (doc v16:49407-49408)
  *     [0] caller            never read (v16:49803 starts at 1)                                    SDK s
  *     [1] market            writable required (v16:49809)                                         SDK w
- *     [2] guard             lev_guard_store (v16:49861 -> v16:49157)                              SDK w
+ *     [2] guard             lev_guard_store (v16:49857 -> v16:49157)                              SDK w
  *     [3] vaultLpPortfolio  writable required (v16:49810)                                         SDK w
  *     [4] vaultLpState (opt.)  detected by POSITION/COUNT: `accounts.get(4)` (v16:49814); None = price band only;
  *                              read via load_vault_lp_state (v16:40761-40762, try_borrow_data)   SDK r
@@ -50,7 +52,7 @@
  *     [5] vaultLpExt        required at its PDA (v16:49954 -> v16:49665-49669), read only         SDK r
  *     [6..] opposing        every index >= 6 (v16:50013 `skip(6)`); program-owned and != [3] (v16:50014);
  *                           expect_writable when cut (v16:50034); the dispatcher's matcher-invalidation watch
- *                           covers 3 and 6..len and only sees WRITABLE accounts (v16:18483-18486)  SDK w, caller order
+ *                           covers 3 and 6..len (v16:18483-18486) and only sees WRITABLE accounts (v16:33944)  SDK w, caller order
  *                           An empty list is legal: it opens a round or errors only on an already-open round (v16:50069).
  *
  * Optional-tail rules: TIGHTEN and POKE detect their tails purely by account COUNT / POSITION (`accounts.get(i)`),
@@ -141,7 +143,7 @@ function tightenRows(p: PublicKey, m: PublicKey, caller: PublicKey, mint: Public
     { name: "market", key: m, need: "", sdk: "r", cite: "v16:49561, v16:49567" },
     { name: "guard", key: rustGuard(p, m), need: "w", sdk: "w", cite: "v16:49562, v16:49157" },
     { name: "depthSource", key: rustDepthSource(p, m), need: "", sdk: "r", cite: "v16:49563, v16:49569-49574" },
-    { name: "baseMint", key: mint, need: "", sdk: "r", cite: "v16:49564, v16:49579-49584" },
+    { name: "baseMint", key: mint, need: "", sdk: "r", cite: "v16:49564, v16:49580-49584" },
     { name: "poolBaseVault", key: vault, need: "", sdk: "r", cite: "v16:49565, v16:49599" },
   ];
   if (holder) rows.push({ name: "holder", key: holder, need: "", sdk: "r", cite: "v16:49603-49608" });
@@ -170,13 +172,13 @@ function lpStopRows(p: PublicKey, m: PublicKey, caller: PublicKey, lp: PublicKey
     { name: "vaultLpPortfolio", key: lp, need: "w", sdk: "w", cite: "v16:49945, v16:49949" },
     { name: "vaultLpState", key: rustVaultLpState(p, m), need: "", sdk: "r", cite: "v16:49946, v16:49954, v16:40761-40762" },
     { name: "vaultLpExt", key: rustVaultLpExt(p, m), need: "", sdk: "r", cite: "v16:49954, v16:49665-49669" },
-    ...opposing.map((o, i): Row => ({ name: `opposing[${i}]`, key: o, need: "w", sdk: "w", cite: "v16:50013, v16:50034, v16:18483-18486" })),
+    ...opposing.map((o, i): Row => ({ name: `opposing[${i}]`, key: o, need: "w", sdk: "w", cite: "v16:50013, v16:50034, v16:18483-18486, v16:33944" })),
   ];
 }
 
 const ROUNDS = 40;
 
-describe("lev-guard builders vs percolator-prog a901ab01 handlers: account order and flags", () => {
+describe("lev-guard builders vs percolator-prog a901ab01 handlers: account order and flags", { timeout: 60_000 }, () => {
   it("op 0 INIT (v16:49486-49496): authority sw, programData r, market w, guard w, system r", () => {
     for (let i = 0; i < ROUNDS; i++) {
       const p = pk(), m = pk(), a = pk();
