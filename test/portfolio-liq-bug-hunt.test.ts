@@ -13,8 +13,8 @@
  *
  * Lead 2 (netLegs mark): legs on one asset with different marks keep the last
  * mark for netted maintenance. One asset has one oracle mark; conflicting
- * marks are caller error with no right answer. With one mark per asset the
- * result is order-independent and exact. Not a bug.
+ * marks are caller error with no right answer. With one mark (and at most one
+ * rawTargetPrice) per asset the result is order-independent and exact. Not a bug.
  *
  * Lead 3 (edge at 1 / maxPrice -> 0n): a "last safe price" of 1 means the
  * first liquidable price below would be 0, which is not a price, so 0n ("no
@@ -128,7 +128,9 @@ describe("lead 1: isolated price of a mixed long/short solved asset (netOpposing
     expect(a.isolatedLiqPrice).toBe(b.isolatedLiqPrice);
   });
 
-  it("seeded sweep: 0 far-side picks vs brute force on mixed-side books", () => {
+  // Crossings come from the brute force; the pick is checked against isolatedOfNet
+  // (the documented net-position isolated price), so this is a regression pin.
+  it("seeded sweep: crossings match brute force and the pick follows the net-position isolated price", () => {
     const r = rng(0x1ead1);
     const M = 600n;
     let both = 0;
