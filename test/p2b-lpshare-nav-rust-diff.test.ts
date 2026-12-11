@@ -309,7 +309,7 @@ function drawAtoms(next: () => bigint): bigint {
 
 // Default: 1000 seeded rows per sweep (same seeds, same first rows; every boundary grid still runs in full).
 // P2B_LPSHARE_FULL_SWEEP=1 restores the full 10000-row sweep. Test titles keep the historic "10000" label.
-const N_RANDOM = process.env.P2B_LPSHARE_FULL_SWEEP ? 10_000 : 1_000;
+const N_RANDOM = process.env.P2B_LPSHARE_FULL_SWEEP === "1" ? 10_000 : 1_000;
 const N_LABEL = 10_000;
 const ZERO_POT: NonboundPotP2b = { totalPrincipalAtoms: 0n, totalEarningsAtoms: 0n, totalEarningsWithdrawnAtoms: 0n, physicalNetAtoms: 0n };
 const pot = (principal: bigint, physical: bigint, earnings = 0n, withdrawn = 0n): NonboundPotP2b => ({
