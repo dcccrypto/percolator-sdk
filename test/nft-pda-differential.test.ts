@@ -1,9 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { Keypair } from "@solana/web3.js";
+import { PublicKey } from "@solana/web3.js";
+import { createHash } from "node:crypto";
 import * as cur from "../src/abi/nft.js";
 import * as old from "./fixtures/nft-frozen.js";
 
-const keys = Array.from({ length: 40 }, () => Keypair.generate().publicKey);
+// Fixed seeded keys: same inputs (and same bump-search work) every run, no keygen. Any 32 bytes is a valid PublicKey.
+const keys = Array.from({ length: 40 }, (_, i) => new PublicKey(createHash("sha256").update(`nft-pda-differential/${i}`).digest()));
 // One cheap string compare per case, one assertion per test (an `expect` per case dominated the cost under
 // coverage). `cmp` records the mismatching case labels; tests assert it is empty and that the case count is unchanged.
 const tag = (a: [any, number]) => `${a[0].toBase58()}/${a[1]}`;
