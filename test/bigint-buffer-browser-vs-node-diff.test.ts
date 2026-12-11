@@ -318,10 +318,17 @@ describe("@solana/buffer-layout-utils (the only importer, dev-only via spl-token
     expect(() => u128().encode(-5n, Buffer.alloc(16), 0)).toThrow(/Blob.encode requires/);
   });
 
-  it("B in a browser: the polyfill buffer is full width, so that span check would pass", () => {
-    expect(poly.toBufferLE(-1n, 8).length).toBe(8);
+  it("B in a browser: the polyfill buffer is full width, so the same Blob.encode accepts it and writes garbage", () => {
+    const { blob } = createRequire(reqSpl.resolve("@solana/buffer-layout-utils"))("@solana/buffer-layout") as {
+      blob: (n: number) => { encode(src: Uint8Array, b: Buffer, o?: number): number };
+    };
+    const out = Buffer.alloc(8);
+    expect(blob(8).encode(poly.toBufferLE(-1n, 8), out, 0)).toBe(8);
+    expect(out.toString("hex")).toBe("ff00000000000000"); // ref ff x 8
+    const out2 = Buffer.alloc(8);
+    blob(8).encode(poly.toBufferLE(-0xffn, 8), out2, 0);
+    expect(out2.toString("hex")).toBe("ff00000000000000"); // B1: +255, ref 01ffffffffffffff
     expect(poly.toBufferLE(-5n, 16).length).toBe(16);
-    expect(poly.toBufferLE(-0xffn, 8).length).toBe(8);
   });
 });
 
@@ -336,7 +343,8 @@ describe("SDK encoders do not reach bigint-buffer", () => {
 
   it("no non-test file under src/ imports bigint-buffer or buffer-layout-utils or calls toBufferLE/BE", () => {
     const hits = tsFiles(join(ROOT, "src")).filter((f) =>
-      /from\s+["'](bigint-buffer|@solana\/buffer-layout-utils|@solana\/spl-token)["']|require\(["']bigint-buffer|toBufferLE|toBufferBE/.test(
+      // Same import pattern as test/vendor-bigint-buffer.test.ts (from/import/import()/require, subpaths), plus calls.
+      /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'](?:@solana\/spl-token|@solana\/buffer-layout-utils|bigint-buffer)(?:\/[^"']*)?["']|toBufferLE|toBufferBE/.test(
         readFileSync(f, "utf8"),
       ),
     );
