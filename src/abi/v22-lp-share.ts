@@ -33,7 +33,7 @@ export const LP_SHARE_META_FUND_LAMPORTS_V22 = 30_000_000n;
 /** Metaplex Token Metadata program. */
 export const METAPLEX_TOKEN_METADATA_PROGRAM_ID_V22 = new PublicKey("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s");
 const MPL_KEY_METADATA_V1 = 4;
-const UTF8_FATAL = new TextDecoder("utf-8", { fatal: true });
+const UTF8_FATAL = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }); // ignoreBOM: Rust String::from_utf8 keeps a leading U+FEFF
 
 /**
  * Reduce a market symbol to the ticker the wrapper accepts: drop every character outside ASCII `A-Za-z0-9` (no Unicode case folding), uppercase, keep the first 8.
