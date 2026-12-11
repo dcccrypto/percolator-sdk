@@ -15,18 +15,21 @@
  *  | path                                   | file:line            | account left behind                                    |
  *  |----------------------------------------|----------------------|--------------------------------------------------------|
  *  | CloseSlab (tag 13) retire, market      | :28043 realloc(16), :28044 write_closed_market_tombstone (:4325 fill(0) + write_header), :28049 lamports = 1,002,240 | 16 B: MAGIC, VERSION 19, kind 8, [11..16] = 0; program-owned, rent-exempt forever |
- *  | CloseSlab Ok WITHOUT close (rebook)    | :27861               | market unchanged (full length, kind 1)                 |
- *  | CloseSlab Ok WITHOUT close (scan step) | :27892               | market unchanged (full length, kind 1)                 |
+ *  | CloseSlab Ok WITHOUT close (rebook)    | :27861               | same length, kind 1 (fee legs re-booked)               |
+ *  | CloseSlab Ok WITHOUT close (scan step) | :27892               | same length, kind 1 (scan progress stored)             |
  *  | CloseSlab vault token accounts         | :27966, :27997       | SPL close_account (token program; not a wrapper acct)  |
  *  | CloseSlab aux PDAs (ins_units 13, lp_vault registry 5, creator-fee payee 19) | :28306 close_slab_close_aux_pdas -> :28413 close_slab_drain_aux_pda | data fill(0) at its own length, 0 lamports (runtime purges -> gone) |
  *  | pool claim release (kind 18)           | :43514, :43546-:43548 | fill(0), realloc(0), assign(system), 0 lamports        |
  *  | ClosePortfolio (kind 2)                | :51322, :51333       | fill(0), realloc(0) on SBF, 0 lamports                 |
  *  | beta-gate market record (kind 23)      | :54920, :55002       | fill(0), 0 lamports                                    |
+ *  | LP redemption execute / cancel (kind 6)| :36637-:36639, :37168-:37170 | consume_lp_redemption (:9157) zeroes magic only, 0 lamports |
+ *  | LP vault registry close, tag 80 (kind 5)| :38325-:38331       | fill(0), 0 lamports                                    |
  *
  * Market geometry does not change the tombstone: CloseSlab reallocs to HEADER_LEN from any length, so a 1-slot
- * 4107 B market, an N-slot market (`market_account_len_for_capacity`, :5507; grown by :30255) and an unmigrated
- * 4059 B-family market (`migrate_market_4107`: old 1398 + N*2661, new 1382 + N*2725; migrated by :47490) all
- * end as the same 16 bytes. Only market accounts are ever tombstoned; every other close zeroes or empties.
+ * 4107 B market and an N-slot market (`market_account_len_for_capacity`, :5507; grown by :30255) end as the same
+ * 16 bytes. An unmigrated 4059 B-family market (`migrate_market_4107`: old 1398 + N*2661 vs new 1382 + N*2725)
+ * cannot be closed: `market_view_mut` (:5649) rejects its length until tag 126 migrates it (:47490), so it stays
+ * open. Only market accounts are ever tombstoned; every other close zeroes data (or only the magic) or empties it.
  *
  * The program's own "closed" test (`beta_release_evidence`, :54623) is looser than the SDK's: not
  * program-owned, `data_len <= HEADER_LEN`, or 0 lamports. No program path leaves a market address at
@@ -58,7 +61,7 @@ const OTHER_KINDS: ReadonlyArray<[number, string]> = [
   [0, "zeroed"], [1, "MARKET"], [2, "PORTFOLIO"], [3, "BACKING_DOMAIN_LEDGER"], [4, "INSURANCE_LEDGER"],
   [5, "LP_VAULT_REGISTRY"], [6, "LP_REDEMPTION"], [7, "NFT_REGISTRY"], [9, "VAULT_LP_STATE"],
   [10, "VAULT_LP_EXT"], [11, "BOND_TRANCHE"], [12, "BOND_POSITION"], [13, "INSURANCE_UNITS"],
-  [16, "DEPTH_SOURCE"], [17, "LEV_GUARD"], [18, "POOL_CLAIM"], [19, "CREATOR_FEE_PAYEE"],
+  [15, "G9_FEED_ALLOWLIST"], [16, "DEPTH_SOURCE"], [17, "LEV_GUARD"], [18, "POOL_CLAIM"], [19, "CREATOR_FEE_PAYEE"],
   [20, "BETA_GATE"], [21, "BETA_ALLOWLIST"], [22, "BETA_CREATOR"], [23, "BETA_MARKET"],
 ];
 
@@ -89,11 +92,17 @@ function progCloseSlab(market: Uint8Array): Uint8Array {
   return out;
 }
 
-/** Market geometries: new layout (rc23, 4107 B at 1 slot) and the pre-migration 4059 B family, 1..4 slots. */
-const GEOMETRIES: ReadonlyArray<{ name: string; len: number }> = [1, 2, 3, 4].flatMap((n) => [
-  { name: `new layout ${n} slot(s)`, len: PROG.NEW_MIN_MARKET_LEN + n * PROG.NEW_SLOT_LEN },
-  { name: `old layout ${n} slot(s)`, len: PROG.OLD_MIN_MARKET_LEN + n * PROG.OLD_SLOT_LEN },
-]);
+/** Closable geometries: rc23 layout (4107 B at 1 slot), 1..4 slots. */
+const GEOMETRIES: ReadonlyArray<{ name: string; len: number }> = [1, 2, 3, 4].map((n) => ({
+  name: `new layout ${n} slot(s)`,
+  len: PROG.NEW_MIN_MARKET_LEN + n * PROG.NEW_SLOT_LEN,
+}));
+/** Pre-migration 4059 B family, 1..4 slots: CloseSlab refuses (:5649) until migrated, so always open. */
+const OLD_GEOMETRIES: ReadonlyArray<{ name: string; len: number }> = [1, 2, 3, 4].map((n) => ({
+  name: `old layout ${n} slot(s)`,
+  len: PROG.OLD_MIN_MARKET_LEN + n * PROG.OLD_SLOT_LEN,
+}));
+const ALL_LIVE = [...GEOMETRIES, ...OLD_GEOMETRIES];
 
 describe(`isClosedMarketTombstone vs percolator-prog ${PROG.sha.slice(0, 8)} close paths`, () => {
   it("SDK constants match the program header", () => {
@@ -102,7 +111,7 @@ describe(`isClosedMarketTombstone vs percolator-prog ${PROG.sha.slice(0, 8)} clo
     expect(V17_KIND_OFF).toBe(10);
     expect(V17_KIND_CLOSED_MARKET).toBe(PROG.KIND_CLOSED_MARKET);
     expect(GEOMETRIES[0]!.len).toBe(4107);
-    expect(GEOMETRIES[1]!.len).toBe(4059);
+    expect(OLD_GEOMETRIES[0]!.len).toBe(4059);
     expect(PROG.TOMBSTONE_RENT).toBe(1_002_240);
   });
 
@@ -127,6 +136,10 @@ describe(`isClosedMarketTombstone vs percolator-prog ${PROG.sha.slice(0, 8)} clo
     expect(isClosedMarketTombstone(tomb)).toBe(true);
   });
 
+  it.each(OLD_GEOMETRIES)("$name ($len B): unmigrated, CloseSlab refuses, stays open", ({ len }) => {
+    expect(isClosedMarketTombstone(liveMarket(len, len))).toBe(false);
+  });
+
   it("tombstone verdict does not depend on VERSION (older v2.2 builds stamp their own)", () => {
     for (const v of [17, 18, 19, 20]) {
       const t = new Uint8Array(16);
@@ -140,7 +153,7 @@ describe(`isClosedMarketTombstone vs percolator-prog ${PROG.sha.slice(0, 8)} clo
   });
 
   describe("near-misses must say NOT closed", () => {
-    it.each(GEOMETRIES)("kind 8 at live length $len ($name)", ({ len }) => {
+    it.each(ALL_LIVE)("kind 8 at live length $len ($name)", ({ len }) => {
       const d = liveMarket(len, 3);
       d[10] = PROG.KIND_CLOSED_MARKET;
       expect(isClosedMarketTombstone(d)).toBe(false);
