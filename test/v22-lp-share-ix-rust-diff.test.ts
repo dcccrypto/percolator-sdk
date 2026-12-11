@@ -30,7 +30,17 @@ type Ctx = { programId: PublicKey; market: PublicKey; payer: PublicKey; marketau
 type Seeds = { seeds: (c: Ctx) => Buffer[]; owner: (c: Ctx) => PublicKey; text: string };
 
 /** Rust-side mint: `derive_lp_vault_mint` = `["lp_vault_mint", market]` (src/v16_program.rs:6995-7003, seed :1015). */
-const rustMint = (c: Ctx) => PublicKey.findProgramAddressSync([b("lp_vault_mint"), c.market.toBuffer()], c.programId)[0];
+const rustMint = (c: Ctx) => memo(c, "mint", () => PublicKey.findProgramAddressSync([b("lp_vault_mint"), c.market.toBuffer()], c.programId)[0]);
+
+/** Each Rust-seed PDA is derived once per ctx (find_program_address is ~0.7 ms, ~100x that under load). */
+const pdaCache = new WeakMap<Ctx, Map<string, PublicKey>>();
+function memo(c: Ctx, id: string, derive: () => PublicKey): PublicKey {
+  let m = pdaCache.get(c);
+  if (!m) pdaCache.set(c, (m = new Map()));
+  let v = m.get(id);
+  if (!v) m.set(id, (v = derive()));
+  return v;
+}
 
 interface Row {
   index: number;
@@ -90,7 +100,8 @@ const TABLE: readonly Row[] = [
 function expectedKey(r: Row, c: Ctx): PublicKey {
   if ("fixed" in r.key) return r.key.fixed;
   if ("arg" in r.key) return c[r.key.arg];
-  return PublicKey.findProgramAddressSync(r.key.pda.seeds(c), r.key.pda.owner(c))[0];
+  const pda = r.key.pda;
+  return memo(c, `row${r.index}`, () => PublicKey.findProgramAddressSync(pda.seeds(c), pda.owner(c))[0]);
 }
 
 /** Wire per Rust decode (src/v16_program.rs:10915-10924) and `tag_122_wire` (tests/v22_lp_share_mint.rs:1003-1014). */
@@ -100,10 +111,23 @@ function rustWire(ticker: string): Buffer {
   return Buffer.concat([Buffer.from([122, t.length]), t]);
 }
 
+/** Fixed seeded keys: one Keypair.fromSeed per distinct (seed, n), shared by every case (~0.9 ms each, 80 ms cold). */
+const keyCache = new Map<number, PublicKey>();
+const seededKey = (seed: number, n: number): PublicKey => {
+  const id = (seed * 7 + n) & 0xff;
+  let k = keyCache.get(id);
+  if (!k) keyCache.set(id, (k = Keypair.fromSeed(new Uint8Array(32).fill(id)).publicKey));
+  return k;
+};
+const ctxCache = new Map<string, Ctx>();
 function ctx(seed: number, sameAuth = false): Ctx {
-  const k = (n: number) => Keypair.fromSeed(new Uint8Array(32).fill((seed * 7 + n) & 0xff)).publicKey;
-  const payer = k(3);
-  return { programId: k(1), market: k(2), payer, marketauth: sameAuth ? payer : k(4) };
+  const id = `${seed}:${sameAuth}`;
+  let c = ctxCache.get(id);
+  if (!c) {
+    const payer = seededKey(seed, 3);
+    ctxCache.set(id, (c = { programId: seededKey(seed, 1), market: seededKey(seed, 2), payer, marketauth: sameAuth ? payer : seededKey(seed, 4) }));
+  }
+  return c;
 }
 
 const FORMS = [
