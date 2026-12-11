@@ -26,13 +26,13 @@ import * as spl from "@solana/spl-token";
 import * as lite from "../src/solana/spl-token-lite.js";
 
 const SEED = 0xf022_2611;
-// Gate sample: 1,000 unpack + 400 ATA cases (about 1.5 s alone). The earlier 5,000 + 2,000 took
+// Gate sample: 1,000 unpack + 120 ATA cases (about 1 s alone; ~11 ms per ATA case, two findProgramAddress). The earlier 5,000 + 2,000 took
 // 5-79 s under the loaded gate (base58 in `outcome`, spl-token reference decode, findProgramAddress
 // per ATA case). Set SPL_LITE_FUZZ_SWEEP=1 for the full 5,000 + 2,000 sweep; the gate does not set it.
-// Same seed either way, so the gate sample is a prefix of the sweep's case stream.
+// Same seed either way; the unpack gate sample is a prefix of the sweep stream.
 const SWEEP = process.env.SPL_LITE_FUZZ_SWEEP === "1";
 const N_UNPACK = SWEEP ? 5_000 : 1_000;
-const N_ATA = SWEEP ? 2_000 : 400;
+const N_ATA = SWEEP ? 2_000 : 120;
 /** Seeded wallet / PDA owner pool size for the ATA fuzz (see the comment in that test). */
 const N_ATA_POOL = SWEEP ? 256 : 16;
 
