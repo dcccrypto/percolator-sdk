@@ -1,0 +1,15 @@
+r1 base-cold  calls 300000  mean 9988 ns/call  cpu 2352 ns/call  100,119 ops/s  sink 1
+r1 c2048-cold calls 300000  mean 8748 ns/call  cpu 1209 ns/call  114,317 ops/s  sink 1
+r1 base-hot   calls 300000  mean 12042 ns/call  cpu 1685 ns/call  83,042 ops/s  sink 1
+r2 base-cold  calls 300000  mean 12577 ns/call  cpu 2407 ns/call  79,508 ops/s  sink 1
+r2 c2048-cold calls 300000  mean 8498 ns/call  cpu 1168 ns/call  117,677 ops/s  sink 1
+r2 base-hot   calls 300000  mean 2875 ns/call  cpu 1132 ns/call  347,799 ops/s  sink 1
+r3 base-cold  calls 300000  mean 22664 ns/call  cpu 3488 ns/call  44,123 ops/s  sink 1
+r3 c2048-cold calls 300000  mean 11730 ns/call  cpu 1656 ns/call  85,249 ops/s  sink 1
+r3 base-hot   calls 300000  mean 15028 ns/call  cpu 1274 ns/call  66,545 ops/s  sink 1
+r4 base-cold  calls 300000  mean 36711 ns/call  cpu 2395 ns/call  27,240 ops/s  sink 1
+r4 c2048-cold calls 300000  mean 6465 ns/call  cpu 1106 ns/call  154,682 ops/s  sink 1
+r4 base-hot   calls 300000  mean 4694 ns/call  cpu 1193 ns/call  213,039 ops/s  sink 1
+r5 base-cold  calls 300000  mean 18901 ns/call  cpu 2817 ns/call  52,907 ops/s  sink 1
+r5 c2048-cold calls 300000  mean 3805 ns/call  cpu 999 ns/call  262,819 ops/s  sink 1
+r5 base-hot   calls 300000  mean 9249 ns/call  cpu 2417 ns/call  108,120 ops/s  sink 1

@@ -1,0 +1,27 @@
+== run 1 load { 32.38 36.15 34.49 }
+dex-oracle bench: 200,000 calls x 5 runs, medians
+pumpswap parse                      51,957 ops/s  p50 1315 ns  p95 104579 ns
+pumpswap price                     159,707 ops/s  p50 621 ns  p95 5510 ns
+raydium-clmm parse                 248,283 ops/s  p50 1170 ns  p95 12702 ns
+raydium-clmm price                 542,170 ops/s  p50 473 ns  p95 2311 ns
+meteora-dlmm parse                 476,472 ops/s  p50 639 ns  p95 4217 ns
+meteora-dlmm price (hot)           143,432 ops/s  p50 2139 ns  p95 42870 ns
+meteora-dlmm price (cold)           69,875 ops/s  p50 2993 ns  p95 68518 ns
+== run 2 load { 29.70 34.54 34.07 }
+dex-oracle bench: 200,000 calls x 5 runs, medians
+pumpswap parse                      96,959 ops/s  p50 1071 ns  p95 48170 ns
+pumpswap price                     480,534 ops/s  p50 526 ns  p95 1850 ns
+raydium-clmm parse                 653,002 ops/s  p50 525 ns  p95 1912 ns
+raydium-clmm price                 868,253 ops/s  p50 460 ns  p95 1192 ns
+meteora-dlmm parse                 258,745 ops/s  p50 662 ns  p95 4054 ns
+meteora-dlmm price (hot)           363,112 ops/s  p50 1121 ns  p95 4368 ns
+meteora-dlmm price (cold)           59,104 ops/s  p50 2522 ns  p95 58864 ns
+== run 3 load { 33.13 34.60 34.12 }
+dex-oracle bench: 200,000 calls x 5 runs, medians
+pumpswap parse                      63,142 ops/s  p50 1284 ns  p95 80340 ns
+pumpswap price                     394,499 ops/s  p50 550 ns  p95 2101 ns
+raydium-clmm parse                 364,501 ops/s  p50 614 ns  p95 2734 ns
+raydium-clmm price                 485,155 ops/s  p50 482 ns  p95 1565 ns
+meteora-dlmm parse                 610,798 ops/s  p50 550 ns  p95 1873 ns
+meteora-dlmm price (hot)           382,754 ops/s  p50 1083 ns  p95 7046 ns
+meteora-dlmm price (cold)           48,228 ops/s  p50 2392 ns  p95 60470 ns

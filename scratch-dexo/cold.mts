@@ -28,10 +28,10 @@ while (cs.length < POOL) {
 }
 console.log(`distinct binSteps in set: ${new Set(cs.map((c) => c.step)).size}`);
 let sink = 0n;
-const t0 = process.hrtime.bigint();
+const c0 = process.cpuUsage(); const t0 = process.hrtime.bigint();
 for (let i = 0; i < CALLS; i++) {
   const c = cs[i % POOL];
   sink ^= computeDexSpotPriceE6("meteora-dlmm", c.pool, undefined, c.d);
 }
-const ns = Number(process.hrtime.bigint() - t0);
-console.log(`calls ${CALLS}  mean ${(ns / CALLS).toFixed(0)} ns/call  ${Math.round(CALLS / (ns / 1e9)).toLocaleString()} ops/s  sink ${sink & 1n}`);
+const ns = Number(process.hrtime.bigint() - t0); const cu = process.cpuUsage(c0); const cpuNs = (cu.user + cu.system) * 1000;
+console.log(`calls ${CALLS}  mean ${(ns / CALLS).toFixed(0)} ns/call  cpu ${(cpuNs / CALLS).toFixed(0)} ns/call  ${Math.round(CALLS / (ns / 1e9)).toLocaleString()} ops/s  sink ${sink & 1n}`);
