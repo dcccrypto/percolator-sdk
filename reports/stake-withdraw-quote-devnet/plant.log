@@ -1,0 +1,12 @@
+== v22-sdk-config vault 7Jrg 7JrgAUHi4PxaRv5JKHoGAxodDFbozYexpERei66Xgq4V slot 532007399..532007437 aux 532007467: accounts 99, pools480 52 (decode fail 0), deposits152 47 (decode fail 9), positions nonzero 38, orphan 0
+   pools: riskMode1 23 riskMode2 29 riskMode0 0 tranche 4 hwm 0 postClose 0 unitsMissing 41 unitsInvalid 0 units sdk/oracle disagree 0 deployed>0 2
+   rows 38: compared 38 capBinds 2 surplus>0 0 surplus<0 0 lpAta<depLp 35 lpAta>depLp 0 sdkNull 0 MISMATCH 2
+   oracle full-burn outcome: {"ZeroAmount":33,"LiquidityBufferExhausted(36)":2,"full-ok":3}
+   MISMATCH 59AFJwzoZx1CJcthXu6C4vrXazuRY9c7cxbH8U1CwZ6N pool CcRu14fpgk14xUytK88Cg49ehGygZNbQG2LpXuc27kAJ rm1 pm0: redeemable sdk=4917120 prog=4917121 | full-burn pay sdk=4917120 prog=4917121 | under-quote: sdk maxCollateralNow=4917120 prog pays 4917121
+   MISMATCH 9CKzdvpVnshNm9iyBQDz5j63RhAkkPoKzkvnxuiVepSY pool CcRu14fpgk14xUytK88Cg49ehGygZNbQG2LpXuc27kAJ rm1 pm0: redeemable sdk=1246367210 prog=1246367211 | OVER-QUOTE: sdk maxCollateralNow=625674026 prog pays 625674024 for maxLpNow
+== v2.1-RC stake A6DV (live v5 pools) A6DVNubvzMMETQinK6bipekkaTTrkUu2RMw2kBoJrdkE slot 532007473..532007497 aux 532007540: accounts 19, pools480 8 (decode fail 0), deposits152 11 (decode fail 5), positions nonzero 6, orphan 0
+   pools: riskMode1 2 riskMode2 6 riskMode0 0 tranche 0 hwm 0 postClose 0 unitsMissing 6 unitsInvalid 0 units sdk/oracle disagree 0 deployed>0 2
+   rows 6: compared 6 capBinds 2 surplus>0 0 surplus<0 0 lpAta<depLp 6 lpAta>depLp 0 sdkNull 0 MISMATCH 2
+   oracle full-burn outcome: {"ZeroAmount":4,"LiquidityBufferExhausted(36)":2}
+   MISMATCH 7XZCPzreGPJshWyjYyq7AWpjo9Dg6CW2FrSmK1obMqAF pool CHRnathq7nnTH8vaZU7sAxAyCoa9Zr8uCjs729CAmcDH rm1 pm0: redeemable sdk=22969642 prog=22969643 | sdk maxLpNow=7046413 refused by prog: LiquidityBufferExhausted(36) | maxLpNow sdk=7046413 prog-max=7046412
+   MISMATCH EbcxJusGCbUvmwbK1JvvGH5tJ2Vuj7AseQjLdndKZb5S pool 4EGE73Z87ASdZj1Q7BfnE8z6AhQmKTfChgg8mpL85gWV rm1 pm0: redeemable sdk=1000063 prog=1000064

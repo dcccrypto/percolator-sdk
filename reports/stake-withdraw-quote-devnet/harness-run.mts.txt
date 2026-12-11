@@ -1,0 +1,262 @@
+// Scratch, read-only. Devnet differential: SDK quoteStakeWithdrawNowV5 vs a transliteration of percolator-stake process_withdraw.
+// Usage: SDK_DIR=<sdk checkout> npx tsx run.mts <outDir> [--plant]
+// --plant: self-test, the oracle rounds UP (ceil) in calc_collateral_for_withdraw; the diff must then report mismatches.
+import { Connection, PublicKey } from "@solana/web3.js";
+import { writeFileSync, mkdirSync } from "node:fs";
+
+const SDK = (process.env.SDK_DIR ?? "") + "/src";
+const v5 = await import(`${SDK}/abi/v22-stake.ts`);
+const vs = await import(`${SDK}/abi/v22-state.ts`);
+const PLANT = process.argv.includes("--plant");
+const outDir = process.argv[2] ?? "/tmp/swq-out";
+mkdirSync(outDir, { recursive: true });
+const rpc = process.env.PERCOLATOR_RPC_URL ?? "https://api.devnet.solana.com";
+const conn = new Connection(rpc, { commitment: "confirmed", disableRetryOnRateLimit: false });
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const PROGRAMS: [string, string][] = [
+  ["v22-sdk-config vault 7Jrg", "7JrgAUHi4PxaRv5JKHoGAxodDFbozYexpERei66Xgq4V"],
+  ["v2.1-RC stake A6DV (live v5 pools)", "A6DVNubvzMMETQinK6bipekkaTTrkUu2RMw2kBoJrdkE"],
+];
+
+// ===================== ORACLE: transliterated from percolator-stake (no SDK code) =====================
+// state.rs fb8fb6e (StakePool layout identical in deployed 53f54803): repr(C) StakePool, 480 bytes.
+const U64_MAX = (1n << 64n) - 1n;
+const POOL_DISC = Buffer.from([0x53, 0x50, 0x4f, 0x4f, 0x4c, 0x5f, 0x56, 0x31]); // state.rs:5
+const DEP_DISC = Buffer.from([0x53, 0x44, 0x45, 0x50, 0x5f, 0x56, 0x31, 0x00]); // state.rs:7
+const rd64 = (d: Buffer, o: number) => d.readBigUInt64LE(o);
+const rd128 = (d: Buffer, o: number) => d.readBigUInt64LE(o) + (d.readBigUInt64LE(o + 8) << 64n);
+function oPool(d: Buffer) {
+  if (d.length < 480) return { err: "short" };
+  if (d[0] !== 1) return { err: "NotInitialized" };
+  if (!d.subarray(320, 328).equals(POOL_DISC)) return { err: "disc" }; // validate_discriminator: _reserved[0..8]
+  if (d[328] !== 5) return { err: `version ${d[328]}` }; // version() = _reserved[8]; validate_pool_version CURRENT_VERSION 5
+  return {
+    slab: new PublicKey(d.subarray(8, 40)), lpMint: new PublicKey(d.subarray(104, 136)), vault: new PublicKey(d.subarray(136, 168)),
+    totalDeposited: rd64(d, 168), totalLpSupply: rd64(d, 176), totalFlushed: rd64(d, 200), totalReturned: rd64(d, 208),
+    totalWithdrawn: rd64(d, 216), wrapper: new PublicKey(d.subarray(224, 256)), totalFeesEarned: rd64(d, 256), poolMode: d[280],
+    realizedJuniorLoss: rd64(d, 320 + 51), // state.rs:725 _reserved[51..59]
+    hwm: d[320 + 10] === 1, // state.rs:1391 _reserved[10]
+    tranche: d[320 + 32] === 1, // state.rs:659 _reserved[32]
+    riskMode: d[408],
+  };
+}
+type OPool = Exclude<ReturnType<typeof oPool>, { err: string }>;
+// state.rs:457 read_wrapper_ins_units (header 16; magic 0x5045_5243_5631_3600; kind @10 == 13; version @16+136 == 1; market @16)
+function oUnits(d: Buffer | null, slab: PublicKey) {
+  if (!d || d.length < 16 + 192) return null;
+  if (d.readBigUInt64LE(0) !== 0x5045_5243_5631_3600n || d[10] !== 13 || d[16 + 136] !== 1) return null;
+  if (!d.subarray(16, 48).equals(slab.toBuffer())) return null;
+  const u = { unitsTotal: rd128(d, 48), unitsStake: rd128(d, 64), unitsCreator: rd128(d, 80), snapFree: rd128(d, 128), snapSlot: rd64(d, 144) };
+  if (u.unitsStake + u.unitsCreator !== u.unitsTotal) return null;
+  return u;
+}
+// state.rs:1464 total_pool_value (i128; None if <0 or >u64::MAX)
+function oTotalPoolValue(p: OPool): bigint | null {
+  const v = p.totalDeposited - p.totalWithdrawn - p.totalFlushed + p.totalReturned + p.totalFeesEarned - p.realizedJuniorLoss;
+  return v < 0n || v > U64_MAX ? null : v;
+}
+// math.rs:761 deployed_value
+function oDeployed(us: bigint, ut: bigint, ins: bigint): bigint | null {
+  if (ut === 0n) return 0n;
+  if (us > ut) return null;
+  const v = (us * ins) / ut; // checked_mul in u128: values here are far below 2^128
+  return v > U64_MAX ? null : v;
+}
+// math.rs:108 calc_collateral_for_withdraw, VIRTUAL_ASSETS = VIRTUAL_SHARES = 1 (math.rs:39-40); rounds DOWN
+function oCollateral(S: bigint, pv: bigint, lp: bigint): bigint | null {
+  if (S === 0n) return null;
+  const num = lp * (pv + 1n), den = S + 1n;
+  const c = PLANT ? (num + den - 1n) / den : num / den;
+  return c > U64_MAX ? null : c;
+}
+// processor.rs (53f54803:1354 / fb8fb6e:1404) process_withdraw, the pricing part, for one burn L.
+// Inputs the program refreshes in-tx (fee pre-accrual, terminal booking, units refresh) are taken as read; see report.
+function oWithdraw(p: OPool, u: ReturnType<typeof oUnits>, unitsMissing: boolean, postClose: boolean, vaultBal: bigint, depLp: bigint, L: bigint):
+  { ok: true; pay: bigint } | { ok: false; err: string } {
+  if (L === 0n) return { ok: false, err: "ZeroAmount" };
+  if (L > depLp) return { ok: false, err: "InsufficientLpTokens" }; // fb8fb6e processor.rs:1555
+  if (p.tranche) return { ok: false, err: "tranche-not-modelled" };
+  let w: bigint | null;
+  if (p.riskMode === 1) {
+    // fb8fb6e processor.rs:1658-1688
+    let deployed: bigint | null = 0n;
+    if (!postClose) {
+      if (!u) return unitsMissing ? { ok: false, err: "units-missing(refresh-creates?)" } : { ok: false, err: "InsuranceUnitsInvalid" };
+      deployed = oDeployed(u.unitsStake, u.unitsTotal, u.snapFree);
+      if (deployed === null) return { ok: false, err: "Overflow" };
+    }
+    const liquid = oTotalPoolValue(p);
+    if (liquid === null) return { ok: false, err: "Overflow" };
+    const pv = liquid + deployed; // math.rs:796 pool_value_v5 checked_add
+    if (pv > U64_MAX) return { ok: false, err: "Overflow" };
+    w = oCollateral(p.totalLpSupply, pv, L);
+    if (w === null) return { ok: false, err: "Overflow" };
+    if (!(w <= liquid && w <= vaultBal)) return { ok: false, err: "LiquidityBufferExhausted(36)" }; // math.rs:857
+  } else {
+    const pv = oTotalPoolValue(p); // state.rs:1531
+    if (pv === null) return { ok: false, err: "Overflow" };
+    w = oCollateral(p.totalLpSupply, pv, L);
+    if (w === null) return { ok: false, err: "Overflow" };
+    if (w > vaultBal) return { ok: false, err: "spl-transfer-insufficient" };
+  }
+  if (w === 0n) return { ok: false, err: "ZeroAmount" }; // processor.rs:1720
+  return { ok: true, pay: w };
+}
+// Largest accepted burn: payout is monotone in L, acceptance is a prefix (until w==0 region at the start). Binary search on "w fits caps".
+function oMaxBurn(p: OPool, u: any, um: boolean, pc: boolean, vb: bigint, depLp: bigint) {
+  let lo = 0n, hi = depLp; // largest L in [0,depLp] with payout within caps (ignoring ZeroAmount)
+  const fits = (L: bigint) => { const r = oWithdraw(p, u, um, pc, vb, depLp, L); return r.ok || (!r.ok && r.err === "ZeroAmount"); };
+  if (depLp === 0n) return 0n;
+  if (fits(hi)) return hi;
+  while (lo < hi) { const m = (lo + hi + 1n) / 2n; if (fits(m)) lo = m; else hi = m - 1n; }
+  return lo;
+}
+// ===================== /ORACLE =====================
+
+async function multi(keys: PublicKey[]) {
+  const out: (Buffer | null)[] = [];
+  const owners: (string | null)[] = [];
+  for (let i = 0; i < keys.length; i += 100) {
+    for (let t = 0; ; t++) {
+      try {
+        const r = await conn.getMultipleAccountsInfo(keys.slice(i, i + 100));
+        out.push(...r.map((a) => (a ? Buffer.from(a.data) : null)));
+        owners.push(...r.map((a) => (a ? a.owner.toBase58() : null)));
+        break;
+      } catch (e) { if (t > 4) throw e; await sleep(15000); }
+    }
+    await sleep(1500);
+  }
+  return { data: out, owners };
+}
+const tokAmt = (d: Buffer | null) => (d && d.length >= 72 ? d.readBigUInt64LE(64) : null);
+const stl = await import(`${SDK}/solana/spl-token-lite.ts`); const ATA = stl.ASSOCIATED_TOKEN_PROGRAM_ID;
+const TOK = stl.TOKEN_PROGRAM_ID;
+const ata = (owner: PublicKey, mint: PublicKey) => PublicKey.findProgramAddressSync([owner.toBuffer(), TOK.toBuffer(), mint.toBuffer()], ATA)[0];
+
+const report: any = { rpcHost: new URL(rpc).host, plant: PLANT, at: new Date().toISOString(), programs: [] };
+const rows: any[] = [];
+for (const [label, pidS] of PROGRAMS) {
+  const pid = new PublicKey(pidS);
+  const slotBefore = await conn.getSlot("confirmed");
+  const poolsRaw = await conn.getProgramAccounts(pid, { commitment: "confirmed", filters: [{ dataSize: 480 }] });
+  await sleep(2500);
+  const depsRaw = await conn.getProgramAccounts(pid, { commitment: "confirmed", filters: [{ dataSize: 152 }] });
+  await sleep(2500);
+  const all = await conn.getProgramAccounts(pid, { commitment: "confirmed", dataSlice: { offset: 0, length: 0 } });
+  const slotAfter = await conn.getSlot("confirmed");
+  await sleep(2500);
+  const prog: any = { label, pid: pidS, slotBefore, slotAfter, accountsTotal: all.length, pools480: poolsRaw.length, deposits152: depsRaw.length, poolDecodeFail: [], depDecodeFail: [] };
+  report.programs.push(prog);
+  const pools = new Map<string, any>();
+  for (const { pubkey, account } of poolsRaw) {
+    const d = Buffer.from(account.data);
+    const o = oPool(d);
+    let s: any = null, sErr: string | null = null;
+    try { s = v5.decodeStakePoolV5(d); } catch (e: any) { sErr = String(e.message).slice(0, 120); }
+    if ("err" in o || sErr) { prog.poolDecodeFail.push({ pool: pubkey.toBase58(), oracle: (o as any).err ?? null, sdk: sErr, rawB64: d.toString("base64") }); }
+    if (!("err" in o)) pools.set(pubkey.toBase58(), { addr: pubkey.toBase58(), raw: d, o, s });
+  }
+  // per-pool aux accounts: vault, slab, units PDA ["ins_units", slab] under pool.percolator_program
+  const P = [...pools.values()];
+  for (const p of P) p.unitsPda = PublicKey.findProgramAddressSync([Buffer.from("ins_units"), p.o.slab.toBuffer()], p.o.wrapper)[0];
+  const vaults = await multi(P.map((p) => p.o.vault));
+  const slabs = await multi(P.map((p) => p.o.slab));
+  const units = await multi(P.map((p) => p.unitsPda));
+  const auxSlot = await conn.getSlot("confirmed");
+  prog.auxSlot = auxSlot;
+  P.forEach((p, i) => {
+    p.vaultBal = tokAmt(vaults.data[i]);
+    const sd = slabs.data[i];
+    p.slabLen = sd ? sd.length : null;
+    p.postClose = !!sd && sd.length === 16 && sd.readBigUInt64LE(0) === 0x5045_5243_5631_3600n && slabs.owners[i] === p.o.wrapper.toBase58();
+    p.unitsRaw = units.data[i];
+    p.unitsMissing = units.data[i] === null;
+    p.ou = oUnits(units.data[i], p.o.slab);
+    try { p.su = units.data[i] ? vs.decodeInsuranceUnitsV20(units.data[i]) : null; } catch (e: any) { p.suErr = String(e.message).slice(0, 120); }
+  });
+  // positions
+  const deps: any[] = [];
+  for (const { pubkey, account } of depsRaw) {
+    const d = Buffer.from(account.data);
+    if (d[0] !== 1 || !d.subarray(88, 96).equals(DEP_DISC)) { prog.depDecodeFail.push({ dep: pubkey.toBase58(), why: d[0] !== 1 ? "uninit" : "disc", rawB64: d.toString("base64") }); continue; }
+    const pool = new PublicKey(d.subarray(8, 40)).toBase58(), user = new PublicKey(d.subarray(40, 72));
+    deps.push({ addr: pubkey.toBase58(), raw: d, pool, user, lpAmount: rd64(d, 80), junior: d[96] === 1 });
+  }
+  const lpAtas = await multi(deps.map((x) => (pools.get(x.pool) ? ata(x.user, pools.get(x.pool).o.lpMint) : x.user)));
+  deps.forEach((x, i) => (x.lpAta = pools.get(x.pool) ? tokAmt(lpAtas.data[i]) : null));
+  prog.positionsTotal = deps.length;
+  prog.positionsOrphan = deps.filter((x) => !pools.get(x.pool)).length;
+  prog.positionsNonZero = deps.filter((x) => x.lpAmount > 0n).length;
+
+  for (const x of deps) {
+    const p = pools.get(x.pool);
+    if (!p || x.lpAmount === 0n) continue;
+    const r: any = { program: label, pool: p.addr, dep: x.addr, riskMode: p.o.riskMode, poolMode: p.o.poolMode, tranche: p.o.tranche, hwm: p.o.hwm, postClose: p.postClose,
+      depLp: x.lpAmount, lpAta: x.lpAta, vaultBal: p.vaultBal, S: p.o.totalLpSupply, unitsMissing: p.unitsMissing, unitsValid: !!p.ou, snapSlot: p.ou?.snapSlot, auxSlot };
+    rows.push(r);
+    if (p.vaultBal === null) { r.skip = "vault unreadable"; continue; }
+    const liquid = oTotalPoolValue(p.o);
+    r.liquid = liquid;
+    r.surplus = liquid === null ? null : p.vaultBal - liquid; // >0: program pre-accrues fees (mode<=1) before pricing
+    // The burnable LP: program caps at deposit.lp_amount; SPL burn caps at the ATA balance.
+    const userLp = x.lpAta === null ? x.lpAmount : (x.lpAta < x.lpAmount ? x.lpAta : x.lpAmount);
+    r.userLp = userLp;
+    // SDK inputs exactly as a caller would form them from the same bytes (units absent or closed -> zero units)
+    const useUnits = p.o.riskMode === 1 && !p.postClose && p.su;
+    const sU = useUnits ? { unitsStake: p.su.unitsStake, unitsTotal: p.su.unitsTotal } : { unitsStake: 0n, unitsTotal: 0n };
+    const sIns = useUnits ? p.su.snapInsuranceFreeAtoms : 0n;
+    if (!p.s) { r.sdkErr = "pool decode"; continue; }
+    const q = v5.quoteStakeWithdrawNowV5(p.s, sU, sIns, p.vaultBal, userLp);
+    r.sdk = q;
+    // ORACLE
+    const full = oWithdraw(p.o, p.ou, p.unitsMissing, p.postClose, p.vaultBal, x.lpAmount, userLp);
+    // uncapped redeem value (pricing only) for the full burn
+    let pvO: bigint | null = null;
+    if (liquid !== null) {
+      const dep = p.o.riskMode === 1 && !p.postClose && p.ou ? oDeployed(p.ou.unitsStake, p.ou.unitsTotal, p.ou.snapFree) : 0n;
+      pvO = dep === null ? null : liquid + dep;
+    }
+    const redeemO = pvO === null ? null : oCollateral(p.o.totalLpSupply, pvO, userLp);
+    const maxBurnO = oMaxBurn(p.o, p.ou, p.unitsMissing, p.postClose, p.vaultBal, userLp);
+    const atSdkMax = q && q.maxLpNow > 0n ? oWithdraw(p.o, p.ou, p.unitsMissing, p.postClose, p.vaultBal, x.lpAmount, q.maxLpNow) : null;
+    const atSdkMaxP1 = q && q.capBinds && q.maxLpNow < userLp ? oWithdraw(p.o, p.ou, p.unitsMissing, p.postClose, p.vaultBal, x.lpAmount, q.maxLpNow + 1n) : null;
+    r.oracle = { full, redeem: redeemO, maxBurn: maxBurnO, atSdkMax, atSdkMaxP1 };
+    const mm: string[] = [];
+    if (q === null) { if (redeemO !== null) mm.push("sdk-null-oracle-prices"); }
+    else {
+      if (redeemO !== q.redeemable) mm.push(`redeemable sdk=${q.redeemable} prog=${redeemO}`);
+      if (full.ok && !q.capBinds && full.pay !== q.maxCollateralNow) mm.push(`full-burn pay sdk=${q.maxCollateralNow} prog=${full.pay}`);
+      if (!full.ok && !q.capBinds && full.err !== "ZeroAmount") mm.push(`sdk says full burn fits, prog refuses ${full.err}`);
+      if (full.ok && q.capBinds) mm.push(`sdk capBinds but prog accepts full burn`);
+      if (atSdkMax && !atSdkMax.ok) mm.push(`sdk maxLpNow=${q.maxLpNow} refused by prog: ${atSdkMax.err}`);
+      if (atSdkMax && atSdkMax.ok && atSdkMax.pay < q.maxCollateralNow) mm.push(`OVER-QUOTE: sdk maxCollateralNow=${q.maxCollateralNow} prog pays ${atSdkMax.pay} for maxLpNow`);
+      if (atSdkMax && atSdkMax.ok && atSdkMax.pay > q.maxCollateralNow) mm.push(`under-quote: sdk maxCollateralNow=${q.maxCollateralNow} prog pays ${atSdkMax.pay}`);
+      if (atSdkMaxP1 && atSdkMaxP1.ok) mm.push(`sdk maxLpNow not maximal: +1 accepted`);
+      if (q.maxLpNow > 0n && q.maxLpNow !== maxBurnO && !(full.ok === false && (full as any).err === "tranche-not-modelled")) mm.push(`maxLpNow sdk=${q.maxLpNow} prog-max=${maxBurnO}`);
+      if (q.maxLpNow === 0n && maxBurnO > 0n) { const z = oWithdraw(p.o, p.ou, p.unitsMissing, p.postClose, p.vaultBal, x.lpAmount, maxBurnO); if (z.ok) mm.push(`sdk maxLpNow=0 but prog pays ${z.pay} for ${maxBurnO}`); }
+    }
+    r.mismatch = mm;
+    if (mm.length) { r.poolRawB64 = p.raw.toString("base64"); r.depRawB64 = x.raw.toString("base64"); r.unitsRawB64 = p.unitsRaw?.toString("base64") ?? null; }
+  }
+  // pool-level summary
+  prog.pools = P.map((p) => ({ addr: p.addr, riskMode: p.o.riskMode, poolMode: p.o.poolMode, tranche: p.o.tranche, hwm: p.o.hwm, S: p.o.totalLpSupply, liquid: oTotalPoolValue(p.o), vaultBal: p.vaultBal,
+    wrapper: p.o.wrapper.toBase58(), slabLen: p.slabLen, postClose: p.postClose, unitsMissing: p.unitsMissing, unitsOracleValid: !!p.ou, unitsSdkErr: p.suErr ?? null,
+    unitsTotal: p.ou?.unitsTotal, unitsStake: p.ou?.unitsStake, snapFree: p.ou?.snapFree, snapSlot: p.ou?.snapSlot, sdkVsOracleUnitsAgree: p.ou && p.su ? p.ou.unitsStake === p.su.unitsStake && p.ou.unitsTotal === p.su.unitsTotal && p.ou.snapFree === p.su.snapInsuranceFreeAtoms : null }));
+}
+report.rows = rows;
+const json = JSON.stringify(report, (_k, v) => (typeof v === "bigint" ? v.toString() : Buffer.isBuffer(v) ? undefined : v), 1);
+writeFileSync(`${outDir}/swq-${PLANT ? "plant" : "real"}.json`, json);
+for (const pr of report.programs) {
+  const R = rows.filter((r) => r.program === pr.label);
+  const c = (f: (r: any) => boolean) => R.filter(f).length;
+  console.log(`== ${pr.label} ${pr.pid} slot ${pr.slotBefore}..${pr.slotAfter} aux ${pr.auxSlot}: accounts ${pr.accountsTotal}, pools480 ${pr.pools480} (decode fail ${pr.poolDecodeFail.length}), deposits152 ${pr.deposits152} (decode fail ${pr.depDecodeFail.length}), positions nonzero ${pr.positionsNonZero}, orphan ${pr.positionsOrphan}`);
+  const PP = pr.pools as any[];
+  console.log(`   pools: riskMode1 ${PP.filter((p) => p.riskMode === 1).length} riskMode2 ${PP.filter((p) => p.riskMode === 2).length} riskMode0 ${PP.filter((p) => p.riskMode === 0).length} tranche ${PP.filter((p) => p.tranche).length} hwm ${PP.filter((p) => p.hwm).length} postClose ${PP.filter((p) => p.postClose).length} unitsMissing ${PP.filter((p) => p.unitsMissing).length} unitsInvalid ${PP.filter((p) => !p.unitsMissing && !p.unitsOracleValid).length} units sdk/oracle disagree ${PP.filter((p) => p.sdkVsOracleUnitsAgree === false).length} deployed>0 ${PP.filter((p) => p.unitsStake && BigInt(p.unitsStake) > 0n).length}`);
+  console.log(`   rows ${R.length}: compared ${c((r) => r.sdk !== undefined)} capBinds ${c((r) => r.sdk?.capBinds)} surplus>0 ${c((r) => r.surplus > 0n)} surplus<0 ${c((r) => r.surplus < 0n)} lpAta<depLp ${c((r) => r.lpAta !== null && r.lpAta < r.depLp)} lpAta>depLp ${c((r) => r.lpAta !== null && r.lpAta > r.depLp)} sdkNull ${c((r) => r.sdk === null)} MISMATCH ${c((r) => r.mismatch?.length > 0)}`);
+  const errs: Record<string, number> = {};
+  for (const r of R) if (r.oracle) { const k = r.oracle.full.ok ? "full-ok" : r.oracle.full.err; errs[k] = (errs[k] ?? 0) + 1; }
+  console.log(`   oracle full-burn outcome: ${JSON.stringify(errs)}`);
+  for (const r of R.filter((r) => r.mismatch?.length)) console.log(`   MISMATCH ${r.dep} pool ${r.pool} rm${r.riskMode} pm${r.poolMode}: ${r.mismatch.join(" | ")}`);
+}

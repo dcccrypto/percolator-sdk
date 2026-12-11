@@ -1,0 +1,30 @@
+/**
+ * SCRATCH (job J-20261211-SDK-REPORT-STAKEWITHDRAWQUOTEDEVNET). Recorded devnet bytes, slot 532006965 / 532007043.
+ * When the liquid cap binds, quoteStakeWithdrawNowV5 returns maxCollateralNow = liquidCap, but the program pays
+ * floor(maxLpNow * (pv + 1) / (S + 1)) for the burn it quotes (stake fb8fb6e math.rs:108, processor.rs:1675-1688),
+ * and no burn of any size pays liquidCap. The quote must equal what its own maxLpNow is paid.
+ */
+import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { quoteStakeWithdrawNowV5, collateralForLpV5, decodeStakePoolV5, stakePoolValue } from "../src/abi/v22-stake.js";
+import { decodeInsuranceUnitsV20 } from "../src/abi/v22-state.js";
+
+const rows = readFileSync(new URL("./swq-overquote-fixtures.jsonl", import.meta.url), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+
+describe("quoteStakeWithdrawNowV5 on recorded devnet pools where the liquid cap binds", () => {
+  for (const r of rows) {
+    it(`${r.dep} (pool ${r.pool}): maxCollateralNow is what the program pays for maxLpNow`, () => {
+      const pool = decodeStakePoolV5(Buffer.from(r.poolRawB64, "base64"));
+      const u = decodeInsuranceUnitsV20(Buffer.from(r.unitsRawB64, "base64"));
+      const units = { unitsStake: u.unitsStake, unitsTotal: u.unitsTotal };
+      const q = quoteStakeWithdrawNowV5(pool, units, u.snapInsuranceFreeAtoms, BigInt(r.vaultBal), BigInt(r.userLp))!;
+      expect(q.capBinds).toBe(true);
+      const pv = stakePoolValue(pool, units, u.snapInsuranceFreeAtoms)!.total;
+      const paid = collateralForLpV5(q.maxLpNow, pool.totalLpSupply, pv)!;
+      const paidPlus1 = collateralForLpV5(q.maxLpNow + 1n, pool.totalLpSupply, pv)!;
+      expect(paidPlus1 > q.liquidCap).toBe(true); // maxLpNow is the largest accepted burn
+      expect(q.maxCollateralNow).toBe(paid); // FAILS on base: quoted liquidCap, paid less
+      expect(q.deferred).toBe(q.redeemable - paid);
+    });
+  }
+});
