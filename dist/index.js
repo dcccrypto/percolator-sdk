@@ -1062,12 +1062,12 @@ async function derivePythPriceUpdateAccount(feedId, shardId = 0) {
   if (!Number.isInteger(shardId) || shardId < 0 || shardId > 65535) {
     throw new Error(`derivePythPriceUpdateAccount: shardId must be a u16, got ${shardId}`);
   }
-  const { PublicKey: PublicKey39 } = await import("@solana/web3.js");
+  const { PublicKey: PublicKey40 } = await import("@solana/web3.js");
   const shardBuf = new Uint8Array(2);
   new DataView(shardBuf.buffer).setUint16(0, shardId, true);
-  const [pda] = PublicKey39.findProgramAddressSync(
+  const [pda] = PublicKey40.findProgramAddressSync(
     [shardBuf, feedId],
-    new PublicKey39(PYTH_RECEIVER_PROGRAM_ID)
+    new PublicKey40(PYTH_RECEIVER_PROGRAM_ID)
   );
   return pda.toBase58();
 }
@@ -19568,6 +19568,8 @@ function buildRequestRedeemLpSharesIxV22(m, redeemer, redeemerLpAta, shares, min
     tokenProgram: TOKEN_PROGRAM_ID,
     systemProgram: SystemProgram11.programId
   });
+  const { ledger, siblingLedger } = ledgers2(m);
+  metas.push(r2(m.market), r2(ledger), r2(siblingLedger));
   return ix2(m.programId, metas, encodeRequestRedeemLpSharesV22({ shares, minPayoutAtoms, keeperOk }));
 }
 function buildExecuteRedemptionIxV22(m, cranker, redeemer, redeemerDest, vaultToken, sourceDomain, o) {
@@ -20034,6 +20036,35 @@ function buildCatchUpAndRefreshIxsV22(input) {
   return { txs, gapSlots: gap, maxAccrualDtSlots: dt, totalObserveCranks: total2 };
 }
 
+// src/solana/v22-rescue-crank.ts
+import { TransactionInstruction as TransactionInstruction21 } from "@solana/web3.js";
+function buildHybridRescueCrankIxV22(c) {
+  const want = c.observations.reduce((s, o) => s + o.oracleAccounts, 0);
+  if (want !== c.oracleAccounts.length) throw new Error(`observations name ${want} oracle accounts, got ${c.oracleAccounts.length}`);
+  return new TransactionInstruction21({
+    programId: c.programId,
+    keys: [
+      { pubkey: c.cranker, isSigner: true, isWritable: true },
+      { pubkey: c.market, isSigner: false, isWritable: true },
+      { pubkey: c.portfolio, isSigner: false, isWritable: true },
+      ...c.oracleAccounts.map((pubkey) => ({ pubkey, isSigner: false, isWritable: false }))
+    ],
+    data: Buffer.from(encodePermissionlessCrank({ nowSlot: c.nowSlot ?? 0n, observations: [...c.observations] }))
+  });
+}
+async function planRescueDepositV22(oracleMode, depositIxs, crank, simulate) {
+  const plain = [...depositIxs];
+  if (oracleMode !== ORACLE_MODE_V22.Hybrid) return { instructions: plain, crankPrepended: false, reason: "not-hybrid" };
+  try {
+    const withCrank = [buildHybridRescueCrankIxV22(crank), ...plain];
+    const r3 = await simulate(withCrank);
+    const ok = r3 === true || typeof r3 === "object" && r3 !== null && (r3.err === null || r3.err === void 0);
+    if (ok) return { instructions: withCrank, crankPrepended: true, reason: "prepended" };
+  } catch {
+  }
+  return { instructions: plain, crankPrepended: false, reason: "simulation-failed" };
+}
+
 // src/solana/insurance-auth-freeze-v22.ts
 function isInsuranceAuthFrozenV22(p4Flags) {
   return (p4Flags & P4_FLAG_INSURANCE_AUTH_FROZEN_V22) !== 0;
@@ -20273,8 +20304,8 @@ async function fetchDexSpotPriceE6(connection, dexType, pool, decimals, opts = {
 }
 
 // src/runtime/lighthouse.ts
-import { PublicKey as PublicKey38, Transaction as Transaction3 } from "@solana/web3.js";
-var LIGHTHOUSE_PROGRAM_ID = new PublicKey38(
+import { PublicKey as PublicKey39, Transaction as Transaction3 } from "@solana/web3.js";
+var LIGHTHOUSE_PROGRAM_ID = new PublicKey39(
   "L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95"
 );
 var LIGHTHOUSE_PROGRAM_ID_STR = "L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95";
@@ -21944,6 +21975,7 @@ export {
   buildExecuteRedemptionIxNonBoundP2b,
   buildExecuteRedemptionIxP3,
   buildExecuteRedemptionIxV22,
+  buildHybridRescueCrankIxV22,
   buildInitBondTrancheIxV22,
   buildInitInsuranceUnitsIxV22,
   buildInitLpShareMetadataIxV22,
@@ -22628,6 +22660,7 @@ export {
   planEarnExitV22,
   planPayeeGraceCloseSequenceV22,
   planReduceOnlyExit,
+  planRescueDepositV22,
   planResolvedReceiptRevisitP3,
   planResolvedVaultLpExitP3,
   planStakeWindDown,
