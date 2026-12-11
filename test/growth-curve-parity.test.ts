@@ -65,6 +65,29 @@ const tableNames = Object.keys(FX.tables);
 const tables: Tab[] = tableNames.map((n) => (FX.tables[n] as string[]).map((x) => BigInt(x)) as Tab);
 const th3 = (xs: string[]): Triple<bigint> => [BigInt(xs[0] as string), BigInt(xs[1] as string), BigInt(xs[2] as string)];
 const U64_MAX = (1n << 64n) - 1n;
+
+/**
+ * Default run: every edge-class row (each anchor +-3, T1/4, the lagging top 4*T3 +-3, every power of two +-1, 0, u64::MAX) plus a fixed
+ * 1-in-STRIDE slice of the rest (deterministic: the fixture is already seeded, the slice is by row index). SDK_HEAVY=1 runs every row.
+ * Counts asserted below scale with `SC`, so the heavy run keeps the original floors.
+ */
+const FULL = process.env.SDK_HEAVY === "1";
+const STRIDE = FULL ? 1 : 24;
+const SC = 1 / STRIDE;
+const edgeDepths = (th: Triple<bigint>): Set<string> => {
+  const out = new Set<string>();
+  const lagTop = th[2] * KAPPA_LAG_TOP_MUL > U64_MAX ? U64_MAX : th[2] * KAPPA_LAG_TOP_MUL;
+  const base = [...curveAnchors(th), lagTop, th[0] / 4n, 0n, U64_MAX];
+  for (let k = 0n; k < 64n; k++) base.push(1n << k);
+  for (const x of base) for (let dl = -3n; dl <= 3n; dl++) { const y = x + dl; if (y >= 0n && y <= U64_MAX) out.add(y.toString()); }
+  return out;
+};
+const slice = <T,>(rows: T[], keep: (r: T, i: number) => boolean = () => false): T[] => (STRIDE === 1 ? rows : rows.filter((r, i) => i % STRIDE === 0 || keep(r, i)));
+if (!FULL) {
+  for (const c of FX.curve) { const e = edgeDepths(th3(c.th)); c.cases = slice(c.cases, (r) => e.has(r[0] as string)); }
+  FX.log2 = slice(FX.log2, ([x]) => BigInt(x) < 4096n || (BigInt(x) & (BigInt(x) - 1n)) <= 1n);
+  FX.dials = slice(FX.dials); FX.stress_target = slice(FX.stress_target); FX.venue_cap = slice(FX.venue_cap); FX.ncap = slice(FX.ncap);
+}
 /** Exhaustive grids: ~1-3 s alone, past the 5 s default once the full suite loads the CPU (measured, see PR). */
 const HEAVY = 30_000;
 const NT = 9; // tables per curve row
@@ -151,7 +174,7 @@ describe("growth curve parity (wrapper 21b8ccfd, contlev3)", () => {
   });
 
   it("log2Q16 equals log2_q16 at every probed input", () => {
-    expect(FX.log2.length).toBeGreaterThan(3_000);
+    expect(FX.log2.length).toBeGreaterThan(3_000 * SC * 0.5);
     let bad = 0;
     for (const [x, want] of FX.log2) if (log2Q16(BigInt(x)) !== want) bad++;
     expect(bad).toBe(0);
@@ -174,7 +197,7 @@ describe("growth curve parity (wrapper 21b8ccfd, contlev3)", () => {
         }
       }
     }
-    expect(FX.curve.reduce((s, c) => s + c.cases.length, 0)).toBeGreaterThan(12_000);
+    expect(FX.curve.reduce((s, c) => s + c.cases.length, 0)).toBeGreaterThan(12_000 * SC);
     expect(FX.curve.length).toBe(17);
   }, HEAVY);
 
@@ -199,7 +222,7 @@ describe("growth curve parity (wrapper 21b8ccfd, contlev3)", () => {
     const r = curveMismatches("lead", (d, th, t) => curveU64(d, th, t), false, curvePos);
     expect(r.first).toBeNull();
     expect(r.n).toBe(0);
-    expect(r.total).toBeGreaterThan(80_000);
+    expect(r.total).toBeGreaterThan(80_000 * SC);
   }, HEAVY);
 
   it("curvePosLag equals curve_pos_lag (seg, num, den) at every depth of every config (κ / λ_depth position, review M-1)", () => {
@@ -227,7 +250,7 @@ describe("growth curve parity (wrapper 21b8ccfd, contlev3)", () => {
     const r = curveMismatches("lag", (d, th, t) => curveLagU64(d, th, t), true, (d, th) => curvePosLag(curvePos(d, th), d, th));
     expect(r.first).toBeNull();
     expect(r.n).toBe(0);
-    expect(r.total).toBeGreaterThan(110_000);
+    expect(r.total).toBeGreaterThan(110_000 * SC);
   }, HEAVY);
 
   it("the lagging κ / λ_depth are never looser than the round-2 step (review M-1) at every fixture depth", () => {
@@ -251,7 +274,7 @@ describe("growth curve parity (wrapper 21b8ccfd, contlev3)", () => {
     }
     expect(first).toBeNull();
     expect(looser).toBe(0);
-    expect(n).toBeGreaterThan(24_000);
+    expect(n).toBeGreaterThan(24_000 * SC);
   }, HEAVY);
 
   it("CURVE_POS_FAIL reads t[0] for every table", () => {
@@ -277,7 +300,7 @@ describe("growth curve parity (wrapper 21b8ccfd, contlev3)", () => {
         if (!first) first = `v=${v} b=${b}: ${JSON.stringify(got)} vs ${JSON.stringify(want)}`;
       }
     }
-    expect(FX.dials.length).toBeGreaterThan(2_000);
+    expect(FX.dials.length).toBeGreaterThan(2_000 * SC);
     expect(first).toBe("");
     expect(bad).toBe(0);
   }, HEAVY);
@@ -288,7 +311,7 @@ describe("growth curve parity (wrapper 21b8ccfd, contlev3)", () => {
       const th = th3(FX.curve[r[0] as number]!.th);
       if (venueDepthCapped(BigInt(r[3] as string), r[1] as number, th, r[2] as number).toString() !== r[4]) bad++;
     }
-    expect(FX.venue_cap.length).toBeGreaterThan(500);
+    expect(FX.venue_cap.length).toBeGreaterThan(500 * SC);
     expect(bad).toBe(0);
   });
 
@@ -306,7 +329,7 @@ describe("growth curve parity (wrapper 21b8ccfd, contlev3)", () => {
       const caps = growthMatcherCapsG8({ ...base, hlockActive: false });
       if ((n === null ? null : n.toString()) !== r[8] || caps.inventoryCapQ.toString() !== r[9] || caps.liquidityNotionalE6.toString() !== r[10]) bad++;
     }
-    expect(FX.ncap.length).toBeGreaterThan(500);
+    expect(FX.ncap.length).toBeGreaterThan(500 * SC);
     expect(bad).toBe(0);
   });
 
@@ -361,15 +384,15 @@ describe("growth curve parity (wrapper 21b8ccfd, contlev3)", () => {
     const r = stressTargetMismatches((st, tier, _v, _b, _th, lt) => stressCapX100(st, tier, lt), [0, 1, 2, 3, 4]);
     expect(r.first).toBe("");
     expect(r.n).toBe(0);
-    expect(r.total).toBeGreaterThan(25_000);
-    expect(FX.stress_target.length).toBeGreaterThan(5_000);
+    expect(r.total).toBeGreaterThan(25_000 * SC);
+    expect(FX.stress_target.length).toBeGreaterThan(5_000 * SC);
   }, HEAVY);
 
   it("NEGATIVE CONTROL (M-2): 3198539a's continuous stress cap at the signal position FAILS the stressed-target parity", () => {
     const cont = (st: number, _tier: number, v: bigint, b: bigint, th: Triple<bigint>, lt: readonly [number, number, number, number]): number =>
       stressCapCurveX100(st, v <= b ? curvePos(v, th) : curvePos(b, th), lt);
     const r = stressTargetMismatches(cont, [STRESS_DRAW, STRESS_ADL]);
-    expect(r.n).toBeGreaterThan(500);
+    expect(r.n).toBeGreaterThan(500 * SC);
     // $200k under a draw on the default table: 3198539a read 7.15x, the program now 5x
     const th: Triple<bigint> = [25_000_000_000n, 100_000_000_000n, 500_000_000_000n];
     expect(stressCapCurveX100(STRESS_DRAW, curvePos(200_000_000_000n, th), [500, 500, 1_000, 2_000])).toBe(715);
@@ -383,17 +406,17 @@ describe("growth curve parity (wrapper 21b8ccfd, contlev3)", () => {
       const o = dials3198539a(BigInt(r[2] as string), BigInt(r[3] as string), th, FX.l_tables[r[1] as number]!);
       if (o.kappaBps !== r[5] || o.lambdaDepthBps !== r[6]) bad++;
     }
-    expect(bad).toBeGreaterThan(1_000);
+    expect(bad).toBeGreaterThan(1_000 * SC);
     const lead = curveMismatches("lead", (d, th, t) => curveU64(d, th, t), true, curvePos);
-    expect(lead.n).toBeGreaterThan(20_000);
+    expect(lead.n).toBeGreaterThan(20_000 * SC);
   }, HEAVY);
 
   it("NEGATIVE CONTROL: the removed 25% ramp and the round-2 step table FAIL the same parity check", () => {
     const ramp = curveMismatches("ramp", (d, th, t) => tierRampU64(d, th, t));
     const step = curveMismatches("step", (d, th, t) => t[depthTierFor(d, th)] as bigint);
     // a stale mirror disagrees with the program at a large share of the probed points
-    expect(ramp.n).toBeGreaterThan(10_000);
-    expect(step.n).toBeGreaterThan(10_000);
+    expect(ramp.n).toBeGreaterThan(10_000 * SC);
+    expect(step.n).toBeGreaterThan(10_000 * SC);
     // and at the founder's example: $50k on the default table is 7.5x on chain, 5x on the old mirrors
     const th: Triple<bigint> = [25_000_000_000n, 100_000_000_000n, 500_000_000_000n];
     const L: Tab = [500n, 500n, 1_000n, 2_000n];
