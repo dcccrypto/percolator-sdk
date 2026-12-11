@@ -168,7 +168,7 @@ describe("coupon rules == the crate", () => {
 function replay(sc: { name: string; start: string; steps: Step[] }, quoteDeposit = M.quoteBondDepositV22): number {
   // Cheap compare per check, one assertion at the end (an `expect` per check cost ~140 ms of the scenario test under load).
   const bad: string[] = [];
-  const ser = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? `${x}n` : x));
+  const ser = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? `${x}n` : x === undefined ? "<undefined>" : x));
   const eq = (got: unknown, want: unknown, where: string) => {
     const g = ser(got), w = ser(want);
     if (g !== w) bad.push(`${where}: got ${g} want ${w}`);
