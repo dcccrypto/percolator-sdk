@@ -137,8 +137,8 @@ describe("portfolio-liq primitives vs engine e474de3d (differential)", () => {
     expect(has(/^rn 1 1 1$/)).toBe(true);
     expect(has(/^rn 18446744073709551615 /)).toBe(true);
     expect(has(new RegExp(`^mr ${U128_MAX} `))).toBe(true);
-    expect(has(/^leg \d+ [LS] \d+ \d+ 0 \d+ /)).toBe(true);
-    expect(has(/^leg \d+ [LS] \d+ \d+ 10000 \d+ /)).toBe(true);
+    expect(has(/^leg [1-9]\d* [LS] \d+ \d+ 0 \d+ /)).toBe(true);
+    expect(has(/^leg [1-9]\d* [LS] \d+ \d+ 10000 \d+ /)).toBe(true);
     expect(has(/^leg 1 L 1000000 999999 /)).toBe(true); // long, target below mark: lag
     expect(has(/^leg 1 S 1000000 1000001 /)).toBe(true); // short, target above mark: lag
     expect(has(/^leg 1 L 1000000 1000001 /)).toBe(true); // long, target above: no lag

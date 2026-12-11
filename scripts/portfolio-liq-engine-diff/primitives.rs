@@ -1,7 +1,7 @@
 // Scratch differential harness for src/math/portfolio-liq.ts (no cargo, no workspace).
 //
 // Engine percolator feat/v22-engine-rc23-2026-10-22 @ e474de3d693218c37b0cbbc0b279630df776c899.
-// The bodies below are copied VERBATIM from src/v16.rs at that SHA (byte-identical at 514e416d,
+// The function bodies below are copied VERBATIM (attributes and doc comments dropped) from src/v16.rs at that SHA (byte-identical at 514e416d,
 // the SHA the TS header cites; line numbers for 514e416d in brackets):
 //   liquidation_risk_notional_ceil           v16.rs:713   [514e416d :741]
 //   liquidation_leg_maintenance_requirement  v16.rs:727   [514e416d :755]
