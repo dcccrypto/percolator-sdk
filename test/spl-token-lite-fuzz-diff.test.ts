@@ -26,10 +26,15 @@ import * as spl from "@solana/spl-token";
 import * as lite from "../src/solana/spl-token-lite.js";
 
 const SEED = 0xf022_2611;
-const N_UNPACK = 5_000;
-const N_ATA = 2_000;
+// Gate sample: 1,000 unpack + 400 ATA cases (about 1.5 s alone). The earlier 5,000 + 2,000 took
+// 5-79 s under the loaded gate (base58 in `outcome`, spl-token reference decode, findProgramAddress
+// per ATA case). Set SPL_LITE_FUZZ_SWEEP=1 for the full 5,000 + 2,000 sweep; the gate does not set it.
+// Same seed either way, so the gate sample is a prefix of the sweep's case stream.
+const SWEEP = process.env.SPL_LITE_FUZZ_SWEEP === "1";
+const N_UNPACK = SWEEP ? 5_000 : 1_000;
+const N_ATA = SWEEP ? 2_000 : 400;
 /** Seeded wallet / PDA owner pool size for the ATA fuzz (see the comment in that test). */
-const N_ATA_POOL = 256;
+const N_ATA_POOL = SWEEP ? 256 : 16;
 
 /** mulberry32: deterministic so a failure reproduces. */
 function rng(seed: number) {
@@ -230,22 +235,23 @@ function genUnpack(): UnpackCase {
 }
 
 /** Normalised outcome: an error string, or every Account field as comparable values. */
+const k58 = (k: PublicKey) => k.toBuffer().toString("hex");
 function outcome(f: () => spl.Account | lite.Account): unknown {
   try {
     const a = f();
     return {
-      address: a.address.toBase58(),
-      mint: a.mint.toBase58(),
-      owner: a.owner.toBase58(),
+      address: k58(a.address),
+      mint: k58(a.mint),
+      owner: k58(a.owner),
       amount: a.amount,
       // Not `?? null`: an `undefined` from either side must show up as a mismatch.
-      delegate: a.delegate === null ? null : a.delegate?.toBase58(),
+      delegate: a.delegate === null ? null : a.delegate && k58(a.delegate),
       delegatedAmount: a.delegatedAmount,
       isInitialized: a.isInitialized,
       isFrozen: a.isFrozen,
       isNative: a.isNative,
       rentExemptReserve: a.rentExemptReserve,
-      closeAuthority: a.closeAuthority === null ? null : a.closeAuthority?.toBase58(),
+      closeAuthority: a.closeAuthority === null ? null : a.closeAuthority && k58(a.closeAuthority),
       tlvData: a.tlvData.toString("hex"),
       tlvIsBuffer: Buffer.isBuffer(a.tlvData),
       keys: Object.keys(a).sort().join(","),
@@ -345,7 +351,7 @@ describe("spl-token-lite fuzz-diff: ATA derivation and create-idempotent ix vs @
   // (under v8 coverage on a loaded host the single 2,000-case test exceeded 60 s). The chunks share
   // one seeded rng stream plus the pools and counters, so the case sequence, the seed and every
   // comparison match the unchunked test; the last chunk runs the coverage checks.
-  const N_CHUNKS = 8;
+  const N_CHUNKS = SWEEP ? 8 : 2;
   if (N_ATA % N_CHUNKS !== 0) throw new Error("N_ATA must be divisible by N_CHUNKS");
   const CHUNK = N_ATA / N_CHUNKS;
   const counts = new Map<string, number>();
