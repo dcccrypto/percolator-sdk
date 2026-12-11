@@ -1,0 +1,1601 @@
+{
+  "tests": [
+    "test/close-slab-aux-v22.test.ts",
+    "test/creator-fee-payee-v22.test.ts",
+    "test/market-lifecycle-partial-fee-backing.test.ts",
+    "test/market-lifecycle-program-diff.test.ts",
+    "test/market-lifecycle-unbacked-fee.test.ts",
+    "test/market-lifecycle.test.ts",
+    "test/p3.test.ts",
+    "test/reduce-only-exit-effq.test.ts"
+  ],
+  "results": [
+    {
+      "id": "RR-swap-market-portfolio",
+      "desc": "swap market/portfolio metas",
+      "status": "KILLED",
+      "secs": 151,
+      "numFailed": 1,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "tag 44 RebalanceReduce encodes tag 44 + portfolio_id u64 + position_epoch u64 + asset u16 + reduce_q u128 (35 B), 3 accounts",
+          "msg": "AssertionError: expected [ { …(3) }, { …(3) }, { …(3) } ] to deeply equal [ { …(3) }, { …(3) }, { …(3) } ]"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "RR-owner-writable",
+      "desc": "owner writable true",
+      "status": "KILLED",
+      "secs": 98,
+      "numFailed": 1,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "tag 44 RebalanceReduce encodes tag 44 + portfolio_id u64 + position_epoch u64 + asset u16 + reduce_q u128 (35 B), 3 accounts",
+          "msg": "AssertionError: expected [ { …(3) }, { …(3) }, { …(3) } ] to deeply equal [ { …(3) }, { …(3) }, { …(3) } ]"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "RR-owner-not-signer",
+      "desc": "owner signer false",
+      "status": "KILLED",
+      "secs": 60,
+      "numFailed": 1,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "tag 44 RebalanceReduce encodes tag 44 + portfolio_id u64 + position_epoch u64 + asset u16 + reduce_q u128 (35 B), 3 accounts",
+          "msg": "AssertionError: expected [ { …(3) }, { …(3) }, { …(3) } ] to deeply equal [ { …(3) }, { …(3) }, { …(3) } ]"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "RR-market-readonly",
+      "desc": "market writable false",
+      "status": "KILLED",
+      "secs": 28,
+      "numFailed": 1,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "tag 44 RebalanceReduce encodes tag 44 + portfolio_id u64 + position_epoch u64 + asset u16 + reduce_q u128 (35 B), 3 accounts",
+          "msg": "AssertionError: expected [ { …(3) }, { …(3) }, { …(3) } ] to deeply equal [ { …(3) }, { …(3) }, { …(3) } ]"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "RR-portfolio-readonly",
+      "desc": "portfolio writable false",
+      "status": "KILLED",
+      "secs": 30,
+      "numFailed": 1,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "tag 44 RebalanceReduce encodes tag 44 + portfolio_id u64 + position_epoch u64 + asset u16 + reduce_q u128 (35 B), 3 accounts",
+          "msg": "AssertionError: expected [ { …(3) }, { …(3) }, { …(3) } ] to deeply equal [ { …(3) }, { …(3) }, { …(3) } ]"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "RR-reduceQ-zero-ok",
+      "desc": "reduceQ guard <= → <",
+      "status": "KILLED",
+      "secs": 24,
+      "numFailed": 1,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "tag 44 RebalanceReduce encodes tag 44 + portfolio_id u64 + position_epoch u64 + asset u16 + reduce_q u128 (35 B), 3 accounts",
+          "msg": "AssertionError: expected [Function] to throw an error"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "RR-swap-id-epoch",
+      "desc": "swap portfolioId/positionEpoch in data",
+      "status": "KILLED",
+      "secs": 53,
+      "numFailed": 11,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "tag 44 RebalanceReduce encodes tag 44 + portfolio_id u64 + position_epoch u64 + asset u16 + reduce_q u128 (35 B), 3 accounts",
+          "msg": "AssertionError: expected 3n to be 7n // Object.is equality"
+        },
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "tag 44 RebalanceReduce planReduceOnlyExit reads a real v18 portfolio (devnet fixture) and reduces the whole leg",
+          "msg": "AssertionError: expected 0n to be 1n // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'basis == effective (A = a_basis): red…'",
+          "msg": "AssertionError: expected 0n to be 1n // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'ADL-shrunk effective (A = 0.37 a_basi…'",
+          "msg": "AssertionError: expected 0n to be 1n // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'ADL-shrunk to the minimum non-zero ef…'",
+          "msg": "AssertionError: expected 0n to be 1n // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'after a partial close in the same epo…'",
+          "msg": "AssertionError: expected 0n to be 1n // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'opposite side OI below the leg (capac…'",
+          "msg": "AssertionError: expected 0n to be 1n // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'inactive (empty) slot first: the plan…'",
+          "msg": "AssertionError: expected 0n to be 1n // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'inactive slot with a stale basis firs…'",
+          "msg": "AssertionError: expected 0n to be 1n // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'leg on another asset first: the plan …'",
+          "msg": "AssertionError: expected 0n to be 1n // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'second active leg on the same asset: …'",
+          "msg": "AssertionError: expected 0n to be 1n // Object.is equality"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "PRE-ignore-active",
+      "desc": "leg filter drops l.active",
+      "status": "KILLED",
+      "secs": 50,
+      "numFailed": 1,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'inactive slot with a stale basis firs…'",
+          "msg": "AssertionError: expected 1484932385n to be 296986477n // Object.is equality"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "PRE-ignore-asset",
+      "desc": "leg filter drops assetIndex match",
+      "status": "KILLED",
+      "secs": 29,
+      "numFailed": 2,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "tag 44 RebalanceReduce planReduceOnlyExit reads a real v18 portfolio (devnet fixture) and reduces the whole leg",
+          "msg": "AssertionError: expected { …(3) } to be null"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'leg on another asset first: the plan …'",
+          "msg": "AssertionError: expected 2078905339n to be 296986477n // Object.is equality"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "PRE-no-abs",
+      "desc": "reduceQ = signed basisPosQ",
+      "status": "KILLED",
+      "secs": 21,
+      "numFailed": 11,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "tag 44 RebalanceReduce planReduceOnlyExit reads a real v18 portfolio (devnet fixture) and reduces the whole leg",
+          "msg": "Error: buildRebalanceReduceIx: reduceQ must be > 0"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'basis == effective (A = a_basis): red…'",
+          "msg": "Error: buildRebalanceReduceIx: reduceQ must be > 0"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'ADL-shrunk effective (A = 0.37 a_basi…'",
+          "msg": "Error: buildRebalanceReduceIx: reduceQ must be > 0"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'ADL-shrunk to the minimum non-zero ef…'",
+          "msg": "Error: buildRebalanceReduceIx: reduceQ must be > 0"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'after a partial close in the same epo…'",
+          "msg": "Error: buildRebalanceReduceIx: reduceQ must be > 0"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'opposite side OI below the leg (capac…'",
+          "msg": "Error: buildRebalanceReduceIx: reduceQ must be > 0"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'inactive (empty) slot first: the plan…'",
+          "msg": "Error: buildRebalanceReduceIx: reduceQ must be > 0"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'inactive slot with a stale basis firs…'",
+          "msg": "Error: buildRebalanceReduceIx: reduceQ must be > 0"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'leg on another asset first: the plan …'",
+          "msg": "Error: buildRebalanceReduceIx: reduceQ must be > 0"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'second active leg on the same asset: …'",
+          "msg": "Error: buildRebalanceReduceIx: reduceQ must be > 0"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) the basis-sized request never under-exits: for any A in (0, a_basis] it clears the whole effective leg",
+          "msg": "Error: buildRebalanceReduceIx: reduceQ must be > 0"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "PRE-side-flip",
+      "desc": "side long/short flipped",
+      "status": "KILLED",
+      "secs": 31,
+      "numFailed": 10,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "tag 44 RebalanceReduce planReduceOnlyExit reads a real v18 portfolio (devnet fixture) and reduces the whole leg",
+          "msg": "AssertionError: expected 'long' to be 'short' // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'basis == effective (A = a_basis): red…'",
+          "msg": "AssertionError: expected 'long' to be 'short' // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'ADL-shrunk effective (A = 0.37 a_basi…'",
+          "msg": "AssertionError: expected 'long' to be 'short' // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'ADL-shrunk to the minimum non-zero ef…'",
+          "msg": "AssertionError: expected 'long' to be 'short' // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'after a partial close in the same epo…'",
+          "msg": "AssertionError: expected 'long' to be 'short' // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'opposite side OI below the leg (capac…'",
+          "msg": "AssertionError: expected 'long' to be 'short' // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'inactive (empty) slot first: the plan…'",
+          "msg": "AssertionError: expected 'long' to be 'short' // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'inactive slot with a stale basis firs…'",
+          "msg": "AssertionError: expected 'long' to be 'short' // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'leg on another asset first: the plan …'",
+          "msg": "AssertionError: expected 'long' to be 'short' // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'second active leg on the same asset: …'",
+          "msg": "AssertionError: expected 'long' to be 'short' // Object.is equality"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "PRE-epoch-from-id",
+      "desc": "positionEpoch read from portfolioId",
+      "status": "KILLED",
+      "secs": 21,
+      "numFailed": 10,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "tag 44 RebalanceReduce planReduceOnlyExit reads a real v18 portfolio (devnet fixture) and reduces the whole leg",
+          "msg": "AssertionError: expected 1n to be 0n // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'basis == effective (A = a_basis): red…'",
+          "msg": "AssertionError: expected 1n to be 0n // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'ADL-shrunk effective (A = 0.37 a_basi…'",
+          "msg": "AssertionError: expected 1n to be 0n // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'ADL-shrunk to the minimum non-zero ef…'",
+          "msg": "AssertionError: expected 1n to be 0n // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'after a partial close in the same epo…'",
+          "msg": "AssertionError: expected 1n to be 0n // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'opposite side OI below the leg (capac…'",
+          "msg": "AssertionError: expected 1n to be 0n // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'inactive (empty) slot first: the plan…'",
+          "msg": "AssertionError: expected 1n to be 0n // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'inactive slot with a stale basis firs…'",
+          "msg": "AssertionError: expected 1n to be 0n // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'leg on another asset first: the plan …'",
+          "msg": "AssertionError: expected 1n to be 0n // Object.is equality"
+        },
+        {
+          "file": "test/reduce-only-exit-effq.test.ts",
+          "test": "planReduceOnlyExit vs the engine tag-44 rule (real v18 portfolio bytes) 'second active leg on the same asset: …'",
+          "msg": "AssertionError: expected 1n to be 0n // Object.is equality"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "TS-kind-8-to-7",
+      "desc": "V17_KIND_CLOSED_MARKET 8 → 7",
+      "status": "KILLED",
+      "secs": 21,
+      "numFailed": 1,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle-program-diff.test.ts",
+          "test": "market-lifecycle vs wrapper handler parsing payee-grace sequence: tx2 tag 84 amount 0 carries live epoch; tombstone = 16B kind 8",
+          "msg": "AssertionError: expected false to be true // Object.is equality"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "TS-no-length",
+      "desc": "length check removed",
+      "status": "SURVIVED",
+      "secs": 20,
+      "numFailed": 0,
+      "numTotal": 174,
+      "exit": 0,
+      "failed": [],
+      "fileErrors": []
+    },
+    {
+      "id": "TS-no-kind",
+      "desc": "kind check removed",
+      "status": "KILLED",
+      "secs": 30,
+      "numFailed": 1,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "CloseSlab retirement plan isClosedMarketTombstone: 16-byte header with kind 8 (or gone) = retired; a full market = not retired",
+          "msg": "AssertionError: expected true to be false // Object.is equality"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "TS-and-to-or",
+      "desc": "&& → ||",
+      "status": "KILLED",
+      "secs": 24,
+      "numFailed": 1,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "CloseSlab retirement plan isClosedMarketTombstone: 16-byte header with kind 8 (or gone) = retired; a full market = not retired",
+          "msg": "AssertionError: expected true to be false // Object.is equality"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "TS-null-false",
+      "desc": "null data → false",
+      "status": "KILLED",
+      "secs": 24,
+      "numFailed": 1,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "CloseSlab retirement plan isClosedMarketTombstone: 16-byte header with kind 8 (or gone) = retired; a full market = not retired",
+          "msg": "AssertionError: expected false to be true // Object.is equality"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "TS-length-ge",
+      "desc": "length === → >=",
+      "status": "SURVIVED",
+      "secs": 31,
+      "numFailed": 0,
+      "numTotal": 174,
+      "exit": 0,
+      "failed": [],
+      "fileErrors": []
+    },
+    {
+      "id": "CS-no-lpvault-throw",
+      "desc": "hasLpVault throw removed",
+      "status": "KILLED",
+      "secs": 44,
+      "numFailed": 1,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "CloseSlab retirement plan refuses a market with an Earn LP vault (never retirable; rent unrecoverable)",
+          "msg": "AssertionError: expected [Function] to throw an error"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "CS-no-tokenprog-check",
+      "desc": "assertClassicTokenProgram skipped",
+      "status": "KILLED",
+      "secs": 19,
+      "numFailed": 2,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "CloseSlab retirement plan rejects a Token-2022 tokenProgram (TransferFee mints would mis-account the vault); classic is fine",
+          "msg": "AssertionError: expected [Function] to throw an error"
+        },
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "planCloseSlabAttempt creator-fee legs uses an explicit classic tokenProgram and rejects any other program",
+          "msg": "AssertionError: expected [Function] to throw an error"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "CS-no-neg-backing-throw",
+      "desc": "negative feeBackingAtoms allowed",
+      "status": "KILLED",
+      "secs": 19,
+      "numFailed": 1,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "unchanged when the pool backs the fees or the caller does not pass it rejects a negative feeBackingAtoms",
+          "msg": "AssertionError: expected [Function] to throw an error"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "PF-owed-ge-zero",
+      "desc": "protocol leg planned at owed 0",
+      "status": "KILLED",
+      "secs": 14,
+      "numFailed": 3,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/creator-fee-payee-v22.test.ts",
+          "test": "planCloseSlabAttempt with creator-fee legs prog #651: the sequence after the grace = [CloseSlab re-book] then [tag 84 for the re-booked pot, CloseSlab]",
+          "msg": "AssertionError: expected [ 84, 13 ] to deeply equal [ 13 ]"
+        },
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "CloseSlab retirement plan skips 84 when nothing is owed and 41 when nothing was re-credited",
+          "msg": "AssertionError: expected [ 84, 13 ] to deeply equal [ 13 ]"
+        },
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "planPayeeGraceCloseSequenceV22 tx1 is just CloseSlab when no protocol fee is owed yet",
+          "msg": "AssertionError: expected [ 84, 13 ] to deeply equal [ 13 ]"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "PF-ignore-zero-backing",
+      "desc": "protocol leg planned at backing 0",
+      "status": "KILLED",
+      "secs": 16,
+      "numFailed": 5,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle-partial-fee-backing.test.ts",
+          "test": "planCloseSlabAttempt with a partially backed fee pool payee-grace tx2 only claims what tx1's tag 84 left in the pool",
+          "msg": "AssertionError: expected [ 84, 13 ] to deeply equal [ 13 ]"
+        },
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "planCloseSlabAttempt with an unbacked fee pool (feeBackingAtoms = 0) drops tag 84: the program would refuse it (transfer 0 → EngineLockActive) and sink the CloseSlab",
+          "msg": "AssertionError: expected [ 84, 13 ] to deeply equal [ 13 ]"
+        },
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "planCloseSlabAttempt with an unbacked fee pool (feeBackingAtoms = 0) drops the payee claim (tag 90) for the same reason",
+          "msg": "AssertionError: expected [ 84, 13 ] to deeply equal [ 13 ]"
+        },
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "planCloseSlabAttempt with an unbacked fee pool (feeBackingAtoms = 0) keeps the insurance re-credit leg (tag 41 is a budget payout, not a fee leg)",
+          "msg": "AssertionError: expected [ 84, 41, 13 ] to deeply equal [ 41, 13 ]"
+        },
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "planCloseSlabAttempt with an unbacked fee pool (feeBackingAtoms = 0) payee-grace tx2 drops its tag 84 too",
+          "msg": "AssertionError: expected [ 84, 13 ] to deeply equal [ 13 ]"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "PF-no-backing-spend",
+      "desc": "tag 84 does not spend backing",
+      "status": "KILLED",
+      "secs": 17,
+      "numFailed": 6,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle-partial-fee-backing.test.ts",
+          "test": "planCloseSlabAttempt with a partially backed fee pool drops tag 90 when tag 84 spends the whole pool (pool 100, protocol 100, payee 40)",
+          "msg": "AssertionError: expected [ 84, 90, 13 ] to deeply equal [ 84, 13 ]"
+        },
+        {
+          "file": "test/market-lifecycle-partial-fee-backing.test.ts",
+          "test": "planCloseSlabAttempt with a partially backed fee pool caps the payee claim at what tag 84 leaves (pool 120 → tag 90 of 20)",
+          "msg": "AssertionError: expected [ 40n ] to deeply equal [ 20n ]"
+        },
+        {
+          "file": "test/market-lifecycle-partial-fee-backing.test.ts",
+          "test": "planCloseSlabAttempt with a partially backed fee pool spends the remainder across payee legs in order and drops the ones left unbacked",
+          "msg": "AssertionError: expected [ 20n, 20n, 20n ] to deeply equal [ 20n, 10n ]"
+        },
+        {
+          "file": "test/market-lifecycle-partial-fee-backing.test.ts",
+          "test": "planCloseSlabAttempt with a partially backed fee pool raises an explicit smaller amount to the backing left (15 would leave 5 backed and owed: CloseSlab refuses 71)",
+          "msg": "AssertionError: expected [ 40n ] to deeply equal [ 20n ]"
+        },
+        {
+          "file": "test/market-lifecycle-partial-fee-backing.test.ts",
+          "test": "planCloseSlabAttempt with a partially backed fee pool does not throw for an AdminSigned pot that tag 84 left unbacked, but still throws while it is backed",
+          "msg": "Error: planCloseSlabAttempt: asset 3 owes 9 creator-fee atoms under a live asset_admin. Only that key can claim them (tag 90); CloseSlab refuses (71) until it does."
+        },
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "partly backed pool: the plan must leave nothing backed and owed (rc23 :26287-26291) a caller amount is still capped at the backing left (diff case 186 shape)",
+          "msg": "AssertionError: expected [ { asset: 1, amount: 33n }, …(1) ] to deeply equal [ { asset: 1, amount: 30n } ]"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "PF-amount-owed",
+      "desc": "tag 84 amount owed instead of 0 (all)",
+      "status": "KILLED",
+      "secs": 17,
+      "numFailed": 2,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/creator-fee-payee-v22.test.ts",
+          "test": "planCloseSlabAttempt with creator-fee legs prog #651: the sequence after the grace = [CloseSlab re-book] then [tag 84 for the re-booked pot, CloseSlab]",
+          "msg": "AssertionError: expected '542a000000000000000000000000000000090…' to be '5400000000000000000000000000000000090…' // Object.is equality"
+        },
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "CloseSlab retirement plan orders 84 (amount 0) → 41 (re-credited amount) → 13 in one attempt",
+          "msg": "AssertionError: expected false to be true // Object.is equality"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "PF-swap-dest-vault",
+      "desc": "tag 84 swap destToken/vaultToken",
+      "status": "SURVIVED",
+      "secs": 24,
+      "numFailed": 0,
+      "numTotal": 174,
+      "exit": 0,
+      "failed": [],
+      "fileErrors": []
+    },
+    {
+      "id": "IN-amount-ge-zero",
+      "desc": "tag 41 planned at amount 0",
+      "status": "KILLED",
+      "secs": 21,
+      "numFailed": 1,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "planCloseSlabAttempt creator-fee legs ignores insuranceRecredit with amount 0 and omits the ledger key when absent",
+          "msg": "AssertionError: expected [ 41, 13 ] to deeply equal [ 13 ]"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "IN-ledger-readonly",
+      "desc": "insurance ledger writable false",
+      "status": "SURVIVED",
+      "secs": 21,
+      "numFailed": 0,
+      "numTotal": 174,
+      "exit": 0,
+      "failed": [],
+      "fileErrors": []
+    },
+    {
+      "id": "IN-drop-ledger",
+      "desc": "insurance ledger meta dropped",
+      "status": "KILLED",
+      "secs": 16,
+      "numFailed": 1,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "CloseSlab retirement plan orders 84 (amount 0) → 41 (re-credited amount) → 13 in one attempt",
+          "msg": "AssertionError: expected 6 to be 7 // Object.is equality"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "IN-swap-dest-vault",
+      "desc": "tag 41 swap destToken/vaultToken",
+      "status": "SURVIVED",
+      "secs": 23,
+      "numFailed": 0,
+      "numTotal": 174,
+      "exit": 0,
+      "failed": [],
+      "fileErrors": []
+    },
+    {
+      "id": "CF-drop-leg",
+      "desc": "creator-fee claim ixs not pushed",
+      "status": "KILLED",
+      "secs": 18,
+      "numFailed": 17,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/creator-fee-payee-v22.test.ts",
+          "test": "planCloseSlabAttempt with creator-fee legs a payee pot is paid (ATA + tag 90 to the payee) BEFORE CloseSlab",
+          "msg": "AssertionError: expected [ 13 ] to deeply equal [ 'ata', 90, 13 ]"
+        },
+        {
+          "file": "test/creator-fee-payee-v22.test.ts",
+          "test": "planCloseSlabAttempt with creator-fee legs orders after tag 84 and handles several assets; Refused and zero pots plan nothing",
+          "msg": "AssertionError: expected [ 84, 13 ] to deeply equal [ 84, 'ata', 90, 13 ]"
+        },
+        {
+          "file": "test/creator-fee-payee-v22.test.ts",
+          "test": "planCloseSlabAttempt with creator-fee legs prog #651: after the grace no tag 90 is bundled (it may not land); CloseSlab re-books the pot",
+          "msg": "AssertionError: expected [ 13 ] to deeply equal [ 'ata', 90, 13 ]"
+        },
+        {
+          "file": "test/market-lifecycle-partial-fee-backing.test.ts",
+          "test": "planCloseSlabAttempt with a partially backed fee pool caps the payee claim at what tag 84 leaves (pool 120 → tag 90 of 20)",
+          "msg": "AssertionError: expected [ 84, 13 ] to deeply equal [ 84, 90, 13 ]"
+        },
+        {
+          "file": "test/market-lifecycle-partial-fee-backing.test.ts",
+          "test": "planCloseSlabAttempt with a partially backed fee pool keeps the full claim when the pool backs everything (pool 140)",
+          "msg": "AssertionError: expected [] to deeply equal [ 40n ]"
+        },
+        {
+          "file": "test/market-lifecycle-partial-fee-backing.test.ts",
+          "test": "planCloseSlabAttempt with a partially backed fee pool spends the remainder across payee legs in order and drops the ones left unbacked",
+          "msg": "AssertionError: expected [] to deeply equal [ 20n, 10n ]"
+        },
+        {
+          "file": "test/market-lifecycle-partial-fee-backing.test.ts",
+          "test": "planCloseSlabAttempt with a partially backed fee pool raises an explicit smaller amount to the backing left (15 would leave 5 backed and owed: CloseSlab refuses 71)",
+          "msg": "AssertionError: expected [] to deeply equal [ 20n ]"
+        },
+        {
+          "file": "test/market-lifecycle-partial-fee-backing.test.ts",
+          "test": "planCloseSlabAttempt with a partially backed fee pool payee-only pot larger than the pool claims the pool (no tag 84 owed)",
+          "msg": "AssertionError: expected [ 13 ] to deeply equal [ 90, 13 ]"
+        },
+        {
+          "file": "test/market-lifecycle-partial-fee-backing.test.ts",
+          "test": "planCloseSlabAttempt with a partially backed fee pool tag 41 is a budget payout and does not consume the fee backing",
+          "msg": "AssertionError: expected [ 84, 41, 13 ] to deeply equal [ 84, 41, 90, 13 ]"
+        },
+        {
+          "file": "test/market-lifecycle-partial-fee-backing.test.ts",
+          "test": "planCloseSlabAttempt with a partially backed fee pool omitted feeBackingAtoms keeps the previous plan (no cap)",
+          "msg": "AssertionError: expected [ 84, 13 ] to deeply equal [ 84, 90, 13 ]"
+        },
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "unchanged when the pool backs the fees or the caller does not pass it feeBackingAtoms > 0 keeps every leg",
+          "msg": "AssertionError: expected [ 84, 13 ] to include 90"
+        },
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "partly backed pool: the plan must leave nothing backed and owed (rc23 :26287-26291) a caller amount below what the pool backs is raised, else CloseSlab refuses 71 (diff case 2: pool 7729, owed 173, amount 161)",
+          "msg": "AssertionError: expected [] to deeply equal [ { asset: 1, amount: 173n } ]"
+        },
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "partly backed pool: the plan must leave nothing backed and owed (rc23 :26287-26291) a caller amount is still capped at the backing left (diff case 186 shape)",
+          "msg": "AssertionError: expected [] to deeply equal [ { asset: 1, amount: 30n } ]"
+        },
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "partly backed pool: the plan must leave nothing backed and owed (rc23 :26287-26291) an AdminSigned pot listed before a payee pot that drains the pool does not throw (diff case 16: pool 3)",
+          "msg": "AssertionError: expected [] to deeply equal [ { asset: 3, amount: 3n } ]"
+        },
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "partly backed pool: the plan must leave nothing backed and owed (rc23 :26287-26291) leg order does not matter (diff case 219: pool 38, AdminSigned first)",
+          "msg": "AssertionError: expected [] to deeply equal [ { asset: 2, amount: 38n } ]"
+        },
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "partly backed pool: the plan must leave nothing backed and owed (rc23 :26287-26291) without feeBackingAtoms a caller amount is kept and AdminSigned still throws (no pool known)",
+          "msg": "AssertionError: expected [] to deeply equal [ { asset: 1, amount: 161n } ]"
+        },
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "planCloseSlabAttempt creator-fee legs accepts a partial amount and defaults to owed",
+          "msg": "AssertionError: expected [ 13 ] to include 90"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "CF-no-grace-skip",
+      "desc": "payeeGraceOver skip removed",
+      "status": "KILLED",
+      "secs": 9,
+      "numFailed": 7,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/creator-fee-payee-v22.test.ts",
+          "test": "planCloseSlabAttempt with creator-fee legs prog #651: after the grace no tag 90 is bundled (it may not land); CloseSlab re-books the pot",
+          "msg": "AssertionError: expected [ 'ata', 90, 13 ] to deeply equal [ 13 ]"
+        },
+        {
+          "file": "test/creator-fee-payee-v22.test.ts",
+          "test": "planCloseSlabAttempt with creator-fee legs prog #651: the sequence after the grace = [CloseSlab re-book] then [tag 84 for the re-booked pot, CloseSlab]",
+          "msg": "AssertionError: expected [ 'ata', 90, 13 ] to deeply equal [ 13 ]"
+        },
+        {
+          "file": "test/market-lifecycle-partial-fee-backing.test.ts",
+          "test": "planCloseSlabAttempt with a partially backed fee pool payee-grace tx2 only claims what tx1's tag 84 left in the pool",
+          "msg": "AssertionError: expected [ 84, 90, 13 ] to deeply equal [ 84, 13 ]"
+        },
+        {
+          "file": "test/market-lifecycle-program-diff.test.ts",
+          "test": "market-lifecycle vs wrapper handler parsing payee-grace sequence: tx2 tag 84 amount 0 carries live epoch; tombstone = 16B kind 8",
+          "msg": "AssertionError: expected [ 84, 1, 90, 13 ] to deeply equal [ 84, 13 ]"
+        },
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "planCloseSlabAttempt creator-fee legs skips a Payee leg once the grace is over (no tag 90)",
+          "msg": "AssertionError: expected [ 1, 90, 13 ] to deeply equal [ 13 ]"
+        },
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "planPayeeGraceCloseSequenceV22 returns [tx1: 84,41,13 without tag 90] and [tx2: 84 for the re-booked sum, 13]",
+          "msg": "AssertionError: expected [ 84, 41, 1, 90, 1, 90, 13 ] to deeply equal [ 84, 41, 13 ]"
+        },
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "planPayeeGraceCloseSequenceV22 tx1 is just CloseSlab when no protocol fee is owed yet",
+          "msg": "AssertionError: expected [ 1, 90, 13 ] to deeply equal [ 13 ]"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "CF-plan-refused",
+      "desc": "Refused route not skipped",
+      "status": "KILLED",
+      "secs": 16,
+      "numFailed": 2,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/creator-fee-payee-v22.test.ts",
+          "test": "planCloseSlabAttempt with creator-fee legs orders after tag 84 and handles several assets; Refused and zero pots plan nothing",
+          "msg": "Error: planCloseSlabAttempt: asset 1 routes its creator fee to a payee; pass payee and vaultMint"
+        },
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "planCloseSlabAttempt creator-fee legs skips legs with owed <= 0 and Refused legs",
+          "msg": "Error: planCloseSlabAttempt: asset 1 routes its creator fee to a payee; pass payee and vaultMint"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "CF-owed-zero-planned",
+      "desc": "owed 0 leg not skipped",
+      "status": "KILLED",
+      "secs": 7,
+      "numFailed": 3,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/creator-fee-payee-v22.test.ts",
+          "test": "planCloseSlabAttempt with creator-fee legs orders after tag 84 and handles several assets; Refused and zero pots plan nothing",
+          "msg": "Error: planCloseSlabAttempt: asset 0 creator-fee claim 0 must be in (0, 0]"
+        },
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "partly backed pool: the plan must leave nothing backed and owed (rc23 :26287-26291) an AdminSigned pot listed before a payee pot that drains the pool does not throw (diff case 16: pool 3)",
+          "msg": "Error: planCloseSlabAttempt: asset 1 creator-fee claim 0 must be in (0, 0]"
+        },
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "planCloseSlabAttempt creator-fee legs skips legs with owed <= 0 and Refused legs",
+          "msg": "Error: planCloseSlabAttempt: asset 0 routes its creator fee to a payee; pass payee and vaultMint"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "CF-zero-backing-claims",
+      "desc": "payee claim at backing 0",
+      "status": "KILLED",
+      "secs": 6,
+      "numFailed": 6,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle-partial-fee-backing.test.ts",
+          "test": "planCloseSlabAttempt with a partially backed fee pool drops tag 90 when tag 84 spends the whole pool (pool 100, protocol 100, payee 40)",
+          "msg": "Error: buildClaimCreatorFeeToPayeeIxsV22: amount must be > 0 (tag 90 refuses a zero claim)"
+        },
+        {
+          "file": "test/market-lifecycle-partial-fee-backing.test.ts",
+          "test": "planCloseSlabAttempt with a partially backed fee pool spends the remainder across payee legs in order and drops the ones left unbacked",
+          "msg": "Error: buildClaimCreatorFeeToPayeeIxsV22: amount must be > 0 (tag 90 refuses a zero claim)"
+        },
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "planCloseSlabAttempt with an unbacked fee pool (feeBackingAtoms = 0) drops the payee claim (tag 90) for the same reason",
+          "msg": "Error: buildClaimCreatorFeeToPayeeIxsV22: amount must be > 0 (tag 90 refuses a zero claim)"
+        },
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "unchanged when the pool backs the fees or the caller does not pass it feeBackingAtoms > 0 keeps every leg",
+          "msg": "Error: buildClaimCreatorFeeToPayeeIxsV22: amount must be > 0 (tag 90 refuses a zero claim)"
+        },
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "partly backed pool: the plan must leave nothing backed and owed (rc23 :26287-26291) a caller amount is still capped at the backing left (diff case 186 shape)",
+          "msg": "Error: buildClaimCreatorFeeToPayeeIxsV22: amount must be > 0 (tag 90 refuses a zero claim)"
+        },
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "partly backed pool: the plan must leave nothing backed and owed (rc23 :26287-26291) leg order does not matter (diff case 219: pool 38, AdminSigned first)",
+          "msg": "Error: buildClaimCreatorFeeToPayeeIxsV22: amount must be > 0 (tag 90 refuses a zero claim)"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "CF-no-admin-throw",
+      "desc": "AdminSigned throw removed",
+      "status": "KILLED",
+      "secs": 22,
+      "numFailed": 7,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/creator-fee-payee-v22.test.ts",
+          "test": "planCloseSlabAttempt with creator-fee legs refuses to plan CloseSlab while a live admin's pot is owed, or a payee leg lacks its keys / has a bad amount",
+          "msg": "AssertionError: expected [Function] to throw an error"
+        },
+        {
+          "file": "test/creator-fee-payee-v22.test.ts",
+          "test": "planCloseSlabAttempt with creator-fee legs prog #651: after the grace no tag 90 is bundled (it may not land); CloseSlab re-books the pot",
+          "msg": "AssertionError: expected [Function] to throw an error"
+        },
+        {
+          "file": "test/market-lifecycle-partial-fee-backing.test.ts",
+          "test": "planCloseSlabAttempt with a partially backed fee pool does not throw for an AdminSigned pot that tag 84 left unbacked, but still throws while it is backed",
+          "msg": "AssertionError: expected [Function] to throw an error"
+        },
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "unchanged when the pool backs the fees or the caller does not pass it feeBackingAtoms > 0 keeps every leg",
+          "msg": "AssertionError: expected [Function] to throw an error"
+        },
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "partly backed pool: the plan must leave nothing backed and owed (rc23 :26287-26291) still throws when backing is left after every payee claim",
+          "msg": "AssertionError: expected [Function] to throw an error"
+        },
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "partly backed pool: the plan must leave nothing backed and owed (rc23 :26287-26291) without feeBackingAtoms a caller amount is kept and AdminSigned still throws (no pool known)",
+          "msg": "AssertionError: expected [Function] to throw an error"
+        },
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "planCloseSlabAttempt creator-fee legs still throws AdminSigned after grace-over (grace only skips Payee)",
+          "msg": "AssertionError: expected [Function] to throw an error"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "CF-admin-throw-at-zero",
+      "desc": "AdminSigned throws even at backing 0",
+      "status": "KILLED",
+      "secs": 15,
+      "numFailed": 4,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle-partial-fee-backing.test.ts",
+          "test": "planCloseSlabAttempt with a partially backed fee pool does not throw for an AdminSigned pot that tag 84 left unbacked, but still throws while it is backed",
+          "msg": "Error: planCloseSlabAttempt: asset 3 owes 9 creator-fee atoms under a live asset_admin. Only that key can claim them (tag 90); CloseSlab refuses (71) until it does."
+        },
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "planCloseSlabAttempt with an unbacked fee pool (feeBackingAtoms = 0) does not throw for an AdminSigned pot: CloseSlab does not refuse 71 when nothing backs it",
+          "msg": "Error: planCloseSlabAttempt: asset 3 owes 9 creator-fee atoms under a live asset_admin. Only that key can claim them (tag 90); CloseSlab refuses (71) until it does."
+        },
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "partly backed pool: the plan must leave nothing backed and owed (rc23 :26287-26291) an AdminSigned pot listed before a payee pot that drains the pool does not throw (diff case 16: pool 3)",
+          "msg": "Error: planCloseSlabAttempt: asset 2 owes 240 creator-fee atoms under a live asset_admin. Only that key can claim them (tag 90); CloseSlab refuses (71) until it does."
+        },
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "partly backed pool: the plan must leave nothing backed and owed (rc23 :26287-26291) leg order does not matter (diff case 219: pool 38, AdminSigned first)",
+          "msg": "Error: planCloseSlabAttempt: asset 1 owes 280 creator-fee atoms under a live asset_admin. Only that key can claim them (tag 90); CloseSlab refuses (71) until it does."
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "CF-no-cap",
+      "desc": "backing cap on payee amount removed",
+      "status": "KILLED",
+      "secs": 26,
+      "numFailed": 8,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle-partial-fee-backing.test.ts",
+          "test": "planCloseSlabAttempt with a partially backed fee pool caps the payee claim at what tag 84 leaves (pool 120 → tag 90 of 20)",
+          "msg": "AssertionError: expected [ 40n ] to deeply equal [ 20n ]"
+        },
+        {
+          "file": "test/market-lifecycle-partial-fee-backing.test.ts",
+          "test": "planCloseSlabAttempt with a partially backed fee pool spends the remainder across payee legs in order and drops the ones left unbacked",
+          "msg": "AssertionError: expected [ 20n, 20n ] to deeply equal [ 20n, 10n ]"
+        },
+        {
+          "file": "test/market-lifecycle-partial-fee-backing.test.ts",
+          "test": "planCloseSlabAttempt with a partially backed fee pool raises an explicit smaller amount to the backing left (15 would leave 5 backed and owed: CloseSlab refuses 71)",
+          "msg": "AssertionError: expected [ 15n ] to deeply equal [ 20n ]"
+        },
+        {
+          "file": "test/market-lifecycle-partial-fee-backing.test.ts",
+          "test": "planCloseSlabAttempt with a partially backed fee pool payee-only pot larger than the pool claims the pool (no tag 84 owed)",
+          "msg": "AssertionError: expected [ 40n ] to deeply equal [ 25n ]"
+        },
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "partly backed pool: the plan must leave nothing backed and owed (rc23 :26287-26291) a caller amount below what the pool backs is raised, else CloseSlab refuses 71 (diff case 2: pool 7729, owed 173, amount 161)",
+          "msg": "AssertionError: expected [ { asset: 1, amount: 161n } ] to deeply equal [ { asset: 1, amount: 173n } ]"
+        },
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "partly backed pool: the plan must leave nothing backed and owed (rc23 :26287-26291) a caller amount is still capped at the backing left (diff case 186 shape)",
+          "msg": "AssertionError: expected [ { asset: 1, amount: 10n } ] to deeply equal [ { asset: 1, amount: 30n } ]"
+        },
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "partly backed pool: the plan must leave nothing backed and owed (rc23 :26287-26291) an AdminSigned pot listed before a payee pot that drains the pool does not throw (diff case 16: pool 3)",
+          "msg": "AssertionError: expected [ { asset: 3, amount: 111n } ] to deeply equal [ { asset: 3, amount: 3n } ]"
+        },
+        {
+          "file": "test/market-lifecycle-unbacked-fee.test.ts",
+          "test": "partly backed pool: the plan must leave nothing backed and owed (rc23 :26287-26291) leg order does not matter (diff case 219: pool 38, AdminSigned first)",
+          "msg": "AssertionError: expected [ { asset: 2, amount: 290n } ] to deeply equal [ { asset: 2, amount: 38n } ]"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "CF-no-range-check",
+      "desc": "claim amount range check removed",
+      "status": "KILLED",
+      "secs": 31,
+      "numFailed": 2,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/creator-fee-payee-v22.test.ts",
+          "test": "planCloseSlabAttempt with creator-fee legs refuses to plan CloseSlab while a live admin's pot is owed, or a payee leg lacks its keys / has a bad amount",
+          "msg": "AssertionError: expected [Function] to throw an error"
+        },
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "planCloseSlabAttempt creator-fee legs rejects a claim amount that is non-positive or above owed",
+          "msg": "AssertionError: expected [Function] to throw error matching /must be in \\(0, 9\\]/ but got 'buildClaimCreatorFeeToPayeeIxsV22: am…'"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "CF-no-payee-check",
+      "desc": "missing payee/vaultMint not thrown",
+      "status": "KILLED",
+      "secs": 22,
+      "numFailed": 2,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/creator-fee-payee-v22.test.ts",
+          "test": "planCloseSlabAttempt with creator-fee legs refuses to plan CloseSlab while a live admin's pot is owed, or a payee leg lacks its keys / has a bad amount",
+          "msg": "AssertionError: expected [Function] to throw error matching /payee and vaultMint/ but got 'Cannot read properties of undefined (…'"
+        },
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "planCloseSlabAttempt creator-fee legs requires payee and vaultMint on a Payee leg",
+          "msg": "AssertionError: expected [Function] to throw error matching /pass payee and vaultMint/ but got 'Cannot read properties of undefined (…'"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "CF-caller-market",
+      "desc": "claim caller = market",
+      "status": "KILLED",
+      "secs": 7,
+      "numFailed": 1,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/creator-fee-payee-v22.test.ts",
+          "test": "planCloseSlabAttempt with creator-fee legs a payee pot is paid (ATA + tag 90 to the payee) BEFORE CloseSlab",
+          "msg": "AssertionError: expected '5eWxWv36T4Qo22pbyz8ZN8MrPRUFvTntyFji5…' to be '5UDKLGprVjWKYAUKZhVBU3g1EbdyZrcksvKXB…' // Object.is equality"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "CL-swap-vault-destAta",
+      "desc": "CloseSlab swap vault/destAta",
+      "status": "KILLED",
+      "secs": 14,
+      "numFailed": 1,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle-program-diff.test.ts",
+          "test": "market-lifecycle vs wrapper handler parsing CloseSlab keys follow handle_close_slab :25993 order and flags",
+          "msg": "AssertionError: expected [ [ …(3) ], [ …(3) ], [ …(3) ], …(3) ] to deeply equal [ [ …(3) ], [ …(3) ], [ …(3) ], …(3) ]"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "CL-swap-dest-slab",
+      "desc": "CloseSlab swap dest/slab",
+      "status": "KILLED",
+      "secs": 6,
+      "numFailed": 2,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle-program-diff.test.ts",
+          "test": "market-lifecycle vs wrapper handler parsing CloseSlab keys follow handle_close_slab :25993 order and flags",
+          "msg": "AssertionError: expected [ [ …(3) ], [ …(3) ], [ …(3) ], …(3) ] to deeply equal [ [ …(3) ], [ …(3) ], [ …(3) ], …(3) ]"
+        },
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "CloseSlab retirement plan orders 84 (amount 0) → 41 (re-credited amount) → 13 in one attempt",
+          "msg": "AssertionError: expected { …(3) } to deeply equal { …(3) }"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "CL-secondary-readonly",
+      "desc": "secondary vault writable false",
+      "status": "KILLED",
+      "secs": 7,
+      "numFailed": 1,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle-program-diff.test.ts",
+          "test": "market-lifecycle vs wrapper handler parsing secondary-mint market: CloseSlab needs accounts 6,7 (:26215) and the residue mint after them (:26339)",
+          "msg": "AssertionError: expected { …(3) } to deeply equal { …(3) }"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "CL-secondary-swap",
+      "desc": "secondary vault/destAta swapped",
+      "status": "KILLED",
+      "secs": 11,
+      "numFailed": 2,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/close-slab-aux-v22.test.ts",
+          "test": "planCloseSlabAttempt appends the aux tail LAST (after the positional optionals) secondary + residue mint + escheat dest: aux after [9]",
+          "msg": "AssertionError: expected [ …(6) ] to deeply equal [ …(6) ]"
+        },
+        {
+          "file": "test/market-lifecycle-program-diff.test.ts",
+          "test": "market-lifecycle vs wrapper handler parsing secondary-mint market: CloseSlab needs accounts 6,7 (:26215) and the residue mint after them (:26339)",
+          "msg": "AssertionError: expected { …(3) } to deeply equal { …(3) }"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "CL-residue-readonly",
+      "desc": "residueMint writable false",
+      "status": "KILLED",
+      "secs": 8,
+      "numFailed": 1,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle-program-diff.test.ts",
+          "test": "market-lifecycle vs wrapper handler parsing secondary-mint market: CloseSlab needs accounts 6,7 (:26215) and the residue mint after them (:26339)",
+          "msg": "AssertionError: expected { …(3) } to deeply equal { …(3) }"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "CL-escheat-no-require",
+      "desc": "escheat-without-mint throw removed",
+      "status": "KILLED",
+      "secs": 7,
+      "numFailed": 1,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle-program-diff.test.ts",
+          "test": "market-lifecycle vs wrapper handler parsing secondary-mint market: CloseSlab needs accounts 6,7 (:26215) and the residue mint after them (:26339)",
+          "msg": "AssertionError: expected [Function] to throw an error"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "CL-escheat-readonly",
+      "desc": "escheat dest writable false",
+      "status": "KILLED",
+      "secs": 8,
+      "numFailed": 1,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle-program-diff.test.ts",
+          "test": "market-lifecycle vs wrapper handler parsing secondary-mint market: CloseSlab needs accounts 6,7 (:26215) and the residue mint after them (:26339)",
+          "msg": "AssertionError: expected { …(3) } to deeply equal { …(3) }"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "AUX-skip",
+      "desc": "aux tail not appended (skip aux close)",
+      "status": "KILLED",
+      "secs": 7,
+      "numFailed": 3,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/close-slab-aux-v22.test.ts",
+          "test": "planCloseSlabAttempt appends the aux tail LAST (after the positional optionals) no secondary / residue: aux at [6], [7]",
+          "msg": "AssertionError: expected [ { …(3) }, { …(3) }, { …(3) }, …(3) ] to have a length of 8 but got 6"
+        },
+        {
+          "file": "test/close-slab-aux-v22.test.ts",
+          "test": "planCloseSlabAttempt appends the aux tail LAST (after the positional optionals) secondary + residue mint + escheat dest: aux after [9]",
+          "msg": "AssertionError: expected [ …(4) ] to deeply equal [ …(6) ]"
+        },
+        {
+          "file": "test/close-slab-aux-v22.test.ts",
+          "test": "planCloseSlabAttempt appends the aux tail LAST (after the positional optionals) payee-grace sequence carries the tail into both transactions",
+          "msg": "AssertionError: expected [ …(2) ] to deeply equal [ …(2) ]"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "AUX-readonly",
+      "desc": "aux metas writable false",
+      "status": "KILLED",
+      "secs": 11,
+      "numFailed": 2,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/close-slab-aux-v22.test.ts",
+          "test": "planCloseSlabAttempt appends the aux tail LAST (after the positional optionals) no secondary / residue: aux at [6], [7]",
+          "msg": "AssertionError: expected [ [ …(3) ], [ …(3) ] ] to deeply equal [ [ …(3) ], [ …(3) ] ]"
+        },
+        {
+          "file": "test/close-slab-aux-v22.test.ts",
+          "test": "planCloseSlabAttempt appends the aux tail LAST (after the positional optionals) secondary + residue mint + escheat dest: aux after [9]",
+          "msg": "AssertionError: expected false to be true // Object.is equality"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "AUX-keep-meta-flags",
+      "desc": "aux AccountMeta passed through (flags kept)",
+      "status": "KILLED",
+      "secs": 11,
+      "numFailed": 1,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/close-slab-aux-v22.test.ts",
+          "test": "planCloseSlabAttempt appends the aux tail LAST (after the positional optionals) secondary + residue mint + escheat dest: aux after [9]",
+          "msg": "AssertionError: expected false to be true // Object.is equality"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "AUX-before-residue",
+      "desc": "aux tail placed before residue accounts",
+      "status": "KILLED",
+      "secs": 7,
+      "numFailed": 1,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/close-slab-aux-v22.test.ts",
+          "test": "planCloseSlabAttempt appends the aux tail LAST (after the positional optionals) secondary + residue mint + escheat dest: aux after [9]",
+          "msg": "AssertionError: expected [ …(6) ] to deeply equal [ …(6) ]"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "CL-epoch-plus1",
+      "desc": "CloseSlab epoch + 1",
+      "status": "SURVIVED",
+      "secs": 11,
+      "numFailed": 0,
+      "numTotal": 174,
+      "exit": 0,
+      "failed": [],
+      "fileErrors": []
+    },
+    {
+      "id": "GS-reorder-halves",
+      "desc": "return [tx2, tx1]",
+      "status": "KILLED",
+      "secs": 8,
+      "numFailed": 4,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/creator-fee-payee-v22.test.ts",
+          "test": "planCloseSlabAttempt with creator-fee legs prog #651: the sequence after the grace = [CloseSlab re-book] then [tag 84 for the re-booked pot, CloseSlab]",
+          "msg": "AssertionError: expected [ 84, 13 ] to deeply equal [ 13 ]"
+        },
+        {
+          "file": "test/market-lifecycle-partial-fee-backing.test.ts",
+          "test": "planCloseSlabAttempt with a partially backed fee pool payee-grace tx2 only claims what tx1's tag 84 left in the pool",
+          "msg": "AssertionError: expected [ 13 ] to deeply equal [ 84, 13 ]"
+        },
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "planPayeeGraceCloseSequenceV22 returns [tx1: 84,41,13 without tag 90] and [tx2: 84 for the re-booked sum, 13]",
+          "msg": "AssertionError: expected [ 84, 13 ] to deeply equal [ 84, 41, 13 ]"
+        },
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "planPayeeGraceCloseSequenceV22 tx1 is just CloseSlab when no protocol fee is owed yet",
+          "msg": "AssertionError: expected [ 84, 13 ] to deeply equal [ 13 ]"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "GS-no-protocolFee-throw",
+      "desc": "missing protocolFee not thrown",
+      "status": "KILLED",
+      "secs": 5,
+      "numFailed": 2,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/creator-fee-payee-v22.test.ts",
+          "test": "planCloseSlabAttempt with creator-fee legs prog #651: the sequence after the grace = [CloseSlab re-book] then [tag 84 for the re-booked pot, CloseSlab]",
+          "msg": "AssertionError: expected [Function] to throw error matching /protocolFee/ but got 'Cannot read properties of undefined (…'"
+        },
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "planPayeeGraceCloseSequenceV22 requires protocolFee",
+          "msg": "AssertionError: expected [Function] to throw error matching /pass protocolFee/ but got 'Cannot read properties of undefined (…'"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "GS-no-rebook-throw",
+      "desc": "zero rebooked not thrown",
+      "status": "KILLED",
+      "secs": 6,
+      "numFailed": 2,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/creator-fee-payee-v22.test.ts",
+          "test": "planCloseSlabAttempt with creator-fee legs prog #651: the sequence after the grace = [CloseSlab re-book] then [tag 84 for the re-booked pot, CloseSlab]",
+          "msg": "AssertionError: expected [Function] to throw an error"
+        },
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "planPayeeGraceCloseSequenceV22 throws when there is no unpaid payee pot",
+          "msg": "AssertionError: expected [Function] to throw an error"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "GS-rebook-all-routes",
+      "desc": "rebooked sums every route",
+      "status": "KILLED",
+      "secs": 8,
+      "numFailed": 1,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "planPayeeGraceCloseSequenceV22 throws when there is no unpaid payee pot",
+          "msg": "AssertionError: expected [Function] to throw an error"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "GS-tx1-grace-false",
+      "desc": "tx1 payeeGraceOver not forced",
+      "status": "KILLED",
+      "secs": 8,
+      "numFailed": 5,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/creator-fee-payee-v22.test.ts",
+          "test": "planCloseSlabAttempt with creator-fee legs prog #651: the sequence after the grace = [CloseSlab re-book] then [tag 84 for the re-booked pot, CloseSlab]",
+          "msg": "AssertionError: expected [ 'ata', 90, 13 ] to deeply equal [ 13 ]"
+        },
+        {
+          "file": "test/market-lifecycle-partial-fee-backing.test.ts",
+          "test": "planCloseSlabAttempt with a partially backed fee pool payee-grace tx2 only claims what tx1's tag 84 left in the pool",
+          "msg": "AssertionError: expected [ 84, 90, 13 ] to deeply equal [ 84, 13 ]"
+        },
+        {
+          "file": "test/market-lifecycle-program-diff.test.ts",
+          "test": "market-lifecycle vs wrapper handler parsing payee-grace sequence: tx2 tag 84 amount 0 carries live epoch; tombstone = 16B kind 8",
+          "msg": "AssertionError: expected [ 84, 1, 90, 13 ] to deeply equal [ 84, 13 ]"
+        },
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "planPayeeGraceCloseSequenceV22 returns [tx1: 84,41,13 without tag 90] and [tx2: 84 for the re-booked sum, 13]",
+          "msg": "AssertionError: expected [ 84, 41, 1, 90, 1, 90, 13 ] to deeply equal [ 84, 41, 13 ]"
+        },
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "planPayeeGraceCloseSequenceV22 tx1 is just CloseSlab when no protocol fee is owed yet",
+          "msg": "AssertionError: expected [ 1, 90, 13 ] to deeply equal [ 13 ]"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "GS-tx2-keeps-creator",
+      "desc": "tx2 keeps creatorFees",
+      "status": "SURVIVED",
+      "secs": 8,
+      "numFailed": 0,
+      "numTotal": 174,
+      "exit": 0,
+      "failed": [],
+      "fileErrors": []
+    },
+    {
+      "id": "GS-tx2-keeps-insurance",
+      "desc": "tx2 keeps insuranceRecredit",
+      "status": "KILLED",
+      "secs": 5,
+      "numFailed": 1,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "planPayeeGraceCloseSequenceV22 returns [tx1: 84,41,13 without tag 90] and [tx2: 84 for the re-booked sum, 13]",
+          "msg": "AssertionError: expected [ 84, 41, 13 ] to deeply equal [ 84, 13 ]"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "GS-tx2-owed-original",
+      "desc": "tx2 protocol owed = original owed",
+      "status": "KILLED",
+      "secs": 9,
+      "numFailed": 2,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/creator-fee-payee-v22.test.ts",
+          "test": "planCloseSlabAttempt with creator-fee legs prog #651: the sequence after the grace = [CloseSlab re-book] then [tag 84 for the re-booked pot, CloseSlab]",
+          "msg": "AssertionError: expected [ 13 ] to deeply equal [ 84, 13 ]"
+        },
+        {
+          "file": "test/market-lifecycle.test.ts",
+          "test": "planPayeeGraceCloseSequenceV22 tx1 is just CloseSlab when no protocol fee is owed yet",
+          "msg": "AssertionError: expected [ 13 ] to deeply equal [ 84, 13 ]"
+        }
+      ],
+      "fileErrors": []
+    },
+    {
+      "id": "GS-backing2-unspent",
+      "desc": "tx2 backing not reduced by tx1 tag 84",
+      "status": "KILLED",
+      "secs": 8,
+      "numFailed": 1,
+      "numTotal": 174,
+      "exit": 1,
+      "failed": [
+        {
+          "file": "test/market-lifecycle-partial-fee-backing.test.ts",
+          "test": "planCloseSlabAttempt with a partially backed fee pool payee-grace tx2 only claims what tx1's tag 84 left in the pool",
+          "msg": "AssertionError: expected [ 84, 13 ] to deeply equal [ 13 ]"
+        }
+      ],
+      "fileErrors": []
+    }
+  ]
+}

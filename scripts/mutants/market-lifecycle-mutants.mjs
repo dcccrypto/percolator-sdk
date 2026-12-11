@@ -9,7 +9,8 @@ const SRC = "src/solana/market-lifecycle.ts";
 const OUT = process.argv[2] ?? "/tmp/mlm";
 const ONLY = process.argv[3] ? new Set(process.argv[3].split(",")) : null;
 // Importers: `git grep -l` on the module name and its exports, under test/.
-const TESTS = execFileSync("git", ["grep", "-lE",
+// MLM_TESTS="a.test.ts b.test.ts" overrides (used to prove the killing assertions for survivors).
+const TESTS = process.env.MLM_TESTS ? process.env.MLM_TESTS.split(" ") : execFileSync("git", ["grep", "-lE",
   "market-lifecycle|buildRebalanceReduceIx|planReduceOnlyExit|planCloseSlabAttempt|planPayeeGraceCloseSequenceV22|isClosedMarketTombstone|ACCOUNTS_REBALANCE_REDUCE|V17_KIND_CLOSED_MARKET",
   "--", "test"], { encoding: "utf8" }).trim().split("\n").filter((f) => f.endsWith(".test.ts")).sort();
 
