@@ -5,24 +5,29 @@
  *
  * Program: percolator-prog feat/v22-rc23-2026-10-22 @ a901ab01f1b01c4dacc0483d3628f3d7ca812c16,
  * src/v16_program.rs:
- *   - user   = deposit source / withdraw destination (called at handle_deposit :19090, handle_withdraw :19184):
- *              unpack_token_account :56276-56287 (owner == spl_token::ID, len == 165,
- *              spl_token 4.0.0 Account::unpack: strict COption tags 0/1, state byte 0..2,
- *              state != Uninitialized) then verify_user_token_account :56297-56313
- *              (mint, owner, state == Initialized, so frozen is refused).
- *   - unenc  = vault / permissionless payout destination: user + no delegate + no close authority
- *              (verify_vault_token_account :56549, verify_withdrawable_token_accounts_with_mint
- *              :56496-56540 with require_unencumbered_dest).
- *   - layout = token_account_layout_is_account :47666-47675 (NFT-holder token account only,
- *              read_nft_holder_token_account :47685): exactly 165 bytes under either owner, or
- *              Token-2022 with len > 165, len != 355, byte[165] == 2. State is not checked here.
+ *   - user   = deposit source (handle_deposit :19090 -> verify_user_token_account :56297-56312) and
+ *              withdraw destination (handle_withdraw :19184 -> verify_withdrawable_token_accounts :56452,
+ *              same unpack/owner/state checks, mint rule dest.mint == vault.mint). Both start with
+ *              unpack_token_account :56276-56288 (owner == spl_token::ID, len == 165, spl_token 4.0.0
+ *              Account::unpack: strict COption tags 0/1, state byte 0..2, state != Uninitialized), then
+ *              require owner, mint and state == Initialized (so frozen is refused).
+ *   - unenc  = permissionless payout destination (verify_withdrawable_token_accounts_with_mint
+ *              :56496-56540, require_unencumbered_dest): user + no delegate + no close authority.
+ *              The vault check (verify_vault_token_account :56549) is the same shape but returns
+ *              InvalidVaultAccount. Informational: not used when classifying disagreements.
+ *   - layout = read_nft_holder_token_account :47685 (owner is spl-token or Token-2022) then
+ *              token_account_layout_is_account :47666-47675 (NFT-holder token account only): exactly
+ *              165 bytes under either owner, or Token-2022 with len > 165, len != 355, byte[165] == 2.
+ *              State is not checked here.
  *
  * The three program columns were produced by running those functions (copied verbatim, error type
  * only changed) against the real spl-token 4.0.0 / solana-program 1.18.26 from the prog's Cargo.lock,
  * fed with the bytes this file builds: `SPL_PROG_LAYOUT_DUMP=/tmp/fx.tsv npx vitest run ...` writes
  * them, the oracle reads them on stdin, and `SPL_PROG_LAYOUT_ORACLE=/tmp/oracle.tsv npx vitest run ...`
- * checks TABLE against its output (oracle source: PR description). `progPort` below re-derives the same columns in TS so a new
- * fixture gets a program verdict without the oracle; the test checks port == pinned oracle output.
+ * checks TABLE against its output (oracle source: PR description). The oracle keeps the inner unpack
+ * error ("Unpack(...)") for diagnosis; the program itself maps every unpack error to
+ * InvalidTokenAccount. `progPort` below re-derives the same columns in TS so a new fixture gets a
+ * program verdict without the oracle; the test checks port == pinned oracle output.
  *
  * Result: 0 mismatches that reach a user. Every row where the two sides differ is listed in
  * EXPLAINED with the reason; the test fails if a new difference appears or an explained one goes away.
@@ -321,7 +326,10 @@ describe("spl-token-lite unpackAccount vs percolator-prog a901ab01 token-account
     expect(Object.keys(diff).sort()).toEqual(Object.keys(EXPLAINED).sort());
     // Unreachable rows really are off-chain-only shapes.
     for (const [name, why] of Object.entries(EXPLAINED)) {
-      if (why === "unreachable") expect(FIXTURES.find((f) => f.name === name)!.onChain, name).toBe(false);
+      const f = FIXTURES.find((x) => x.name === name)!;
+      if (why === "unreachable") expect(f.onChain, name).toBe(false);
+      if (why === "classic-only") expect(f.owner, name).toBe("t22");
+      if (why === "wrong-program") expect(f.sdkProgram && !f.sdkProgram.equals(OWNER_ID[f.owner]), name).toBe(true);
     }
   });
 
