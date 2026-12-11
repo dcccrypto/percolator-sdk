@@ -11,7 +11,8 @@
  *      state_v16.rs:45-87,96   PositionNftV16 is 199 B; no portfolio_market_group / portfolio_id_at_mint fields
  *      state_v16.rs:153-162    verify_position_nft: magic and version == 2, else InvalidAccountData
  *      cpi_v16.rs:198-210      verify_bound_leg: active leg market_id == market_id_at_mint
- *      slab_types_v16.rs:718-750 decode_portfolio: VERSION 19 header, EXACT 10,603 B (:274), discriminator 19 (:189)
+ *      slab_types_v16.rs:718-756 decode_portfolio: VERSION 19 header, EXACT 10,603 B (:274), discriminator 19 (:189),
+ *                              then owner == provenance owner (OwnerMismatch)
  *      processor.rs:974-978, :1014     Burn: NFT gate, decode, verify_bound_leg
  *      processor.rs:1162-1165, :1242-1244 EmergencyBurn: NFT gate; decode error BadVersion / BadAccountVersion /
  *                                      BadLayoutDiscriminator skips eligibility and unwraps (#110B); others refuse
@@ -27,7 +28,7 @@
  *                              id == portfolio_id_at_mint and live market_group_id == portfolio_market_group;
  *                              else Custom(28) StalePortfolioIncarnation (error.rs:84)
  *      slab_types_v16.rs:279-281, :291 read_portfolio_id at 10,579: 0 or short -> None
- *      slab_types_v16.rs:743-775 decode_portfolio: still VERSION 19, 10,603 B, discriminator 19 (layout 19)
+ *      slab_types_v16.rs:743-781 decode_portfolio: still VERSION 19, 10,603 B, discriminator 19 (layout 19)
  *      cpi_v16.rs:221-229, processor.rs:370  bind_incarnation: mint refuses a portfolio whose id is 0
  *      processor.rs:983-987, :1026     Burn: NFT gate; decode; stale -> Custom(28)
  *      processor.rs:1180-1184, :1245-1253, :1276-1285, :1314  EmergencyBurn: stale -> burn, skip the unwrap;
@@ -38,7 +39,7 @@
  *
  * T. b22280c1 (origin/devnet/v22-fresh-ids tip). processor.rs and transfer_hook.rs identical to 95dcece (same
  *    lines). slab_types_v16.rs moves to layout 20: discriminator 20 (:191), 10,607 B (:276), PORTFOLIO_ID_OFF
- *    10,583 (:281-283), read_portfolio_id :293, decode_portfolio :751-783. This is the layout the SDK's LAYOUT_V22 reads.
+ *    10,583 (:281-283), read_portfolio_id :293, decode_portfolio :751-789. This is the layout the SDK's LAYOUT_V22 reads.
  *
  * The live market group is provenance_header.market_group_id at offset 16 (16 B header, field offset 0).
  *
@@ -51,13 +52,22 @@
  * and is the same for every row.
  *
  * Results:
- *  - vs T, on every portfolio T decodes: 0 mismatches. The only disagreements are decode-error fallbacks: T's
- *    EmergencyBurn (#110B) and Reconcile release the escrow without an incarnation check when the portfolio does not
- *    decode. The SDK refuses to parse those portfolios, so it never calls them current (program-side note).
+ *  - vs T, on every portfolio T decodes: 0 mismatches on all 5 paths. The incarnation rule is the same on both sides.
+ *  - SDK current, T refuses (D), only where the SDK parser is looser than decode_portfolio: a layout-20 portfolio
+ *    that is not exactly 10,607 B, or one whose owner != provenance owner. parsePortfolioV17 does not pass strictLength
+ *    and does not compare owners. The wrapper never creates either shape (it allocates the exact size, and the owner
+ *    pair is an engine invariant), so this is not a reachable mismatch. A send would only fail; no funds move.
+ *  - T acts (C), SDK not current: only T's decode-error fallbacks. EmergencyBurn #110B (BadVersion /
+ *    BadAccountVersion / BadLayoutDiscriminator, :1276-1285) and Reconcile (any decode error, :1513) skip
+ *    verify_portfolio_incarnation and CPI the unwrap. The escrow signer is the program-wide mint authority, so a
+ *    STALE NFT may release the LIVE incarnation's escrow whenever the NFT build cannot decode the wrapper's portfolio
+ *    layout (rows L19 on T, V20), unless the wrapper's UnwrapEscrowedPortfolio refuses (not checked here).
+ *    PROGRAM-SIDE GAP to raise on percolator-nft, not an SDK bug. The SDK refuses to parse those
+ *    portfolios, so it never shows such an NFT as current.
  *  - vs A, the deployed build: A pairs with layout 19 portfolios, which the SDK refuses to parse (discriminator 19),
- *    so the SDK never calls an A NFT current. A acts on it. This is the safe direction, and it ends when T is deployed.
- *  - vs B: B decodes only layout 19, so with an SDK-readable (layout 20) portfolio it refuses or falls back.
- *  - SDK current + program not current: only on A (v3 accounts, which A cannot create) and on B (layout skew).
+ *    so the SDK never calls an A NFT current while A acts on it. That is the safe direction, and it ends when T is
+ *    deployed. The SDK-current rows A refuses are v3 accounts, which A cannot create.
+ *  - vs B: B decodes only layout 19, so on an SDK-readable layout-20 portfolio it refuses (D) or falls back.
  */
 import { describe, expect, it } from "vitest";
 import { PublicKey } from "@solana/web3.js";
@@ -79,7 +89,9 @@ const PF_VERSION = 19; // slab_types_v16.rs:171 (all three builds)
 const PF_KIND = 2; // slab_types_v16.rs:173
 const PF_GROUP_OFF = 16;
 const PF_DISC_OFF = 114; // HEADER_LEN + provenance layout_discriminator
-const PF_ACCT_VERSION_OFF = 112; // provenance version, must be 1 (slab_types_v16.rs:191)
+const PF_ACCT_VERSION_OFF = 112; // provenance version, must be 1 (slab_types_v16.rs:191 A/B, :193 T)
+const PF_PROV_OWNER_OFF = 80; // provenance_header.owner
+const PF_OWNER_OFF = 116; // account.owner (body start)
 
 interface Build { name: string; nftLen: number; nftVersion: number; pfLen: number; disc: number; idOff: number | null; reconcileDecodes: boolean }
 const A: Build = { name: "b257417", nftLen: 199, nftVersion: 2, pfLen: 10_603, disc: 19, idOff: null, reconcileDecodes: false };
@@ -97,7 +109,7 @@ const eq32 = (a: Uint8Array, ao: number, b: Uint8Array, bo: number): boolean => 
   return true;
 };
 
-type DecodeErr = "TooShort" | "BadMagic" | "BadVersion" | "BadKind" | "WrongLength" | "BadLayoutDiscriminator" | "BadAccountVersion";
+type DecodeErr = "TooShort" | "BadMagic" | "BadVersion" | "BadKind" | "WrongLength" | "BadLayoutDiscriminator" | "BadAccountVersion" | "OwnerMismatch";
 /** decode_portfolio's gates, in program order (owner == provenance owner in every fixture). */
 function decode(b: Build, pf: Uint8Array): DecodeErr | null {
   if (pf.length < 16) return "TooShort";
@@ -109,13 +121,19 @@ function decode(b: Build, pf: Uint8Array): DecodeErr | null {
   if (pf.length !== b.pfLen) return "WrongLength";
   if (v.getUint16(PF_DISC_OFF, true) !== b.disc) return "BadLayoutDiscriminator";
   if (v.getUint16(PF_ACCT_VERSION_OFF, true) !== 1) return "BadAccountVersion";
+  if (!eq32(pf, PF_OWNER_OFF, pf, PF_PROV_OWNER_OFF)) return "OwnerMismatch";
   return null;
 }
 const MIGRATION: readonly DecodeErr[] = ["BadVersion", "BadAccountVersion", "BadLayoutDiscriminator"]; // #110B
 
 function prog(b: Build, path: Path, nft: Uint8Array, pf: Uint8Array): V {
+  const gone = pf.length === 0; // closed portfolio: system-owned, empty
+  if (gone && path === "settle") return "D"; // SettleFunding runs verify_portfolio_program before the NFT gate
   if (nft.length < b.nftLen) return "R";
   if (dv(nft).getBigUint64(0, true) !== NFT_MAGIC || nft[8] !== b.nftVersion) return "R";
+  // portfolio_gone (A :1205, B/T :1223): EmergencyBurn burns and skips the unwrap. Every other path runs
+  // verify_portfolio_program (A :1002/:1461, T :1011/:1497, hook :612) and refuses a closed account.
+  if (gone) return path === "emergency" ? "S" : "D";
   if (path === "reconcile" && !b.reconcileDecodes) return "C";
   const err = decode(b, pf);
   if (err) {
@@ -158,9 +176,10 @@ function nftBytes(o: { version: number; len: number; group?: Uint8Array; id?: bi
 }
 
 /** L20 = T's layout (the SDK's LAYOUT_V22); L19 = A/B's layout; V20 = an L20 account after a wrapper VERSION bump. */
-function pf(shape: "L20" | "L19" | "V20", group: Uint8Array, id: bigint): Uint8Array {
+function pf(shape: "L20" | "L19" | "V20", group: Uint8Array, id: bigint, o: { len?: number; owner?: Uint8Array } = {}): Uint8Array {
   const b = shape === "L19" ? B : T;
-  const d = stampHeader(new Uint8Array(b.pfLen), PF_KIND, PF_VERSION, b.disc);
+  const d = stampHeader(new Uint8Array(o.len ?? b.pfLen), PF_KIND, PF_VERSION, b.disc);
+  if (o.owner) d.set(o.owner, PF_OWNER_OFF);
   if (shape === "V20") dv(d).setUint16(8, 20, true);
   d.set(group, PF_GROUP_OFF);
   dv(d).setBigUint64(b.idOff!, id, true);
@@ -195,6 +214,14 @@ const ROWS: [string, Uint8Array, Uint8Array, Sdk, string, string, string][] = [
   ["L19: legacy v2 199 B (deployed pairing)", v2(), pf("L19", G, 7n), "unparsed", "CCCCC", "RRRRR", "RRRRR"],
   ["L19: v3 bound (G,7)", v3(G, 7n), pf("L19", G, 7n), "unparsed", "RRRRR", "CCCCC", "DDDDC"],
   ["L19: v3 recreated, id 7 on live 8", v3(G, 7n), pf("L19", G, 8n), "unparsed", "RRRRR", "SSSSS", "DDDDC"],
+  // Shapes the SDK parses but no build decodes. Unreachable for real accounts: the wrapper allocates portfolios at
+  // the exact size and keeps owner == provenance owner (an engine invariant). SDK says current; T refuses.
+  ["L20 10,606 B: v3 bound (G,7)", v3(G, 7n), pf("L20", G, 7n, { len: 10_606 }), "current", "RRRRR", "DDDDC", "DDDDC"],
+  ["L20 10,608 B: v3 bound (G,7)", v3(G, 7n), pf("L20", G, 7n, { len: 10_608 }), "current", "RRRRR", "DDDDC", "DDDDC"],
+  ["L20 owner != provenance owner: v3 bound (G,7)", v3(G, 7n), pf("L20", G, 7n, { owner: key(0x55) }), "current", "RRRRR", "DDDDC", "DDDDC"],
+  // Closed portfolio (portfolio_gone): EmergencyBurn burns without the unwrap.
+  ["gone: v3 (G,7)", v3(G, 7n), new Uint8Array(0), "unparsed", "RDRRR", "DDDSD", "DDDSD"],
+  ["gone: legacy v2 199 B", v2(), new Uint8Array(0), "unparsed", "DDDSD", "RDRRR", "RDRRR"],
   // Wrapper VERSION 20 (a future migration): #110B and Reconcile fall back without the incarnation check.
   ["V20: v3 recreated, id 7 on live 8", v3(G, 7n), pf("V20", G, 8n), "unparsed", "RRRRR", "DDDCC", "DDDCC"],
   ["V20: legacy v2 199 B", v2(), pf("V20", G, 7n), "unparsed", "DDDCC", "RRRRR", "RRRRR"],
@@ -215,6 +242,7 @@ function mismatches(b: Build): Mismatch[] {
 }
 const rowsOf = (ms: Mismatch[], kind: Mismatch["kind"]): string[] => [...new Set(ms.filter((m) => m.kind === kind).map((m) => m.row))];
 const pathsOf = (ms: Mismatch[]): string[] => [...new Set(ms.map((m) => m.path))].sort();
+const UNREACHABLE_SHAPES = ["L20 10,606 B: v3 bound (G,7)", "L20 10,608 B: v3 bound (G,7)", "L20 owner != provenance owner: v3 bound (G,7)"];
 const SDK_CURRENT_L20 = ["L20: v3 bound (G,7) on live (G,7)", "L20: v3 id u64::MAX on live u64::MAX", "L20: v3 bound, 240 B NFT (tail ignored)"];
 
 describe("isNftCurrentForPortfolio vs percolator-nft staleness rule, per path", () => {
@@ -239,12 +267,16 @@ describe("isNftCurrentForPortfolio vs percolator-nft staleness rule, per path", 
     expect({ sdk: sdk(nft, p), a: progRow(A, nft, p), b: progRow(B, nft, p), t: progRow(T, nft, p) }).toEqual({ sdk: s, a, b, t });
   });
 
-  it("vs T b22280c1: 0 mismatches on any portfolio T decodes; the rest are decode fallbacks the SDK never calls current", () => {
+  it("vs T b22280c1: 0 mismatches on any portfolio T decodes; the rest are unreachable shapes or T decode fallbacks", () => {
     const ms = mismatches(T);
     expect(ms.filter((m) => m.row.startsWith("L20:"))).toEqual([]);
-    expect(rowsOf(ms, "sdk-current-prog-not")).toEqual([]);
-    expect(rowsOf(ms, "sdk-not-prog-current")).toEqual(["L19: v3 bound (G,7)", "L19: v3 recreated, id 7 on live 8", "V20: v3 recreated, id 7 on live 8"]);
-    expect(pathsOf(ms)).toEqual(["emergency", "reconcile"]);
+    // SDK current, T refuses: only shapes T's exact decode rejects and the wrapper never creates.
+    expect(rowsOf(ms, "sdk-current-prog-not")).toEqual(UNREACHABLE_SHAPES);
+    expect(ms.filter((m) => m.kind === "sdk-current-prog-not").every((m) => m.prog === "D")).toBe(true);
+    // T acts, SDK does not call it current: only T's decode-error fallbacks (program-side gap, see header).
+    const fallbacks = ms.filter((m) => m.kind === "sdk-not-prog-current");
+    expect(rowsOf(fallbacks, "sdk-not-prog-current")).toEqual(["L19: v3 bound (G,7)", "L19: v3 recreated, id 7 on live 8", "V20: v3 recreated, id 7 on live 8"]);
+    expect(pathsOf(fallbacks)).toEqual(["emergency", "reconcile"]);
   });
 
   it("vs A b257417 (deployed): the SDK never calls current an NFT A can hold; A's v3 refusals are unreachable", () => {
@@ -255,13 +287,13 @@ describe("isNftCurrentForPortfolio vs percolator-nft staleness rule, per path", 
       "L19: legacy v2 199 B (deployed pairing)",
       "V20: legacy v2 199 B",
     ]);
-    expect(rowsOf(ms, "sdk-current-prog-not")).toEqual(SDK_CURRENT_L20);
+    expect(rowsOf(ms, "sdk-current-prog-not")).toEqual([...SDK_CURRENT_L20, ...UNREACHABLE_SHAPES]);
     expect(ms.filter((m) => m.kind === "sdk-current-prog-not").every((m) => m.prog === "R")).toBe(true);
   });
 
   it("vs B 95dcece: SDK-current rows are refused only by B's layout-19 portfolio decode", () => {
     const ms = mismatches(B);
-    expect(rowsOf(ms, "sdk-current-prog-not")).toEqual(SDK_CURRENT_L20);
+    expect(rowsOf(ms, "sdk-current-prog-not")).toEqual([...SDK_CURRENT_L20, ...UNREACHABLE_SHAPES]);
     expect(ms.filter((m) => m.kind === "sdk-current-prog-not").every((m) => m.prog === "D")).toBe(true);
   });
 });
