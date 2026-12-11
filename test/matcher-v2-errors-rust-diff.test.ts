@@ -196,22 +196,39 @@ describe("parseErrorFromLogs attributes each matcher code to the MATCHER program
 
 const MATCH_DIR = process.env.PERCOLATOR_MATCH_DIR ?? join(homedir(), "agent-work", "percolator-match");
 
+// Memoized per (sha, file) / sha: the live scans re-read the same few files many times,
+// and each uncached read spawned a fresh `git show`.
+const gitShowCache = new Map<string, string | null>();
+
 function gitShow(sha: string, file: string): string | null {
+  const key = `${sha}:${file}`;
+  if (gitShowCache.has(key)) return gitShowCache.get(key)!;
+  let out: string | null;
   try {
-    return execFileSync("git", ["-C", MATCH_DIR, "show", `${sha}:${file}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    out = execFileSync("git", ["-C", MATCH_DIR, "show", key], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   } catch {
-    return null;
+    out = null;
   }
+  gitShowCache.set(key, out);
+  return out;
 }
 
+const hasCommitCache = new Map<string, boolean>();
+
 function hasCommit(sha: string): boolean {
-  if (!existsSync(MATCH_DIR)) return false;
-  try {
-    execFileSync("git", ["-C", MATCH_DIR, "cat-file", "-e", `${sha}^{commit}`], { stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
+  const hit = hasCommitCache.get(sha);
+  if (hit !== undefined) return hit;
+  let ok = false;
+  if (existsSync(MATCH_DIR)) {
+    try {
+      execFileSync("git", ["-C", MATCH_DIR, "cat-file", "-e", `${sha}^{commit}`], { stdio: "ignore" });
+      ok = true;
+    } catch {
+      ok = false;
+    }
   }
+  hasCommitCache.set(sha, ok);
+  return ok;
 }
 
 /** 1-based line ranges of `#[cfg(test)]` / `#[cfg(kani)]` items (attribute through the matching `}`). */
