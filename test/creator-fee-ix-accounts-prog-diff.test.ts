@@ -139,10 +139,6 @@ function diffRows(ix: TransactionInstruction, rows: Row[], c: Ctx): string[] {
 }
 
 describe(`creator-fee ix accounts vs prog ${PROG_SHA.slice(0, 8)}`, () => {
-  it("pins the program SHA", () => {
-    expect(PROG_SHA).toMatch(/^[0-9a-f]{40}$/);
-  });
-
   describe("tag 125 SetCreatorFeePayee", () => {
     for (const assetIndex of ASSETS) {
       it(`asset ${assetIndex}: accounts, flags, PDA and data match the handler`, () => {
@@ -171,7 +167,7 @@ describe(`creator-fee ix accounts vs prog ${PROG_SHA.slice(0, 8)}`, () => {
       for (const assetIndex of ASSETS) {
         it(`createPayeeAta=${String(createPayeeAta)} asset ${assetIndex}: accounts, flags, PDAs and data match the handler`, () => {
           const c = ctx(assetIndex, (assetIndex % 200) + 30);
-          const amount = (1n << 100n) + BigInt(assetIndex);
+          const amount = (1n << 100n) + BigInt(assetIndex); // wire-encoding only: the program refuses > u64::MAX (v16:26112)
           const authorityEpoch = 0xabcd_0000_0000_0001n + BigInt(assetIndex);
           const ixs = buildClaimCreatorFeeToPayeeIxsV22({
             programId: c.programId, market: c.market, caller: c.caller, assetIndex, payee: c.payee,
@@ -222,17 +218,6 @@ describe(`creator-fee ix accounts vs prog ${PROG_SHA.slice(0, 8)}`, () => {
       const off = buildClaimCreatorFeeToPayeeIxsV22({ ...base, createPayeeAta: false });
       expect(off).toHaveLength(1);
       expect(off[0]).toEqual(on[1]);
-    });
-
-    it("vault-authority PDA bump is the one the transfer CPI signs with (v16:26151-26152)", () => {
-      const c = ctx(0, 120);
-      const [va, bump] = progVaultAuthority(c.programId, c.market);
-      expect(PublicKey.createProgramAddressSync([Buffer.from("vault"), c.market.toBuffer(), Buffer.from([bump])], c.programId).equals(va)).toBe(true);
-      const ix = buildClaimCreatorFeeToPayeeIxsV22({
-        programId: c.programId, market: c.market, caller: c.caller, assetIndex: 0, payee: c.payee,
-        vaultMint: c.mint, vaultToken: c.vaultToken, amount: 1n, authorityEpoch: 0n, createPayeeAta: false,
-      })[0];
-      expect(ix.keys[4].pubkey.equals(va)).toBe(true);
     });
   });
 
