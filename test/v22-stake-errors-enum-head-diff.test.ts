@@ -7,8 +7,9 @@
 // Version truth at fb8fb6e: src/wrapper_layout.rs:43 `pub const WRAPPER_VERSION: u16 = 19;` and
 // src/state.rs:1205 `pub const CURRENT_VERSION: u8 = 5;` (stake pool layout v5).
 //
-// What this adds over test/v22-stake-errors-rust-diff.test.ts (#790): the enum is parsed from the checked-in
-// source, not a hand snapshot, so a code past 50 shows up as "extra in Rust"; and every hint that quotes a
+// Names 0..50 are already pinned by #790 (b3c9d1c, hand snapshot) and v22-stake-errors-v5-vs-rust (e5792f6);
+// this re-runs the name diff at the newest head (a code past 50 shows up as missing in the SDK). New here:
+// the error_hint arms are parsed, and every hint that quotes a
 // version (wrapper `VERSION N`, stake `vN`) is checked against the constants above, on both the SDK side
 // (STAKE_ERRORS 0..32 in src/solana/stake-errors.ts, STAKE_ERRORS_V5 33..50) and the Rust side (doc comment
 // and error_hint arm for the same code).
