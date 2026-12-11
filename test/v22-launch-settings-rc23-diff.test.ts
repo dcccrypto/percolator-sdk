@@ -186,38 +186,66 @@ describe("v22 launch settings vs rc23 bounds (prog 3b256d49, stake 53f54803)", (
 
 // ---- Live re-read of the Rust at the pinned SHAs (skipped when the repos are absent). ----
 
-function repoAt(envVar: string, name: string, sha: string): string | null {
+/**
+ * One `git cat-file --batch` per repo reads the commit (SHA pin check) and every pinned file in a
+ * single process; spawning git per file/case is what made this file load-sensitive.
+ */
+const PROG_FILES = ["src/v16_program.rs", "ci/deployed-refs.env"];
+const STAKE_FILES = ["src/processor.rs", "src/state.rs"];
+
+function repoAt(
+  envVar: string,
+  name: string,
+  sha: string,
+  files: string[],
+): { dir: string; files: Map<string, string[]> } | null {
   const dir = process.env[envVar] ?? join(homedir(), "agent-work", name);
   if (!existsSync(join(dir, ".git"))) return null;
+  const specs = [`${sha}^{commit}`, ...files.map((f) => `${sha}:${f}`)];
+  let out: Buffer;
   try {
-    execFileSync("git", ["-C", dir, "cat-file", "-e", `${sha}^{commit}`], { stdio: "ignore" });
-    return dir;
+    out = execFileSync("git", ["-C", dir, "cat-file", "--batch"], {
+      input: specs.join("\n") + "\n",
+      maxBuffer: 256 * 1024 * 1024,
+    });
   } catch {
-    console.warn(`${dir} exists but lacks ${sha}; fetch it to run the live Rust re-read`);
+    console.warn(`${dir}: git cat-file failed; skipping the live Rust re-read`);
     return null;
   }
+  const map = new Map<string, string[]>();
+  let pos = 0;
+  for (let i = 0; i < specs.length; i++) {
+    const nl = out.indexOf(10, pos);
+    const header = out.subarray(pos, nl).toString("utf8");
+    pos = nl + 1;
+    if (header.endsWith(" missing")) {
+      if (i === 0) {
+        console.warn(`${dir} exists but lacks ${sha}; fetch it to run the live Rust re-read`);
+        return null;
+      }
+      throw new Error(`pinned file missing at ${sha}: ${specs[i]}`);
+    }
+    const size = Number(header.split(" ")[2]);
+    if (i > 0) map.set(files[i - 1], out.subarray(pos, pos + size).toString("utf8").split("\n"));
+    pos += size + 1;
+  }
+  return { dir, files: map };
 }
 
-const rustFiles = new Map<string, string[]>();
-function rustLine(dir: string, sha: string, file: string, line: number): string {
-  const key = `${dir}\0${sha}\0${file}`;
-  let lines = rustFiles.get(key);
-  if (!lines) {
-    lines = execFileSync("git", ["-C", dir, "show", `${sha}:${file}`], {
-      encoding: "utf8",
-      maxBuffer: 256 * 1024 * 1024,
-    }).split("\n");
-    rustFiles.set(key, lines);
-  }
+function rustLine(repo: { files: Map<string, string[]> }, file: string, line: number): string {
+  const lines = repo.files.get(file);
+  if (!lines) throw new Error(`${file} was not loaded`);
   return lines[line - 1] ?? "";
 }
 
-/** Files under `src/` at `sha` that contain `needle` (empty when none). */
-function grepSrc(dir: string, sha: string, needle: string): string[] {
+/** Files under `src/` at `sha` containing any of `needles` (empty when none), in one git call. */
+function grepSrc(dir: string, sha: string, needles: string[]): string[] {
   try {
-    return execFileSync("git", ["-C", dir, "grep", "-l", "-F", needle, sha, "--", "src"], {
-      encoding: "utf8",
-    })
+    return execFileSync(
+      "git",
+      ["-C", dir, "grep", "-l", "-F", ...needles.flatMap((n) => ["-e", n]), sha, "--", "src"],
+      { encoding: "utf8" },
+    )
       .split("\n")
       .filter(Boolean);
   } catch (e) {
@@ -229,10 +257,10 @@ function grepSrc(dir: string, sha: string, needle: string): string[] {
 /** Rust integer literal for a JS number: 6480000 -> "6_480_000". */
 const rs = (n: number) => n.toLocaleString("en-US").replace(/,/g, "_");
 
-const PROG_DIR = repoAt("PERCOLATOR_PROG_DIR", "percolator-prog", PROG_SHA);
-const STAKE_DIR = repoAt("PERCOLATOR_STAKE_DIR", "percolator-stake", STAKE_SHA);
+const PROG = repoAt("PERCOLATOR_PROG_DIR", "percolator-prog", PROG_SHA, PROG_FILES);
+const STAKE = repoAt("PERCOLATOR_STAKE_DIR", "percolator-stake", STAKE_SHA, STAKE_FILES);
 
-describe.skipIf(!PROG_DIR)(`live: percolator-prog @ ${PROG_SHA.slice(0, 8)}`, () => {
+describe.skipIf(!PROG)(`live: percolator-prog @ ${PROG_SHA.slice(0, 8)}`, () => {
   const F = "src/v16_program.rs";
   it.each([
     [F, 911, `pub const MAX_PERMISSIONLESS_RESOLVE_STALE_SLOTS: u64 = ${rs(RUST.MAX_STALE)};`],
@@ -251,15 +279,15 @@ describe.skipIf(!PROG_DIR)(`live: percolator-prog @ ${PROG_SHA.slice(0, 8)}`, ()
     ["ci/deployed-refs.env", 37, `STAKE_DEPLOYED=${STAKE_SHA}`],
     ["ci/deployed-refs.env", 195, `STAKE_CANDIDATE=${STAKE_SHA}`],
   ])("%s:%i is %s", (file, line, text) => {
-    expect(rustLine(PROG_DIR!, PROG_SHA, file, line).trim()).toBe(text);
+    expect(rustLine(PROG!, file, line).trim()).toBe(text);
   });
 
   it("src/ pins no major-mint list (neither wSOL nor cbBTC appears)", () => {
-    for (const m of V22_MAJOR_MINTS) expect(grepSrc(PROG_DIR!, PROG_SHA, m)).toEqual([]);
+    expect(grepSrc(PROG!.dir, PROG_SHA, [...V22_MAJOR_MINTS])).toEqual([]);
   });
 });
 
-describe.skipIf(!STAKE_DIR)(`live: percolator-stake @ ${STAKE_SHA.slice(0, 8)}`, () => {
+describe.skipIf(!STAKE)(`live: percolator-stake @ ${STAKE_SHA.slice(0, 8)}`, () => {
   it.each([
     ["src/processor.rs", 96, `const MAX_COOLDOWN_SLOTS: u64 = ${rs(RUST.STAKE_MAX_COOLDOWN)};`],
     ["src/processor.rs", 154, "fn validate_cooldown_slots(cooldown_slots: u64) -> ProgramResult {"],
@@ -274,10 +302,10 @@ describe.skipIf(!STAKE_DIR)(`live: percolator-stake @ ${STAKE_SHA.slice(0, 8)}`,
     ["src/state.rs", 306, `pub const RISK_MODE_FIRST_LOSS: u8 = ${RUST.RISK_MODE_FIRST_LOSS};`],
     ["src/state.rs", 307, `pub const RISK_MODE_FEE_ONLY: u8 = ${RUST.RISK_MODE_FEE_ONLY};`],
   ])("%s:%i is %s", (file, line, text) => {
-    expect(rustLine(STAKE_DIR!, STAKE_SHA, file, line).trim()).toBe(text);
+    expect(rustLine(STAKE!, file, line).trim()).toBe(text);
   });
 
   it("src/ pins no major-mint list (neither wSOL nor cbBTC appears)", () => {
-    for (const m of V22_MAJOR_MINTS) expect(grepSrc(STAKE_DIR!, STAKE_SHA, m)).toEqual([]);
+    expect(grepSrc(STAKE!.dir, STAKE_SHA, [...V22_MAJOR_MINTS])).toEqual([]);
   });
 });
