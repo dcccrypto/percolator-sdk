@@ -704,9 +704,10 @@ export const PERCOLATOR_ERRORS: Record<number, ErrorInfo> = {
   },
   // jobgate (percolator-prog jobgate/open-gate-1209, v16_program.rs): in-transaction OPEN gate on a DEX-pinned market; explicit
   // discriminants 162 / 163 (141-153 are reserved for the beta gate, prog #832). Exits never return them. Tail layout: `spotProofTailV22`.
+  // Round 3: 162 also covers an open whose fill fee is below the 30 bps band (`reject_spot_fee_floor_view`) and a pool whose live depth can't be read.
   162: {
     name: "SpotGateUnavailable",
-    hint: "This market needs a live pool price check to open a position and it could not be made. Update the app and retry; closing is always allowed.",
+    hint: "This market needs a live pool check to open a position and it did not pass: the pool reading was missing or unusable, or the market's trading fee is below the 0.3% the check requires. Update the app and retry; closing is always allowed.",
   },
   163: {
     name: "SpotMarkDivergence",
