@@ -5,7 +5,7 @@
  *
  * Program: percolator-prog feat/v22-rc23-2026-10-22 @ a901ab01f1b01c4dacc0483d3628f3d7ca812c16,
  * src/v16_program.rs:
- *   - user   = deposit source / withdraw destination (handle_deposit :19090, handle_withdraw :19184):
+ *   - user   = deposit source / withdraw destination (called at handle_deposit :19090, handle_withdraw :19184):
  *              unpack_token_account :56276-56287 (owner == spl_token::ID, len == 165,
  *              spl_token 4.0.0 Account::unpack: strict COption tags 0/1, state byte 0..2,
  *              state != Uninitialized) then verify_user_token_account :56297-56313
@@ -20,14 +20,15 @@
  * The three program columns were produced by running those functions (copied verbatim, error type
  * only changed) against the real spl-token 4.0.0 / solana-program 1.18.26 from the prog's Cargo.lock,
  * fed with the bytes this file builds: `SPL_PROG_LAYOUT_DUMP=/tmp/fx.tsv npx vitest run ...` writes
- * them, the oracle reads them on stdin. `progPort` below re-derives the same columns in TS so a new
+ * them, the oracle reads them on stdin, and `SPL_PROG_LAYOUT_ORACLE=/tmp/oracle.tsv npx vitest run ...`
+ * checks TABLE against its output (oracle source: PR description). `progPort` below re-derives the same columns in TS so a new
  * fixture gets a program verdict without the oracle; the test checks port == pinned oracle output.
  *
  * Result: 0 mismatches that reach a user. Every row where the two sides differ is listed in
  * EXPLAINED with the reason; the test fails if a new difference appears or an explained one goes away.
  */
 import { describe, it, expect } from "vitest";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { PublicKey } from "@solana/web3.js";
 import {
   unpackAccount,
@@ -176,7 +177,7 @@ const TABLE: Record<string, [string, string, string, string]> = {
   "classic-165-native-wsol": [A, A, A, "ok init native amount=1000000"],
   "classic-165-delegate": [A, ITA, A, "ok init delegate amount=1000000"],
   "classic-165-close-authority": [A, ITA, A, "ok init close amount=1000000"],
-  "classic-165-state-3": [BAD, BAD, A, "ok frozen? amount=1000000"],
+  "classic-165-state-3": [BAD, BAD, A, "ok init amount=1000000"],
   "classic-165-delegate-tag-2": [BAD, BAD, A, "ok init delegate amount=1000000"],
   "classic-165-native-tag-0x100": [BAD, BAD, A, "ok init native amount=1000000"],
   "classic-165-close-tag-ffffffff": [BAD, BAD, A, "ok init close amount=1000000"],
@@ -211,7 +212,8 @@ const TABLE: Record<string, [string, string, string, string]> = {
 
 /** TS port of the three program checks (see header), for fixtures added later. */
 function progPort(owner: Owner, d: Buffer): [string, string, string] {
-  const layout = d.length === 165 || (owner === "t22" && d.length > 165 && d.length !== 355 && d[165] === 2);
+  const layout =
+    owner !== "system" && (d.length === 165 || (owner === "t22" && d.length > 165 && d.length !== 355 && d[165] === 2));
   const tag = (o: number) => d.readUInt32LE(o);
   let user: string;
   let enc = false;
@@ -232,7 +234,7 @@ function sdkVerdict(fx: Fx): string {
   const info = { owner: OWNER_ID[fx.owner], data: fx.data, lamports: 1, executable: false, rentEpoch: 0 };
   try {
     const a = unpackAccount(ADDR, info, programId);
-    const state = !a.isInitialized ? "uninit" : a.isFrozen ? (fx.data[108] === 2 ? "frozen" : "frozen?") : "init";
+    const state = !a.isInitialized ? "uninit" : a.isFrozen ? "frozen" : "init";
     return [
       "ok",
       state,
@@ -261,11 +263,13 @@ const sdkUsable = (v: string) => v.startsWith("ok init");
  * - unreachable: only the owning token program writes token-account bytes. Classic spl-token never
  *   initializes an account whose length is not 165, never writes a COption tag other than 0/1 or a
  *   state byte above 2. The SDK mirrors @solana/spl-token here on purpose (spl-token-lite-parity).
- * - flagged: the SDK returns the account and exposes the reason in a field (isInitialized, isFrozen,
- *   delegate, closeAuthority); it is a decoder, not the program's gate.
+ * Not listed (not a disagreement): uninitialized / frozen / delegate / close-authority rows. The SDK
+ * returns them and exposes the reason in isInitialized / isFrozen / delegate / closeAuthority; it is a
+ * decoder, not the program's gate, and "usable" below already requires init and not frozen.
  * - wrong-program: caller asked for the other token program; the SDK refuses on owner, like spl-token.
  */
-const EXPLAINED: Record<string, "classic-only" | "unreachable" | "flagged" | "wrong-program"> = {
+const EXPLAINED: Record<string, "classic-only" | "unreachable" | "wrong-program"> = {
+  "classic-165-state-3": "unreachable",
   "classic-165-delegate-tag-2": "unreachable",
   "classic-165-native-tag-0x100": "unreachable",
   "classic-165-close-tag-ffffffff": "unreachable",
@@ -315,8 +319,6 @@ describe("spl-token-lite unpackAccount vs percolator-prog a901ab01 token-account
       else if (!sdk.startsWith("ok") && progOk) diff[f.name] = "sdk-refuses-prog-accepts";
     }
     expect(Object.keys(diff).sort()).toEqual(Object.keys(EXPLAINED).sort());
-    const real = FIXTURES.filter((f) => diff[f.name] && f.onChain && EXPLAINED[f.name] === "unreachable");
-    expect(real.map((f) => f.name)).toEqual([]);
     // Unreachable rows really are off-chain-only shapes.
     for (const [name, why] of Object.entries(EXPLAINED)) {
       if (why === "unreachable") expect(FIXTURES.find((f) => f.name === name)!.onChain, name).toBe(false);
@@ -325,6 +327,13 @@ describe("spl-token-lite unpackAccount vs percolator-prog a901ab01 token-account
 
   it("a classic 165-byte initialized account: SDK, deposit gate and layout gate all accept", () => {
     expect(TABLE["classic-165-initialized"]).toEqual([A, A, A, "ok init amount=1000000"]);
+  });
+
+  it.runIf(!!process.env.SPL_PROG_LAYOUT_ORACLE)("pinned program columns == oracle output file", () => {
+    const rows = readFileSync(process.env.SPL_PROG_LAYOUT_ORACLE!, "utf8").trim().split("\n");
+    const got = Object.fromEntries(rows.map((r) => r.split("\t")).map(([n, u, e, l]) => [n, [u, e, l]]));
+    const want = Object.fromEntries(FIXTURES.map((f) => [f.name, TABLE[f.name].slice(0, 3)]));
+    expect(got).toEqual(want);
   });
 
   it.runIf(!!process.env.SPL_PROG_LAYOUT_DUMP)("dump fixtures for the Rust oracle", () => {
