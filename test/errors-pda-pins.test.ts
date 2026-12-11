@@ -174,6 +174,9 @@ export const PROG_RC23_ERROR_TABLE: ReadonlyArray<readonly [number, string]> = [
   [136, "CreatorFeePayeeInvalid"],
   [137, "CloseSlabAuxRentOpen"],
   [138, "InsuranceAuthorityFrozen"], // authfreeze-d5d3ee7
+  // v22-allocations (percolator-prog #842 / #843): CreatorFeePotOutstanding and LpVaultRedemptionStale
+  [160, "CreatorFeePotOutstanding"],
+  [161, "LpVaultRedemptionStale"],
   // jobgate (prog jobgate/open-gate-1209, `const _: () = assert!(... as u32 == 162 / 163)`); not yet in the pinned rc23 fixture.
   [162, "SpotGateUnavailable"],
   [163, "SpotMarkDivergence"],

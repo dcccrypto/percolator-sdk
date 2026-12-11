@@ -91,8 +91,9 @@ describe("wrapper error map is generated from the program (rustc discriminants)"
   });
   it("the SDK defines no code the program does not have", () => {
     // The fixture is the authfreeze prog head (0..138): every SDK code must exist in the program, by number and name.
-    // 162 / 163 (jobgate open gate, prog jobgate/open-gate-1209) postdate the pinned fixture; pinned by errors-pda-pins.test.ts.
-    const POST_FIXTURE = new Set(["162", "163"]);
+    // 160 / 161 (v22-allocations, percolator-prog #842 / #843: CreatorFeePotOutstanding and LpVaultRedemptionStale)
+    // and 162 / 163 (jobgate open gate, prog jobgate/open-gate-1209) postdate the pinned fixture; both pairs are pinned by errors-pda-pins.test.ts.
+    const POST_FIXTURE = new Set(["160", "161", "162", "163"]);
     for (const code of Object.keys(PERCOLATOR_ERRORS)) {
       if (POST_FIXTURE.has(code)) continue;
       expect(FX.errors[code], `sdk code ${code}`).toBeDefined();
