@@ -1,0 +1,10 @@
+import { Keypair, PublicKey } from "@solana/web3.js";
+import { performance } from "node:perf_hooks";
+const N = 2000;
+const t = (label, fn) => { fn(); const t0 = performance.now(); for (let i = 0; i < N; i++) fn(i); const us = ((performance.now() - t0) * 1000) / N; console.log(`${label}: ${us.toFixed(1)} us/call`); };
+const t0 = performance.now(); Keypair.generate(); console.log(`first Keypair.generate (cold): ${(performance.now() - t0).toFixed(1)} ms`);
+const pre = Array.from({ length: 64 }, () => Keypair.generate().secretKey);
+t("Keypair.generate", () => Keypair.generate().publicKey);
+t("Keypair.fromSeed", (i) => Keypair.fromSeed(new Uint8Array(32).fill(i & 255)).publicKey);
+t("fromSecretKey skipValidation (precomputed)", (i) => Keypair.fromSecretKey(pre[i & 63], { skipValidation: true }).publicKey);
+t("new PublicKey(32 bytes)", (i) => { const b = new Uint8Array(32); b[0] = 1; b[1] = i & 255; b[2] = i >> 8; return new PublicKey(b); });

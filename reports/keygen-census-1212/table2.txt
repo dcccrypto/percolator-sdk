@@ -1,0 +1,59 @@
+files 55 calls 6190 ms 60802 (run1 64174) first-call 36048 rest 24754
+rank|file|static|calls|ms run2|ms run1|first-call ms|rest ms|file wall ms|signs txs|open PR
+1|test/nft-abi-branches.test.ts|7|4103|17200|10747|632|16568|32290|no|#803 (partial: 4097-key loop only)
+2|test/market-lifecycle.test.ts|1|29|1907|587|1570|337|5577|no|-
+3|test/stake-staker-signer.test.ts|1|25|1715|432|1359|356|4785|yes|-
+4|test/market-lifecycle-partial-fee-backing.test.ts|1|30|1696|365|1467|229|4653|no|-
+5|test/lighthouse.test.ts|4|4|1598|702|1487|111|2972|no|-
+6|test/stake-account-lists-processor.test.ts|1|71|1541|801|1007|535|4538|no|-
+7|test/nft-pda-differential.test.ts|1|40|1524|197|1123|402|4701|no|#834
+8|test/matcher-v2.test.ts|4|4|1395|1087|1393|3|2948|no|-
+9|test/risk-limits-p1.test.ts|1|2|1345|433|1342|2|3774|no|-
+10|test/lev-guard-v22-wire-rust.test.ts|11|48|1296|3352|916|380|10694|no|#881
+11|test/creator-fee-payee-v22-killers.test.ts|1|7|1296|239|1200|96|2860|no|-
+12|test/v22-nav-flow.test.ts|1|324|1219|944|363|856|4953|no|#847
+13|test/stake-352-token-program.test.ts|1|58|1157|431|769|388|4197|no|-
+14|test/tag76-exit-cap-accounts.test.ts|1|5|1120|231|1026|94|3112|no|-
+15|test/sdk421-backstop-mode3.test.ts|2|21|1094|336|896|198|3599|no|-
+16|test/ata.test.ts|5|5|1082|155|929|152|5102|no|-
+17|test/reduce-only-exit-effq.test.ts|1|23|1068|490|749|320|3349|no|#853
+18|test/mixed-slot-atomic-read.test.ts|5|9|1066|661|1004|62|5276|no|-
+19|test/v22-lp-share.test.ts|2|3|1004|349|1002|2|2634|no|-
+20|test/encode-edges.test.ts|1|1|881|347|881|0|1436|no|-
+21|test/stake-290-slab-accounts.test.ts|1|10|858|370|830|28|5441|no|-
+22|test/stake-parity-rust-static.test.ts|1|20|819|829|728|91|3370|yes|-
+23|test/creator-fee-payee-rust-diff.test.ts|1|19|784|742|611|173|16339|no|-
+24|test/nft-ix-accounts-v22-rust-diff.test.ts|1|164|746|1484|398|348|1156|no|-
+25|test/close-slab-aux-v22.test.ts|1|35|707|947|613|94|3040|no|-
+26|test/v22-resolved-receipt-filter.security.test.ts|6|6|702|560|682|21|2012|no|-
+27|test/v22-builders.test.ts|1|267|654|3156|231|423|12376|no|-
+28|test/v22-fill-events.test.ts|3|3|634|1667|632|2|1514|no|-
+29|test/layout-guard.test.ts|2|11|627|543|585|42|2911|no|-
+30|test/market-lifecycle-program-diff.test.ts|1|24|616|701|505|111|1350|no|-
+31|test/lev-guard-v22.test.ts|1|87|613|935|272|341|2218|no|-
+32|test/risk-limits-p1-rust-diff.test.ts|1|4|600|2289|537|64|1963|no|-
+33|test/stake-wind-down.test.ts|1|113|554|1360|304|250|4269|no|-
+34|test/stake-closeout-v22.test.ts|1|16|548|489|481|67|3329|no|-
+35|test/adl-ranking.test.ts|2|34|537|606|434|103|1370|no|#839
+36|test/tx-v1.test.ts|3|15|537|1118|497|40|24513|yes|-
+37|test/p3-final.test.ts|13|69|518|1325|383|135|4036|no|-
+38|src/solana/__tests__/stake.test.ts|25|25|509|766|381|128|1437|no|-
+39|test/solana-v22-branches.test.ts|2|22|490|1509|377|113|1744|no|-
+40|test/p2b-earn.test.ts|1|28|488|1022|406|81|2848|no|-
+41|test/errors-pda-pins.test.ts|4|10|481|1929|456|25|2683|no|-
+42|test/nft-ix-accounts-rust.test.ts|6|58|471|851|370|101|891|no|-
+43|test/v22-band.test.ts|2|4|463|1901|448|15|6950|no|-
+44|test/v22-stake-v5-first-loss.test.ts|1|19|453|2252|376|77|2566|no|-
+45|test/nft-abi-coverage.test.ts|1|23|432|833|335|96|782|no|-
+46|test/p2b-lock-exits.test.ts|2|24|424|882|333|90|989|no|-
+47|src/solana/__tests__/stake-cpi.test.ts|17|30|421|2236|351|70|2748|no|-
+48|test/p3.test.ts|2|83|415|966|244|171|2199|yes|-
+49|test/tx-branches.test.ts|1|31|407|578|338|69|1123|yes|-
+50|test/matcher-v2-proof-memo.test.ts|4|61|391|2553|254|138|1174|no|#882
+51|test/parse-error-logs-differential.test.ts|3|3|388|194|386|1|2784|no|-
+52|test/creator-fee-payee-v22.test.ts|1|21|375|1108|315|60|4100|no|#840
+53|test/tx.test.ts|19|23|374|961|313|61|968|yes|-
+54|test/growth-depth-v22.test.ts|4|4|334|345|324|10|3702|no|-
+55|test/market-lifecycle-unbacked-fee.test.ts|1|12|227|1284|204|24|1058|no|-
+covered: 8 files 23612 ms; uncovered: 47 files 37191 ms (first 31262, rest 5929); uncovered signing files first-call 3479
+top15 uncovered ms 15865

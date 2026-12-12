@@ -4,7 +4,7 @@ import { afterAll, expect } from "vitest";
 import { appendFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 
-type T = { n: number; ms: number };
+type T = { n: number; ms: number; firstMs?: number };
 const tally: Record<string, T> = { generate: { n: 0, ms: 0 }, fromSeed: { n: 0, ms: 0 }, fromSecretKey: { n: 0, ms: 0 } };
 const K = Keypair as unknown as Record<string, (...a: unknown[]) => unknown> & { __kgWrapped?: boolean };
 if (!K.__kgWrapped) {
@@ -16,7 +16,9 @@ if (!K.__kgWrapped) {
       try {
         return orig.apply(this, a);
       } finally {
-        tally[name].ms += performance.now() - t0;
+        const d = performance.now() - t0;
+        if (tally[name].n === 0) tally[name].firstMs = d;
+        tally[name].ms += d;
         tally[name].n += 1;
       }
     };
