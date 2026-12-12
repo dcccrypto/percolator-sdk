@@ -7,8 +7,10 @@
  * (ci/deployed-refs.env:198; quoted `eng:LINE` = percolator src/v16.rs).
  *
  * Bytes: test/fixtures/creator-fee-claim-state-devnet-20261210.json, 9 markets read with getAccountInfo at devnet slot
- * 531,537,299: 5 on 6kpg (variant B, incl. a 5-slot market, 3 Resolved, 2 Refused) and 4 on 5NGg (2 variant D, the
- * only two Payee-route pots on devnet). Every expectation is decoded by hand from Rust offsets, not from SDK geometry.
+ * 531,537,299: 5 on 6kpg (variant B, incl. a 5-slot market, 3 Resolved, 2 Refused) and 4 on 5NGg (2 variant D, plus
+ * the only two Payee-route pots on devnet, which are variant B). Every expectation is decoded by hand from Rust offsets,
+ * not from SDK geometry. Variant-B header offsets come from engine 3ce4cbd1 (`public_b_chunk_atoms` still in
+ * `V16ConfigAccount`, v16.rs:4712); the rest of the header struct is the same as at 5914f27a.
  *
  * Leads (all MATCH):
  *  1. owed = asset pot + legacy WrapperConfig pot (asset 0 only): v16:26118-26126, computed AFTER the route match
@@ -29,7 +31,7 @@
  * Not modelled by the reader (documented, no fix here; `owed` is the counter tag 90 checks against, not a guarantee):
  * Resolved with portfolios or c_tot left -> 21 EngineLockActive (v16:25992-25997; real 25xGmJg5 sims Custom 21);
  * a mode other than 0/1 -> 21; Live P2b vesting -> VaultLpCreatorFeeVesting (v16:26061); vault balance and insurance
- * surplus (v16:26131-26140).
+ * check (v16:26062-26107, 26127) and insurance surplus (v16:26137-26139).
  */
 import { readFileSync } from "node:fs";
 import { PublicKey } from "@solana/web3.js";
@@ -182,7 +184,9 @@ describe("lead 1: owed = asset pot + legacy pot (asset 0 only), same on the admi
     expect(rows).toBe(13 * 3 * 36);
   });
 
-  it("the two real Payee-route pots (5NGg G2wipz3k, 2298qSZP) read route Payee with owed == the pot tag 90 checks", () => {
+  // These two are variant B on 5NGg: rc23 cannot parse that length (and the deployed 5NGg refuses them, sim below), so
+  // this pins the reader against a hand decode of the Rust offsets only, not a payable claim.
+  it("the two real Payee-route pots (5NGg G2wipz3k, 2298qSZP, variant B) read route Payee with owed == the hand-decoded pot", () => {
     for (const [name, pot] of [["G2wipz3k", 9_461_887n], ["2298qSZP", 129_690n]] as const) {
       const m = byName(name);
       const st = B.readCreatorFeeClaimStateV22(m.bytes, 0);
@@ -190,6 +194,7 @@ describe("lead 1: owed = asset pot + legacy pot (asset 0 only), same on the admi
       expect(st.assetAdmin.equals(PublicKey.default)).toBe(true);
       expect(st.owed).toBe(pot);
       expect(u64(m.bytes, LEGACY_POT_OFF)).toBe(0n);
+      expect(m.sims[0]).toEqual({ InstructionError: [1, "InvalidAccountData"] });
     }
   });
 
@@ -301,6 +306,8 @@ describe("lead 4: authorityEpoch = THIS asset's control-sequence authority_epoch
 
   it("a tag 90 built from the read epoch carries exactly the value v16:4005 compares (current == expected)", () => {
     const m = byName("2xM857tp");
+    // The captured epoch is 0, so write a non-zero one first or a builder that dropped it would still pass.
+    setU64(m.bytes, slotOff(m, 0) + EPOCH_OFF, 0x0102_0304_0506_0708n);
     const st = B.readCreatorFeeClaimStateV22(m.bytes, 0);
     const k = new PublicKey(FX.markets.find((x) => x.address.startsWith("2xM857tp"))!.address);
     const ixs = B.buildClaimCreatorFeeToPayeeIxsV22({
