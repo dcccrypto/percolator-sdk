@@ -147,8 +147,11 @@ function makeGen(seed: number) {
   return { row };
 }
 
-const N = 60_000;
-const ENC_EVERY = 2; // the encoders re-run validateTierConfig; every 2nd row keeps the file under ~30 s at load 30
+// Default: a seeded 6k-row sample (same generator, same row classes, ~0.5 s). TIER_BIND_FULL=1 runs the 60k-row sweep (~6 s idle, 30 s+ under load).
+// The Rust is transcribed in this file and the SDK is imported, so there is no per-case git show / source parsing to hoist.
+const FULL = process.env.TIER_BIND_FULL === "1";
+const N = FULL ? 60_000 : 6_000;
+const ENC_EVERY = 2; // the encoders re-run validateTierConfig; every 2nd row
 const SEED = 0x7c0f_1209;
 
 const eqTC = (a: TierConfig, b: TierConfig): boolean =>
@@ -239,7 +242,7 @@ describe("tier config at bind: SDK vs prog c7442467 (growth_v19.rs :1644/:1792/:
         if (!encOk && b.ok) c.bindPresetEncoderVsBind.encRef_bindAcc++;
       }
     }
-    writeFileSync("/tmp/tier-config-bind-rust-diff.json", JSON.stringify({ seed: SEED, ...c, samples }, null, 2));
+    if (FULL) writeFileSync("/tmp/tier-config-bind-rust-diff.json", JSON.stringify({ seed: SEED, ...c, samples }, null, 2));
 
     expect(samples).toEqual([]);
     expect(c.okCreator).toEqual({ tsAcc_rRef: 0, tsRef_rAcc: 0 });
