@@ -9,8 +9,8 @@
  *
  * Domains are the Rust argument types: amounts are `u128` (0..2^128-1), `lp_equity` is `i128`,
  * bps are `u16` (0..65535). Every function gets a boundary table (0, 1, bps 0 / 10000 / 10001 /
- * 65535, alpha above max, u128 max, recalled > allocated, overflowing products) and 10,000 seeded
- * random cases. Tests only: no cargo, no RPC.
+ * 65535, alpha above max, u128 max, recalled > allocated, overflowing products) and 400 seeded
+ * random cases (10,000 with `P2B_DIFF_FULL=1`). Tests only: no cargo, no RPC.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -304,7 +304,11 @@ function rng(seed: bigint) {
   return { int, u128, near, bps, i128, bool: () => int(2) === 0 };
 }
 
-const N = 10_000;
+// Default sweep is small and seeded: every boundary row always runs, plus N random rows per function.
+// The generator (BigInt splitmix64 + u128 shapes) was ~70% of the old 10,000-row cost, so N is the lever.
+// Set P2B_DIFF_FULL=1 for the original 10,000 rows per function (same seed, so the first N rows are identical).
+const FULL = process.env.P2B_DIFF_FULL === "1";
+const N = FULL ? 10_000 : 400;
 const SEED = 0x2026_1122_a110_c0den;
 const show = (v: unknown): string => JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x));
 
@@ -331,7 +335,7 @@ function diff<A extends unknown[]>(name: string, sdk: (...a: A) => unknown, rust
 const M = U128_MAX;
 const H = 1n << 127n; // half of u128 range
 
-describe("p2b alloc + cushion: SDK vs vault_lp_v18.rs (bc657392), boundary + 10,000 seeded cases each", () => {
+describe(`p2b alloc + cushion: SDK vs vault_lp_v18.rs (bc657392), boundary + ${N} seeded cases each`, () => {
   const results: ReturnType<typeof diff>[] = [];
   const expectClean = (res: ReturnType<typeof diff>) => {
     results.push(res);
