@@ -90,7 +90,7 @@ export const STAKE_ERRORS: Record<number, string> = {
   // the N7 dead-share floor (real_lp_supply() == 0: total_lp_supply minus the per-sub-pool dead floors), so there is nobody to pay fees to.
   // Nothing is booked; the fee tokens stay in the vault until the first accrual after a real staker deposits.
   29: "No real LP holders yet: nobody has staked in this pool, so there are no fees to share. Nothing was changed. Fees are booked after the first real deposit.",
-  30: "Market not terminal (F-9) — RecoverTerminalInsurance (tag 29) needs the wrapper market Resolved or a CloseSlab tombstone, and a non-zero amount needs Resolved (not Closed); AdminCloseSlab (tag 30) needs Resolved. While Live, use RecoverFlushedInsurance (tag 23)",
+  30: "Market not terminal (F-9) — RecoverTerminalInsurance (tag 29) needs the wrapper market Resolved or a CloseSlab tombstone, and a non-zero amount needs Resolved (not Closed); AdminCloseSlab (tag 30) needs Resolved. While Live there is nothing to recover this way: a v5 (v2.2) stake program returns deployed insurance through SyncInsuranceDeployment; only a pre-v5 stake program still has RecoverFlushedInsurance (tag 23)",
   32: "Unsupported wrapper layout (F-9, NOT retryable) — the bound wrapper market account is not the layout this stake program pins (magic, VERSION 19, kind, minimum length, a known mode byte), so its engine mode cannot be trusted. RecoverTerminalInsurance (29), AdminCloseSlab (30) and the mode-0 Deposit/DepositJunior path refuse. A wrapper layout bump needs a coordinated stake upgrade; retrying will not help",
   31: "Nothing to recover (F-9) — RecoverTerminalInsurance moved no tokens and booked nothing (amount 0, no stray account, no unbooked vault surplus). Keepers should treat this as done",
 };
