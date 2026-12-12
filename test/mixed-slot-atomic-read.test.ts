@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import * as SDK from "../src/index.js";
+import { TOKEN_PROGRAM_ID } from "../src/solana/spl-token-lite.js";
 import { resolveMarketGeometry, resolvePortfolioLayout } from "../src/abi/layout.js";
 import {
   BACKING_BUCKET_FIELD_OFF_P2B, BACKING_DOMAIN_LEDGER_ACCOUNT_LEN_P2B, BACKING_DOMAIN_LEDGER_FIELD_OFF_P2B, BOUND_SCALE_P2B,
@@ -30,7 +31,7 @@ class TimelineConnection {
   private next(): number { const s = this.schedule[Math.min(this.i, this.schedule.length - 1)]!; this.i++; return s; }
   private info(slot: number, pk: PublicKey) {
     const d = this.worlds.get(slot)!.get(pk.toBase58());
-    return d ? { data: Buffer.from(d), owner: PublicKey.default, lamports: 1, executable: false, rentEpoch: 0 } : null;
+    return d ? { data: Buffer.from(d), owner: d.length === 165 ? TOKEN_PROGRAM_ID : PublicKey.default, lamports: 1, executable: false, rentEpoch: 0 } : null; // 165 B = splToken
   }
   async getAccountInfo(pk: PublicKey) { const s = this.next(); this.calls.push({ method: "getAccountInfo", slot: s, keys: [pk.toBase58()] }); return this.info(s, pk); }
   async getMultipleAccountsInfoAndContext(pks: PublicKey[], config?: unknown) {
