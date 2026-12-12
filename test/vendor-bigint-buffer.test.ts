@@ -142,7 +142,10 @@ describe.each(FILES)("vendor/bigint-buffer/dist/%s.js vs reference", (file) => {
 describe("@solana/buffer-layout-utils u64 (the only importer) inherits it", () => {
   it("u64.encode(2^64) writes 2^60 instead of throwing", () => {
     const splToken = req.resolve("@solana/spl-token");
-    const { u64 } = createRequire(splToken)("@solana/buffer-layout-utils") as {
+    // Load lib/cjs/bigint.js directly: the package index also pulls in web3.js (PublicKey layouts), ~1-4 s of
+    // load that this test does not need. bigint.js is the file that imports bigint-buffer.
+    const blu = createRequire(splToken).resolve("@solana/buffer-layout-utils");
+    const { u64 } = createRequire(blu)("./bigint.js") as {
       u64: (p: string) => { encode(v: bigint, b: Buffer, o: number): number; decode(b: Buffer, o: number): bigint };
     };
     const layout = u64("amount");
