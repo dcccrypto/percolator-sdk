@@ -566,7 +566,19 @@ describe(`stake v2.2 Rust (percolator-stake ${STAKE_COMMIT.slice(0, 7)}) static 
     const mutate = (from: string | RegExp, to: string): Map<string, RustFn> => {
       const next = processorRs.replace(from, to);
       expect(next).not.toBe(processorRs);
-      return parseFns(next);
+      // Re-parse only the top-level fn(s) the edit lands in and overlay them on the cached base parse
+      // (was: strip + parse all ~300 KB per case, which stalled past 60 s under coverage + load).
+      const at = typeof from === "string" ? processorRs.indexOf(from) : processorRs.search(from);
+      const fnStart = /^(?:pub(?:\([a-z]+\))? )?fn /gm;
+      const starts: number[] = [];
+      for (let m = fnStart.exec(processorRs); m; m = fnStart.exec(processorRs)) starts.push(m.index);
+      const k = starts.filter((x) => x <= at).length - 1;
+      const lo = starts[k]!, hi = starts[k + 1] ?? processorRs.length;
+      const grown = next.length - processorRs.length;
+      const snippet = next.slice(lo, hi + grown);
+      const f = new Map(fns);
+      for (const [name, fn] of parseFns(snippet)) f.set(name, fn);
+      return f;
     };
     const depositCase = CASES.find((c) => c.builder === "depositAccounts" && c.mode.startsWith("legacy"))!;
     const closeCase = CASES.find((c) => c.builder === "adminCloseSlabAccounts")!;
@@ -576,6 +588,11 @@ describe(`stake v2.2 Rust (percolator-stake ${STAKE_COMMIT.slice(0, 7)}) static 
 
     it("baseline: the four probe cases are clean", () => {
       for (const c of [depositCase, closeCase, v5DepCase, rtiCase]) expect(one(fns, c)).toEqual([]);
+    });
+    it("control: the fn-local mutate() overlay equals a full re-parse of the mutated source", () => {
+      const from = "    let system_program = next_account_info(accounts_iter)?;\n    // #290";
+      const to = "    let system_program = next_account_info(accounts_iter)?;\n    let extra = next_account_info(accounts_iter)?;\n    // #290";
+      expect(mutate(from, to)).toEqual(parseFns(processorRs.replace(from, to)));
     });
     it("swapped account order (deposit user_ata <-> vault)", () => {
       const f = mutate(
