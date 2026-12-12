@@ -84,15 +84,24 @@ const thrown = (f: () => unknown): string => {
 const HEAVY_EQUIV_MS = 60_000;
 
 describe("growth-v19 perf change: outputs identical to the old code", () => {
-  it("log2Q16: every power of two and its neighbours, the u64 edges, 200k seeded values of every bit length", () => {
+  // Random part size. Default 20_480 = >=166 per bit length, ~320 typical (x = r() >> (i % 64), 64 shifts, bit length 64-shift;
+  // len 1 gets ~660); 10x less than the old 200k (>=1541, ~3125 typical). Exhaustive edge cases (every power of two,
+  // its neighbours, the u64 edges) always run in full. Set SDK_HEAVY=1 to run the full 200k.
+  const LOG2_RANDOM_N = process.env.SDK_HEAVY === "1" ? 200_000 : 20_480;
+
+  it("log2Q16: every power of two and its neighbours, the u64 edges, seeded values of every bit length (200k with SDK_HEAVY=1)", () => {
     const xs: bigint[] = [-1n, 0n, 1n, 2n, 3n, U64 - 1n, U64, U64 + 1n, 1n << 70n];
     for (let k = 0n; k < 64n; k++) xs.push((1n << k) - 1n, 1n << k, (1n << k) + 1n);
     const r = rng(0x9e3779b97f4a7c15n);
-    for (let i = 0; i < 200_000; i++) xs.push(r() >> BigInt(i % 64));
+    for (let i = 0; i < LOG2_RANDOM_N; i++) xs.push(r() >> BigInt(i % 64));
+    // every bit length 1..64 must be hit several times by the random part alone
+    const perLen = new Array<number>(65).fill(0);
+    for (const x of xs.slice(9 + 64 * 3)) perLen[x.toString(2).length]++;
+    for (let L = 1; L <= 64; L++) expect(perLen[L]).toBeGreaterThanOrEqual(Math.floor(LOG2_RANDOM_N / 64 / 4));
     let bad = 0;
     for (const x of xs) if (log2Q16(x) !== oldLog2Q16(x)) bad++;
     expect(bad).toBe(0);
-   }, HEAVY_EQUIV_MS);
+  }, HEAVY_EQUIV_MS);
 
   it("curvePos: 40k seeded depths over 600 threshold sets (more anchors than the 256-entry memo, so it clears and refills)", () => {
     const r = rng(0x5eedn);
