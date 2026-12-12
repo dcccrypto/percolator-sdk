@@ -74,7 +74,7 @@ export const STAKE_ERRORS: Record<number, string> = {
   14: "Invalid percolator program — percolator program ID doesn't match",
   15: "CPI to percolator failed — the cross-program invoke to percolator failed",
   16: "Invalid account — account is not owned by the expected program or is not writable",
-  17: "Pool mode mismatch — operation not valid for this pool's mode (e.g., AccrueFees on insurance pool)",
+  17: "Pool mode mismatch — operation not valid for this pool's mode (e.g., RecoverTerminalInsurance on a trading LP pool, or SyncInsuranceDeployment on a pool that is not first-loss)",
   18: "Withdrawal blocked — would breach high-water mark floor protection",
   19: "Tranches not enabled — senior/junior tranches are not enabled on this pool",
   20: "Junior balance insufficient — junior tranche doesn't have enough balance for this operation",
