@@ -5,6 +5,7 @@
 // fixtures in test/fixtures/stake/v22-growth-f5bbd6c/ (byte copies, sha256 pinned below):
 //   error.rs.txt                         = src/error.rs (blob 14cba82a), `pub enum StakeError` 0..46 + `error_hint()`
 //   processor-dispatch-425-470.rs.txt    = src/processor.rs:425-470, the dispatch arms that return DeprecatedV5
+//   processor-accrue-mode-2955-2969.rs.txt = src/processor.rs:2955-2969, AccrueFees' pool-mode gate (refuses only mode > 1)
 //   lib-declare-id-99-101.rs.txt         = src/lib.rs:99-101, the devnet `declare_id!`
 //   wrapper-v16-program-1237-1239.rs.txt = percolator-prog 8dbcd47af0a5fd0cb322e86d0ff6ac82dffaa086
 //                                          (origin/devnet/v22-fresh-ids-growth) src/v16_program.rs:1237-1239,
@@ -17,8 +18,9 @@
 //   2. Each STAKE_ERRORS hint opens with the same phrase as the program's own `error_hint()` text, except the
 //      listed codes where the SDK deliberately differs (reason given per code).
 //   3. No SDK hint tells the user to call an instruction this program always refuses with DeprecatedV5,
-//      unless the same sentence says it is pre-v5 / removed.
-//   4. STAKE_PROGRAM_IDS.devnet == the stake `declare_id!` == the wrapper's pinned STAKE_PROGRAM_ID.
+//      unless the same sentence says it is pre-v5.
+//   4. Code 17 (InvalidPoolMode) does not cite AccrueFees on an insurance pool as its example: AccrueFees accepts mode 0.
+//   5. STAKE_PROGRAM_IDS.devnet == the stake `declare_id!` == the wrapper's pinned STAKE_PROGRAM_ID.
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
@@ -33,6 +35,7 @@ const DIR = path.join(__dirname, "fixtures/stake/v22-growth-f5bbd6c");
 const FIXTURE_SHA256: Record<string, string> = {
   "error.rs.txt": "cfd8fea3d37555d8b0d69a39b3331d0d67a77de946f0fdcd8a42b6261c7df10d",
   "processor-dispatch-425-470.rs.txt": "9cbac3f10a1dd56181e3a3c1af0b2b576758bef5522286e94b43750e8e5491a6",
+  "processor-accrue-mode-2955-2969.rs.txt": "f37918a23152db54d837955066b80d7b0e2b5e8b652f28e267661b3efa3bddeb",
   "lib-declare-id-99-101.rs.txt": "3c03b3400d1b5ad740b33e11ca77d0632bc6d2807fdf013366f36c3b6ffa22a2",
   "wrapper-v16-program-1237-1239.rs.txt": "743bed42c35663c91e94ea4a002baf577b6a1c5b8f7fabe69f2238bc376d4d73",
 };
@@ -156,11 +159,19 @@ describe(`stake-errors.ts vs percolator-stake ${STAKE_COMMIT.slice(0, 7)} (v2.2 
     for (const [code, hint] of hints) {
       for (const sentence of hint.split(/(?<=[.;])\s+/)) {
         for (const ix of removed) {
-          if (sentence.includes(ix) && !/pre-v5|removed/i.test(sentence)) bad.push(`${code}: ${ix}`);
+          if (sentence.includes(ix) && !/pre-v5/i.test(sentence)) bad.push(`${code}: ${ix}`);
         }
       }
     }
     expect(bad).toEqual([]);
+  });
+
+  it("code 17 InvalidPoolMode does not name AccrueFees on an insurance pool (the program accepts it)", () => {
+    const gate = read("processor-accrue-mode-2955-2969.rs.txt");
+    expect(gate).toContain("// Modes 0 (insurance pool) and 1 (trading LP) both accrue fees.");
+    expect(gate).toMatch(/if pool\.pool_mode > 1 \{\n\s*msg!\("AccrueFees: unknown pool mode"\);\n\s*return Err\(StakeError::InvalidPoolMode\.into\(\)\);/);
+    expect(VARIANTS.get(17)).toBe("InvalidPoolMode");
+    expect(STAKE_ERRORS[17]).not.toMatch(/AccrueFees on (an )?insurance pool/i);
   });
 
   it("STAKE_PROGRAM_IDS.devnet is the stake declare_id and the v2.2 devnet wrapper's pinned STAKE_PROGRAM_ID", () => {
