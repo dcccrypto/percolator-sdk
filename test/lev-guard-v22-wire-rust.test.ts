@@ -174,12 +174,12 @@ function rustEncode(ix: RustLevGuard): Uint8Array {
 
 /** Fuzz cases per op. Default 400 (merge-gate speed); the boundary rows are pinned explicitly below and in rndU64's edge table,
  * so nothing depends on the random tail. Full run: LEV_GUARD_FUZZ_N=2000 LEV_GUARD_BUILDER_N=200 LEV_GUARD_PDA_N=64. */
-const envN = (k: string, d: number): number => { const v = Number(process.env[k]); return Number.isInteger(v) && v >= 1 ? v : d; };
-const FUZZ_N = envN("LEV_GUARD_FUZZ_N", 400);
+const envN = (k: string, d: number, min: number): number => { const v = Number(process.env[k]); return Number.isInteger(v) && v >= min ? v : d; };
+const FUZZ_N = envN("LEV_GUARD_FUZZ_N", 400, 10);
 /** Builder runs derive 2 PDAs each (findProgramAddressSync), so the builder-level pass is smaller than FUZZ_N. */
-const BUILDER_N = envN("LEV_GUARD_BUILDER_N", 48);
+const BUILDER_N = envN("LEV_GUARD_BUILDER_N", 48, 4);
 /** Random markets for the lev_guard PDA derivation check. */
-const PDA_N = envN("LEV_GUARD_PDA_N", 16);
+const PDA_N = envN("LEV_GUARD_PDA_N", 16, 1);
 /** Fixed, distinct, seed-free keys (no Keypair.generate: no ed25519 derivation, no run-to-run variance). */
 const fixedKey = (label: string): PublicKey => new PublicKey(createHash("sha256").update(`lev-guard-wire-rust:${label}`).digest());
 const hex = (b: Uint8Array): string => Buffer.from(b).toString("hex");
@@ -358,12 +358,13 @@ describe("tag 124 payload layout vs Rust, fuzz cases per op (FUZZ_N, 2,000 with 
     expect(() => G.encodeLevGuardReportV22({ jDumpBps: 10_001, mIndBps: 0, lCapX100: 0, nMultBps: 0 })).toThrow();
   });
 
-  it("Report: pinned boundary rows (0, 1, 10_000, 10_001, 0xffff per field) match report_ok and the wire", () => {
+  it("Report: pinned boundary rows (j: 0, 1, 9_999, 10_000, 10_001, 0x7fff.. 0xffff; m, n: 0, 1, 10_000, 10_001, 0xffff) match report_ok and the wire", () => {
     const row = RUST_PAYLOAD.Report;
     const vals = [0, 1, 9_999, 10_000, 10_001, 0x7fff, 0x8000, 0xfffe, 0xffff];
+    const mn = [0, 1, 10_000, 10_001, 0xffff];
     const t = new Tally();
     let i = 0;
-    for (const j of vals) for (const m of [0, 10_000, 10_001, 0xffff]) for (const l of [0, 1, 0xffff]) for (const n of [0, 10_000, 10_001, 0xffff]) {
+    for (const j of vals) for (const m of mn) for (const l of [0, 1, 0xffff]) for (const n of mn) {
       i++;
       const rep = [j, m, l, n];
       const input = { jDumpBps: j, mIndBps: m, lCapX100: l, nMultBps: n };
@@ -546,8 +547,8 @@ describe("tag 124 accounts vs Rust handler", { timeout: 60_000 }, () => {
   });
 
   // The builder derives two PDAs per call (src/solana/lev-guard-v22.ts:112,152: findProgramAddressSync ~0.8 ms each at
-  // load 15, ~2 ms per builder call, so 200 calls ~0.4 s). The gate timeout (68 s) was a load stall, not per-call cost.
-  // One `it` per op, so each op gets its own timeout and a stall cannot take all 200 cases down at once.
+  // load 15, ~2 ms per builder call, so BUILDER_N calls ~2 ms each; default 48). The gate timeout (68 s) was a load stall, not per-call cost.
+  // One `it` per op, so each op gets its own timeout and a stall cannot take every case down at once.
   const builderCase: Record<string, (i: number, t: Tally) => void> = {
     Init: (i, t) => {
       const t0 = rndU64(i);
@@ -567,7 +568,7 @@ describe("tag 124 accounts vs Rust handler", { timeout: 60_000 }, () => {
     },
   };
   Object.keys(builderCase).forEach((op, which) => {
-    it(`${op}: builder data equals the encoder output (${BUILDER_N / 4} of ${BUILDER_N} random Init / SetT0 / Report / SetRiskKey payloads via the builder)`, () => {
+    it(`${op}: builder data equals the encoder output (${Math.ceil(BUILDER_N / 4)} of ${BUILDER_N} random Init / SetT0 / Report / SetRiskKey payloads via the builder)`, () => {
       const t = new Tally();
       for (let i = which; i < BUILDER_N; i += 4) builderCase[op](i, t);
       t.done();
