@@ -284,39 +284,47 @@ describe("spl-token-lite: token account decode (unpackAccount / getAccount)", { 
   });
 });
 
-describe("spl-token-lite: no runtime spl-token import left", () => {
+describe("spl-token-lite: no runtime spl-token import left", { timeout: 60_000 }, () => {
   const root = path.resolve(__dirname, "..");
-  it("no non-test file under src/ imports @solana/spl-token", () => {
-    const hits: string[] = [];
-    const walk = (dir: string) => {
-      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+  /** All files under dir (async, parallel); skips directories named in `skip`. */
+  async function listFiles(dir: string, skip: string[] = []): Promise<string[]> {
+    const entries = await fs.promises.readdir(dir, { withFileTypes: true });
+    const nested = await Promise.all(
+      entries.map(async (e) => {
         const p = path.join(dir, e.name);
-        if (e.isDirectory()) {
-          if (e.name !== "__tests__") walk(p);
-        } else if (/\.ts$/.test(e.name) && !/\.test\.ts$/.test(e.name)) {
-          if (/from\s+["']@solana\/spl-token["']|import\(\s*["']@solana\/spl-token["']\s*\)/.test(fs.readFileSync(p, "utf8"))) hits.push(p);
-        }
-      }
-    };
-    walk(path.join(root, "src"));
+        if (e.isDirectory()) return skip.includes(e.name) ? [] : listFiles(p, skip);
+        return [p];
+      }),
+    );
+    return nested.flat();
+  }
+  /** Files whose text contains the package name AND matches `re` (substring prefilter avoids regex on 5 MB of dist). */
+  async function filesMatching(files: string[], re: RegExp): Promise<string[]> {
+    const hits = await Promise.all(
+      files.map(async (p) => {
+        const text = await fs.promises.readFile(p, "utf8");
+        return text.includes("@solana/spl-token") && re.test(text) ? p : null;
+      }),
+    );
+    return hits.filter((p): p is string => p !== null);
+  }
+
+  it("no non-test file under src/ imports @solana/spl-token", async () => {
+    const files = (await listFiles(path.join(root, "src"), ["__tests__"])).filter((p) => /\.ts$/.test(p) && !/\.test\.ts$/.test(p));
+    const hits = await filesMatching(files, /from\s+["']@solana\/spl-token["']|import\(\s*["']@solana\/spl-token["']\s*\)/);
     expect(hits).toEqual([]);
   });
 
-  it("dist/index.js does not import @solana/spl-token and package.json lists it only as a devDependency", () => {
-    const dist = fs.readFileSync(path.join(root, "dist", "index.js"), "utf8");
+  it("dist/index.js does not import @solana/spl-token and package.json lists it only as a devDependency", async () => {
+    const dist = await fs.promises.readFile(path.join(root, "dist", "index.js"), "utf8");
     expect(dist).not.toMatch(/["']@solana\/spl-token["']/);
     // Types too: a .d.ts that imports spl-token would break consumers now that it is a devDependency.
-    const dts: string[] = [];
-    const walk = (dir: string) => {
-      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-        const p = path.join(dir, e.name);
-        if (e.isDirectory()) walk(p);
-        else if (e.name.endsWith(".d.ts") && /["']@solana\/spl-token["']/.test(fs.readFileSync(p, "utf8"))) dts.push(p);
-      }
-    };
-    walk(path.join(root, "dist"));
+    const dts = await filesMatching(
+      (await listFiles(path.join(root, "dist"))).filter((p) => p.endsWith(".d.ts")),
+      /["']@solana\/spl-token["']/,
+    );
     expect(dts).toEqual([]);
-    const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+    const pkg = JSON.parse(await fs.promises.readFile(path.join(root, "package.json"), "utf8"));
     expect(pkg.dependencies?.["@solana/spl-token"]).toBeUndefined();
     expect(pkg.devDependencies?.["@solana/spl-token"]).toBeDefined();
   });
