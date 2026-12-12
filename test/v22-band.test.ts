@@ -1,7 +1,7 @@
 /** Band / rent decoders, lot helpers, version-keyed discovery and the "no bare VERSION 18" source scan. */
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { Keypair, PublicKey } from "@solana/web3.js";
+import { PublicKey } from "@solana/web3.js";
 import { describe, expect, it, vi } from "vitest";
 import * as Band from "../src/abi/v22-band.js";
 import * as Lot from "../src/abi/v22-lot.js";
@@ -226,8 +226,10 @@ describe("version-keyed predicates and discovery", () => {
     expect(() => parseLpVaultRegistry(stampHeader(new Uint8Array(176), 5, 20))).toThrow(UnknownLayoutError);
   });
   it("getMarketsByAddress discovers v2.2, skips an unknown VERSION loudly, and does not fail the batch", async () => {
-    const prog = Keypair.generate().publicKey;
-    const [a, b, c] = [Keypair.generate().publicKey, Keypair.generate().publicKey, Keypair.generate().publicKey];
+    // fixed keys: no ed25519 keygen (the test needs distinct addresses, not valid curve points)
+    const key = (n: number) => new PublicKey(new Uint8Array(32).fill(n));
+    const prog = key(1);
+    const [a, b, c] = [key(2), key(3), key(4)];
     const mk = (d: Uint8Array) => ({ data: Buffer.from(d), owner: prog, executable: false, lamports: 1 });
     const conn = { getMultipleAccountsInfo: async () => [mk(stampMarket(new Uint8Array(1500), 18)), mk(v19()), mk(stampMarket(new Uint8Array(1500), 20))] };
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -235,16 +237,17 @@ describe("version-keyed predicates and discovery", () => {
     expect(out.map((m) => [m.slabAddress.toBase58(), m.wrapperVersion])).toEqual([[a.toBase58(), 18], [b.toBase58(), 19]]);
     expect(warn.mock.calls.some((x) => String(x[0]).includes("VERSION 20"))).toBe(true);
     warn.mockRestore();
-    void PublicKey;
   });
 });
 
 describe("source scan: no bare VERSION 18 assertion", () => {
-  const walk = (dir: string): string[] => readdirSync(dir).flatMap((f) => { const p = join(dir, f); return statSync(p).isDirectory() ? (f === "__tests__" ? [] : walk(p)) : p.endsWith(".ts") ? [p] : []; });
+  const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => { const p = join(dir, e.name); return e.isDirectory() ? (e.name === "__tests__" ? [] : walk(p)) : p.endsWith(".ts") ? [p] : []; });
   it("no `=== 18` / `!== 18` / `=== V17_EXPECTED_VERSION` comparison in src", () => {
     const bad: string[] = [];
     for (const f of walk(new URL("../src", import.meta.url).pathname)) {
-      readFileSync(f, "utf8").split("\n").forEach((line, i) => {
+      const text = readFileSync(f, "utf8");
+      if (!text.includes("18") && !text.includes("V17_EXPECTED_VERSION")) continue; // every pattern below needs one of these literals
+      text.split("\n").forEach((line, i) => {
         const code = line.replace(/\/\/.*$/, "").replace(/\/\*.*?\*\//g, "");
         if (/(===|!==|==|!=)\s*18\b/.test(code) || /\b18\s*(===|!==|==|!=)/.test(code) || /(===|!==)\s*V17_EXPECTED_VERSION\b/.test(code) || /V17_EXPECTED_VERSION\s*(===|!==)/.test(code)) bad.push(`${f.split("/src/")[1]}:${i + 1}: ${line.trim()}`);
       });
