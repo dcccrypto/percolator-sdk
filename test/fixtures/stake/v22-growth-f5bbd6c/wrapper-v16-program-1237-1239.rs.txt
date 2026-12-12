@@ -1,0 +1,3 @@
+    #[cfg(feature = "devnet")]
+    pub const STAKE_PROGRAM_ID: solana_program::pubkey::Pubkey =
+        solana_program::pubkey!("7JrgAUHi4PxaRv5JKHoGAxodDFbozYexpERei66Xgq4V");

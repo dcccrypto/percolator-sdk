@@ -74,7 +74,7 @@ export const STAKE_ERRORS: Record<number, string> = {
   14: "Invalid percolator program — percolator program ID doesn't match",
   15: "CPI to percolator failed — the cross-program invoke to percolator failed",
   16: "Invalid account — account is not owned by the expected program or is not writable",
-  17: "Pool mode mismatch — operation not valid for this pool's mode (e.g., AccrueFees on insurance pool)",
+  17: "Pool mode mismatch — operation not valid for this pool's mode (e.g., RecoverTerminalInsurance on a trading LP pool, or SyncInsuranceDeployment on a pool that is not first-loss)",
   18: "Withdrawal blocked — would breach high-water mark floor protection",
   19: "Tranches not enabled — senior/junior tranches are not enabled on this pool",
   20: "Junior balance insufficient — junior tranche doesn't have enough balance for this operation",
@@ -90,7 +90,7 @@ export const STAKE_ERRORS: Record<number, string> = {
   // the N7 dead-share floor (real_lp_supply() == 0: total_lp_supply minus the per-sub-pool dead floors), so there is nobody to pay fees to.
   // Nothing is booked; the fee tokens stay in the vault until the first accrual after a real staker deposits.
   29: "No real LP holders yet: nobody has staked in this pool, so there are no fees to share. Nothing was changed. Fees are booked after the first real deposit.",
-  30: "Market not terminal (F-9) — RecoverTerminalInsurance (tag 29) needs the wrapper market Resolved or a CloseSlab tombstone, and a non-zero amount needs Resolved (not Closed); AdminCloseSlab (tag 30) needs Resolved. While Live, use RecoverFlushedInsurance (tag 23)",
+  30: "Market not terminal (F-9) — RecoverTerminalInsurance (tag 29) needs the wrapper market Resolved or a CloseSlab tombstone, and a non-zero amount needs Resolved (not Closed); AdminCloseSlab (tag 30) needs Resolved. A Live or Recovery market is refused. While Live, on a v5 (v2.2) first-loss pool, SyncInsuranceDeployment (tag 31) pulls back deployment above the target; in Recovery there is no exit until the market resolves; only a pre-v5 stake program still has RecoverFlushedInsurance (tag 23)",
   32: "Unsupported wrapper layout (F-9, NOT retryable) — the bound wrapper market account is not the layout this stake program pins (magic, VERSION 19, kind, minimum length, a known mode byte), so its engine mode cannot be trusted. RecoverTerminalInsurance (29), AdminCloseSlab (30) and the mode-0 Deposit/DepositJunior path refuse. A wrapper layout bump needs a coordinated stake upgrade; retrying will not help",
   31: "Nothing to recover (F-9) — RecoverTerminalInsurance moved no tokens and booked nothing (amount 0, no stray account, no unbooked vault surplus). Keepers should treat this as done",
 };
