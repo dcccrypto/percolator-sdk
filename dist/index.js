@@ -3567,10 +3567,10 @@ var PERCOLATOR_ERRORS = {
     // P-4 (2026-10-11, ledger v22-diag-p4-band-close): on a close, 104 means the close is favourable TO THE CLOSER
     // while the band is pinned/lagged (`reject_band_favourable_close_view`, wrapper RC 6c078a0e): a long reducing while
     // target < pinned price, a short reducing while target > pinned price. The opposite close is allowed (the closer
-    // takes the worse price). 104 is also an accrual refusal (price outside the band / duration pin).
+    // takes the worse price). LT-1: on a pinned market a close booking > 50 bps better than the pinned spot is 104 too. 104 is also an accrual refusal (price outside the band / duration pin).
     // Minor (QA 2026-10-11): the favourable-close refusal applies whenever the price is LAGGING its target
     // (`asset_price_lagged_view`), not only when it is pinned at the band edge, so the copy does not say "pinned".
-    hint: "The market price hasn't caught up yet, so a close on this side would get a better price than the market. Try again shortly. (Closing in the other direction, at the worse price, is allowed.)"
+    hint: "The market price hasn't caught up yet, so this close would get a better price than the market (or its pool). Try again shortly. (Closing in the other direction is allowed.)"
   },
   105: {
     name: "PriceBandConfigInvalid",
@@ -3713,14 +3713,16 @@ var PERCOLATOR_ERRORS = {
     hint: "This market's insurance authority is frozen. It was set to the market's staking pool when the market was created and can never change."
   },
   // jobgate (percolator-prog jobgate/open-gate-1209, v16_program.rs): in-transaction OPEN gate on a DEX-pinned market; explicit
-  // discriminants 162 / 163 (141-153 are reserved for the beta gate, prog #832). Exits never return them. Tail layout: `spotProofTailV22`.
+  // discriminants 162 / 163 (141-153 are reserved for the beta gate, prog #832). LT-1 (longtail/cover-1209): 162 is also returned to a
+  // user-chosen close / reduce (incl. tag 44) on a pinned market that omits the tail; forced closes (liquidation/ADL) never need it. Tail layout: `spotProofTailV22`.
+  // Round 3: 162 also covers an open whose fill fee is below the 30 bps band (`reject_spot_fee_floor_view`) and a pool whose live depth can't be read.
   162: {
     name: "SpotGateUnavailable",
-    hint: "This market needs a live pool price check to open a position and it could not be made. Update the app and retry; closing is always allowed."
+    hint: "This market needs a live pool check to open or close a position and it did not pass: the pool reading was missing or unusable, or (for an open) the market's trading fee is below the 0.3% the check requires. Update the app and retry; liquidation is not affected."
   },
   163: {
     name: "SpotMarkDivergence",
-    hint: "The market price is more than 0.3% away from the live pool price right now, so new positions are paused. Retry shortly; closing is always allowed."
+    hint: "The market price is more than 0.3% away from the live pool price right now, so new positions are paused. Retry shortly."
   },
   // P2b E7 (percolator-prog #525, engine #276): explicit discriminants 120..=122; each was Custom(21).
   120: {
@@ -5575,7 +5577,9 @@ function utilizationBps(lpAbs, nCap) {
   return lpAbs * GROWTH_BPS / nCap;
 }
 function conservativeEquity(capital, pnl, feeCredits) {
+  if (capital > I128_MAX) return null;
   const c = capital + (pnl < 0n ? pnl : 0n) + (feeCredits < 0n ? feeCredits : 0n);
+  if (c < I128_MIN) return null;
   return c > 0n ? c : 0n;
 }
 var DEPTH_MAX_AGE_SLOTS = 150n;
@@ -5926,10 +5930,10 @@ function validateTierConfig(i) {
   return { ok: issues.length === 0, issues };
 }
 function lambdaDepthBps(tier) {
-  return tier >= 3 ? 3e4 : tier === 2 ? 2e4 : 1e4;
+  return tier === 3 ? 3e4 : tier === 2 ? 2e4 : 1e4;
 }
 function kappaDepthBps(tier) {
-  return tier >= 3 ? 2e4 : tier >= 1 ? 1e4 : 5e3;
+  return tier === 3 ? 2e4 : tier === 1 || tier === 2 ? 1e4 : 5e3;
 }
 var kappaDepth = kappaDepthBps;
 function lambdaEffBps(storedLambdaBps, tier) {
@@ -6506,6 +6510,7 @@ function quoteMaxLeverage(input, side) {
     return out({ imrBps: e, maxLeverageX100: lev2(e) });
   }
   const cM = conservativeEquity(input.lpCapital, input.lpPnl, input.lpFeeCredits);
+  if (cM === null) return closed("invalid-config", { headroomQ: 0n });
   const view3 = quoteCeilingView(input, g, cM);
   const lCeil = view3 ? view3.ceilingX100 : Math.min(g.lLaunchX100, g.lTierX100);
   meta = {
@@ -6580,6 +6585,7 @@ function previewGrowthOpenFee(input, takerEffQ, sizeQ, tradeFeeBaseBps) {
   let utilFeeBps = 0;
   if (g !== null && input.assetBound && openingQ > 0n) {
     const cM = conservativeEquity(input.lpCapital, input.lpPnl, input.lpFeeCredits);
+    if (cM === null) throw new RangeError("vault LP conservative equity overflows i128: the program refuses this open");
     const nCap = quoteNCapQ(input, g, cM, quoteCeilingView(input, g, cM));
     const f = nCap === null ? 0 : utilisationFeeBps(usersOiAfterQ, nCap, g.kinkBps, utilFeeMaxEffectiveBps(g.utilFeeMaxBps)) ?? 0;
     const fill = sizeQ < 0n ? -sizeQ : sizeQ;
@@ -7987,6 +7993,18 @@ function withSpotProofTailV22(ix3, tail, levGuardLast) {
   const keys = ix3.keys.slice();
   keys.splice(levGuardLast ? Math.max(keys.length - 1, 0) : keys.length, 0, ...tail);
   return new TransactionInstruction6({ keys, programId: ix3.programId, data: ix3.data });
+}
+function buildRebalanceReduceIxV22(p) {
+  const base = new TransactionInstruction6({
+    programId: p.programId,
+    data: Buffer.from(encodeRebalanceReduce(p.args)),
+    keys: [
+      { pubkey: p.owner, isSigner: true, isWritable: false },
+      { pubkey: p.market, isSigner: false, isWritable: true },
+      { pubkey: p.portfolio, isSigner: false, isWritable: true }
+    ]
+  });
+  return withSpotProofTailV22(base, p.spotProofTail ?? null, false);
 }
 
 // src/abi/v22-math.ts
@@ -20710,11 +20728,14 @@ function score(input, P) {
   const h = portfolioHealthAtPrice(input, P);
   return h.equity - h.maintenance;
 }
-function findSafePrice(input, lo, hi) {
-  if (lo <= 0n) lo = 1n;
-  if (lo > hi) return 0n;
-  if (!portfolioHealthAtPrice(input, lo).liquidatable) return lo;
-  if (!portfolioHealthAtPrice(input, hi).liquidatable) return hi;
+function roundingSlack(input, solved) {
+  const onSolved = (l) => (l.assetIndex ?? 0) === solved;
+  const raw = BigInt(netLegs(input.legs, false).filter(onSolved).length);
+  const net = BigInt(netLegs(input.legs, input.netOpposingLegs !== false).filter(onSolved).length);
+  const mm = input.maintenanceMarginBps > 0n ? input.maintenanceMarginBps : 0n;
+  return raw + 1n + net * (2n + cdiv(mm, MAX_MARGIN_BPS2)) + 1n;
+}
+function peakPrice(input, lo, hi) {
   let a = lo;
   let b = hi;
   while (b - a > 3n) {
@@ -20733,47 +20754,80 @@ function findSafePrice(input, lo, hi) {
       bestP = P;
     }
   }
-  return portfolioHealthAtPrice(input, bestP).liquidatable ? 0n : bestP;
+  return bestP;
 }
-function minSafe(input, lo, hi, anchor) {
-  let a = lo;
-  let b = anchor < hi ? anchor : hi;
-  let found = 0n;
-  while (a <= b) {
-    const mid = (a + b) / 2n;
-    if (!portfolioHealthAtPrice(input, mid).liquidatable) {
-      found = mid;
-      b = mid - 1n;
-    } else {
-      a = mid + 1n;
+function findSafePrice(input, lo, hi, sure) {
+  if (lo <= 0n) lo = 1n;
+  if (lo > hi) return { anchor: 0n, sure: false };
+  const sLo = score(input, lo);
+  if (sLo >= sure) return { anchor: lo, sure: true };
+  const sHi = score(input, hi);
+  if (sHi >= sure) return { anchor: hi, sure: true };
+  const peak = peakPrice(input, lo, hi);
+  const sPeak = score(input, peak);
+  if (sPeak >= sure) return { anchor: peak, sure: true };
+  if (sLo >= 0n) return { anchor: lo, sure: false };
+  if (sHi >= 0n) return { anchor: hi, sure: false };
+  if (sPeak >= 0n) return { anchor: peak, sure: false };
+  return { anchor: 0n, sure: false };
+}
+function scoreMonotoneAway(input, solved, dir) {
+  const onSolved = (l) => (l.assetIndex ?? 0) === solved;
+  const raw = netLegs(input.legs, false).filter(onSolved);
+  const net = netLegs(input.legs, input.netOpposingLegs !== false).filter(onSolved);
+  if (dir > 0n) {
+    return raw.every((l) => l.positionSize < 0n) && net.every((l) => l.positionSize > 0n || l.rawTargetPrice === void 0);
+  }
+  return raw.every((l) => l.positionSize > 0n) && net.every((l) => input.maintenanceMarginBps <= 0n && (l.positionSize < 0n || l.rawTargetPrice === void 0));
+}
+var EDGE_SCAN = 4096n;
+function safeEdge(input, anchor, end, dir, sure, monotone) {
+  let edge = anchor;
+  if (monotone) {
+    let a = dir < 0n ? end : anchor;
+    let b = dir < 0n ? anchor : end;
+    while (a <= b) {
+      const mid = (a + b) / 2n;
+      if (!portfolioHealthAtPrice(input, mid).liquidatable) {
+        edge = mid;
+        if (dir < 0n) b = mid - 1n;
+        else a = mid + 1n;
+      } else if (dir < 0n) a = mid + 1n;
+      else b = mid - 1n;
+    }
+    return edge;
+  }
+  if (sure !== void 0) {
+    let a = dir < 0n ? end : anchor;
+    let b = dir < 0n ? anchor : end;
+    while (a <= b) {
+      const mid = (a + b) / 2n;
+      if (score(input, mid) >= sure) {
+        edge = mid;
+        if (dir < 0n) b = mid - 1n;
+        else a = mid + 1n;
+      } else if (dir < 0n) a = mid + 1n;
+      else b = mid - 1n;
     }
   }
-  return found;
-}
-function maxSafe(input, lo, hi, anchor) {
-  let a = anchor > lo ? anchor : lo;
-  let b = hi;
-  let found = 0n;
-  while (a <= b) {
-    const mid = (a + b) / 2n;
-    if (!portfolioHealthAtPrice(input, mid).liquidatable) {
-      found = mid;
-      a = mid + 1n;
-    } else {
-      b = mid - 1n;
-    }
+  for (let i = 0n; i < EDGE_SCAN; i++) {
+    if (edge === end) return edge;
+    if (portfolioHealthAtPrice(input, edge + dir).liquidatable) return edge;
+    edge += dir;
   }
-  return found;
+  return edge;
 }
 function computePortfolioLiqPrice(input) {
   const solved = input.solveAssetIndex ?? input.legs[0]?.assetIndex ?? 0;
   const legs = netLegs(input.legs, input.netOpposingLegs !== false);
   const isolatedLiqPrice = isolatedOf(input, legs, solved);
-  if (legs.length === 0) {
+  if (netLegs(input.legs, false).length === 0) {
     return { liqPrice: 0n, liqPriceDown: 0n, liqPriceUp: 0n, isolatedLiqPrice: 0n };
   }
   const maxPrice = input.maxPrice ?? MAX_ORACLE_PRICE2;
-  const anchor = findSafePrice(input, 1n, maxPrice);
+  const sure = 2n * roundingSlack(input, solved);
+  const found = findSafePrice(input, 1n, maxPrice, sure);
+  const anchor = found.anchor;
   if (anchor === 0n) {
     return {
       liqPrice: 0n,
@@ -20783,8 +20837,9 @@ function computePortfolioLiqPrice(input) {
       alreadyLiquidatableAt: 1n
     };
   }
-  const safeLow = minSafe(input, 1n, maxPrice, anchor);
-  const safeHigh = maxSafe(input, 1n, maxPrice, anchor);
+  const sureOrNone = found.sure ? sure : void 0;
+  const safeLow = safeEdge(input, anchor, 1n, -1n, sureOrNone, scoreMonotoneAway(input, solved, -1n));
+  const safeHigh = safeEdge(input, anchor, maxPrice, 1n, sureOrNone, scoreMonotoneAway(input, solved, 1n));
   const liqPriceDown = safeLow > 1n ? safeLow : 0n;
   const liqPriceUp = safeHigh > 0n && safeHigh < maxPrice ? safeHigh : 0n;
   let liqPrice = 0n;
@@ -21967,6 +22022,7 @@ export {
   buildNftAccountMetas,
   buildPushAuthMarkDexIxV22,
   buildRebalanceReduceIx,
+  buildRebalanceReduceIxV22,
   buildRecoverTerminalInsuranceIx,
   buildRefreshCrankIxV22,
   buildRequestRedeemLpSharesIxV22,
