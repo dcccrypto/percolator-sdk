@@ -19,24 +19,50 @@ describe("PDA memo cache eviction (nft.ts:328)", () => {
   it("clears at 4096 entries: the first key is recomputed, with the canonical seeds", async () => {
     vi.resetModules();
     const nft = await import("../src/abi/nft.js");
-    const keys = Array.from({ length: 4097 }, () => Keypair.generate().publicKey);
+    // Deterministic owner keys from a counter: no Keypair.generate (ed25519) cost.
+    const keys = Array.from({ length: 4097 }, (_, i) => {
+      const bytes = new Uint8Array(32);
+      new DataView(bytes.buffer).setUint32(0, i + 1, true);
+      return new PublicKey(bytes);
+    });
+    const realFind = PublicKey.findProgramAddressSync.bind(PublicKey);
+    const seedsFor = (owner: PublicKey) => [
+      new TextEncoder().encode("position_nft"),
+      owner.toBytes(),
+      Uint8Array.of(7, 0, 0, 0, 0, 0, 0, 0),
+    ];
+    // Key 0 is checked against the real PDA derivation, before and after eviction.
+    const [expected, bump] = realFind(seedsFor(keys[0]), NFT_PID);
     const first = nft.deriveNftPda(keys[0], 7n, NFT_PID);
+    expect(first[0].equals(expected)).toBe(true);
+    expect(first[1]).toBe(bump);
     const spy = vi.spyOn(PublicKey, "findProgramAddressSync");
     nft.deriveNftPda(keys[0], 7n, NFT_PID); // cache hit
     expect(spy).toHaveBeenCalledTimes(0);
-    // 4096 entries are cached after key 4095 (index 0..4095); key index 4096 triggers clear()
-    for (let i = 1; i < keys.length; i++) nft.deriveNftPda(keys[i], 7n, NFT_PID);
+    // Keys 1..4096 only need to fill the cache: a cheap fake stands in for the real derivation.
+    spy.mockImplementation((seeds, pid) => {
+      expect(pid.equals(NFT_PID)).toBe(true);
+      expect(seeds).toHaveLength(3);
+      return [new PublicKey(seeds[1]), 255];
+    });
+    // 4096 entries are cached after key index 4095; key index 4096 triggers clear()
+    for (let i = 1; i < keys.length - 1; i++) nft.deriveNftPda(keys[i], 7n, NFT_PID);
+    expect(spy).toHaveBeenCalledTimes(4095);
+    // 4096 entries cached: not cleared yet, so key 0 is still a hit (pins the cap from below).
+    nft.deriveNftPda(keys[0], 7n, NFT_PID);
+    expect(spy).toHaveBeenCalledTimes(4095);
+    nft.deriveNftPda(keys[4096], 7n, NFT_PID);
+    expect(spy).toHaveBeenCalledTimes(4096);
     spy.mockClear();
+    spy.mockImplementation(realFind);
     const again = nft.deriveNftPda(keys[0], 7n, NFT_PID);
     expect(spy).toHaveBeenCalledTimes(1); // evicted, so derived again
-    const [expected, bump] = PublicKey.findProgramAddressSync(
-      [new TextEncoder().encode("position_nft"), keys[0].toBytes(), Uint8Array.of(7, 0, 0, 0, 0, 0, 0, 0)],
-      NFT_PID,
-    );
+    expect(spy.mock.calls[0][0].map((x) => Array.from(x))).toEqual(seedsFor(keys[0]).map((x) => Array.from(x)));
+    expect(spy.mock.calls[0][1].equals(NFT_PID)).toBe(true);
     expect(again[0].equals(expected)).toBe(true);
     expect(again[1]).toBe(bump);
     expect(first[0].equals(expected)).toBe(true);
-  }, 120_000);
+  }, 30_000);
 });
 
 describe("pubkeyAt load-time self-check fallbacks (nft.ts:578-596)", () => {
