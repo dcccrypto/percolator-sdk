@@ -103,6 +103,21 @@ describe("wire: every SDK encoder is decoded AND re-encoded byte-identically by 
     expect(() => encodeVaultLpAllocateP2b(-1n)).toThrow();
     expect(() => encodeVaultLpAllocateP2b(U128_MAX_P2B + 1n)).toThrow();
   });
+  it("tag 103 amount 0 throws: handle_vault_lp_allocate refuses it with 100 (prog fa45d739 v16_program.rs:43715)", () => {
+    expect(() => encodeVaultLpAllocateP2b(0n)).toThrow(/amount must be in 1\.\./);
+    expect(() => buildVaultLpAllocateIxP2b(m, cranker, 0n)).toThrow(/amount must be in 1\.\./);
+    expect(hex(encodeVaultLpAllocateP2b(U128_MAX_P2B))).toBe("67" + "ff".repeat(16));
+  });
+  it("tag 99 skew slope / cap must be both zero or both non-zero (prog fa45d739 v16_program.rs:44680, InvalidInstruction)", () => {
+    const base = {
+      allocAlphaBps: 5_000, allocBufferBps: 3_000, cushionTargetBps: 0, cushionShareBps: 0,
+      assetIndex: 0, skewSlopeE9: 0n, skewMaxE9: 0n, levCapQ: 0n, levMaxImrBps: 0, vaultLpMaxLevBps: 0, approvedMatcherProgram: P2B_MATCHER,
+    };
+    expect(() => encodeSetVaultLpRiskV19P2b(base)).not.toThrow();
+    expect(() => encodeSetVaultLpRiskV19P2b({ ...base, skewSlopeE9: 1n, skewMaxE9: 1n })).not.toThrow();
+    expect(() => encodeSetVaultLpRiskV19P2b({ ...base, skewSlopeE9: 1n })).toThrow(/skewSlopeE9 and skewMaxE9/);
+    expect(() => encodeSetVaultLpRiskV19P2b({ ...base, skewMaxE9: 1n })).toThrow(/skewSlopeE9 and skewMaxE9/);
+  });
   it("tag 99 legacy (73 B) stays SetVaultLpRisk; the 81-byte dials form is SetVaultLpRiskV19 with all four dials in wire order", () => {
     expect(unhex(FX.vectors.setRiskLegacy.hex).length).toBe(73);
     expect((FX.vectors.setRiskLegacy.rust.decoded as Record<string, unknown>).variant).toBe("SetVaultLpRisk");

@@ -131,15 +131,17 @@ function big(name: string, v: bigint, max: bigint, min = 0n): void {
  * allows". Refused with Custom 100 (`VaultLpAllocateRefused`) during a draw, when impaired, with
  * an insolvent LP, a junior below 5% of C_eff, or with no room: a keeper treats 100 as "skip".
  *
- * @param amount  Atoms requested (> 0; the program refuses 0 with 100).
+ * @param amount  Atoms requested, `1..=u128::MAX`. The program refuses 0 with 100 before loading any state
+ *   (percolator-prog `fa45d739` `v16_program.rs:43715`), so 0 throws here instead of paying for a failing tx.
  * @returns Instruction data.
+ * @throws If `amount` is 0 or above `u128::MAX`.
  * @example
  * ```ts
  * const data = encodeVaultLpAllocateP2b(U128_MAX_P2B); // [103, ff * 16]
  * ```
  */
 export function encodeVaultLpAllocateP2b(amount: bigint): Uint8Array {
-  big("amount", amount, U128);
+  big("amount", amount, U128, 1n);
   return concatBytes(encU8(IX_TAG_P2B_EARN.VaultLpAllocate), encU128(amount));
 }
 
@@ -246,6 +248,8 @@ export function encodeSetVaultLpRiskV19P2b(a: SetVaultLpRiskV19ArgsP2b): Uint8Ar
   int("assetIndex", a.assetIndex, 0, U16);
   big("skewSlopeE9", a.skewSlopeE9, U64);
   big("skewMaxE9", a.skewMaxE9, U64);
+  // handle_set_vault_lp_risk refuses a half-set skew pair with InvalidInstruction (fa45d739 v16_program.rs:44680).
+  if ((a.skewSlopeE9 === 0n) !== (a.skewMaxE9 === 0n)) throw new Error("skewSlopeE9 and skewMaxE9 must be both zero or both non-zero");
   big("levCapQ", a.levCapQ, U128);
   int("levMaxImrBps", a.levMaxImrBps, 0, 10_000);
   int("vaultLpMaxLevBps", a.vaultLpMaxLevBps, 0, 50_000);
