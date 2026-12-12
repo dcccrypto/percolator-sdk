@@ -85,17 +85,20 @@ describe("CloseRecoveryLegAtMark (tag 130)", () => {
  *             now_slot: read_u64 }`; :11600 `if !rest.is_empty()` refuses trailing bytes -> exactly 11 bytes.
  *   - :21325  `fn handle_close_recovery_leg_at_mark`: :21331-21336 account 0 cranker expect_signer, 1 market
  *             expect_writable, 2 portfolio expect_writable; :21339 market == portfolio -> InvalidInstruction.
- *   - :21369-21375 window: refused (EngineLockActive, 21) unless now - last_good_oracle_slot >=
+ *   - :21369-21375 window: refused (EngineLockActive, 21) unless now (cluster clock via
+ *             authenticated_slot_or_fallback; data now_slot is only the fallback) - last_good_oracle_slot >=
  *             max(force_close_delay_slots, MIN_EXIT_WINDOW_SLOTS); :1023 MIN_EXIT_WINDOW_SLOTS = 10.
  *   - :21393-21400 NEW (91df6b1e RC7, 3dc15cfd RC15-3): `accrue_held_assets_before_recovery_exit_view(...,
  *             accounts.get(3..).unwrap_or(&[]))`. Accounts [3..] are an OPTIONAL read-only oracle tail: for each
  *             other held asset with a Hybrid profile before soft-stale, the program finds its first feed key in
- *             the tail (:26600-26604) and accrues it before the exit; without it that asset is skipped. The
- *             accrual never refuses (:26525-26545), so the 3-account form still lands.
+ *             the tail and reads that asset's feeds from there on, in profile order (:26600-26603); without it
+ *             that asset is skipped (:26605). The accrual returns `()` (:26551-26558), so it cannot refuse and
+ *             the 3-account form still lands. The head also writes the market config back (:21426); market
+ *             is already writable.
  *
  * 9c19be41 (:11111 decode arm, :20373 handler, :967 MIN_EXIT_WINDOW_SLOTS = 10, :20415-20423 window): same data,
  * same 3 accounts, same 10-slot floor, and accounts [3..] are ignored. 00225206 (10-slot floor) is already in
- * 9c19be41; 31a418db is doc-only. So the only head delta is the oracle tail, and it starts right after the
+ * 9c19be41; 31a418db is doc-only. So the only interface delta at the head is the oracle tail, and it starts right after the
  * SDK's 3 fixed accounts. No SDK mismatch: ACCOUNTS_CLOSE_RECOVERY_LEG_AT_MARK is the fixed prefix and a caller
  * appends Hybrid feed accounts after it.
  */
@@ -156,6 +159,17 @@ describe("CloseRecoveryLegAtMark (tag 130) vs percolator-prog head 7e9c1b65", ()
 
   it("control: the old 9c19be41 facts fail the head check (no oracle tail there)", () => {
     expect(sdkMismatches(PROG_9C19BE41)).toEqual(["program reads no oracle tail"]);
+  });
+
+  it("control: a changed data width, account flag or tail index each give exactly one mismatch", () => {
+    const h = PROG_HEAD_7E9C1B65;
+    expect(sdkMismatches({ ...h, dataFields: [["asset_index", 2], ["now_slot", 8], ["extra", 1]] })).toEqual([
+      "data 11 B, program 12 B",
+    ]);
+    expect(sdkMismatches({ ...h, fixed: [FIXED[0], FIXED[1], { ...FIXED[2], writable: false }] })).toEqual([
+      "fixed accounts differ",
+    ]);
+    expect(sdkMismatches({ ...h, oracleTailFrom: 4 })).toEqual(["oracle tail at 4, SDK fixed list ends at 3"]);
   });
 
   it("the head window opens at max(force_close_delay_slots, 10) slots after shutdown", () => {
