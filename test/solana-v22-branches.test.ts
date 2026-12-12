@@ -1,12 +1,13 @@
 /** Branch coverage for src/solana/v22.ts: guard/refusal branches and optional-field defaults. */
-import { Keypair, PublicKey, TransactionInstruction } from "@solana/web3.js";
+import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { describe, expect, it } from "vitest";
 import * as B from "../src/solana/v22.js";
-import { deriveVaultLpExtP2b } from "../src/solana/p2b-earn.js";
 
-const pk = () => Keypair.generate().publicKey;
+// Deterministic unique keys: Keypair.generate() (ed25519 keygen) is slow, and these tests only need distinct pubkeys.
+let seq = 0;
+const pk = () => new PublicKey(Buffer.from(Array.from({ length: 32 }, (_, i) => (i === 0 ? 0x5a : i === 1 ? ++seq & 0xff : i === 2 ? (seq >> 8) & 0xff : 7))));
 const P = pk(), MARKET = pk(), LP = pk();
-const EXT = deriveVaultLpExtP2b(P, MARKET)[0];
+const EXT = pk(); // opaque: the builders only check the ext is present, so no p2b-earn import needed
 const m: B.MarketV22 = { programId: P, market: MARKET, registryDomain: 0, lpPortfolio: LP, vaultLpExt: EXT };
 const noLp: B.MarketV22 = { programId: P, market: MARKET, registryDomain: 0 };
 
