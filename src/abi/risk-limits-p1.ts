@@ -159,10 +159,17 @@ export interface AssetRiskLimitsP1 {
   maxRequestedFeeBps: number;
 }
 
+/** `state::ADL_WIND_DOWN_DEFAULT_MAX_EPISODE_SLOTS`: the read-side cap on record bytes 44..48. */
+export const ADL_WIND_DOWN_DEFAULT_MAX_EPISODE_SLOTS_P1 = 9_000;
+
 /**
- * Decode one 64-byte `AssetRiskLimitsV17` record.
+ * Decode one 64-byte `AssetRiskLimitsV17` record. Refuses exactly what the program's
+ * `state::validate_asset_risk_limits` refuses (`InvalidAccountData` on every read path): non-zero
+ * `_reserved0`, `adl_max_episode_slots` > 9000, or a P1 field above its setter bound. A record the
+ * program will not read must not decode to limits the program will never apply.
  * @param rec  The 64 bytes.
  * @returns Decoded limits.
+ * @throws If the record length is not 64 or the program would refuse to read it.
  * @example
  * ```ts
  * decodeAssetRiskLimitsRecordP1(bytes).maxRequestedFeeBps;
@@ -173,11 +180,18 @@ export function decodeAssetRiskLimitsRecordP1(rec: Uint8Array): AssetRiskLimitsP
   const v = new DataView(rec.buffer, rec.byteOffset, rec.byteLength);
   const u128 = (o: number): bigint => (v.getBigUint64(o + 8, true) << 64n) | v.getBigUint64(o, true);
   const F = ASSET_RISK_LIMITS_FIELD_OFF_P1;
-  return {
+  const out: AssetRiskLimitsP1 = {
     sideOiCapQ: u128(F.sideOiCapQ), lpFloorAtoms: u128(F.lpFloorAtoms), lpExposureKBps: v.getUint32(F.lpExposureKBps, true),
     execBandBps: v.getUint16(F.execBandBps, true), matcherExtMode: rec[F.matcherExtMode],
     maxRequestedFeeBps: v.getUint16(F.maxRequestedFeeBps, true),
   };
+  // `adl_max_episode_slots` (u32 at record byte 44) is not a P1 field but the program validates it on read.
+  if (rec[F.reserved0] !== 0 || v.getUint32(44, true) > ADL_WIND_DOWN_DEFAULT_MAX_EPISODE_SLOTS_P1
+    || out.maxRequestedFeeBps > MAX_REQUESTED_FEE_BPS_P1 || out.matcherExtMode > MATCHER_EXT_MODE_V1_P1
+    || out.execBandBps > MAX_EXEC_BAND_BPS_P1 || out.lpExposureKBps > MAX_LP_EXPOSURE_K_BPS_P1) {
+    throw new Error("AssetRiskLimitsV17 record fails validate_asset_risk_limits (the program reads it as InvalidAccountData)");
+  }
+  return out;
 }
 
 /**
