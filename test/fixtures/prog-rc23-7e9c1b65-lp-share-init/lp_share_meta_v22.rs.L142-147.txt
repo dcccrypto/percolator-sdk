@@ -1,0 +1,6 @@
+/// A ticker the program accepts: 1..=8 bytes, each `A-Z` or `0-9`.
+pub fn ticker_ok(ticker: &[u8]) -> bool {
+    !ticker.is_empty()
+        && ticker.len() <= LP_SHARE_TICKER_MAX
+        && ticker.iter().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+}

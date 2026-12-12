@@ -1,0 +1,176 @@
+    fn handle_init_lp_share_metadata<'a>(
+        program_id: &Pubkey,
+        accounts: &'a [AccountInfo<'a>],
+        ticker: &[u8],
+    ) -> ProgramResult {
+        use crate::lp_share_meta_v22 as meta;
+        const MPL: Pubkey = crate::constants::MPL_TOKEN_METADATA_PROGRAM_ID;
+        let payer = account(accounts, 0)?;
+        let registry_ai = account(accounts, 1)?;
+        let mint_ai = account(accounts, 2)?;
+        let metadata_ai = account(accounts, 3)?;
+        let mpl_program_ai = account(accounts, 4)?;
+        let system_program_ai = account(accounts, 5)?;
+        let meta_payer_ai = account(accounts, 6)?;
+
+        expect_signer(payer)?;
+        expect_writable(payer)?;
+        expect_writable(metadata_ai)?;
+        expect_writable(meta_payer_ai)?;
+        expect_owner(registry_ai, program_id)?;
+        if system_program_ai.key != &system_program::ID {
+            return Err(PercolatorError::InvalidInstruction.into());
+        }
+        if mpl_program_ai.key != &MPL || !mpl_program_ai.executable {
+            return Err(ProgramError::IncorrectProgramId);
+        }
+
+        // The registry names its market and its mint; both PDAs are re-derived from the market.
+        let registry = state::read_lp_vault_registry(&registry_ai.try_borrow_data()?)?;
+        let market_key = Pubkey::new_from_array(registry.market_group);
+        let (registry_pda, registry_bump) =
+            state::derive_lp_vault_registry(program_id, &market_key);
+        expect_key(registry_ai, &registry_pda)?;
+        let (mint_pda, _) = state::derive_lp_vault_mint(program_id, &market_key);
+        expect_key(mint_ai, &mint_pda)?;
+        if mint_ai.key.to_bytes() != registry.lp_mint {
+            return Err(PercolatorError::InvalidMint.into());
+        }
+        // A classic SPL mint whose authority is the registry PDA (what tag 74 created).
+        let mint = unpack_mint(mint_ai)?;
+        if mint.mint_authority
+            != solana_program::program_option::COption::Some(registry_pda)
+        {
+            return Err(PercolatorError::InvalidMint.into());
+        }
+        let (metadata_pda, _) = Pubkey::find_program_address(
+            &[meta::MPL_METADATA_SEED, MPL.as_ref(), mint_ai.key.as_ref()],
+            &MPL,
+        );
+        expect_key(metadata_ai, &metadata_pda)?;
+        let (meta_payer_pda, meta_payer_bump) = Pubkey::find_program_address(
+            &[meta::LP_SHARE_META_PAYER_SEED, mint_ai.key.as_ref()],
+            program_id,
+        );
+        expect_key(meta_payer_ai, &meta_payer_pda)?;
+
+        // Ticker form: only the market's marketauth (the tag 74 signer), on THIS market.
+        let named = !ticker.is_empty();
+        if named {
+            if !meta::ticker_ok(ticker) {
+                return Err(PercolatorError::InvalidInstruction.into());
+            }
+            let market_ai = account(accounts, 7)?;
+            let marketauth_ai = account(accounts, 8)?;
+            expect_key(market_ai, &market_key)?;
+            expect_owner(market_ai, program_id)?;
+            expect_signer(marketauth_ai)?;
+            let (cfg, _, _, _) =
+                state::read_market_config_mode_and_capacity(&market_ai.try_borrow_data()?)?;
+            if marketauth_ai.key.to_bytes() != cfg.marketauth {
+                return Err(PercolatorError::Unauthorized.into());
+            }
+        }
+        let (name, symbol, uri) = meta::share_identity(&registry.market_group, ticker)
+            .ok_or(PercolatorError::InvalidInstruction)?;
+        let registry_seeds: &[&[u8]] = &[
+            crate::constants::LP_VAULT_REGISTRY_SEED,
+            market_key.as_ref(),
+            &[registry_bump],
+        ];
+
+        if !metadata_ai.data_is_empty() {
+            // A record exists. Act only on a Metaplex-owned, MUTABLE record whose update
+            // authority is the registry PDA; `is_mutable` (enforced by Metaplex) is the latch.
+            if metadata_ai.owner != &MPL {
+                return Err(PercolatorError::AlreadyInitialized.into());
+            }
+            let st = meta::record_state(
+                &metadata_ai.try_borrow_data()?,
+                &registry_pda.to_bytes(),
+                &mint_ai.key.to_bytes(),
+                &registry.market_group,
+            );
+            let proceed = match st {
+                meta::RecordState::Mutable { canonical_generic } => named || !canonical_generic,
+                meta::RecordState::Immutable | meta::RecordState::NotOurs => false,
+            };
+            if !proceed {
+                return Err(PercolatorError::AlreadyInitialized.into());
+            }
+            // UpdateMetadataAccountV2: EXACTLY metadata (w) + update authority (signer). The
+            // ticker upgrade freezes the record; the generic repair leaves it mutable.
+            let ix = meta::update_metadata_ix(metadata_ai.key, &registry_pda, &name, &symbol, &uri, named);
+            return invoke_signed(
+                &ix,
+                &[
+                    metadata_ai.clone(),
+                    registry_ai.clone(),
+                    mpl_program_ai.clone(),
+                ],
+                &[registry_seeds],
+            );
+        }
+
+        // No record: create it. Fund the transient fee-payer PDA from the caller (a System
+        // Program CPI: the caller's signature goes to the System Program only), let Metaplex
+        // charge THAT, then return what is left. The PDA must be a plain system account.
+        if meta_payer_ai.owner != &system_program::ID || !meta_payer_ai.data_is_empty() {
+            return Err(PercolatorError::InvalidInstruction.into());
+        }
+        let meta_payer_seeds: &[&[u8]] = &[
+            meta::LP_SHARE_META_PAYER_SEED,
+            mint_ai.key.as_ref(),
+            &[meta_payer_bump],
+        ];
+        invoke(
+            &system_instruction::transfer(
+                payer.key,
+                meta_payer_ai.key,
+                meta::LP_SHARE_META_FUND_LAMPORTS,
+            ),
+            &[
+                payer.clone(),
+                meta_payer_ai.clone(),
+                system_program_ai.clone(),
+            ],
+        )?;
+        // CreateMetadataAccountV3: metadata (w), mint (READ-ONLY), mint authority (signer),
+        // payer (the PDA; signer, w), update authority, system program.
+        let ix = meta::create_metadata_ix(
+            metadata_ai.key,
+            mint_ai.key,
+            &registry_pda,
+            &meta_payer_pda,
+            &name,
+            &symbol,
+            &uri,
+            !named,
+        );
+        invoke_signed(
+            &ix,
+            &[
+                metadata_ai.clone(),
+                mint_ai.clone(),
+                registry_ai.clone(),
+                meta_payer_ai.clone(),
+                system_program_ai.clone(),
+                mpl_program_ai.clone(),
+            ],
+            &[registry_seeds, meta_payer_seeds],
+        )?;
+        // Return the remainder (including anything a third party parked on the PDA).
+        let left = meta_payer_ai.lamports();
+        if left != 0 {
+            invoke_signed(
+                &system_instruction::transfer(meta_payer_ai.key, payer.key, left),
+                &[
+                    meta_payer_ai.clone(),
+                    payer.clone(),
+                    system_program_ai.clone(),
+                ],
+                &[meta_payer_seeds],
+            )?;
+        }
+        Ok(())
+    }
