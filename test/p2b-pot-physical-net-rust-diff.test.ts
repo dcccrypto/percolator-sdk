@@ -17,9 +17,12 @@
  *
  * Result: insuranceCoverNumP2b 0 mismatches. potPhysicalNetAtomsP2b mismatches only on rows where
  * fresh_unliened + valid_liened > 2^128-1: Rust saturates that sum, the SDK (bigint) does not, so
- * the SDK value is larger there. Those inputs cannot come from a real account: both fields are
- * `atoms × BOUND_SCALE` with atoms ≤ u64::MAX, so their sum is ≤ ~3.7e31, seven orders of
- * magnitude below 2^128 ≈ 3.4e38. Every row inside that bound matches Rust exactly. Tests only.
+ * the SDK value is larger there. Those inputs cannot come from a real account: fresh grows only by
+ * checked_add of the same amount booked into header.source_fresh_backing_total_num (prog
+ * v16_program.rs:47599-47620), locking moves fresh to valid without changing the total, and the
+ * engine requires senior + source_fresh_backing_total_num / BOUND_SCALE <= vault (u64 SPL atoms;
+ * percolator src/v16.rs:8333). So fresh + valid <= ~1.8e31, far below 2^128 ≈ 3.4e38. Every row
+ * without the overflow matches Rust exactly. Tests only.
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -222,7 +225,7 @@ describe("p2b pot physical net vs percolator-prog 7e9c1b65 (compiled Rust oracle
     expect(mismatches.length).toBe(POT_MISMATCHES);
   }, 60_000);
 
-  it("potPhysicalNetAtomsP2b: 0 mismatches on real account values (each field <= u64::MAX atoms × BOUND_SCALE)", () => {
+  it("potPhysicalNetAtomsP2b: 0 mismatches when every amount field <= u64::MAX atoms × BOUND_SCALE", () => {
     const REAL_MAX = U64_MAX * BS + (BS - 1n);
     const rows = potRows().filter((row) => row.slice(0, 4).every((x) => x <= REAL_MAX));
     expect(rows.length).toBeGreaterThan(5_000);
@@ -246,5 +249,8 @@ describe("p2b pot physical net vs percolator-prog 7e9c1b65 (compiled Rust oracle
   }, 60_000);
 });
 
-/** Measured against the oracle at 7e9c1b65; every one is an overflow row (asserted above). */
+/**
+ * Measured against the oracle at 7e9c1b65; every one is an overflow row (asserted above). Pinned on
+ * purpose: if the SDK ever saturates like Rust, set this to 0 and flip the 2n*M edge to M.
+ */
 const POT_MISMATCHES = 10_137;
