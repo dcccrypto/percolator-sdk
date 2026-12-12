@@ -47,7 +47,13 @@ describe("fund-keeper.mjs recipient", () => {
     for (const a of ["0", "-1", "NaN", "abc", "10.000000001", "1e9"]) {
       expect(() => parseFundKeeperArgs([V22_KEEPER, a]), a).toThrow(/amount-sol/);
     }
+    expect(() => parseFundKeeperArgs([V22_KEEPER, "1e-12"])).toThrow(/0 lamports/);
     expect(parseFundKeeperArgs([V22_KEEPER, "10"]).lamports).toBe(10_000_000_000);
+  });
+
+  it("rejects an off-curve (PDA) keeper pubkey", () => {
+    const [pda] = PublicKey.findProgramAddressSync([Buffer.from("x")], SystemProgram.programId);
+    expect(() => parseFundKeeperArgs([pda.toBase58(), "--allow-new-account"])).toThrow(/off-curve/);
   });
 
   it("refuses a recipient with no account unless --allow-new-account", () => {

@@ -28,12 +28,17 @@ export function parseFundKeeperArgs(argv) {
   } catch {
     throw new Error(`keeper pubkey is not valid base58: ${positional[0]}\n${USAGE}`);
   }
+  // A keeper signer is a keypair; an off-curve address (PDA) can never sign, so SOL sent there is stuck.
+  if (!PublicKey.isOnCurve(keeper.toBytes())) {
+    throw new Error(`keeper pubkey is off-curve (a PDA), not a signer: ${positional[0]}`);
+  }
 
   const amountSol = positional[1] === undefined ? DEFAULT_AMOUNT_SOL : Number(positional[1]);
   if (!Number.isFinite(amountSol) || amountSol <= 0 || amountSol > MAX_AMOUNT_SOL) {
     throw new Error(`amount-sol must be > 0 and <= ${MAX_AMOUNT_SOL}, got ${positional[1]}`);
   }
   const lamports = Math.round(amountSol * 1e9);
+  if (lamports < 1) throw new Error(`amount-sol rounds to 0 lamports: ${positional[1]}`);
 
   return {
     keeper,
