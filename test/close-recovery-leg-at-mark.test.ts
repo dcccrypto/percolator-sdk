@@ -74,3 +74,107 @@ describe("CloseRecoveryLegAtMark (tag 130)", () => {
     expect("event" in e && e.event.kind === "reduce" && e.event.counterparty.toBytes().every((x: number) => x === 0)).toBe(true);
   });
 });
+
+/**
+ * Tag 130 at the prog head vs the 9c19be41 pin above. Hand-extracted with `git show <sha>:src/v16_program.rs`
+ * (no checkout, no build, no RPC).
+ *
+ * Head: dcccrypto/percolator-prog feat/v22-rc23-2026-10-22 @ 7e9c1b65eb8afc991a98d15b7d4565f4c67eccde
+ *   - :710    `pub const TAG_CLOSE_RECOVERY_LEG_AT_MARK: u8 = 130;`
+ *   - :11451  decode arm `TAG_CLOSE_RECOVERY_LEG_AT_MARK => Self::CloseRecoveryLegAtMark { asset_index: read_u16,
+ *             now_slot: read_u64 }`; :11600 `if !rest.is_empty()` refuses trailing bytes -> exactly 11 bytes.
+ *   - :21325  `fn handle_close_recovery_leg_at_mark`: :21331-21336 account 0 cranker expect_signer, 1 market
+ *             expect_writable, 2 portfolio expect_writable; :21339 market == portfolio -> InvalidInstruction.
+ *   - :21369-21375 window: refused (EngineLockActive, 21) unless now - last_good_oracle_slot >=
+ *             max(force_close_delay_slots, MIN_EXIT_WINDOW_SLOTS); :1023 MIN_EXIT_WINDOW_SLOTS = 10.
+ *   - :21393-21400 NEW (91df6b1e RC7, 3dc15cfd RC15-3): `accrue_held_assets_before_recovery_exit_view(...,
+ *             accounts.get(3..).unwrap_or(&[]))`. Accounts [3..] are an OPTIONAL read-only oracle tail: for each
+ *             other held asset with a Hybrid profile before soft-stale, the program finds its first feed key in
+ *             the tail (:26600-26604) and accrues it before the exit; without it that asset is skipped. The
+ *             accrual never refuses (:26525-26545), so the 3-account form still lands.
+ *
+ * 9c19be41 (:11111 decode arm, :20373 handler, :967 MIN_EXIT_WINDOW_SLOTS = 10, :20415-20423 window): same data,
+ * same 3 accounts, same 10-slot floor, and accounts [3..] are ignored. 00225206 (10-slot floor) is already in
+ * 9c19be41; 31a418db is doc-only. So the only head delta is the oracle tail, and it starts right after the
+ * SDK's 3 fixed accounts. No SDK mismatch: ACCOUNTS_CLOSE_RECOVERY_LEG_AT_MARK is the fixed prefix and a caller
+ * appends Hybrid feed accounts after it.
+ */
+interface Tag130Facts {
+  sha: string;
+  dataFields: readonly (readonly [name: string, bytes: number])[];
+  refusesTrailingBytes: boolean;
+  fixed: readonly { name: string; signer: boolean; writable: boolean }[];
+  minExitWindowSlots: number;
+  /** First account index the program reads Hybrid feed accounts from, or null if it reads none. */
+  oracleTailFrom: number | null;
+}
+
+const FIXED = [
+  { name: "cranker", signer: true, writable: false },
+  { name: "market", signer: false, writable: true },
+  { name: "portfolio", signer: false, writable: true },
+] as const;
+
+const PROG_HEAD_7E9C1B65: Tag130Facts = {
+  sha: "7e9c1b65eb8afc991a98d15b7d4565f4c67eccde",
+  dataFields: [["asset_index", 2], ["now_slot", 8]],
+  refusesTrailingBytes: true,
+  fixed: FIXED,
+  minExitWindowSlots: 10,
+  oracleTailFrom: 3, // v16_program.rs:21399 accounts.get(3..)
+};
+
+const PROG_9C19BE41: Tag130Facts = {
+  sha: "9c19be41450252e3cf9f394c01167f49e95de609",
+  dataFields: [["asset_index", 2], ["now_slot", 8]],
+  refusesTrailingBytes: true,
+  fixed: FIXED,
+  minExitWindowSlots: 10,
+  oracleTailFrom: null, // handler at :20373 never reads accounts[3..]
+};
+
+/** SDK vs one program snapshot; [] when they agree. */
+function sdkMismatches(f: Tag130Facts): string[] {
+  const out: string[] = [];
+  const data = encodeCloseRecoveryLegAtMark({ assetIndex: 7, nowSlot: 1n });
+  const want = 1 + f.dataFields.reduce((n, [, b]) => n + b, 0);
+  if (!f.refusesTrailingBytes || data.length !== want) out.push(`data ${data.length} B, program ${want} B`);
+  if (JSON.stringify(ACCOUNTS_CLOSE_RECOVERY_LEG_AT_MARK) !== JSON.stringify(f.fixed)) out.push("fixed accounts differ");
+  // A caller appends Hybrid feed accounts after the SDK's fixed list; they must land where the program reads them.
+  if (f.oracleTailFrom === null) out.push("program reads no oracle tail");
+  else if (f.oracleTailFrom !== ACCOUNTS_CLOSE_RECOVERY_LEG_AT_MARK.length) {
+    out.push(`oracle tail at ${f.oracleTailFrom}, SDK fixed list ends at ${ACCOUNTS_CLOSE_RECOVERY_LEG_AT_MARK.length}`);
+  }
+  if (f.minExitWindowSlots !== 10) out.push(`exit window floor ${f.minExitWindowSlots}, SDK docs 10`);
+  return out;
+}
+
+describe("CloseRecoveryLegAtMark (tag 130) vs percolator-prog head 7e9c1b65", () => {
+  it("SDK matches the head: 11-byte data, 3 fixed accounts, oracle tail starts right after them", () => {
+    expect(sdkMismatches(PROG_HEAD_7E9C1B65)).toEqual([]);
+  });
+
+  it("control: the old 9c19be41 facts fail the head check (no oracle tail there)", () => {
+    expect(sdkMismatches(PROG_9C19BE41)).toEqual(["program reads no oracle tail"]);
+  });
+
+  it("the head window opens at max(force_close_delay_slots, 10) slots after shutdown", () => {
+    // v16_program.rs:21369-21375; prog test k3_tag130_exit_window_floor_is_ten_slots: delay 1/5/9 -> +9 refused, +10 lands.
+    const open = (shutdown: bigint, delay: bigint, now: bigint) => {
+      const w = delay > BigInt(PROG_HEAD_7E9C1B65.minExitWindowSlots) ? delay : BigInt(PROG_HEAD_7E9C1B65.minExitWindowSlots);
+      return shutdown !== 0n && now >= shutdown && now - shutdown >= w;
+    };
+    for (const d of [1n, 5n, 9n]) {
+      expect(open(100n, d, 109n)).toBe(false);
+      expect(open(100n, d, 110n)).toBe(true);
+    }
+    expect(open(100n, 25n, 124n)).toBe(false);
+    expect(open(100n, 25n, 125n)).toBe(true);
+    expect(open(0n, 1n, 1_000n)).toBe(false);
+  });
+
+  it("appending a Hybrid feed after the SDK accounts puts it at the program's tail index", () => {
+    const keys = [...ACCOUNTS_CLOSE_RECOVERY_LEG_AT_MARK.map((a) => a.name), "hybridFeed0"];
+    expect(keys.indexOf("hybridFeed0")).toBe(PROG_HEAD_7E9C1B65.oracleTailFrom);
+  });
+});
