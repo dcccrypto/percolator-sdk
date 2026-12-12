@@ -10,24 +10,22 @@ import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { PublicKey, SystemProgram } from "@solana/web3.js";
+import { ACCOUNTS_VAULT_LP_ALLOCATE_P2B, ACCOUNTS_VAULT_LP_ALLOCATE_BOND_P2B } from "../src/abi/p2b-earn.js";
 import {
-  ACCOUNTS_VAULT_LP_ALLOCATE_P2B,
-  ACCOUNTS_VAULT_LP_ALLOCATE_BOND_P2B,
   buildVaultLpAllocateIxP2b,
   isLpVaultRegistryBondP2b,
   isLpVaultRegistryExtP2b,
-  deriveBondTrancheV22,
-  deriveLpVaultRegistry,
-  deriveLpBackingLedger,
   deriveVaultLpExtP2b,
-  deriveVaultLpStateP3,
-  staleResolveStatusV22,
-  buildResolveStalePermissionlessIxV22,
-  parseErrorFromLogs,
-  getContextualErrorHint,
-  PERCOLATOR_ERRORS,
-  STAKE_ERRORS,
-  PROGRAM_IDS_DEVNET_V22,
+} from "../src/solana/p2b-earn.js";
+import { deriveBondTrancheV22 } from "../src/abi/v22-wire.js";
+import { deriveLpVaultRegistry, deriveLpBackingLedger } from "../src/solana/pda.js";
+import { deriveVaultLpStateP3 } from "../src/solana/p3-vault-lp.js";
+import type { VaultLpMarketP3 } from "../src/solana/p3-vault-lp.js";
+import { staleResolveStatusV22, buildResolveStalePermissionlessIxV22 } from "../src/abi/v22-resolve.js";
+import { parseErrorFromLogs, getContextualErrorHint, PERCOLATOR_ERRORS } from "../src/abi/errors.js";
+import { STAKE_ERRORS } from "../src/solana/stake-errors.js";
+import { PROGRAM_IDS_DEVNET_V22 } from "../src/config/program-id-strings.js";
+import {
   decodeMarketFundingV22,
   premiumFundingRateE9V22,
   skewFundingRateE9V22,
@@ -35,8 +33,7 @@ import {
   fundingRatePercentPerDayV22,
   impliedFundingRateE9V22,
   ADL_ONE_V22,
-} from "../src/index.js";
-import type { VaultLpMarketP3 } from "../src/index.js";
+} from "../src/abi/v22-funding.js";
 
 interface Sim { label: string; slot: number; err: unknown; logs: string[]; unitsConsumed: number | null; accounts?: number; wireNowSlot?: string }
 const FX = JSON.parse(readFileSync(new URL("./fixtures/v22-qa-overnight-2026-10-14.json", import.meta.url), "utf8")) as {
