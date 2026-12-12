@@ -8,11 +8,6 @@ import path from "node:path";
 import ts from "typescript";
 import { PublicKey } from "@solana/web3.js";
 import { encPubkey } from "../src/abi/encode.js";
-import * as sdk from "../src/index.js";
-import * as stake from "../src/solana/stake.js";
-import * as v22Stake from "../src/abi/v22-stake.js";
-import * as matcherV2 from "../src/abi/matcher-v2.js";
-import * as programIds from "../src/config/program-ids.js";
 import { STAKE_ERRORS, STAKE_PROGRAM_IDS } from "../src/solana/stake-errors.js";
 import { STAKE_ERRORS_V5, STAKE_ERROR_NAMES } from "../src/abi/v22-stake-errors.js";
 import { MATCHER_V2_ERRORS } from "../src/abi/matcher-v2-errors.js";
@@ -74,28 +69,81 @@ describe("static runtime import graph: no @solana/web3.js", () => {
   });
 });
 
+/**
+ * Where `name` is declared when imported from `file`, found by following export/re-export
+ * statements (`export const`, `export { a as b } from`, `export { a }` of an import, `export *`).
+ * Same declaration site == the same runtime object, without loading the whole SDK graph
+ * (importing src/index.ts alone costs ~7 s of transform time).
+ */
+const parsed = new Map<string, ts.SourceFile>();
+function sourceOf(file: string): ts.SourceFile {
+  let sf = parsed.get(file);
+  if (!sf) { sf = ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true); parsed.set(file, sf); }
+  return sf;
+}
+const toTs = (from: string, spec: string) => path.resolve(path.dirname(from), spec.replace(/\.js$/, ".ts"));
+const isExported = (st: ts.Statement) => ts.canHaveModifiers(st) && !!ts.getModifiers(st)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
+function resolveExport(file: string, name: string, seen = new Set<string>()): string | undefined {
+  const key = `${file}#${name}`;
+  if (seen.has(key)) return undefined;
+  seen.add(key);
+  const sf = sourceOf(file);
+  for (const st of sf.statements) {
+    if (ts.isVariableStatement(st) && isExported(st)) {
+      for (const d of st.declarationList.declarations) if (ts.isIdentifier(d.name) && d.name.text === name) return key;
+    } else if ((ts.isFunctionDeclaration(st) || ts.isClassDeclaration(st)) && st.name?.text === name && isExported(st)) {
+      return key;
+    } else if (ts.isExportDeclaration(st) && !st.isTypeOnly && st.exportClause && ts.isNamedExports(st.exportClause)) {
+      for (const el of st.exportClause.elements) {
+        if (el.name.text !== name) continue;
+        const orig = (el.propertyName ?? el.name).text;
+        if (st.moduleSpecifier) return resolveExport(toTs(file, (st.moduleSpecifier as ts.StringLiteral).text), orig, seen);
+        // `export { orig }` of a local import: follow the import
+        for (const imp of sf.statements) {
+          if (ts.isImportDeclaration(imp) && !imp.importClause?.isTypeOnly && imp.importClause?.namedBindings
+            && ts.isNamedImports(imp.importClause.namedBindings)) {
+            for (const b of imp.importClause.namedBindings.elements) {
+              if (b.name.text === orig) {
+                return resolveExport(toTs(file, (imp.moduleSpecifier as ts.StringLiteral).text), (b.propertyName ?? b.name).text, seen);
+              }
+            }
+          }
+        }
+        return undefined;
+      }
+    }
+  }
+  for (const st of sf.statements) {
+    if (ts.isExportDeclaration(st) && !st.isTypeOnly && st.moduleSpecifier && !st.exportClause) {
+      const r = resolveExport(toTs(file, (st.moduleSpecifier as ts.StringLiteral).text), name, seen);
+      if (r) return r;
+    }
+  }
+  return undefined;
+}
+const at = (rel: string) => path.join(SRC, rel);
+
 describe("moved tables keep their identity and public exports", () => {
-  it("stake.ts / v22-stake.ts / matcher-v2.ts / program-ids.ts re-export the same objects", () => {
-    expect(stake.STAKE_ERRORS).toBe(STAKE_ERRORS);
-    expect(stake.STAKE_PROGRAM_IDS).toBe(STAKE_PROGRAM_IDS);
-    expect(v22Stake.STAKE_ERRORS_V5).toBe(STAKE_ERRORS_V5);
-    expect(v22Stake.STAKE_ERROR_NAMES).toBe(STAKE_ERROR_NAMES);
-    expect(matcherV2.MATCHER_V2_ERRORS).toBe(MATCHER_V2_ERRORS);
-    for (const k of ["safeEnv", "PROGRAM_IDS", "PROGRAM_IDS_DEVNET_V22", "PROGRAM_IDS_V17", "PROGRAM_IDS_DEVNET_V1", "NFT_PROGRAM_IDS"] as const) {
-      expect(programIds[k]).toBe(idStrings[k]);
+  const ID_NAMES = ["safeEnv", "PROGRAM_IDS", "PROGRAM_IDS_DEVNET_V22", "PROGRAM_IDS_V17", "PROGRAM_IDS_DEVNET_V1", "NFT_PROGRAM_IDS"];
+  const MOVED: Array<[string, string, string[]]> = [
+    ["solana/stake-errors.ts", "STAKE_ERRORS", ["solana/stake.ts", "index.ts"]],
+    ["solana/stake-errors.ts", "STAKE_PROGRAM_IDS", ["solana/stake.ts", "index.ts"]],
+    ["abi/v22-stake-errors.ts", "STAKE_ERRORS_V5", ["abi/v22-stake.ts", "index.ts"]],
+    ["abi/v22-stake-errors.ts", "STAKE_ERROR_NAMES", ["abi/v22-stake.ts", "index.ts"]],
+    ["abi/matcher-v2-errors.ts", "MATCHER_V2_ERRORS", ["abi/matcher-v2.ts", "index.ts"]],
+    ...ID_NAMES.map((n): [string, string, string[]] => ["config/program-id-strings.ts", n, ["config/program-ids.ts", "index.ts"]]),
+  ];
+
+  it("stake.ts / v22-stake.ts / matcher-v2.ts / program-ids.ts / the root entry re-export the same declarations", () => {
+    for (const [home, name, importers] of MOVED) {
+      const want = resolveExport(at(home), name);
+      expect(want, `${name} declared in ${home}`).toBeDefined();
+      for (const imp of importers) expect(resolveExport(at(imp), name), `${name} via ${imp}`).toBe(want);
     }
   });
 
-  it("the root entry still exports every moved name", () => {
-    const s = sdk as Record<string, unknown>;
-    expect(s.STAKE_ERRORS).toBe(STAKE_ERRORS);
-    expect(s.STAKE_PROGRAM_IDS).toBe(STAKE_PROGRAM_IDS);
-    expect(s.STAKE_ERRORS_V5).toBe(STAKE_ERRORS_V5);
-    expect(s.STAKE_ERROR_NAMES).toBe(STAKE_ERROR_NAMES);
-    expect(s.MATCHER_V2_ERRORS).toBe(MATCHER_V2_ERRORS);
-    expect(s.PROGRAM_IDS).toBe(idStrings.PROGRAM_IDS);
-    expect(s.NFT_PROGRAM_IDS).toBe(idStrings.NFT_PROGRAM_IDS);
-    expect(s.safeEnv).toBe(idStrings.safeEnv);
+  it("the resolver rejects a name that is not exported (control)", () => {
+    expect(resolveExport(at("index.ts"), "NOT_A_REAL_EXPORT")).toBeUndefined();
   });
 
   it("the moved tables are still frozen", () => {
