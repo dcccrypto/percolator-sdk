@@ -25,14 +25,21 @@
  * reads; an `empty` row copies the fixture's own empty-slot bytes.
  */
 import { describe, it, expect } from "vitest";
-import { Keypair, PublicKey } from "@solana/web3.js";
+import { PublicKey } from "@solana/web3.js";
 import { readFileSync } from "node:fs";
 import { planReduceOnlyExit } from "../src/solana/market-lifecycle.js";
 import { parsePortfolioV17 } from "../src/solana/slab.js";
 import { resolvePortfolioLayout } from "../src/abi/layout.js";
 
 const W = new PublicKey("ETDLAdiAyWnEUngspYczTXUceT6X8f92eZQvr8nmSkWB");
-const pk = (): PublicKey => Keypair.generate().publicKey;
+// Counter-derived keys: the plan only needs distinct 32-byte addresses, and ed25519 keygen costs ~15 ms each under load.
+let keyCounter = 0;
+const pk = (): PublicKey => {
+  const b = new Uint8Array(32);
+  new DataView(b.buffer).setUint32(0, ++keyCounter, true);
+  b[31] = 0xa5;
+  return new PublicKey(b);
+};
 const ADL_ONE = 1_000_000_000_000_000n;
 
 const fx = JSON.parse(readFileSync(new URL("./fixtures/portfolio-v18-active-leg.json", import.meta.url), "utf8")) as { dataBase64: string };
@@ -48,11 +55,13 @@ const writeUint = (d: Uint8Array, off: number, v: bigint, bytes: number): void =
 
 // The bitmap offset is not exported; find the u64 the parser reads as activeBitmap (fixture value 1).
 const BITMAP_OFF = (() => {
+  const d = BASE.slice(); // one scratch copy; the probe bytes are restored after each candidate
+  const dv = new DataView(d.buffer);
   for (let o = 0; o + 8 <= BASE.length; o++) {
-    const d = BASE.slice();
-    if (new DataView(d.buffer).getBigUint64(o, true) !== BASE_P.activeBitmap) continue;
+    if (dv.getBigUint64(o, true) !== BASE_P.activeBitmap) continue;
     writeUint(d, o, 0x5a5an, 8);
     try { if (parsePortfolioV17(d).activeBitmap === 0x5a5an) return o; } catch { /* not it */ }
+    d.set(BASE.subarray(o, o + 8), o);
   }
   throw new Error("active bitmap offset not found");
 })();
