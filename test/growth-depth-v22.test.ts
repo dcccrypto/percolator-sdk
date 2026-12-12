@@ -168,6 +168,12 @@ describe("stakePoolValue (release checklist 5.4: pool value includes deployed in
     const admin = web3.Keypair.generate().publicKey; const mint = web3.Keypair.generate().publicKey;
     expect(creatorCollateralAtaV5({ admin, collateralMint: mint }).equals(spl.getAssociatedTokenAddressSync(mint, admin, true))).toBe(true);
   });
+  it("creator ATA derives for an off-curve pool.admin (Squads vault PDA) instead of throwing", () => {
+    const admin = web3.PublicKey.findProgramAddressSync([Buffer.from("multisig_vault")], web3.SystemProgram.programId)[0];
+    const mint = web3.Keypair.generate().publicKey;
+    expect(web3.PublicKey.isOnCurve(admin.toBytes())).toBe(false);
+    expect(creatorCollateralAtaV5({ admin, collateralMint: mint }).equals(spl.getAssociatedTokenAddressSync(mint, admin, true))).toBe(true);
+  });
   it("negative control: the pre-fix value (liquid only) understates by exactly the deployed part", () => {
     const v = stakePoolValue(pool, { unitsStake: 250n, unitsTotal: 1000n }, 400n)!;
     expect(v.total - v.liquid).toBe(100n);
