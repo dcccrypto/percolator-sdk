@@ -369,7 +369,8 @@ function readRepoAt(src: Src): Map<string, string[]> | null {
   let at = 0;
   for (let i = 0; i < reqs.length; i++) {
     const nl = out.indexOf(0x0a, at);
-    if (nl < 0) return null;
+    if (nl < 0)
+      throw new Error(`git cat-file --batch: short reply for ${src.repo}`);
     const m = /^[0-9a-f]+ \w+ (\d+)$/.exec(out.toString("utf8", at, nl));
     at = nl + 1;
     if (!m) {
