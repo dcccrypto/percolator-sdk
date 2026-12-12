@@ -17,7 +17,7 @@
  *     TradeCpi ]
  *
  * with a 1,400,000 CU limit (measured 1.13M - 1.38M at 3-4 legs) and the wrapper heap. Client rules: simulate
- * first; drop a crank refused 22 (already current); if the trade is still 19 append one more refresh (taker,
+ * first; drop a crank refused 22 (already current); if the trade is still 19 or 20 append one more refresh (taker,
  * then LP, alternating) — {@link refineMultiAssetTradePlanV22} applies them.
  */
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
@@ -33,7 +33,7 @@ import { computeBudgetPrelude } from "./v22.js";
 export const WRAPPER_PRE_CRANK_MIN_LEGS_V22 = WRAPPER_MAX_PORTFOLIO_ASSETS_V22 > 1 ? WRAPPER_MAX_PORTFOLIO_ASSETS_V22 - 1 : 1;
 /** Compute-unit limit for the multi-asset trade shape (measured 1,126,791 - 1,376,127 CU at 3-4 legs on devnet). */
 export const MULTI_ASSET_TRADE_COMPUTE_UNITS_V22 = 1_400_000;
-/** Extra refresh cranks {@link refineMultiAssetTradePlanV22} may append when the trade is still refused 19. */
+/** Extra refresh cranks {@link refineMultiAssetTradePlanV22} may append when the trade is still refused 19 or 20. */
 export const MULTI_ASSET_TRADE_MAX_EXTRA_CRANKS_V22 = 4;
 
 /** One refresh crank of the plan. */
@@ -158,7 +158,7 @@ function assemble(base: Omit<MultiAssetTradePlanV22, "instructions" | "budgetIxs
  * for (let n = 0; n < 8; n++) {
  *   const sim = await simulate(plan.instructions);
  *   if (!sim.value.err) break;
- *   const next = refineMultiAssetTradePlanV22(plan, sim.value.err);
+ *   const next = refineMultiAssetTradePlanV22(plan, sim.value.err, sim.value.logs);
  *   if (next.action === "fail") throw new Error(parseErrorFromLogs(sim.value.logs ?? [], { context: { action: "trade", healthCheckStale: true } })?.hint);
  *   if (next.action === "wait") await sleep(700);
  *   plan = next.plan;
@@ -191,17 +191,24 @@ export type MultiAssetTradeRefinementV22 =
 /**
  * Apply the client rules to a failed simulation of `plan.instructions`:
  *   - a refresh crank refused 22 (already current) is dropped — except the first, observing crank: wait a slot and retry;
- *   - the trade refused 19 gets one more refresh appended (taker, then LP, alternating; at most 4);
- *   - a 19 on the simple path is a failure here: rebuild the plan from fresh account data;
+ *   - a crank refused 22 whose logs carry `refresh_refused_asset_lags ... cause=unobserved_pending_progress` or
+ *     `cause=hybrid_no_report_this_slot` (prog rc23 v16_program.rs:15250 / :15210; raised only for a stale or
+ *     liquidatable portfolio, :32111) fails: a held asset lags the clock or has no report this slot, which no crank of
+ *     this plan can fix; catch the asset up first (`buildCatchUpAndRefreshIxsV22`);
+ *   - the trade refused 19 (EngineStale) or 20 (EngineBStale, the same gate :46761) gets one more refresh appended
+ *     (taker, then LP, alternating; at most 4 in total). A refresh settles one B chunk of the portfolio and clears 20
+ *     when none is left (engine 64cd8f24 v16.rs:14372-14408); a portfolio with several B chunks can use up the 4
+ *     refreshes and end as `fail` (rebuild);
+ *   - a 19/20 on the simple path is a failure here: rebuild the plan from fresh account data;
  *   - anything else is a real refusal.
  *
  * @param plan  The plan that was simulated.
  * @param err   `simulateTransaction(...).value.err` (e.g. `{ InstructionError: [4, { Custom: 22 }] }`).
- * @param logs  Optional `simulateTransaction(...).value.logs`; when given, a code raised by a program other than the wrapper (a matcher CPI) is a `fail`, never a stale-health signal.
+ * @param logs  Optional `simulateTransaction(...).value.logs`; when given, a code raised by a program other than the wrapper (a matcher CPI) is a `fail`, never a stale-health signal, and a crank 22 with one of those two lag causes is a `fail`. Truncated logs ("Log truncated") can hide the lag line; the 22 is then dropped as before.
  * @returns `retry` with the adjusted plan, `wait` (retry the same plan after ~1 slot), or `fail`.
  * @example
  * ```ts
- * const next = refineMultiAssetTradePlanV22(plan, sim.value.err);
+ * const next = refineMultiAssetTradePlanV22(plan, sim.value.err, sim.value.logs);
  * ```
  */
 export function refineMultiAssetTradePlanV22(plan: MultiAssetTradePlanV22, err: unknown, logs?: readonly string[] | null): MultiAssetTradeRefinementV22 {
@@ -218,11 +225,14 @@ export function refineMultiAssetTradePlanV22(plan: MultiAssetTradePlanV22, err: 
   const at = ie[0] - plan.budgetIxs.length; // index among [cranks..., trade]
   const base = { path: plan.path, programId: plan.programId, market: plan.market, cranker: plan.cranker, takerPortfolio: plan.takerPortfolio, lpPortfolio: plan.lpPortfolio, tradeIx: plan.tradeIx, marketSlots: plan.marketSlots, takerActiveLegs: plan.takerActiveLegs, lpActiveLegs: plan.lpActiveLegs };
   if (code === 22 && at >= 0 && at < plan.cranks.length) {
+    // `cause=plan_no_progress` (:15304) is left out on purpose: it can also come from a portfolio that is already current.
+    const lag = logs?.find((l) => /percolator: refresh_refused_asset_lags .*cause=(unobserved_pending_progress|hybrid_no_report_this_slot)\b/.test(l));
+    if (lag !== undefined) return { action: "fail", plan, code, reason: `crank ${at} (${plan.cranks[at]!.role}) refused 22: ${lag.slice(lag.indexOf("asset="))}; catch the asset up first` };
     if (at === 0 && plan.cranks[0]!.role === "lpObserve") return { action: "wait", plan, reason: "the market was already accrued this slot; retry next slot" };
     const cranks = plan.cranks.filter((_, k) => k !== at);
     return { action: "retry", plan: assemble({ ...base, cranks, extraCranks: plan.extraCranks }), reason: `crank ${at} (${plan.cranks[at]!.role}) is already current; dropped` };
   }
-  if (code === 19 && at === plan.cranks.length && plan.path === "multiAsset" && plan.extraCranks < MULTI_ASSET_TRADE_MAX_EXTRA_CRANKS_V22) {
+  if ((code === 19 || code === 20) && at === plan.cranks.length && plan.path === "multiAsset" && plan.extraCranks < MULTI_ASSET_TRADE_MAX_EXTRA_CRANKS_V22) {
     const extra: MultiAssetCrankV22 = plan.extraCranks % 2 === 0 ? { role: "taker", portfolio: plan.takerPortfolio, observations: [] } : { role: "lp", portfolio: plan.lpPortfolio, observations: [] };
     return { action: "retry", plan: assemble({ ...base, cranks: [...plan.cranks, extra], extraCranks: plan.extraCranks + 1 }), reason: `health check still out of date; appended a ${extra.role} refresh` };
   }
