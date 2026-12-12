@@ -340,45 +340,61 @@ describe(`v22 launch settings inside program bounds (prog ${PROG.sha.slice(0, 8)
 
 // ---- Live re-read at the pinned commits (skipped when a sibling repo or the commit is absent). ----
 
-function repoAt(src: Src): string | null {
+const ALL_PINS: Pin[] = [...Object.values(BOUNDS).map((b) => b.pin), ...CHECKS];
+
+/**
+ * One `git cat-file --batch` spawn per repo: the first request checks the pinned commit exists,
+ * the rest read each distinct pinned file once. Returns null (block skipped) when the repo or
+ * the commit is absent; a file missing at the commit yields no lines, so its pins fail.
+ */
+function readRepoAt(src: Src): Map<string, string[]> | null {
   const dir = process.env[src.env] ?? join(homedir(), "agent-work", src.repo);
   if (!existsSync(join(dir, ".git"))) return null;
+  const files = [
+    ...new Set(ALL_PINS.filter((p) => p.src === src).map((p) => p.file)),
+  ];
+  const reqs = [`${src.sha}^{commit}`, ...files.map((f) => `${src.sha}:${f}`)];
+  let out: Buffer;
   try {
-    execFileSync("git", ["-C", dir, "cat-file", "-e", `${src.sha}^{commit}`], {
-      stdio: "ignore",
+    out = execFileSync("git", ["-C", dir, "cat-file", "--batch"], {
+      input: reqs.join("\n") + "\n",
+      maxBuffer: 256 * 1024 * 1024,
+      stdio: ["pipe", "pipe", "ignore"],
     });
-    return dir;
   } catch {
     return null;
   }
-}
-
-const fileCache = new Map<string, string[]>();
-function lineAt(dir: string, pin: Pin): string {
-  const key = `${dir}\0${pin.src.sha}\0${pin.file}`;
-  let lines = fileCache.get(key);
-  if (!lines) {
-    lines = execFileSync(
-      "git",
-      ["-C", dir, "show", `${pin.src.sha}:${pin.file}`],
-      {
-        encoding: "utf8",
-        maxBuffer: 256 * 1024 * 1024,
-      },
-    ).split("\n");
-    fileCache.set(key, lines);
+  // Each reply: "<oid> <type> <size>\n<size bytes>\n", or "<request> missing\n".
+  const blobs: (string[] | null)[] = [];
+  let at = 0;
+  for (let i = 0; i < reqs.length; i++) {
+    const nl = out.indexOf(0x0a, at);
+    if (nl < 0)
+      throw new Error(`git cat-file --batch: short reply for ${src.repo}`);
+    const m = /^[0-9a-f]+ \w+ (\d+)$/.exec(out.toString("utf8", at, nl));
+    at = nl + 1;
+    if (!m) {
+      blobs.push(null);
+      continue;
+    }
+    const size = Number(m[1]);
+    blobs.push(out.toString("utf8", at, at + size).split("\n"));
+    at += size + 1;
   }
-  return (lines[pin.line - 1] ?? "").trim();
+  if (!blobs[0]) return null; // commit absent
+  return new Map(files.map((f, i) => [f, blobs[i + 1] ?? []]));
 }
 
-const ALL_PINS: Pin[] = [...Object.values(BOUNDS).map((b) => b.pin), ...CHECKS];
+function lineAt(files: Map<string, string[]>, pin: Pin): string {
+  return (files.get(pin.file)?.[pin.line - 1] ?? "").trim();
+}
 
 for (const src of [PROG, STAKE]) {
-  const dir = repoAt(src);
-  describe.skipIf(!dir)(`live: ${src.repo} @ ${src.sha.slice(0, 8)}`, () => {
+  const files = readRepoAt(src);
+  describe.skipIf(!files)(`live: ${src.repo} @ ${src.sha.slice(0, 8)}`, () => {
     for (const pin of ALL_PINS.filter((p) => p.src === src)) {
       it(`${pin.file}:${pin.line}`, { timeout: 30_000 }, () => {
-        expect(lineAt(dir!, pin)).toBe(pin.text);
+        expect(lineAt(files!, pin)).toBe(pin.text);
       });
     }
   });
