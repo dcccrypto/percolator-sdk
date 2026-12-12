@@ -5,7 +5,7 @@
  *   P = src/v16_program.rs, L = src/lev_guard_v22.rs, D = src/depth_src_v22.rs.
  *
  * Every number in the RUST_* tables below is transcribed from that source with its file:line. The tests check the SDK
- * against the tables, and fuzz 2,000 random payloads per op through the SDK encoder and a hand-port of the Rust
+ * against the tables, and fuzz FUZZ_N (default 400, 2,000 via LEV_GUARD_FUZZ_N) random payloads per op through the SDK encoder and a hand-port of the Rust
  * `Instruction::decode` (P:10926-10960 with the readers at P:12175-12243 and the trailing-byte check at P:10958) and
  * `Instruction::encode` (P:12155-12170).
  *
@@ -13,7 +13,8 @@
  * `expect_writable` / key check, or a store that calls `expect_writable`), and what the SDK SENDS. The SDK may grant
  * more than the handler requires (the permissionless caller is listed as signer because it pays the fee) but never less.
  */
-import { Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
+import { createHash } from "node:crypto";
+import { PublicKey, SystemProgram } from "@solana/web3.js";
 import { describe, expect, it } from "vitest";
 import * as G from "../src/abi/lev-guard-v22.js";
 import * as B from "../src/solana/lev-guard-v22.js";
@@ -171,9 +172,16 @@ function rustEncode(ix: RustLevGuard): Uint8Array {
 // Deterministic RNG
 // ============================================================================
 
-const FUZZ_N = 2_000;
-/** Builder runs derive PDAs (findProgramAddressSync), so the builder-level pass is smaller; the 2,000 per op run on the encoders. */
-const BUILDER_N = 200;
+/** Fuzz cases per op. Default 400 (merge-gate speed); the boundary rows are pinned explicitly below and in rndU64's edge table,
+ * so nothing depends on the random tail. Full run: LEV_GUARD_FUZZ_N=2000 LEV_GUARD_BUILDER_N=200 LEV_GUARD_PDA_N=64. */
+const envN = (k: string, d: number): number => { const v = Number(process.env[k]); return Number.isInteger(v) && v >= 1 ? v : d; };
+const FUZZ_N = envN("LEV_GUARD_FUZZ_N", 400);
+/** Builder runs derive 2 PDAs each (findProgramAddressSync), so the builder-level pass is smaller than FUZZ_N. */
+const BUILDER_N = envN("LEV_GUARD_BUILDER_N", 48);
+/** Random markets for the lev_guard PDA derivation check. */
+const PDA_N = envN("LEV_GUARD_PDA_N", 16);
+/** Fixed, distinct, seed-free keys (no Keypair.generate: no ed25519 derivation, no run-to-run variance). */
+const fixedKey = (label: string): PublicKey => new PublicKey(createHash("sha256").update(`lev-guard-wire-rust:${label}`).digest());
 const hex = (b: Uint8Array): string => Buffer.from(b).toString("hex");
 let seed = 0x9e3779b9;
 function rnd32(): number {
@@ -245,9 +253,9 @@ describe("tag 124 constants vs Rust", { timeout: 60_000 }, () => {
     expect(G.LEV_GUARD_SEEDS_V22.depthSource).toBe(RUST_SEEDS.depthSource);
   });
 
-  it("deriveLevGuardV22 = find_program_address([b\"lev_guard\", market]) (P:8035-8043, L:893) for 64 random markets", () => {
+  it("deriveLevGuardV22 = find_program_address([b\"lev_guard\", market]) (P:8035-8043, L:893) for random markets (16 by default, 64 with LEV_GUARD_PDA_N)", () => {
     const t = new Tally();
-    for (let i = 0; i < 64; i++) {
+    for (let i = 0; i < PDA_N; i++) {
       const programId = new PublicKey(rndBytes(32));
       const market = new PublicKey(rndBytes(32));
       const want = PublicKey.findProgramAddressSync([Buffer.from(RUST_SEEDS.levGuard, "utf8"), market.toBuffer()], programId);
@@ -259,8 +267,8 @@ describe("tag 124 constants vs Rust", { timeout: 60_000 }, () => {
   });
 
   it("the other PDAs the builders pass match their Rust seeds (P:7023, P:7162, P:50389)", () => {
-    const programId = Keypair.generate().publicKey;
-    const market = Keypair.generate().publicKey;
+    const programId = fixedKey("other-pda-program");
+    const market = fixedKey("other-pda-market");
     const f = (seeds: Buffer[], p = programId): PublicKey => PublicKey.findProgramAddressSync(seeds, p)[0];
     expect(B.deriveVaultLpStateV22(programId, market)[0].equals(f([Buffer.from(RUST_SEEDS.vaultLpState), market.toBuffer()]))).toBe(true);
     expect(B.deriveVaultLpExtV22(programId, market)[0].equals(f([Buffer.from(RUST_SEEDS.vaultLpExt), market.toBuffer()]))).toBe(true);
@@ -268,7 +276,7 @@ describe("tag 124 constants vs Rust", { timeout: 60_000 }, () => {
   });
 });
 
-describe("tag 124 payload layout vs Rust, 2,000 fuzz cases per op", { timeout: 60_000 }, () => {
+describe("tag 124 payload layout vs Rust, fuzz cases per op (FUZZ_N, 2,000 with LEV_GUARD_FUZZ_N)", { timeout: 60_000 }, () => {
   it("Init: [124, 0, t0 u64 LE] (len 10)", () => {
     const row = RUST_PAYLOAD.Init;
     const t = new Tally();
@@ -350,10 +358,49 @@ describe("tag 124 payload layout vs Rust, 2,000 fuzz cases per op", { timeout: 6
     expect(() => G.encodeLevGuardReportV22({ jDumpBps: 10_001, mIndBps: 0, lCapX100: 0, nMultBps: 0 })).toThrow();
   });
 
+  it("Report: pinned boundary rows (0, 1, 10_000, 10_001, 0xffff per field) match report_ok and the wire", () => {
+    const row = RUST_PAYLOAD.Report;
+    const vals = [0, 1, 9_999, 10_000, 10_001, 0x7fff, 0x8000, 0xfffe, 0xffff];
+    const t = new Tally();
+    let i = 0;
+    for (const j of vals) for (const m of [0, 10_000, 10_001, 0xffff]) for (const l of [0, 1, 0xffff]) for (const n of [0, 10_000, 10_001, 0xffff]) {
+      i++;
+      const rep = [j, m, l, n];
+      const input = { jDumpBps: j, mIndBps: m, lCapX100: l, nMultBps: n };
+      if (!rustReportOk(rep)) { t.throws(() => G.encodeLevGuardReportV22(input), `#${i} refusal ${rep}`); continue; }
+      const b = G.encodeLevGuardReportV22(input);
+      checkHeaderAndLen(b, row, t, i);
+      row.fields.forEach((f, k) => t.is(readField(b, f), BigInt(rep[k]), `#${i} ${f.name}`));
+      t.is(rustDecode(b).report.join(), rep.join(), `#${i} report`);
+      t.is(hex(rustEncode(rustDecode(b))), hex(b), `#${i} roundtrip`);
+    }
+    t.done();
+  });
+
+  it("Init / SetT0: every pinned u64 edge (0, 1, 0xff, 2^32, 2^63, max-1, max) round-trips; SetRiskKey all-zero / all-ff / single-bit keys", () => {
+    const t = new Tally();
+    U64_EDGES.forEach((t0, i) => {
+      const b = G.encodeLevGuardInitV22(t0);
+      t.is(readField(b, RUST_PAYLOAD.Init.fields[0]), t0, `#${i} Init t0`);
+      t.is(hex(rustEncode(rustDecode(b))), hex(b), `#${i} Init roundtrip`);
+      if (t0 === 0n) { t.throws(() => G.encodeLevGuardSetT0V22(t0), `#${i} SetT0 0`); return; }
+      const s = G.encodeLevGuardSetT0V22(t0);
+      t.is(readField(s, RUST_PAYLOAD.SetT0.fields[0]), t0, `#${i} SetT0 t0`);
+      t.is(hex(rustEncode(rustDecode(s))), hex(s), `#${i} SetT0 roundtrip`);
+    });
+    const keys = [new Uint8Array(32), new Uint8Array(32).fill(0xff), ...Array.from({ length: 32 }, (_, k) => { const x = new Uint8Array(32); x[k] = 0x80; return x; })];
+    keys.forEach((key, i) => {
+      const b = G.encodeLevGuardSetRiskKeyV22(key);
+      t.is(hex(readField(b, RUST_PAYLOAD.SetRiskKey.fields[0]) as Uint8Array), hex(key), `#${i} key`);
+      t.is(hex(rustEncode(rustDecode(b))), hex(b), `#${i} roundtrip`);
+    });
+    t.done();
+  });
+
   for (const [name, enc] of [
     ["Tighten", G.encodeLevGuardTightenV22], ["Poke", G.encodeLevGuardPokeV22], ["LpStop", G.encodeLevGuardLpStopV22],
   ] as const) {
-    it(`${name}: [124, ${RUST_PAYLOAD[name].op}] (len 2, no payload); 2,000 random tails are refused by the Rust decode`, () => {
+    it(`${name}: [124, ${RUST_PAYLOAD[name].op}] (len 2, no payload); FUZZ_N random tails (+ every tail length 1..40) are refused by the Rust decode`, () => {
       const row = RUST_PAYLOAD[name];
       const b = enc();
       const t = new Tally();
@@ -367,6 +414,11 @@ describe("tag 124 payload layout vs Rust, 2,000 fuzz cases per op", { timeout: 6
         const bad = new Uint8Array(2 + tail.length);
         bad.set(b); bad.set(tail, 2);
         t.throws(() => rustDecode(bad), `#${i} trailing tail`, InvalidInstructionData); // P:10958 trailing bytes
+      }
+      // Every tail length 1..40 explicitly, so the length range never depends on the random draw.
+      for (let n = 1; n <= 40; n++) {
+        const bad = new Uint8Array(2 + n); bad.set(b);
+        t.throws(() => rustDecode(bad), `tail len ${n}`, InvalidInstructionData);
       }
       t.done();
     });
@@ -386,20 +438,20 @@ describe("tag 124 payload layout vs Rust, 2,000 fuzz cases per op", { timeout: 6
 });
 
 describe("tag 124 accounts vs Rust handler", { timeout: 60_000 }, () => {
-  const programId = Keypair.generate().publicKey;
-  const market = Keypair.generate().publicKey;
+  const programId = fixedKey("programId");
+  const market = fixedKey("market");
   const c = { programId, market };
-  const signer = Keypair.generate().publicKey;
+  const signer = fixedKey("signer");
   const guard = B.deriveLevGuardV22(programId, market)[0];
   const pd = B.deriveProgramDataV22(programId)[0];
   const vls = B.deriveVaultLpStateV22(programId, market)[0];
   const vle = B.deriveVaultLpExtV22(programId, market)[0];
-  const lp = Keypair.generate().publicKey;
-  const mint = Keypair.generate().publicKey;
-  const vault = Keypair.generate().publicKey;
-  const holder = Keypair.generate().publicKey;
+  const lp = fixedKey("lp");
+  const mint = fixedKey("mint");
+  const vault = fixedKey("vault");
+  const holder = fixedKey("holder");
   const depth = PublicKey.findProgramAddressSync([Buffer.from(RUST_SEEDS.depthSource), market.toBuffer()], programId)[0];
-  const victims = [Keypair.generate().publicKey, Keypair.generate().publicKey, Keypair.generate().publicKey];
+  const victims = [fixedKey("victim0"), fixedKey("victim1"), fixedKey("victim2")];
 
   /** Expected pubkey per role. */
   const KEY: Record<string, PublicKey> = {
@@ -462,7 +514,7 @@ describe("tag 124 accounts vs Rust handler", { timeout: 60_000 }, () => {
 
   it("LpStop passes every opposing portfolio as [6..], writable, in order, for n = 0..8 (P:46880, expect_writable P:46901)", () => {
     for (let n = 0; n <= 8; n++) {
-      const opp = Array.from({ length: n }, () => Keypair.generate().publicKey);
+      const opp = Array.from({ length: n }, (_, j) => fixedKey(`opp${j}`));
       const ix = B.buildLevGuardLpStopIxV22(c, signer, lp, opp);
       expect(ix.keys.length, `LpStop n=${n} exact key count`).toBe(6 + n);
       opp.forEach((p, j) => {
