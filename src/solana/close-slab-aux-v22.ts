@@ -192,8 +192,10 @@ export function selectCloseSlabAuxTailV22(a: {
  * @param market      Market account.
  * @param opts.marketData  Pre-fetched market bytes (must be current).
  * @param opts.commitment  RPC commitment.
- * @returns See {@link selectCloseSlabAuxTailV22}.
- * @throws If the market account does not exist.
+ * @returns See {@link selectCloseSlabAuxTailV22} (`missingCreatorFeePayees` is always 0 on return).
+ * @throws If the market account does not exist; if an RPC call fails; if `getMultipleAccountsInfo` answers a batch
+ *   with the wrong number of entries; or if fewer live CreatorFeePayee PDAs are found than the marker records (an RPC
+ *   null is not proof of "closed", and that tail would fail with Custom 137).
  * @example
  * ```ts
  * const { metas } = await fetchCloseSlabAuxTailV22(connection, programId, market);
@@ -217,11 +219,27 @@ export async function fetchCloseSlabAuxTailV22(
   if (marker.creatorFeePayeeOpen > 0) {
     const keys = closeSlabAuxAccountsV22(programId, market, marketData).slice(2);
     for (let i = 0; i < keys.length; i += 100) {
-      const got = await connection.getMultipleAccountsInfo(keys.slice(i, i + 100), opts.commitment);
+      const batch = keys.slice(i, i + 100);
+      const got = await connection.getMultipleAccountsInfo(batch, opts.commitment);
+      // A short/long answer would shift later payees onto the wrong PDAs (or read as "closed"): refuse it.
+      if (!Array.isArray(got) || got.length !== batch.length) {
+        throw new Error(
+          `fetchCloseSlabAuxTailV22: partial RPC result: getMultipleAccountsInfo returned ${Array.isArray(got) ? got.length : typeof got} of ${batch.length} CreatorFeePayee accounts`,
+        );
+      }
       creatorFeePayees = creatorFeePayees.concat(got.map((x) => (x ? { owner: x.owner, lamports: x.lamports } : null)));
     }
   }
-  return selectCloseSlabAuxTailV22({ programId, market, marketData, creatorFeePayees });
+  const tail = selectCloseSlabAuxTailV22({ programId, market, marketData, creatorFeePayees });
+  if (tail.missingCreatorFeePayees > 0) {
+    throw new Error(
+      `fetchCloseSlabAuxTailV22: market records ${tail.marker.creatorFeePayeeOpen} open CreatorFeePayee PDA(s) but the RPC ` +
+        `returned ${tail.marker.creatorFeePayeeOpen - tail.missingCreatorFeePayees} live; CloseSlab would refuse with Custom ` +
+        `${CLOSE_SLAB_AUX_RENT_OPEN_ERROR_V22}. Retry (lagging RPC or a market read at a different commitment), or use ` +
+        `selectCloseSlabAuxTailV22 to inspect the shortfall.`,
+    );
+  }
+  return tail;
 }
 
 /**
