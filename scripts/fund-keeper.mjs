@@ -1,14 +1,23 @@
 import { readAdminSecretKey, requireAdminKeypairPath, requireRpcUrl } from "./config.mjs";
-// Authorized one-shot SOL transfer: admin -> keeper wallet, 0.2 SOL.
+import { parseFundKeeperArgs, recipientProblem } from "./fund-keeper-plan.mjs";
+// One-shot SOL transfer: admin -> keeper signer wallet (default 0.2 SOL).
+// The recipient is an explicit argument; see USAGE in fund-keeper-plan.mjs.
 import {
-  Connection, Keypair, PublicKey, Transaction,
+  Connection, Keypair, Transaction,
   SystemProgram, sendAndConfirmTransaction,
 } from '@solana/web3.js';
 
+let plan;
+try {
+  plan = parseFundKeeperArgs(process.argv.slice(2));
+} catch (e) {
+  console.error(e.message);
+  process.exit(2);
+}
+const { keeper: KEEPER_PUBKEY, lamports: AMOUNT_LAMPORTS, dryRun, allowNewAccount } = plan;
+
 const RPC = requireRpcUrl();
 const ADMIN_KEYPAIR_PATH = requireAdminKeypairPath();
-const KEEPER_PUBKEY = new PublicKey('8y7sXswvGo6fWa4daCnxaE3znaFoBs6QJXLTzCLYXotV');
-const AMOUNT_LAMPORTS = 200_000_000; // 0.2 SOL
 
 const conn = new Connection(RPC, 'confirmed');
 const admin = Keypair.fromSecretKey(new Uint8Array(readAdminSecretKey(ADMIN_KEYPAIR_PATH)));
@@ -18,12 +27,23 @@ console.log(`Keeper: ${KEEPER_PUBKEY.toBase58()}`);
 console.log(`Amount: ${AMOUNT_LAMPORTS / 1e9} SOL`);
 console.log();
 
+const problem = recipientProblem(await conn.getAccountInfo(KEEPER_PUBKEY), allowNewAccount);
+if (problem) {
+  console.error(`Refusing to send: ${problem}`);
+  process.exit(1);
+}
+
 const before = {
   admin: await conn.getBalance(admin.publicKey),
   keeper: await conn.getBalance(KEEPER_PUBKEY),
 };
 console.log(`Admin SOL before:  ${(before.admin / 1e9).toFixed(6)}`);
 console.log(`Keeper SOL before: ${(before.keeper / 1e9).toFixed(6)}`);
+
+if (dryRun) {
+  console.log('\n--dry-run: nothing sent.');
+  process.exit(0);
+}
 
 const tx = new Transaction().add(
   SystemProgram.transfer({
@@ -39,7 +59,6 @@ tx.feePayer = admin.publicKey;
 console.log('\nSending...');
 const sig = await sendAndConfirmTransaction(conn, tx, [admin], { commitment: 'confirmed', maxRetries: 3 });
 console.log(`Sig: ${sig}`);
-console.log(`Solscan: https://solscan.io/tx/${sig}`);
 
 const after = {
   admin: await conn.getBalance(admin.publicKey),
