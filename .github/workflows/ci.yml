@@ -63,6 +63,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm build
+      # Git pins (github:dcccrypto/percolator-sdk#<sha>, the keeper's install path) ship the COMMITTED dist/.
+      # test/dist-fresh.test.ts only compares export names, and it runs after the build above, so it never sees
+      # the committed files. At f980f762, #777/#779/#783/#799 had changed 7 functions with no dist rebuild.
+      - name: committed dist/ matches a fresh build
+        run: |
+          stale="$(git status --porcelain -- dist)"
+          if [ -n "$stale" ]; then echo "$stale"; echo "::error::dist/ is stale vs src/. Run pnpm build and commit dist/."; exit 1; fi
       - run: pnpm test
 
   publish:
