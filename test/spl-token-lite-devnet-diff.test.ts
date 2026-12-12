@@ -23,7 +23,9 @@ import * as lite from "../src/solana/spl-token-lite.js";
 import fixture from "./fixtures/spl-token-lite-devnet-2026-12-12.json";
 
 type Row = (typeof fixture.rows)[number];
-type Outcome = { ok: true; fields: Record<string, string> } | { ok: false; err: Record<string, string> };
+type Outcome =
+  | { ok: true; fields: Record<string, string> }
+  | { ok: false; err: Record<string, string> };
 
 const PROGRAMS: [string, PublicKey | undefined][] = [
   ["Token", spl.TOKEN_PROGRAM_ID],
@@ -68,7 +70,9 @@ function show(v: unknown): string {
 function capture(f: () => unknown): Outcome {
   try {
     const acc = f() as Record<string, unknown>;
-    const fields: Record<string, string> = { keys: Object.keys(acc).sort().join(",") };
+    const fields: Record<string, string> = {
+      keys: Object.keys(acc).sort().join(","),
+    };
     for (const k of FIELDS) fields[k] = show(acc[k]);
     return { ok: true, fields };
   } catch (e) {
@@ -106,13 +110,28 @@ function stubConnection(i: AccountInfo<Buffer> | null): Connection {
 }
 
 type Lib = {
-  unpackAccount: (a: PublicKey, i: AccountInfo<Buffer> | null, p?: PublicKey) => unknown;
-  getAccount: (c: Connection, a: PublicKey, cm?: undefined, p?: PublicKey) => Promise<unknown>;
+  unpackAccount: (
+    a: PublicKey,
+    i: AccountInfo<Buffer> | null,
+    p?: PublicKey,
+  ) => unknown;
+  getAccount: (
+    c: Connection,
+    a: PublicKey,
+    cm?: undefined,
+    p?: PublicKey,
+  ) => Promise<unknown>;
 };
 const LITE = lite as unknown as Lib;
 const SPL = spl as unknown as Lib;
 
-type Cell = { row: Row; prog: string; api: "unpackAccount" | "getAccount"; lite: Outcome; spl: Outcome };
+type Cell = {
+  row: Row;
+  prog: string;
+  api: "unpackAccount" | "getAccount";
+  lite: Outcome;
+  spl: Outcome;
+};
 
 async function runAll(liteLib: Lib): Promise<Cell[]> {
   const cells: Cell[] = [];
@@ -120,8 +139,11 @@ async function runAll(liteLib: Lib): Promise<Cell[]> {
     const addr = new PublicKey(row.address);
     for (const [prog, pid] of PROGRAMS) {
       // Fresh AccountInfo per call so neither side can observe the other's reads.
-      const args = (): [PublicKey, AccountInfo<Buffer> | null, ...PublicKey[]] =>
-        pid ? [addr, info(row), pid] : [addr, info(row)];
+      const args = (): [
+        PublicKey,
+        AccountInfo<Buffer> | null,
+        ...PublicKey[],
+      ] => (pid ? [addr, info(row), pid] : [addr, info(row)]);
       cells.push({
         row,
         prog,
@@ -145,16 +167,20 @@ async function runAll(liteLib: Lib): Promise<Cell[]> {
   return cells;
 }
 
+const body = (o: Outcome): Record<string, string> => (o.ok ? o.fields : o.err);
+
 function mismatches(cells: Cell[]): string[] {
   const out: string[] = [];
   for (const c of cells) {
     const tag = `${c.row.category} ${c.row.address} ${c.prog} ${c.api}`;
     if (c.lite.ok !== c.spl.ok) {
-      out.push(`${tag}: lite ${c.lite.ok ? "decoded" : "threw"}, spl ${c.spl.ok ? "decoded" : "threw"}`);
+      out.push(
+        `${tag}: lite ${c.lite.ok ? "decoded" : "threw"}, spl ${c.spl.ok ? "decoded" : "threw"}`,
+      );
       continue;
     }
-    const a = c.lite.ok ? c.lite.fields : c.lite.err;
-    const b = c.spl.ok ? (c.spl as { fields: Record<string, string> }).fields : (c.spl as { err: Record<string, string> }).err;
+    const a = body(c.lite);
+    const b = body(c.spl);
     for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
       if (a[k] !== b[k]) out.push(`${tag} ${k}: lite ${a[k]} != spl ${b[k]}`);
     }
@@ -178,19 +204,34 @@ describe("spl-token-lite vs @solana/spl-token on real devnet accounts (2026-12-1
     expect(by("mint")).toHaveLength(3);
     expect(by("frozen")).toHaveLength(3);
     expect(by("missing")).toHaveLength(1);
-    expect(new Set(fixture.rows.map((r) => r.address)).size).toBe(fixture.rows.length);
+    expect(new Set(fixture.rows.map((r) => r.address)).size).toBe(
+      fixture.rows.length,
+    );
 
     // Raw bytes say what each row is, independent of either decoder.
-    for (const r of [...by("market-vault"), ...by("stake-vault"), ...by("user-ata"), ...by("lp-ata")]) {
+    for (const r of [
+      ...by("market-vault"),
+      ...by("stake-vault"),
+      ...by("user-ata"),
+      ...by("lp-ata"),
+    ]) {
       expect(rowOwner(r)).toBe(spl.TOKEN_PROGRAM_ID.toBase58());
       expect(data(r).length).toBe(165);
       expect(data(r)[108]).toBe(1); // Initialized
     }
-    expect(by("market-vault").some((r) => data(r).readUInt32LE(109) === 1)).toBe(true); // a native wSOL vault
+    expect(
+      by("market-vault").some((r) => data(r).readUInt32LE(109) === 1),
+    ).toBe(true); // a native wSOL vault
     for (const r of by("frozen")) expect(data(r)[108]).toBe(2);
     for (const r of by("multisig")) expect(data(r).length).toBe(355);
-    expect(by("multisig").map(rowOwner)).toContain(spl.TOKEN_2022_PROGRAM_ID.toBase58());
-    expect(by("mint").map((r) => data(r).length).sort()).toEqual([82, 82, 869]);
+    expect(by("multisig").map(rowOwner)).toContain(
+      spl.TOKEN_2022_PROGRAM_ID.toBase58(),
+    );
+    expect(
+      by("mint")
+        .map((r) => data(r).length)
+        .sort(),
+    ).toEqual([82, 82, 869]);
 
     // >= 3 Token-2022 token accounts with extensions, by spl-token's own TLV reader.
     const t22 = by("t22-account");
@@ -204,7 +245,11 @@ describe("spl-token-lite vs @solana/spl-token on real devnet accounts (2026-12-1
       expect(types.length).toBeGreaterThan(0);
       for (const t of types) exts.add(spl.ExtensionType[t]);
     }
-    expect([...exts].sort()).toEqual(["ImmutableOwner", "TransferFeeAmount", "TransferHookAccount"]);
+    expect([...exts].sort()).toEqual([
+      "ImmutableOwner",
+      "TransferFeeAmount",
+      "TransferHookAccount",
+    ]);
   });
 
   it("every field and every error matches spl-token (27 rows x 3 programIds x 2 APIs)", async () => {
@@ -218,7 +263,7 @@ describe("spl-token-lite vs @solana/spl-token on real devnet accounts (2026-12-1
       c.row.account?.owner === spl.TOKEN_2022_PROGRAM_ID.toBase58()
         ? c.prog === "Token-2022"
         : c.prog === "Token" || c.prog === "default";
-    const outcome = (c: Cell) => (c.lite.ok ? "ok" : (c.lite as { err: Record<string, string> }).err.name);
+    const outcome = (c: Cell) => (c.lite.ok ? "ok" : body(c.lite).name);
     const expectByCategory: Record<string, string> = {
       "market-vault": "ok",
       "stake-vault": "ok",
@@ -232,24 +277,40 @@ describe("spl-token-lite vs @solana/spl-token on real devnet accounts (2026-12-1
     for (const c of cells.filter(own)) {
       if (c.row.category === "mint") {
         // Classic 82 B mints are short; the extended Token-2022 mint has account-type byte 1 (Mint).
-        expect(outcome(c)).toBe(data(c.row).length === 82 ? "TokenInvalidAccountSizeError" : "TokenInvalidAccountError");
+        expect(outcome(c)).toBe(
+          data(c.row).length === 82
+            ? "TokenInvalidAccountSizeError"
+            : "TokenInvalidAccountError",
+        );
       } else {
-        expect(outcome(c), `${c.row.category} ${c.row.address}`).toBe(expectByCategory[c.row.category]);
+        expect(outcome(c), `${c.row.category} ${c.row.address}`).toBe(
+          expectByCategory[c.row.category],
+        );
       }
     }
     for (const c of cells.filter((c) => !own(c) && c.row.account)) {
       expect(outcome(c)).toBe("TokenInvalidAccountOwnerError");
     }
     const frozen = cells.filter((c) => own(c) && c.row.category === "frozen");
-    expect(frozen.every((c) => c.lite.ok && c.lite.fields.isFrozen === "boolean:true")).toBe(true);
+    expect(
+      frozen.every(
+        (c) => c.lite.ok && c.lite.fields.isFrozen === "boolean:true",
+      ),
+    ).toBe(true);
     const t22 = cells.filter((c) => own(c) && c.row.category === "t22-account");
-    expect(t22.every((c) => c.lite.ok && c.lite.fields.tlvData.length > "Buffer:".length)).toBe(true);
-    const nonzero = cells.filter((c) => c.lite.ok && c.lite.fields.amount !== "bigint:0");
+    expect(
+      t22.every(
+        (c) => c.lite.ok && c.lite.fields.tlvData.length > "Buffer:".length,
+      ),
+    ).toBe(true);
+    const nonzero = cells.filter(
+      (c) => c.lite.ok && c.lite.fields.amount !== "bigint:0",
+    );
     expect(nonzero.length).toBeGreaterThan(0);
 
     // Lite errors are lite's own classes with spl-token's names (documented in spl-token-lite.ts).
     for (const c of cells.filter((c) => !c.lite.ok)) {
-      const e = (c.lite as { err: Record<string, string> }).err;
+      const e = body(c.lite);
       expect(e.className).toBe(e.name);
       expect(e.isError).toBe("true");
     }

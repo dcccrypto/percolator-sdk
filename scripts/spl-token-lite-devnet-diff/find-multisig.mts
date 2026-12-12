@@ -8,7 +8,10 @@
  */
 import { Connection, PublicKey } from "@solana/web3.js";
 
-const conn = new Connection(process.env.PERCOLATOR_RPC_URL ?? "https://api.devnet.solana.com", "confirmed");
+const conn = new Connection(
+  process.env.PERCOLATOR_RPC_URL ?? "https://api.devnet.solana.com",
+  "confirmed",
+);
 const TOKEN22 = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const MINTS = process.argv.slice(2).length
@@ -25,14 +28,24 @@ const MINTS = process.argv.slice(2).length
 
 for (const m of MINTS) {
   const info = await conn.getAccountInfo(new PublicKey(m));
-  if (!info) { console.log(m, "missing"); continue; }
+  if (!info) {
+    console.log(m, "missing");
+    continue;
+  }
   const d = info.data;
   const auths: string[] = [];
-  if (d.readUInt32LE(0) === 1) auths.push(new PublicKey(d.subarray(4, 36)).toBase58());
-  if (d.readUInt32LE(46) === 1) auths.push(new PublicKey(d.subarray(50, 82)).toBase58());
+  if (d.readUInt32LE(0) === 1)
+    auths.push(new PublicKey(d.subarray(4, 36)).toBase58());
+  if (d.readUInt32LE(46) === 1)
+    auths.push(new PublicKey(d.subarray(50, 82)).toBase58());
   for (const a of auths) {
     const ai = await conn.getAccountInfo(new PublicKey(a));
-    console.log(m.slice(0, 6), "auth", a, ai ? `${ai.owner.toBase58().slice(0, 6)} ${ai.data.length}B` : "none");
+    console.log(
+      m.slice(0, 6),
+      "auth",
+      a,
+      ai ? `${ai.owner.toBase58().slice(0, 6)} ${ai.data.length}B` : "none",
+    );
     await sleep(800);
   }
   // Frozen accounts of this mint (scoped).
@@ -41,13 +54,31 @@ for (const m of MINTS) {
       filters: [
         ...(info.owner.toBase58() === TOKEN22 ? [] : [{ dataSize: 165 }]),
         { memcmp: { offset: 0, bytes: m } },
-        { memcmp: { offset: 108, bytes: Buffer.from([2]).toString("base64"), encoding: "base64" as const } },
+        {
+          memcmp: {
+            offset: 108,
+            bytes: Buffer.from([2]).toString("base64"),
+            encoding: "base64" as const,
+          },
+        },
       ],
       dataSlice: { offset: 0, length: 0 },
     });
-    console.log(m.slice(0, 6), "frozen", r.length, r.slice(0, 3).map((x) => x.pubkey.toBase58()).join(","));
+    console.log(
+      m.slice(0, 6),
+      "frozen",
+      r.length,
+      r
+        .slice(0, 3)
+        .map((x) => x.pubkey.toBase58())
+        .join(","),
+    );
   } catch (e) {
-    console.log(m.slice(0, 6), "frozen scan failed", (e as Error).message.slice(0, 80));
+    console.log(
+      m.slice(0, 6),
+      "frozen scan failed",
+      (e as Error).message.slice(0, 80),
+    );
   }
   await sleep(1500);
 }
