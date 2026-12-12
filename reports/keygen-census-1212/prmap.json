@@ -1,0 +1,10 @@
+{
+  "test/adl-ranking.test.ts": "#839",
+  "test/creator-fee-payee-v22.test.ts": "#840",
+  "test/lev-guard-v22-wire-rust.test.ts": "#881",
+  "test/matcher-v2-proof-memo.test.ts": "#882",
+  "test/nft-abi-branches.test.ts": "#803 (partial: 4097-key loop only)",
+  "test/nft-pda-differential.test.ts": "#834",
+  "test/reduce-only-exit-effq.test.ts": "#853",
+  "test/v22-nav-flow.test.ts": "#847"
+}
