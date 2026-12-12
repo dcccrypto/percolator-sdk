@@ -109,6 +109,12 @@ function parseHandler(h: Slice): ParsedRow[] {
   }
   if (blockEnd < 0) throw new Error("unbalanced `if named {`");
   const inNamed = (off: number) => off > nb.m.index && off < blockEnd;
+  // the ticker form starts with ticker_ok (v16_program.rs:43055); the rule parsed below applies only through this call
+  one(S, /if named \{\s*if !meta::ticker_ok\(ticker\) \{/);
+  // flags and indices are read only via the helpers: refuse inline `.is_signer` / `.is_writable` or a raw `accounts` access
+  if (/\.is_signer\b|\.is_writable\b/.test(h.text)) throw new Error("inline signer/writable check: parser would miss it");
+  const rawAcc = h.text.replace(/accounts: &'a \[AccountInfo<'a>\],/, "").replace(/account\(accounts, \d+\)/g, "");
+  if (/\baccounts\b/.test(rawAcc)) throw new Error("raw `accounts` access: parser would miss it");
 
   // 3. flags
   const flagged = (fn: string) => {
@@ -215,11 +221,11 @@ const BYTE_CLASS: Record<string, (b: number) => boolean> = {
 
 interface TickerRule { decodeMax: number; min: number; max: number; classes: string[]; at: string[] }
 
-function parseTickerRule(): TickerRule {
-  const dec = one(SLICES, /crate::constants::TAG_INIT_LP_SHARE_METADATA => \{\s*let ticker_len = read_u8\(&mut rest\)\?;\s*if ticker_len as usize > crate::lp_share_meta_v22::(\w+) \{\s*return Err/);
+function parseTickerRule(slices: Slice[] = SLICES): TickerRule {
+  const dec = one(slices, /crate::constants::TAG_INIT_LP_SHARE_METADATA => \{\s*let ticker_len = read_u8\(&mut rest\)\?;\s*if ticker_len as usize > crate::lp_share_meta_v22::(\w+) \{\s*return Err/);
   const decodeMax = Number(rustConst(dec.m[1]).value);
-  const disp = one(SLICES, /handle_init_lp_share_metadata\(\s*program_id,\s*accounts,\s*&ticker\[\.\.\(ticker_len as usize\)\.min\(8\)\],\s*\)/);
-  const ok = one(SLICES, /pub fn ticker_ok\(ticker: &\[u8\]\) -> bool \{\s*!ticker\.is_empty\(\)\s*&& ticker\.len\(\) <= (\w+)\s*&& ticker\.iter\(\)\.all\(\|c\| ([^)]*\(\)(?:\s*\|\|\s*[^)]*\(\))*)\)\s*\}/);
+  const disp = one(slices, /handle_init_lp_share_metadata\(\s*program_id,\s*accounts,\s*&ticker\[\.\.\(ticker_len as usize\)\.min\(8\)\],\s*\)/);
+  const ok = one(slices, /pub fn ticker_ok\(ticker: &\[u8\]\) -> bool \{\s*!ticker\.is_empty\(\)\s*&& ticker\.len\(\) <= (\w+)\s*&& ticker\.iter\(\)\.all\(\|c\| ([^)]*\(\)(?:\s*\|\|\s*[^)]*\(\))*)\)\s*\}/);
   const classes = ok.m[2].split("||").map((x) => { const m = /^c\.(\w+)\(\)$/.exec(x.trim()); if (!m || !BYTE_CLASS[m[1]]) throw new Error(`unknown classifier ${x}`); return m[1]; });
   return { decodeMax, min: 1, max: Number(rustConst(ok.m[1]).value), classes, at: [dec.at, rustConst(dec.m[1]).at, disp.at, ok.at] };
 }
@@ -359,10 +365,19 @@ describe(`tag 122 InitLpShareMetadata: SDK builder vs parsed Rust handler (prog 
     const hoisted = mutate(/(let meta_payer_ai = account\(accounts, 6\)\?;)/, "$1\n        let marketauth_ai = account(accounts, 8)?;");
     expect(hoisted.filter((r) => r.index === 8).some((r) => !r.tickerOnly)).toBe(true);
     // ticker rule mutations
-    const tr = (text: string) => rustAcceptsTicker({ ...RULE, classes: text.split("|") }, te.encode("sol"));
-    expect(tr("is_ascii_alphanumeric")).toBe(true);
-    expect(tr("is_ascii_uppercase|is_ascii_digit")).toBe(false);
-    expect(rustAcceptsTicker({ ...RULE, decodeMax: 9, max: 9 }, te.encode("ABCDEFGHI"))).toBe(true);
+    const ruleWith = (from: string, to: string) => parseTickerRule(SLICES.map((s) => {
+      if (!s.text.includes(from)) return s;
+      return { ...s, text: s.text.replace(from, to) };
+    }));
+    const alnum = ruleWith("c.is_ascii_uppercase() || c.is_ascii_digit()", "c.is_ascii_alphanumeric()");
+    expect(alnum.classes).toEqual(["is_ascii_alphanumeric"]);
+    expect(rustAcceptsTicker(alnum, te.encode("sol"))).toBe(true);
+    expect(rustAcceptsTicker(RULE, te.encode("sol"))).toBe(false);
+    expect(() => ruleWith("c.is_ascii_digit()", "c.is_ascii_punctuation()")).toThrow(/unknown classifier/);
+    // inline flag check / raw accounts access: the parser refuses instead of missing them
+    expect(() => mutate("expect_writable(meta_payer_ai)?;", "if !meta_payer_ai.is_writable { return Err(e); }")).toThrow(/inline/);
+    expect(() => mutate("let named = !ticker.is_empty();", "let named = !ticker.is_empty(); let _x = accounts.get(9);")).toThrow(/raw/);
+    expect(() => mutate("if !meta::ticker_ok(ticker) {", "if false {")).toThrow(/matched 0 times/);
   });
 });
 
