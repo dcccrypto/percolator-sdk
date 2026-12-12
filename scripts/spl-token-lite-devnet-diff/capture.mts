@@ -194,8 +194,7 @@ const rows = rowsIn.map(([category, address, note], i) => {
 
 const date = new Date().toISOString();
 const out = {
-  source:
-    "devnet public RPC (api.devnet.solana.com), getMultipleAccountsInfo, commitment confirmed",
+  source: `devnet ${process.env.PERCOLATOR_RPC_URL ? "custom RPC" : "public RPC (api.devnet.solana.com)"}, getMultipleAccountsInfo, commitment confirmed`,
   capturedAt: date,
   slot: got.context.slot,
   script: "scripts/spl-token-lite-devnet-diff/capture.mts",

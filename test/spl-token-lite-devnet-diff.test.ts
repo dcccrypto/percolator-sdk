@@ -14,6 +14,10 @@
  * Every row runs under programId Token, Token-2022 and the default, through unpackAccount and
  * through getAccount (stub connection), for both libraries. A decoded result must match field by
  * field (every key, JS type and value); a refusal must match error name, message and class name.
+ *
+ * Gap: no captured account has a delegate, delegatedAmount or close authority (the 2026-12-11
+ * census of 300 devnet token accounts found none either), so those offsets are covered only by
+ * the synthetic spl-token-lite-fuzz-diff / -parity tests, not by this real-data run.
  */
 import { describe, it, expect } from "vitest";
 import { PublicKey } from "@solana/web3.js";
@@ -235,7 +239,7 @@ describe("spl-token-lite vs @solana/spl-token on real devnet accounts (2026-12-1
 
     // >= 3 Token-2022 token accounts with extensions, by spl-token's own TLV reader.
     const t22 = by("t22-account");
-    expect(t22.length).toBeGreaterThanOrEqual(3);
+    expect(t22).toHaveLength(4);
     const exts = new Set<string>();
     for (const r of t22) {
       expect(rowOwner(r)).toBe(spl.TOKEN_2022_PROGRAM_ID.toBase58());
