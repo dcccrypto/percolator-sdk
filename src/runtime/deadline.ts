@@ -59,6 +59,24 @@ function assertTimeoutMs(name: string, ms: number): void {
   }
 }
 
+/** Largest delay Node's `setTimeout` honours; anything above it fires after ~1 ms (TimeoutOverflowWarning). */
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
+/**
+ * `setTimeout` that honours delays above {@link MAX_TIMER_DELAY_MS} by re-arming in chunks, so a long
+ * caller timeout (e.g. 30 days) fires at its full length instead of after ~1 ms. Returns a cancel function.
+ */
+function setDeadlineTimer(fn: () => void, ms: number): () => void {
+  let timer: ReturnType<typeof setTimeout>;
+  const arm = (left: number): void => {
+    timer = left > MAX_TIMER_DELAY_MS
+      ? setTimeout(() => arm(left - MAX_TIMER_DELAY_MS), MAX_TIMER_DELAY_MS)
+      : setTimeout(fn, left);
+  };
+  arm(ms);
+  return () => clearTimeout(timer);
+}
+
 /** @internal A live deadline: `signal` aborts with an {@link RpcDeadlineError}; call `dispose` when done. */
 export interface Deadline {
   signal: AbortSignal | undefined;
@@ -76,7 +94,7 @@ export function startDeadline(label: string, o: RpcDeadlineOptions | undefined, 
   if (ms !== undefined) assertTimeoutMs(timeoutName, ms);
 
   const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancelTimer: (() => void) | undefined;
   // An outer deadline that already carries an RpcDeadlineError (a parent timeout) is passed on as is,
   // so the error says "timeout" rather than "aborted by the caller's signal".
   const onOuterAbort = () =>
@@ -87,12 +105,12 @@ export function startDeadline(label: string, o: RpcDeadlineOptions | undefined, 
     onOuterAbort();
   } else {
     outer?.addEventListener("abort", onOuterAbort, { once: true });
-    if (ms !== undefined) timer = setTimeout(() => controller.abort(new RpcDeadlineError(label, "timeout", ms)), ms);
+    if (ms !== undefined) cancelTimer = setDeadlineTimer(() => controller.abort(new RpcDeadlineError(label, "timeout", ms)), ms);
   }
   return {
     signal: controller.signal,
     dispose() {
-      if (timer !== undefined) clearTimeout(timer);
+      cancelTimer?.();
       outer?.removeEventListener("abort", onOuterAbort);
     },
   };
@@ -157,7 +175,7 @@ export function createTimeoutFetch(
     const onOuterAbort = () => controller.abort(outer?.reason);
     if (outer?.aborted) controller.abort(outer.reason);
     else outer?.addEventListener("abort", onOuterAbort, { once: true });
-    const timer = setTimeout(
+    const cancelTimer = setDeadlineTimer(
       () => controller.abort(new RpcDeadlineError("fetch", "timeout", timeoutMs)),
       timeoutMs,
     );
@@ -168,7 +186,7 @@ export function createTimeoutFetch(
       const nullBody = res.status === 204 || res.status === 205 || res.status === 304;
       return new Response(nullBody ? null : body, { status: res.status, statusText: res.statusText, headers: res.headers });
     } finally {
-      clearTimeout(timer);
+      cancelTimer();
       outer?.removeEventListener("abort", onOuterAbort);
     }
   };
