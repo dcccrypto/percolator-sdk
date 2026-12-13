@@ -20,7 +20,7 @@ const bytes = (b: Blob) => {
 };
 const MARKET = new PublicKey(fx.market);
 
-function fakeRpc(marketData: Uint8Array = bytes(fx.marketData)) {
+function fakeRpc(marketData: Uint8Array = bytes(fx.marketData), portfolios: { pubkey: string; data: Blob }[] = fx.portfolios) {
   const calls: { method: string; args: unknown[] }[] = [];
   const rpc: FullStateRpc = {
     async getAccountInfo(pk) {
@@ -29,7 +29,7 @@ function fakeRpc(marketData: Uint8Array = bytes(fx.marketData)) {
     },
     async getProgramAccounts(program, cfg) {
       calls.push({ method: "getProgramAccounts", args: [program.toBase58(), cfg] });
-      return fx.portfolios.map((p: { pubkey: string; data: Blob }) => ({ pubkey: new PublicKey(p.pubkey), account: { data: bytes(p.data) } }));
+      return portfolios.map((p) => ({ pubkey: new PublicKey(p.pubkey), account: { data: bytes(p.data) } }));
     },
     async getTokenAccountBalance(pk) {
       calls.push({ method: "getTokenAccountBalance", args: [pk.toBase58()] });
@@ -98,6 +98,18 @@ describe("full-state.ts on a v2.2 market", () => {
       { filters: [{ dataSize: 10607 }, { memcmp: { offset: 8, bytes: "2Ss" } }, { memcmp: { offset: 16, bytes: fx.market } }] },
     ]);
     expect(calls[2]!.args).toEqual([fx.vaultToken]);
+    // every captured portfolio really belongs to this market (provenance market_group_id, bytes 16..48)
+    for (const p of fx.portfolios) expect(new PublicKey(bytes(p.data).subarray(16, 48)).toBase58()).toBe(fx.market);
+  });
+
+  it("flags a portfolio count that disagrees with materializedPortfolioCount, and prints a bad portfolio as an error line", async () => {
+    const bad = { pubkey: fx.portfolios[1].pubkey, data: { len: 100, b64: fx.portfolios[1].data.b64.slice(0, 132) } };
+    const { rpc } = fakeRpc(undefined, [fx.portfolios[0], bad]);
+    const lines = await marketStateLinesV22(rpc, MARKET);
+    expect(lines).toContain("=== PORTFOLIOS (2) ===");
+    expect(lines.some((l) => l.startsWith("note: materializedPortfolioCount=9 but 2 portfolios of 10607 B / VERSION 19 found"))).toBe(true);
+    expect(lines.some((l) => l.startsWith(`portfolio=${bad.pubkey} error=`))).toBe(true);
+    expect(lines.at(-1)).toMatch(/^vaultToken=.* amount=1715022265 /);
   });
 
   it("refuses an account that is not a v2.2 market instead of printing numbers", async () => {

@@ -64,19 +64,27 @@ export async function marketStateLinesV22(rpc: FullStateRpc, market: PublicKey):
   out.push(`insurance=${u128(data, G("insurance"))}`);
   out.push(`cTot=${u128(data, G("cTot"))}`);
   out.push(`mode=${data[G("mode")]}`);
-  out.push(`materializedPortfolioCount=${u64(data, G("materializedPortfolioCount"))}`);
-  out.push(`oracleMode=${cfg.oracleMode} oracleTargetPriceE6=${cfg.oracleTargetPriceE6} markEwmaE6=${cfg.markEwmaE6} lastGoodOracleSlot=${cfg.lastGoodOracleSlot}`);
+  out.push(`materializedPortfolioCount=${u64(data, G("materializedPortfolioCount"))}`);  out.push(`oracleMode=${cfg.oracleMode} oracleTargetPriceE6=${cfg.oracleTargetPriceE6} markEwmaE6=${cfg.markEwmaE6} lastGoodOracleSlot=${cfg.lastGoodOracleSlot}`);
 
   const f = portfolioFilterForLayout(L);
   const pfs = await rpc.getProgramAccounts(program, {
     filters: [{ dataSize: f.dataSize }, { memcmp: f.versionMemcmp }, { memcmp: { offset: PORTFOLIO_MARKET_OFF, bytes: market.toBase58() } }],
   });
-  const rows = pfs
-    .map(({ pubkey, account }) => ({ pubkey, p: parsePortfolioV17(new Uint8Array(account.data)) }))
-    .sort((a, b) => a.pubkey.toBase58().localeCompare(b.pubkey.toBase58()));
+  const rows = [...pfs].sort((a, b) => a.pubkey.toBase58().localeCompare(b.pubkey.toBase58()));
+  const materialized = u64(data, G("materializedPortfolioCount"));
   out.push("");
   out.push(`=== PORTFOLIOS (${rows.length}) ===`);
-  for (const { pubkey, p } of rows) {
+  if (BigInt(rows.length) !== materialized) {
+    out.push(`note: materializedPortfolioCount=${materialized} but ${rows.length} portfolios of ${f.dataSize} B / VERSION ${L.version} found; portfolios of another size or layout are not listed`);
+  }
+  for (const { pubkey, account } of rows) {
+    let p;
+    try {
+      p = parsePortfolioV17(new Uint8Array(account.data));
+    } catch (e) {
+      out.push(`portfolio=${pubkey.toBase58()} error=${e instanceof Error ? e.message : String(e)}`);
+      continue;
+    }
     out.push(`portfolio=${pubkey.toBase58()} owner=${p.owner.toBase58()} capital=${p.capital} pnl=${p.pnl} reservedPnl=${p.reservedPnl}`);
     p.legs.forEach((leg, i) => {
       if (leg.active) out.push(`  leg=${i} asset=${leg.assetIndex} side=${leg.side} basisPosQ=${leg.basisPosQ}`);
