@@ -1,0 +1,96 @@
+{
+ "note": "Read-only devnet getProgramAccounts captures of PositionNft state accounts (test/nft-state-layout-prog.test.ts). v3 (239 B): 0 found on any NFT program. v2 (199 B): 8 on EMYT15LZ; first 5 by pubkey kept.",
+ "rpc": "https://api.devnet.solana.com",
+ "slot": 532769519,
+ "capturedAt": "2026-12-13T22:17:30.484Z",
+ "queries": [
+  {
+   "program": "27LWmR72Ru1NCkbN2xgxB7BgYcTUrU7qeEJoV3D8sZh1",
+   "filters": "dataSize=239",
+   "count": 0,
+   "magicOk": 0
+  },
+  {
+   "program": "27LWmR72Ru1NCkbN2xgxB7BgYcTUrU7qeEJoV3D8sZh1",
+   "filters": "dataSize=199",
+   "count": 0,
+   "magicOk": 0
+  },
+  {
+   "program": "DWUNq2iYh6Sdgdv3qv7aWJNJGhoK25FqyQrqDUrDD9zs",
+   "filters": "dataSize=239",
+   "count": 0,
+   "magicOk": 0
+  },
+  {
+   "program": "DWUNq2iYh6Sdgdv3qv7aWJNJGhoK25FqyQrqDUrDD9zs",
+   "filters": "dataSize=199",
+   "count": 0,
+   "magicOk": 0
+  },
+  {
+   "program": "EMYT15LZWaP7Mmmm245kQPbrTyVjG16yZiU9kfNTF3GZ",
+   "filters": "dataSize=239",
+   "count": 0,
+   "magicOk": 0
+  },
+  {
+   "program": "EMYT15LZWaP7Mmmm245kQPbrTyVjG16yZiU9kfNTF3GZ",
+   "filters": "dataSize=199",
+   "count": 8,
+   "magicOk": 8
+  }
+ ],
+ "accounts": [
+  {
+   "pubkey": "d32xYZZ31j4eZnyLnckkWvsmRKFYA7us4Pe7kp1PECv",
+   "owner": "EMYT15LZWaP7Mmmm245kQPbrTyVjG16yZiU9kfNTF3GZ",
+   "dataLen": 199,
+   "data": "AFRGTkNSRVAC/z4fZB20zCcjSy4S4Oz+vzubidkMWDoaUNhpMRrdK8dYIDlUWGvfcbzkbQ8Y0Lu6pfTpIXudCPerAquAvpaknO0AAAAAASi2Q/////////////////8AAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAOilzUCcxDeOP4jf4dB3B7uHnsg4iEDX4hxMLOsvpqjtBKDEagAAAADopc1AnMQ3jj+I3+HQdwe7h57IOIhA1+IcTCzrL6ao7Q==",
+   "portfolioOwner": "ETDLAdiAyWnEUngspYczTXUceT6X8f92eZQvr8nmSkWB",
+   "portfolioLen": 9563,
+   "mintOwner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+   "mintSupply": "1"
+  },
+  {
+   "pubkey": "3XprVPHutJGeHKNXpM1LQAaCE2RXcEpcETFbYZNzezc1",
+   "owner": "EMYT15LZWaP7Mmmm245kQPbrTyVjG16yZiU9kfNTF3GZ",
+   "dataLen": 199,
+   "data": "AFRGTkNSRVAC/ClnFjXPoCLGzUoExdtmdrQnZVJkUl46yuQQM08U+MB93t2rQyrCFJrqhxUtEOi7DXt/6kgE5VbAyIv60buA/V0AAAAAARuCePP///////////////8AAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAIPDRINyoiZDG8qfxqCXxZ3wAzc9h526prPc/I405AnHZADJagAAAACDw0SDcqImQxvKn8agl8Wd8AM3PYeduqaz3PyONOQJxw==",
+   "portfolioOwner": "ETDLAdiAyWnEUngspYczTXUceT6X8f92eZQvr8nmSkWB",
+   "portfolioLen": 9563,
+   "mintOwner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+   "mintSupply": "1"
+  },
+  {
+   "pubkey": "A1FUdhEBm1ZeKFo9SBrrH5bK5TUuGDmYoLtgbcepM935",
+   "owner": "EMYT15LZWaP7Mmmm245kQPbrTyVjG16yZiU9kfNTF3GZ",
+   "dataLen": 199,
+   "data": "AFRGTkNSRVAC/kELGfMTDI8M0JHq+QtuPTuQjwPQcyOZJkVosgZiFTvAiygQtG974na3MvG+yGdi8iWXsfw/Hv7qaRfeudcmh+oAAAAAAbGne/3///////////////8AAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAWtjDaQnIeSXW6V462vm5DTbfOq1c7mm9WkwBoUUOvasInDagAAAADaon9toZC4ZN8lljor3JfF7qwZYAejz/+nmjAQKFeTLg==",
+   "portfolioOwner": "ETDLAdiAyWnEUngspYczTXUceT6X8f92eZQvr8nmSkWB",
+   "portfolioLen": 9563,
+   "mintOwner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+   "mintSupply": "1"
+  },
+  {
+   "pubkey": "AHLZocSJ1sn99MM1qLKkaN3bNNa1jmAkDGRrU9ZUxCPd",
+   "owner": "EMYT15LZWaP7Mmmm245kQPbrTyVjG16yZiU9kfNTF3GZ",
+   "dataLen": 199,
+   "data": "AFRGTkNSRVAC/yVc8HcseE8uVaIjdhajIvhrtTPPQyMRIeRImjTSpg6Cki0XyNp0JJ33bF2L5Mw+wE0vZvFMJ7tDm6I64kar5tsAAAAAAJ7toQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAIDIpapeS2gY1SM3Uub/OQSIlWziIW7IupUlXTcIqxZ32P/CagAAAACAyKWqXktoGNUjN1Lm/zkEiJVs4iFuyLqVJV03CKsWdw==",
+   "portfolioOwner": "ETDLAdiAyWnEUngspYczTXUceT6X8f92eZQvr8nmSkWB",
+   "portfolioLen": 9563,
+   "mintOwner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+   "mintSupply": "1"
+  },
+  {
+   "pubkey": "CQxzf85YjPhqj1HArLQHGdPScyc3vtGvGzV8Dqp9hWjm",
+   "owner": "EMYT15LZWaP7Mmmm245kQPbrTyVjG16yZiU9kfNTF3GZ",
+   "dataLen": 199,
+   "data": "AFRGTkNSRVAC/vzt0cWmHbsmcYRC7tJhzm3/O86eez0BAVnNGxNr590QwqcwU1UI3Ioj5gQdztiWigrSJ+jvtlxQ+3oe/feNzI4AAAAAAGRgSksvAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAACbxs03qxLr0ox7G/FMS44KPhCa1DZdd+PtkML8EfruEs+e/agAAAAAm8bNN6sS69KMexvxTEuOCj4QmtQ2XXfj7ZDC/BH67hA==",
+   "portfolioOwner": "ETDLAdiAyWnEUngspYczTXUceT6X8f92eZQvr8nmSkWB",
+   "portfolioLen": 9563,
+   "mintOwner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+   "mintSupply": "1"
+  }
+ ]
+}
