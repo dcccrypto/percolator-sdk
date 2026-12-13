@@ -11,7 +11,7 @@
  *   write_closed_market_tombstone :4049 (16 bytes, kind 8 at byte 10)
  */
 import { describe, it, expect } from "vitest";
-import { Keypair, PublicKey } from "@solana/web3.js";
+import { PublicKey } from "@solana/web3.js";
 import {
   planCloseSlabAttempt,
   planPayeeGraceCloseSequenceV22,
@@ -21,7 +21,13 @@ import {
 import { deriveVaultAuthority } from "../src/solana/pda.js";
 
 const W = new PublicKey("ETDLAdiAyWnEUngspYczTXUceT6X8f92eZQvr8nmSkWB");
-const pk = (): PublicKey => Keypair.generate().publicKey;
+// Fixed 32-byte keys: the planners only compare/emit keys, so no ed25519 keygen (cold-init heavy) is needed.
+let seq = 0;
+const pk = (): PublicKey => {
+  const b = new Uint8Array(32).fill(0x11);
+  new DataView(b.buffer).setUint32(0, ++seq);
+  return new PublicKey(b);
+};
 
 function base(): CloseSlabAttemptArgs {
   return {
@@ -45,6 +51,10 @@ describe("market-lifecycle vs wrapper handler parsing", () => {
       [a.closerDestToken.toBase58(), false, true],
       [a.tokenProgram?.toBase58() ?? "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", false, false],
     ]);
+    // negative control: the same assertion fails when two accounts are swapped
+    expect(close.keys.map((k) => k.pubkey.toBase58())).not.toEqual(
+      [a.market, a.closer, a.vaultToken, va, a.closerDestToken, close.keys[5]!.pubkey].map((k) => k.toBase58()),
+    );
     expect(close.data.length).toBe(9);
     expect(close.data[0]).toBe(13);
   });

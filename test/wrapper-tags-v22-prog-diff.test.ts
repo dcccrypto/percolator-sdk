@@ -268,13 +268,25 @@ describe(`wrapper tags: specs/wrapper-tags-v22.json + SDK encoders vs percolator
   // Source scan of src/abi: which tag byte does each encoder actually put first?
   const ABI = new URL("../src/abi/", import.meta.url);
   const files = readdirSync(ABI).filter((f) => f.endsWith(".ts"));
-  const code = (f: string) => readFileSync(new URL(f, ABI), "utf8")
-    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "))
-    .replace(/\/\/.*$/gm, "");
+  // Both source-scan tests read and comment-strip the same ~1.1 MB; do it once per file and share the result.
+  const rawCache = new Map<string, string>();
+  const codeCache = new Map<string, string>();
+  const raw = (f: string) => rawCache.get(f) ?? (rawCache.set(f, readFileSync(new URL(f, ABI), "utf8")), rawCache.get(f)!);
+  const code = (f: string) => {
+    let c = codeCache.get(f);
+    if (c === undefined) {
+      c = raw(f)
+        .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "))
+        .replace(/\/\/.*$/gm, "");
+      codeCache.set(f, c);
+    }
+    return c;
+  };
 
   it("every IX_TAG.<legacy> reference in src/abi is the tag argument of removedInstruction(...) (throws, emits no byte)", () => {
     const emitted: string[] = [];
     for (const f of files) {
+      if (!raw(f).includes("IX_TAG.")) continue; // stripping only removes text, so no raw hit means no code hit
       const src = code(f);
       for (const m of src.matchAll(/\bIX_TAG\.([A-Za-z0-9]+)/g)) {
         const name = m[1]!;
@@ -288,10 +300,12 @@ describe(`wrapper tags: specs/wrapper-tags-v22.json + SDK encoders vs percolator
   });
 
   it("literal tag bytes in wrapper encoders match the program", () => {
+    // (`const data = concatBytes(` is a subset of `concatBytes(`, so one pattern covers both forms.)
     // `encU8(<n>)` as the FIRST field of an instruction. v22-stake.ts is the stake program's namespace (not the wrapper).
     const found: string[] = [];
     for (const f of files.filter((x) => x !== "v22-stake.ts" && x !== "nft.ts" && x !== "matcher-v2.ts")) {
-      for (const m of code(f).matchAll(/(?:concatBytes\(\s*|^\s*const data = concatBytes\(\s*)encU8\((\d+)\)/gm)) found.push(`${f}:${m[1]}`);
+      if (!raw(f).includes("encU8(")) continue; // no raw hit means no code hit after comment stripping
+      for (const m of code(f).matchAll(/concatBytes\(\s*encU8\((\d+)\)/g)) found.push(`${f}:${m[1]}`);
     }
     // The two literal-tag encoders: encodeInitMatcherCtx (83) and encodeSetVaultLpRiskV19P2b (99).
     expect(found.sort()).toEqual(["instructions.ts:83", "p2b-earn.ts:99"]);
