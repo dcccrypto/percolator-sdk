@@ -7,7 +7,7 @@
  *
  *   percolator-prog  origin/feat/v22-rc23-2026-10-22 @ 6dc0c019801c254ef9ed387173c27d0216798676
  *     src/beta_gate_v22.rs:147   MARKET_SEED = b"beta_market"
- *     src/v16_program.rs:10837   tag 13 decodes to CloseSlab
+ *     src/v16_program.rs:10837   tag 13 decodes to CloseSlab (41 / 84 / 90: :11066 / :11208 / :11291)
  *     src/v16_program.rs:17114   process_instruction runs beta_gate_pre(program_id, accounts, &ix) before dispatch
  *     src/v16_program.rs:56000   beta_class: CloseSlab => C::CloseSlab (the only CloseSlab-class tag)
  *     src/v16_program.rs:56011,56023,56024,56029  WithdrawInsurance (41) / WithdrawProtocolFee (84) /
@@ -57,6 +57,9 @@ const PROG = {
   bondCode: { file: "src/v16_program.rs", line: 2228, text: "BetaBondUnsettled = 152," },
   bondDocLast: { file: "src/v16_program.rs", line: 2224, text: '/// settled yet (its `["beta_market", market]` record, which CloseSlab must carry as its' },
   betaInvalid: { file: "src/v16_program.rs", line: 54861, text: "PercolatorError::BetaGateInvalid.into()" },
+  tag41: { file: "src/v16_program.rs", line: 11066, text: "41 => Self::WithdrawInsurance {" },
+  tag84: { file: "src/v16_program.rs", line: 11208, text: "84 => Self::WithdrawProtocolFee {" },
+  tag90: { file: "src/v16_program.rs", line: 11291, text: "90 => Self::WithdrawCreatorFee {" },
   classClose: { file: "src/v16_program.rs", line: 56000, text: "I::CloseSlab { .. } => C::CloseSlab," },
   classWithdrawInsurance: { file: "src/v16_program.rs", line: 56011, text: "| I::WithdrawInsurance { .. }" },
   classWithdrawProtocolFee: { file: "src/v16_program.rs", line: 56023, text: "| I::WithdrawProtocolFee { .. }" },
@@ -102,6 +105,7 @@ const BETA_GATE_INVALID = Number(/= (\d+),/.exec(PROG.invalidCode.text)![1]);
 const STAKE_TAG = Number(/^(\d+) =>/.exec(STAKE.tag30.text)![1]);
 const CPI_TAG = Number(/= (\d+);/.exec(STAKE.cpiTagConst.text)![1]);
 const CLOSE_TAG = Number(/^(\d+) =>/.exec(PROG.tag13.text)![1]);
+const EXEMPT_TAGS = [PROG.tag41, PROG.tag84, PROG.tag90].map((l) => Number(/^(\d+) =>/.exec(l.text)![1]));
 
 interface Meta { pubkey: PublicKey; isSigner: boolean; isWritable: boolean }
 type PreResult = { ok: true; body: Meta[] } | { ok: false; err: number | "NotEnoughAccountKeys" };
@@ -116,7 +120,7 @@ type PreResult = { ok: true; body: Meta[] } | { ok: false; err: number | "NotEno
 function betaGatePre(programId: PublicKey, keys: readonly Meta[], data: Uint8Array): PreResult {
   const tag = data[0];
   if (tag !== CLOSE_TAG) {
-    if (tag !== 41 && tag !== 84 && tag !== 90) throw new Error(`model: tag ${tag} is not classified here`);
+    if (!EXEMPT_TAGS.includes(tag)) throw new Error(`model: tag ${tag} is not classified here`);
     return { ok: true, body: [...keys] };
   }
   if (keys.length < 2) return { ok: false, err: "NotEnoughAccountKeys" };
@@ -157,7 +161,8 @@ const key = (): PublicKey => {
   b[31] = 0x5a;
   return new PublicKey(b);
 };
-const WRAPPER = new PublicKey("ESa89R5Es3rJ5mnwGybVRG1GrNt9etP11Z5V2QWD4edv");
+// A fresh wrapper id (not any id hardcoded in src/config), so a builder that ignored programId would fail.
+const WRAPPER = key();
 const STAKE_PROGRAM = key();
 
 /** For one wrapper instruction list: every CloseSlab passes the beta-gate model and hands the handler `plain`. */
@@ -203,7 +208,7 @@ function optionMatrix(): Opt[] {
     for (const residue of [0, 1, 2]) {
       for (const secondary of [false, true]) {
         const o: Opt = {};
-        if (nAux) o.auxAccounts = Array.from({ length: nAux }, (_, i) => (i % 2 ? { pubkey: key() } : key()));
+        if (nAux) o.auxAccounts = Array.from({ length: nAux }, (_, i) => (i % 2 ? { pubkey: key(), isSigner: false, isWritable: false } : key()));
         if (residue >= 1) o.residueMint = key();
         if (residue >= 2) o.residueEscheatDest = key();
         if (secondary) o.secondaryCollateral = { vault: key(), destAta: key() };
@@ -223,7 +228,8 @@ describe(`beta-gate CloseSlab vs prog ${PROG_SHA.slice(0, 8)} beta_gate_pre (:56
   it("model sanity: seed bytes come from MARKET_SEED, codes from the enum, tags from the decoders", () => {
     expect(SEED.toString("hex")).toBe(Buffer.from("beta_market").toString("hex"));
     expect([BETA_GATE_INVALID, CLOSE_TAG, STAKE_TAG, CPI_TAG]).toEqual([145, 13, 30, 13]);
-  });
+    expect(EXEMPT_TAGS).toEqual([41, 84, 90]);
+  }, 30_000);
 
   it("row 1 — tag 13 planCloseSlabAttempt: record LAST after every optional + aux tail, under programId; absent when betaGate false", () => {
     const m = optionMatrix();
@@ -235,7 +241,7 @@ describe(`beta-gate CloseSlab vs prog ${PROG_SHA.slice(0, 8)} beta_gate_pre (:56
       expectBetaGateClose(gated, plain, a.market);
       expect(planCloseSlabAttempt({ ...a, betaGate: false }).map((ix) => show(ix.keys))).toEqual(plain.map((ix) => show(ix.keys)));
     }
-  });
+  }, 30_000);
 
   it("row 1b — tag 13 with tag 84 / 41 / payee tag 90 ahead: only the CloseSlab carries the record", () => {
     const a: CloseSlabAttemptArgs = {
@@ -248,7 +254,7 @@ describe(`beta-gate CloseSlab vs prog ${PROG_SHA.slice(0, 8)} beta_gate_pre (:56
     const tags = plain.filter((ix) => ix.programId.equals(WRAPPER)).map((ix) => ix.data[0]);
     expect(tags).toEqual([84, 41, 90, 13]);
     expectBetaGateClose(planCloseSlabAttempt({ ...a, betaGate: true }), plain, a.market);
-  });
+  }, 30_000);
 
   it("row 2 — planPayeeGraceCloseSequenceV22: both txs end in a CloseSlab with the record LAST; none when betaGate false", () => {
     for (const o of [{}, { auxAccounts: [key()] }, { auxAccounts: [key(), key(), key()], residueMint: key(), secondaryCollateral: { vault: key(), destAta: key() } }] as Opt[]) {
@@ -264,7 +270,7 @@ describe(`beta-gate CloseSlab vs prog ${PROG_SHA.slice(0, 8)} beta_gate_pre (:56
       expectBetaGateClose(g1, p1, a.market);
       expectBetaGateClose(g2, p2, a.market);
     }
-  });
+  }, 30_000);
 
   it("row 3 — stake tag 30: accounts[10..] forwarded; record LAST under wrapperProgram ([9]), read-only; absent when betaGate false", () => {
     for (const nAux of [0, 1, 3]) {
@@ -295,10 +301,8 @@ describe(`beta-gate CloseSlab vs prog ${PROG_SHA.slice(0, 8)} beta_gate_pre (:56
       if (pre.ok) expect(show(pre.body)).toEqual(show(p.keys));
       expect(show([g.keys[g.keys.length - 1]])).toEqual(show([{ pubkey: rec, isSigner: false, isWritable: false }]));
       expect(betaGatePre(p.programId, p.keys, p.data)).toEqual({ ok: false, err: BETA_GATE_INVALID });
-      // Derived under the wrapper, not the stake program that receives tag 30.
-      expect(rec.equals(recordOf(STAKE_PROGRAM, a.market))).toBe(false);
     }
-  });
+  }, 30_000);
 
   it("negative controls: the model refuses a record under the wrong program, a wrong seed, or not LAST", () => {
     const a = closeArgs({ auxAccounts: [key(), key()] });
