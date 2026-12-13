@@ -1,0 +1,154 @@
+
+ RUN  v4.1.12 /Users/khubair/agent-work/wt/J-20261213-SDK-REPORT-DEVNETSMOKELOCALREPLAY
+
+stdout | test/devnet-integration.test.ts > devnet — discoverMarkets() [PERC-8365] > skips cleanly when SKIP_DEVNET_TESTS=1
+[PERC-8365] SKIP_DEVNET_TESTS=1 — skipping devnet suite
+
+ ✓ test/devnet-integration.test.ts > devnet — discoverMarkets() [PERC-8365] > skips cleanly when SKIP_DEVNET_TESTS=1 3ms
+ ↓ test/devnet-integration.test.ts > devnet — discoverMarkets() [PERC-8365] > devnet RPC is reachable and returns a valid slot
+ ✓ test/devnet-integration.test.ts > devnet — discoverMarkets() [PERC-8365] > discoverMarkets() returns at least 1 devnet market 0ms
+ ✓ test/devnet-integration.test.ts > devnet — discoverMarkets() [PERC-8365] > each discovered market has a valid PublicKey slab address 0ms
+ ✓ test/devnet-integration.test.ts > devnet — discoverMarkets() [PERC-8365] > discoverMarkets() response includes valid header fields 0ms
+ ✓ test/devnet-integration.test.ts > devnet — discoverMarkets() [PERC-8365] > discoverMarkets() response includes valid config fields 0ms
+ ✓ test/devnet-integration.test.ts > devnet — discoverMarkets() [PERC-8365] > all discovered slab sizes are recognized by detectSlabLayout() 0ms
+ ✓ test/devnet-integration.test.ts > devnet — getMarketStats() via parseEngine/parseConfig [PERC-8365] > fetchSlab + parseHeader returns valid header for a discovered slab 0ms
+ ✓ test/devnet-integration.test.ts > devnet — getMarketStats() via parseEngine/parseConfig [PERC-8365] > parseEngine returns numeric fields with expected types for a devnet slab 0ms
+ ✓ test/devnet-integration.test.ts > devnet — getMarketStats() via parseEngine/parseConfig [PERC-8365] > parseConfig returns valid unitScale for a devnet slab 0ms
+ ✓ test/devnet-integration.test.ts > devnet — getMarketStats() via parseEngine/parseConfig [PERC-8365] > maxPnlCap is BigInt >= 0 for all discovered devnet slabs (sample) 0ms
+ ✓ test/devnet-integration.test.ts > devnet — getMarketStats() via parseEngine/parseConfig [PERC-8365] > pnlPosTot <= collateral (economic invariant) for all sampled devnet slabs 0ms
+ ✓ test/devnet-integration.test.ts > devnet — getMarketStats() via parseEngine/parseConfig [PERC-8365] > engine.numUsedAccounts is a non-negative integer for devnet slabs 0ms
+ ✓ test/devnet-integration.test.ts > devnet — getMarketStats() via parseEngine/parseConfig [PERC-8365] > fetchSlab throws a descriptive error for a non-existent account 0ms
+ ✓ test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 61 (0x3D) — AssetSlotAlreadyConfigured — direct devnet log format 1ms
+ ✓ test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 61 — wrapped CPI devnet log format parsed correctly 0ms
+ ✓ test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 62 (0x3E) — CreatorFeeOverClaim — devnet log format 0ms
+ ✓ test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 62 — lowercase hex (0x3e) parsed identically to uppercase 0ms
+ ✓ test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 63 (0x3F) — LpVaultBackingBucketNotEmpty — devnet log format 0ms
+ ✓ test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 63 — realistic devnet log with balance info in log body 0ms
+ ✓ test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 64 (0x40) — RentExemptRequired — devnet log format 0ms
+ ✓ test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 64 — realistic devnet keeper log (no eligible positions on dominant side) 0ms
+ ✓ test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 65 (0x41) — AssetGenerationMismatch — devnet log format 0ms
+ ✓ test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 65 — realistic devnet keeper retry log (stale target_idx, already closed) 6ms
+ ✓ test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > adjacent code 60 (0x3C) — StakeProgramNotPinned — not confused with ADL codes 0ms
+ ✓ test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > adjacent code 66 (0x42) — if defined — has code=66 exactly (no off-by-one from ADL range) 0ms
+ ✓ test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > all ADL error codes 61-65 are in PERCOLATOR_ERRORS with name + hint 1ms
+ ✓ test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > decodeError() returns correct entry for all ADL codes 61-65 0ms
+ ✓ test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > parseErrorFromLogs returns null for a successful devnet tx (no error line) 0ms
+ ✓ test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > parseErrorFromLogs returns null for empty log array 0ms
+ ✓ test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > parseErrorFromLogs handles mixed-case hex in devnet logs (0x3d vs 0x3D) 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — getMarketsByAddress() [PERC-8410] > setup: devnet has at least 1 discoverable market 1ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — getMarketsByAddress() [PERC-8410] > getMarketsByAddress() returns same number of markets as discovered addresses 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — getMarketsByAddress() [PERC-8410] > getMarketsByAddress() result has valid header fields 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — getMarketsByAddress() [PERC-8410] > getMarketsByAddress() result has valid config fields 4ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — getMarketsByAddress() [PERC-8410] > getMarketsByAddress() result has valid engine fields 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — getMarketsByAddress() [PERC-8410] > getMarketsByAddress() matches discoverMarkets() output field-by-field for first market 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — getMarketsByAddress() [PERC-8410] > getMarketsByAddress() gracefully skips non-existent addresses 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — getMarketsByAddress() [PERC-8410] > getMarketsByAddress() returns empty array for all-invalid addresses 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — getMarketsByAddress() [PERC-8410] > getMarketsByAddress() returns empty array for empty input 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — fetchAdlRankedPositions() [PERC-8410] > fetchAdlRankedPositions() returns valid ranking result without throwing 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — fetchAdlRankedPositions() [PERC-8410] > fetchAdlRankedPositions() longs are sorted descending by pnlPct 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — fetchAdlRankedPositions() [PERC-8410] > fetchAdlRankedPositions() shorts are sorted descending by pnlPct 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — fetchAdlRankedPositions() [PERC-8410] > fetchAdlRankedPositions() ranked positions have valid fields 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — fetchAdlRankedPositions() [PERC-8410] > fetchAdlRankedPositions() long count + short count == ranked count 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — fetchAdlRankedPositions() [PERC-8410] > isAdlTriggered() runs without throwing on devnet slab data 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — fetchAdlRankedPositions() [PERC-8410] > rankAdlPositions() (pure/no-RPC) matches fetchAdlRankedPositions() result 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — fetchAdlRankedPositions() [PERC-8410] > fetchAdlRankedPositions() works on all discovered devnet slabs (no throw) 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — error codes 61-65 [PERC-8410] > all ADL error codes 61-65 are defined in PERCOLATOR_ERRORS 8ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — error codes 61-65 [PERC-8410] > decodeError() returns correct info for all codes 61-65 1ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — error codes 61-65 [PERC-8410] > parseErrorFromLogs() correctly parses each ADL code from realistic devnet logs 5ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — error codes 61-65 [PERC-8410] > parseErrorFromLogs() handles hex case insensitivity for ADL codes 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — error codes 61-65 [PERC-8410] > ADL error codes 61-65 are contiguous with no gaps 1ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — error codes 61-65 [PERC-8410] > decodeError() returns undefined for out-of-range codes 0ms
+ ↓ test/devnet-full-api.test.ts > PERC-8468: discoverMarkets() devnet integration > returns an array (possibly empty) without errors
+ ↓ test/devnet-full-api.test.ts > PERC-8468: discoverMarkets() devnet integration > does not throw 429 rate limit errors
+ ↓ test/devnet-full-api.test.ts > PERC-8468: discoverMarkets() devnet integration > each discovered market has valid structure
+ ↓ test/devnet-full-api.test.ts > PERC-8468: discoverMarkets() devnet integration > discovered market slabs have parseable headers
+ ↓ test/devnet-full-api.test.ts > PERC-8468: discoverMarkets() devnet integration > discovered market slabs have detectable layouts
+ ↓ test/devnet-full-api.test.ts > PERC-8468: discoverMarkets() devnet integration > handles 0 markets gracefully
+ ↓ test/devnet-full-api.test.ts > PERC-8468: fetchAdlRankedPositions() devnet integration > returns valid ranking result for each discovered market
+ ↓ test/devnet-full-api.test.ts > PERC-8468: fetchAdlRankedPositions() devnet integration > rankAdlPositions() pure variant works on fetched slab data
+ ↓ test/devnet-full-api.test.ts > PERC-8468: fetchAdlRankedPositions() devnet integration > isAdlTriggered() returns boolean without throwing
+ ✓ test/devnet-full-api.test.ts > PERC-8468: fetchAdlRankedPositions() devnet integration > returns empty rankings for a non-existent slab (offline test) 2ms
+ ↓ test/devnet-full-api.test.ts > PERC-8468: buildAdlTransaction() devnet integration > produces valid TransactionInstruction or null for each market
+ ✓ test/devnet-full-api.test.ts > PERC-8468: buildAdlTransaction() devnet integration > buildAdlInstruction() refuses to build ExecuteAdl on the v17+ wrapper (offline test) 460ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 1. Market Discovery > discoverMarkets() returns at least one market 1ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 1. Market Discovery > discovered markets have valid slabAddress and parsed data 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 1. Market Discovery > getMarketsByAddress() returns matching data for discovered addresses 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 1. Market Discovery > getMarketsByAddress() handles unknown address gracefully 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 2. Slab Parsing > detectSlabLayout() returns non-null for discovered slab 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 2. Slab Parsing > parseHeader() returns valid header fields 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 2. Slab Parsing > parseConfig() returns valid config with collateral mint + oracle 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 2. Slab Parsing > parseEngine() returns valid engine state with mark price 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 2. Slab Parsing > parseParams() returns valid risk parameters 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 2. Slab Parsing > parseAllAccounts() returns array of indexed accounts 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 2. Slab Parsing > parseUsedIndices() returns non-negative indices 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 2. Slab Parsing > maxAccountIndex() returns positive number for valid slab length 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 2. Slab Parsing > readNonce() returns a bigint 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 2. Slab Parsing > readLastThrUpdateSlot() returns a bigint 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 2. Slab Parsing > computeEffectiveOiCapBps() returns a bigint for valid config + slot 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. v12 position / LP / ADL instruction surface is refused by the v17+ wrapper > encodeInitLP() fails fast instead of serializing a dead tag 4ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. v12 position / LP / ADL instruction surface is refused by the v17+ wrapper > encodeLpVaultWithdraw() fails fast instead of serializing a dead tag 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. v12 position / LP / ADL instruction surface is refused by the v17+ wrapper > encodeQueueWithdrawal() fails fast instead of serializing a dead tag 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. v12 position / LP / ADL instruction surface is refused by the v17+ wrapper > encodeClaimQueuedWithdrawal() fails fast instead of serializing a dead tag 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. v12 position / LP / ADL instruction surface is refused by the v17+ wrapper > encodeCancelQueuedWithdrawal() fails fast instead of serializing a dead tag 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. v12 position / LP / ADL instruction surface is refused by the v17+ wrapper > encodeLiquidateAtOracle() fails fast instead of serializing a dead tag 3ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. v12 position / LP / ADL instruction surface is refused by the v17+ wrapper > encodeKeeperCrank() fails fast instead of serializing a dead tag 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. v12 position / LP / ADL instruction surface is refused by the v17+ wrapper > encodeExecuteAdl() fails fast instead of serializing a dead tag 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. v12 position / LP / ADL instruction surface is refused by the v17+ wrapper > encodeInitUser() emits the 1-byte v17+ InitPortfolio tag (the v12 fee payment is gone) 1ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 5. ADL Flow > fetchAdlRankedPositions() runs without error on live slab 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 5. ADL Flow > isAdlTriggered() runs without error on live slab data 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 5. ADL Flow > rankAdlPositions() runs without error on live slab data 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 5. ADL Flow > buildAdlInstruction() refuses to build ExecuteAdl (not accepted by the v17+ wrapper) 40ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 5. ADL Flow > buildAdlInstruction() rejects negative targetIdx 2ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 5. ADL Flow > ACCOUNTS_EXECUTE_ADL builds correct account meta layout 79ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > PERCOLATOR_ERRORS contains all ADL error codes 61-65 1ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > decodeError() returns correct info for codes 61-65 11ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > getErrorName() returns correct names for codes 61-65 0ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > getErrorHint() returns non-empty hints for codes 61-65 0ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > decodeError() returns undefined for unknown codes 0ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > getErrorName() returns Unknown(N) for unknown codes 0ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > parseErrorFromLogs() extracts ADL errors from realistic log lines > parses error code 63 (LpVaultBackingBucketNotEmpty) from Anchor-style logs 1ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > parseErrorFromLogs() extracts ADL errors from realistic log lines > parses error code 64 (RentExemptRequired) from hex error 29ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > parseErrorFromLogs() extracts ADL errors from realistic log lines > returns null for logs with no error 1ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > parseErrorFromLogs() extracts ADL errors from realistic log lines > handles empty log array 0ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > parseAdlEvent() decodes sol_log_64 ADL events > decodes valid ADL event log line 0ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > parseAdlEvent() decodes sol_log_64 ADL events > returns null for non-ADL logs 1ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > parseAdlEvent() decodes sol_log_64 ADL events > returns null for empty logs 0ms
+ ↓ test/devnet-full-api.test.ts > PERC-8468: RpcPool failover with mixed endpoints > pool with valid devnet endpoint returns healthy connection
+ ↓ test/devnet-full-api.test.ts > PERC-8468: RpcPool failover with mixed endpoints > pool with dead + valid endpoints fails over to valid
+ ↓ test/devnet-full-api.test.ts > PERC-8468: RpcPool failover with mixed endpoints > checkRpcHealth() returns healthy for devnet
+ ↓ test/devnet-full-api.test.ts > PERC-8468: RpcPool failover with mixed endpoints > checkRpcHealth() returns unhealthy for dead endpoint
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 5. ADL Flow > buildAdlTransaction() returns null when ADL not triggered on live data 6ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 6. Insurance Instructions > encodeTopUpInsurance() produces valid data 1ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 7. PDA Derivation > deriveVaultAuthority() returns deterministic [PublicKey, bump] 113ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: RpcPool failover with mixed endpoints > withRetry() retries on transient failure then succeeds 84ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: RpcPool failover with mixed endpoints > withRetry() throws after max retries exhausted 65ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: RpcPool failover with mixed endpoints > withRetry() does not retry non-retryable errors 5ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: RpcPool failover with mixed endpoints > RpcPool status() does not leak API keys 93ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: RpcPool failover with mixed endpoints > RpcPool requires at least one endpoint 0ms
+ ↓ test/devnet-full-api.test.ts > PERC-8468: getMarketsByAddress() devnet integration > fetches markets by known addresses
+ ↓ test/devnet-full-api.test.ts > PERC-8468: getMarketsByAddress() devnet integration > returns empty for non-existent addresses
+ ↓ test/devnet-full-api.test.ts > PERC-8468: slab parsing against live devnet data > parseEngine() returns numeric fields from devnet slab
+ ↓ test/devnet-full-api.test.ts > PERC-8468: slab parsing against live devnet data > parseConfig() returns valid config from devnet slab
+ ↓ test/devnet-full-api.test.ts > PERC-8468: slab parsing against live devnet data > parseHeader() returns valid header from devnet slab
+ ✓ test/devnet-full-api.test.ts > PERC-8468: getProgramId() network config > returns a PublicKey for devnet 0ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: getProgramId() network config > returns a PublicKey for mainnet 0ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: getProgramId() network config > devnet and mainnet program IDs are different 1ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 7. PDA Derivation > deriveLpPda() returns deterministic PDA for valid lpIdx 6ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 7. PDA Derivation > deriveLpPda() rejects invalid lpIdx 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 7. PDA Derivation > deriveCreatorLockPda() returns deterministic PDA 22ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 7. PDA Derivation > all PDAs for same slab are distinct 52ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 7. PDA Derivation > PDA derivation against live discovered slab succeeds 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 8. Error Code Parsing (codes 61-65, v17+ wrapper names) > all ADL error codes 61-65 exist in PERCOLATOR_ERRORS 33ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 8. Error Code Parsing (codes 61-65, v17+ wrapper names) > decodeError() returns correct name for each ADL code 2ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 8. Error Code Parsing (codes 61-65, v17+ wrapper names) > parseErrorFromLogs() extracts error from realistic on-chain logs 4ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 8. Error Code Parsing (codes 61-65, v17+ wrapper names) > parseErrorFromLogs() handles all hex codes 0x3D-0x41 29ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 8. Error Code Parsing (codes 61-65, v17+ wrapper names) > decodeError() returns undefined for out-of-range code 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 9. buildAccountMetas Defensive Checks > throws when a required account key is missing 4ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 10. End-to-End: Live Slab → Parse → Build Instructions > parse live slab + build trade instruction from parsed data 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 10. End-to-End: Live Slab → Parse → Build Instructions > parse live slab + derive vault authority PDA matches config.vault expectation 0ms
+
+ Test Files  4 passed (4)
+      Tests  122 passed | 20 skipped (142)
+   Start at  00:30:09
+   Duration  16.90s (transform 22.36s, setup 0ms, import 36.30s, tests 1.28s, environment 71ms)
+

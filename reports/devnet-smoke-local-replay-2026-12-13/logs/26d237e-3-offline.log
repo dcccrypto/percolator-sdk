@@ -1,0 +1,1010 @@
+
+ RUN  v4.0.18 /private/tmp/dsr-1213-wt-26d237e
+
+stdout | test/devnet-integration.test.ts > devnet — discoverMarkets() [PERC-8365] > skips cleanly when SKIP_DEVNET_TESTS=1
+[PERC-8365] SKIP_DEVNET_TESTS=1 — skipping devnet suite
+
+ ✓ test/devnet-getmarkets.test.ts > devnet — getMarketsByAddress() [PERC-8410] > setup: devnet has at least 1 discoverable market 35ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — getMarketsByAddress() [PERC-8410] > getMarketsByAddress() returns same number of markets as discovered addresses 3ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — getMarketsByAddress() [PERC-8410] > getMarketsByAddress() result has valid header fields 1ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — getMarketsByAddress() [PERC-8410] > getMarketsByAddress() result has valid config fields 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — getMarketsByAddress() [PERC-8410] > getMarketsByAddress() result has valid engine fields 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — getMarketsByAddress() [PERC-8410] > getMarketsByAddress() matches discoverMarkets() output field-by-field for first market 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — getMarketsByAddress() [PERC-8410] > getMarketsByAddress() gracefully skips non-existent addresses 15ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — getMarketsByAddress() [PERC-8410] > getMarketsByAddress() returns empty array for all-invalid addresses 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — getMarketsByAddress() [PERC-8410] > getMarketsByAddress() returns empty array for empty input 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — fetchAdlRankedPositions() [PERC-8410] > fetchAdlRankedPositions() returns valid ranking result without throwing 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — fetchAdlRankedPositions() [PERC-8410] > fetchAdlRankedPositions() longs are sorted descending by pnlPct 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — fetchAdlRankedPositions() [PERC-8410] > fetchAdlRankedPositions() shorts are sorted descending by pnlPct 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — fetchAdlRankedPositions() [PERC-8410] > fetchAdlRankedPositions() ranked positions have valid fields 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — fetchAdlRankedPositions() [PERC-8410] > fetchAdlRankedPositions() long count + short count == ranked count 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — fetchAdlRankedPositions() [PERC-8410] > isAdlTriggered() runs without throwing on devnet slab data 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — fetchAdlRankedPositions() [PERC-8410] > rankAdlPositions() (pure/no-RPC) matches fetchAdlRankedPositions() result 0ms
+ ✓ test/devnet-getmarkets.test.ts > devnet — fetchAdlRankedPositions() [PERC-8410] > fetchAdlRankedPositions() works on all discovered devnet slabs (no throw) 0ms
+ ✓ test/devnet-integration.test.ts > devnet — discoverMarkets() [PERC-8365] > skips cleanly when SKIP_DEVNET_TESTS=1 41ms
+ ↓ test/devnet-integration.test.ts > devnet — discoverMarkets() [PERC-8365] > devnet RPC is reachable and returns a valid slot
+ ✓ test/devnet-integration.test.ts > devnet — discoverMarkets() [PERC-8365] > discoverMarkets() returns at least 1 devnet market 14ms
+ ✓ test/devnet-integration.test.ts > devnet — discoverMarkets() [PERC-8365] > each discovered market has a valid PublicKey slab address 0ms
+ ✓ test/devnet-integration.test.ts > devnet — discoverMarkets() [PERC-8365] > discoverMarkets() response includes valid header fields 0ms
+ ✓ test/devnet-integration.test.ts > devnet — discoverMarkets() [PERC-8365] > discoverMarkets() response includes valid config fields 0ms
+ ✓ test/devnet-integration.test.ts > devnet — discoverMarkets() [PERC-8365] > all discovered slab sizes are recognized by detectSlabLayout() 0ms
+ ✓ test/devnet-integration.test.ts > devnet — getMarketStats() via parseEngine/parseConfig [PERC-8365] > fetchSlab + parseHeader returns valid header for a discovered slab 0ms
+ ✓ test/devnet-integration.test.ts > devnet — getMarketStats() via parseEngine/parseConfig [PERC-8365] > parseEngine returns numeric fields with expected types for a devnet slab 0ms
+ ✓ test/devnet-integration.test.ts > devnet — getMarketStats() via parseEngine/parseConfig [PERC-8365] > parseConfig returns valid unitScale for a devnet slab 0ms
+ ✓ test/devnet-integration.test.ts > devnet — getMarketStats() via parseEngine/parseConfig [PERC-8365] > maxPnlCap is BigInt >= 0 for all discovered devnet slabs (sample) 1ms
+ ✓ test/devnet-integration.test.ts > devnet — getMarketStats() via parseEngine/parseConfig [PERC-8365] > pnlPosTot <= collateral (economic invariant) for all sampled devnet slabs 1ms
+ ✓ test/devnet-integration.test.ts > devnet — getMarketStats() via parseEngine/parseConfig [PERC-8365] > engine.numUsedAccounts is a non-negative integer for devnet slabs 0ms
+ ✓ test/devnet-integration.test.ts > devnet — getMarketStats() via parseEngine/parseConfig [PERC-8365] > fetchSlab throws a descriptive error for a non-existent account 0ms
+ × test/devnet-getmarkets.test.ts > devnet — error codes 61-65 [PERC-8410] > all ADL error codes 61-65 are defined in PERCOLATOR_ERRORS 174ms
+   → expected 'AssetSlotAlreadyConfigured' to be 'EngineSideBlocked' // Object.is equality
+ × test/devnet-getmarkets.test.ts > devnet — error codes 61-65 [PERC-8410] > decodeError() returns correct info for all codes 61-65 20ms
+   → expected 'AssetSlotAlreadyConfigured' to be 'EngineSideBlocked' // Object.is equality
+ × test/devnet-getmarkets.test.ts > devnet — error codes 61-65 [PERC-8410] > parseErrorFromLogs() correctly parses each ADL code from realistic devnet logs 23ms
+   → expected 'AssetSlotAlreadyConfigured' to be 'EngineSideBlocked' // Object.is equality
+ ✓ test/devnet-getmarkets.test.ts > devnet — error codes 61-65 [PERC-8410] > parseErrorFromLogs() handles hex case insensitivity for ADL codes 0ms
+ × test/devnet-getmarkets.test.ts > devnet — error codes 61-65 [PERC-8410] > ADL error codes 61-65 are contiguous with no gaps 1ms
+   → expected undefined to be defined
+ ✓ test/devnet-getmarkets.test.ts > devnet — error codes 61-65 [PERC-8410] > decodeError() returns undefined for out-of-range codes 0ms
+ × test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 61 (0x3D) — EngineSideBlocked — direct devnet log format 351ms
+   → expected 'AssetSlotAlreadyConfigured' to be 'EngineSideBlocked' // Object.is equality
+ × test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 61 — wrapped CPI devnet log format parsed correctly 24ms
+   → expected 'AssetSlotAlreadyConfigured' to be 'EngineSideBlocked' // Object.is equality
+ × test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 62 (0x3E) — EngineCorruptState — devnet log format 1ms
+   → expected 'CreatorFeeOverClaim' to be 'EngineCorruptState' // Object.is equality
+ ✓ test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 62 — lowercase hex (0x3e) parsed identically to uppercase 22ms
+ × test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 63 (0x3F) — InsuranceFundNotDepleted — devnet log format 1ms
+   → expected 'LpVaultBackingBucketNotEmpty' to be 'InsuranceFundNotDepleted' // Object.is equality
+ × test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 63 — realistic devnet log with balance info in log body 17ms
+   → expected 'LpVaultBackingBucketNotEmpty' to be 'InsuranceFundNotDepleted' // Object.is equality
+ × test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 64 (0x40) — NoAdlCandidates — devnet log format 1ms
+   → expected 'Unknown(64)' to be 'NoAdlCandidates' // Object.is equality
+ × test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 64 — realistic devnet keeper log (no eligible positions on dominant side) 1ms
+   → expected 'Unknown(64)' to be 'NoAdlCandidates' // Object.is equality
+ × test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 65 (0x41) — BankruptPositionAlreadyClosed — devnet log format 57ms
+   → expected 'Unknown(65)' to be 'BankruptPositionAlreadyClosed' // Object.is equality
+ × test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 65 — realistic devnet keeper retry log (stale target_idx, already closed) 1ms
+   → expected 'Unknown(65)' to be 'BankruptPositionAlreadyClosed' // Object.is equality
+ × test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > adjacent code 60 (0x3C) — EngineInvalidEntryPrice — not confused with ADL codes 75ms
+   → expected 'StakeProgramNotPinned' to be 'EngineInvalidEntryPrice' // Object.is equality
+ ✓ test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > adjacent code 66 (0x42) — if defined — has code=66 exactly (no off-by-one from ADL range) 0ms
+ × test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > all ADL error codes 61-65 are in PERCOLATOR_ERRORS with name + hint 33ms
+   → PERCOLATOR_ERRORS[64] should be defined: expected undefined to be defined
+ × test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > decodeError() returns correct entry for all ADL codes 61-65 1ms
+   → expected 'AssetSlotAlreadyConfigured' to be 'EngineSideBlocked' // Object.is equality
+ ✓ test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > parseErrorFromLogs returns null for a successful devnet tx (no error line) 0ms
+ ✓ test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > parseErrorFromLogs returns null for empty log array 0ms
+ ✓ test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > parseErrorFromLogs handles mixed-case hex in devnet logs (0x3d vs 0x3D) 0ms
+ ↓ test/devnet-full-api.test.ts > PERC-8468: discoverMarkets() devnet integration > returns an array (possibly empty) without errors
+ ↓ test/devnet-full-api.test.ts > PERC-8468: discoverMarkets() devnet integration > does not throw 429 rate limit errors
+ ↓ test/devnet-full-api.test.ts > PERC-8468: discoverMarkets() devnet integration > each discovered market has valid structure
+ ↓ test/devnet-full-api.test.ts > PERC-8468: discoverMarkets() devnet integration > discovered market slabs have parseable headers
+ ↓ test/devnet-full-api.test.ts > PERC-8468: discoverMarkets() devnet integration > discovered market slabs have detectable layouts
+ ↓ test/devnet-full-api.test.ts > PERC-8468: discoverMarkets() devnet integration > handles 0 markets gracefully
+ ↓ test/devnet-full-api.test.ts > PERC-8468: fetchAdlRankedPositions() devnet integration > returns valid ranking result for each discovered market
+ ↓ test/devnet-full-api.test.ts > PERC-8468: fetchAdlRankedPositions() devnet integration > rankAdlPositions() pure variant works on fetched slab data
+ ↓ test/devnet-full-api.test.ts > PERC-8468: fetchAdlRankedPositions() devnet integration > isAdlTriggered() returns boolean without throwing
+ ✓ test/devnet-full-api.test.ts > PERC-8468: fetchAdlRankedPositions() devnet integration > returns empty rankings for a non-existent slab (offline test) 3ms
+ ↓ test/devnet-full-api.test.ts > PERC-8468: buildAdlTransaction() devnet integration > produces valid TransactionInstruction or null for each market
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 1. Market Discovery > discoverMarkets() returns at least one market 8ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 1. Market Discovery > discovered markets have valid slabAddress and parsed data 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 1. Market Discovery > getMarketsByAddress() returns matching data for discovered addresses 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 1. Market Discovery > getMarketsByAddress() handles unknown address gracefully 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 2. Slab Parsing > detectSlabLayout() returns non-null for discovered slab 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 2. Slab Parsing > parseHeader() returns valid header fields 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 2. Slab Parsing > parseConfig() returns valid config with collateral mint + oracle 30ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 2. Slab Parsing > parseEngine() returns valid engine state with mark price 105ms
+ × test/devnet-full-api.test.ts > PERC-8468: buildAdlTransaction() devnet integration > buildAdlInstruction() produces valid instruction (offline test) 1068ms
+   → buildAdlInstruction: ExecuteAdl transaction building is not supported by the v17 SDK because ExecuteAdl is not accepted by the v17 wrapper. Use ranking/API helpers only, or use a version-specific SDK for deployed legacy ADL.
+ × test/devnet-full-api.test.ts > PERC-8468: buildAdlTransaction() devnet integration > buildAdlInstruction() with backup oracles includes them in keys 81ms
+   → buildAdlInstruction: ExecuteAdl transaction building is not supported by the v17 SDK because ExecuteAdl is not accepted by the v17 wrapper. Use ranking/API helpers only, or use a version-specific SDK for deployed legacy ADL.
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 2. Slab Parsing > parseParams() returns valid risk parameters 48ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 2. Slab Parsing > parseAllAccounts() returns array of indexed accounts 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 2. Slab Parsing > parseUsedIndices() returns non-negative indices 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 2. Slab Parsing > maxAccountIndex() returns positive number for valid slab length 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 2. Slab Parsing > readNonce() returns a bigint 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 2. Slab Parsing > readLastThrUpdateSlot() returns a bigint 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 2. Slab Parsing > computeEffectiveOiCapBps() returns a bigint for valid config + slot 0ms
+ × test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > PERCOLATOR_ERRORS contains all ADL error codes 61-65 119ms
+   → expected 'AssetSlotAlreadyConfigured' to be 'EngineSideBlocked' // Object.is equality
+ × test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > decodeError() returns correct info for codes 61-65 8ms
+   → expected 'AssetSlotAlreadyConfigured' to be 'EngineSideBlocked' // Object.is equality
+ × test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > getErrorName() returns correct names for codes 61-65 1ms
+   → expected 'AssetSlotAlreadyConfigured' to be 'EngineSideBlocked' // Object.is equality
+ × test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > getErrorHint() returns non-empty hints for codes 61-65 1ms
+   → expected 'undefined' to be 'string' // Object.is equality
+ ✓ test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > decodeError() returns undefined for unknown codes 0ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > getErrorName() returns Unknown(N) for unknown codes 0ms
+ × test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > isAnchorErrorCode() correctly identifies Anchor vs Percolator codes 29ms
+   → (0 , __vite_ssr_import_2__.isAnchorErrorCode) is not a function
+ ✓ test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > parseErrorFromLogs() extracts ADL errors from realistic log lines > parses error code 63 (InsuranceFundNotDepleted) from Anchor-style logs 0ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > parseErrorFromLogs() extracts ADL errors from realistic log lines > parses error code 64 (NoAdlCandidates) from hex error 0ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > parseErrorFromLogs() extracts ADL errors from realistic log lines > returns null for logs with no error 0ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > parseErrorFromLogs() extracts ADL errors from realistic log lines > handles empty log array 0ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > parseAdlEvent() decodes sol_log_64 ADL events > decodes valid ADL event log line 0ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > parseAdlEvent() decodes sol_log_64 ADL events > returns null for non-ADL logs 0ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > parseAdlEvent() decodes sol_log_64 ADL events > returns null for empty logs 0ms
+ ↓ test/devnet-full-api.test.ts > PERC-8468: RpcPool failover with mixed endpoints > pool with valid devnet endpoint returns healthy connection
+ ↓ test/devnet-full-api.test.ts > PERC-8468: RpcPool failover with mixed endpoints > pool with dead + valid endpoints fails over to valid
+ ↓ test/devnet-full-api.test.ts > PERC-8468: RpcPool failover with mixed endpoints > checkRpcHealth() returns healthy for devnet
+ ↓ test/devnet-full-api.test.ts > PERC-8468: RpcPool failover with mixed endpoints > checkRpcHealth() returns unhealthy for dead endpoint
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > encodeInitUser() produces valid instruction data (tag + feePayment) 132ms
+   → expected 1 to be 9 // Object.is equality
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > ACCOUNTS_INIT_USER + buildAccountMetas() produces correct metas 3ms
+   → buildAccountMetas: missing key for account "owner". Provided keys: [user, slab, userAta, vault, tokenProgram]
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > encodeDepositCollateral() produces valid data (tag + userIdx + amount) 1ms
+   → expected 17 to be 11 // Object.is equality
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > ACCOUNTS_DEPOSIT_COLLATERAL builds 6-account meta 0ms
+   → buildAccountMetas: missing key for account "owner". Provided keys: [user, slab, userAta, vault, tokenProgram, clock]
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > encodeWithdrawCollateral() produces valid data 29ms
+   → expected 17 to be 11 // Object.is equality
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > ACCOUNTS_WITHDRAW_COLLATERAL builds 8-account meta 0ms
+   → buildAccountMetas: missing key for account "owner". Provided keys: [user, slab, vault, userAta, vaultPda, tokenProgram, clock, oracleIdx]
+ ✓ test/devnet-full-api.test.ts > PERC-8468: RpcPool failover with mixed endpoints > withRetry() retries on transient failure then succeeds 138ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: RpcPool failover with mixed endpoints > withRetry() throws after max retries exhausted 79ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: RpcPool failover with mixed endpoints > withRetry() does not retry non-retryable errors 1ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: RpcPool failover with mixed endpoints > RpcPool status() does not leak API keys 3ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: RpcPool failover with mixed endpoints > RpcPool requires at least one endpoint 0ms
+ ↓ test/devnet-full-api.test.ts > PERC-8468: getMarketsByAddress() devnet integration > fetches markets by known addresses
+ ↓ test/devnet-full-api.test.ts > PERC-8468: getMarketsByAddress() devnet integration > returns empty for non-existent addresses
+ ↓ test/devnet-full-api.test.ts > PERC-8468: slab parsing against live devnet data > parseEngine() returns numeric fields from devnet slab
+ ↓ test/devnet-full-api.test.ts > PERC-8468: slab parsing against live devnet data > parseConfig() returns valid config from devnet slab
+ ↓ test/devnet-full-api.test.ts > PERC-8468: slab parsing against live devnet data > parseHeader() returns valid header from devnet slab
+ ✓ test/devnet-full-api.test.ts > PERC-8468: getProgramId() network config > returns a PublicKey for devnet 0ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: getProgramId() network config > returns a PublicKey for mainnet 0ms
+ ✓ test/devnet-full-api.test.ts > PERC-8468: getProgramId() network config > devnet and mainnet program IDs are different 1ms
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > encodeTradeNoCpi() produces 21-byte instruction data 96ms
+   → encU16: value out of range (0..65535), got undefined
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > ACCOUNTS_TRADE_NOCPI builds 4-account meta 2ms
+   → buildAccountMetas: missing key for account "signerA". Provided keys: [user, lp, slab, oracle]
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > encodeTradeNoCpi() handles negative size (short position) 0ms
+   → encU16: value out of range (0..65535), got undefined
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > encodeCloseAccount() produces valid data 19ms
+   → expected 1 to be 3 // Object.is equality
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > ACCOUNTS_CLOSE_ACCOUNT builds 8-account meta 0ms
+   → buildAccountMetas: missing key for account "owner". Provided keys: [user, slab, vault, userAta, vaultPda, tokenProgram, clock, oracle]
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > encodeKeeperCrank() produces valid data 0ms
+   → encodeKeeperCrank: v12.17 wire format is not accepted by the v17 wrapper. Use encodePermissionlessCrank() instead.
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > encodeLiquidateAtOracle() produces valid data 1ms
+   → LiquidateAtOracle (tag 7) is not accepted by the deployed wrapper program. Use PermissionlessCrank (tag 5) instead.
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > full position lifecycle: init → deposit → trade → close — all encode without error 20ms
+   → encU16: value out of range (0..65535), got undefined
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 4. LP Deposit/Withdraw — Instruction Building > encodeInitLP() produces valid instruction data 12ms
+   → InitLP (tag 2) is not accepted by the deployed wrapper program. Use CreateLpVault (tag 74) instead.
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 4. LP Deposit/Withdraw — Instruction Building > encodeLpVaultWithdraw() produces valid instruction data 16ms
+   → LpVaultWithdraw (v12 wire, tag 39→76 alias — wire format changed) (tag 76) is not accepted by the deployed wrapper program. Use encodeRequestRedeemLpShares() + encodeExecuteRedemption() instead.
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 4. LP Deposit/Withdraw — Instruction Building > ACCOUNTS_LP_VAULT_WITHDRAW builds 10-account meta including creatorLockPda 92ms
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 4. LP Deposit/Withdraw — Instruction Building > encodeQueueWithdrawal() produces valid data 1ms
+   → QueueWithdrawal (v12 tag 102 — not in v17) (tag 102) is not accepted by the deployed wrapper program. Use encodeRequestRedeemLpShares() instead.
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 4. LP Deposit/Withdraw — Instruction Building > ACCOUNTS_QUEUE_WITHDRAWAL builds 5-account meta 14ms
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 4. LP Deposit/Withdraw — Instruction Building > encodeClaimQueuedWithdrawal() produces 1-byte tag-only data 0ms
+   → ClaimQueuedWithdrawal (v12 tag 103 — not in v17) (tag 103) is not accepted by the deployed wrapper program.
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 4. LP Deposit/Withdraw — Instruction Building > ACCOUNTS_CLAIM_QUEUED_WITHDRAWAL builds 10-account meta 52ms
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 4. LP Deposit/Withdraw — Instruction Building > encodeCancelQueuedWithdrawal() produces 1-byte data 0ms
+   → CancelQueuedWithdrawal (v12 tag 104 — not in v17) (tag 104) is not accepted by the deployed wrapper program.
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 4. LP Deposit/Withdraw — Instruction Building > ACCOUNTS_CANCEL_QUEUED_WITHDRAWAL builds 3-account meta 1ms
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 4. LP Deposit/Withdraw — Instruction Building > full LP lifecycle: initLP → queueWithdraw → cancel — all encode without error 58ms
+   → InitLP (tag 2) is not accepted by the deployed wrapper program. Use CreateLpVault (tag 74) instead.
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 5. ADL Flow > fetchAdlRankedPositions() runs without error on live slab 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 5. ADL Flow > isAdlTriggered() runs without error on live slab data 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 5. ADL Flow > rankAdlPositions() runs without error on live slab data 0ms
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 5. ADL Flow > buildAdlInstruction() produces valid TransactionInstruction 31ms
+   → buildAdlInstruction: ExecuteAdl transaction building is not supported by the v17 SDK because ExecuteAdl is not accepted by the v17 wrapper. Use ranking/API helpers only, or use a version-specific SDK for deployed legacy ADL.
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 5. ADL Flow > buildAdlInstruction() includes backup oracles when provided 13ms
+   → buildAdlInstruction: ExecuteAdl transaction building is not supported by the v17 SDK because ExecuteAdl is not accepted by the v17 wrapper. Use ranking/API helpers only, or use a version-specific SDK for deployed legacy ADL.
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 5. ADL Flow > buildAdlInstruction() rejects negative targetIdx 21ms
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 5. ADL Flow > encodeExecuteAdl() produces valid data (tag + u16) 20ms
+   → ExecuteAdl (v12 tag 101 — not in v17) (tag 101) is not accepted by the deployed wrapper program.
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 5. ADL Flow > ACCOUNTS_EXECUTE_ADL builds correct account meta layout 2ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 5. ADL Flow > buildAdlTransaction() returns null when ADL not triggered on live data 17ms
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 6. Insurance Instructions > encodeTopUpInsurance() produces valid data 3ms
+   → expected 17 to be 9 // Object.is equality
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 7. PDA Derivation > deriveVaultAuthority() returns deterministic [PublicKey, bump] 11ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 7. PDA Derivation > deriveLpPda() returns deterministic PDA for valid lpIdx 5ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 7. PDA Derivation > deriveLpPda() rejects invalid lpIdx 0ms
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 7. PDA Derivation > deriveKeeperFund() returns deterministic PDA 0ms
+   → (0 , __vite_ssr_import_2__.deriveKeeperFund) is not a function or its return value is not iterable
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 7. PDA Derivation > deriveCreatorLockPda() returns deterministic PDA 10ms
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 7. PDA Derivation > all PDAs for same slab are distinct 1ms
+   → (0 , __vite_ssr_import_2__.deriveKeeperFund) is not a function or its return value is not iterable
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 7. PDA Derivation > PDA derivation against live discovered slab succeeds 0ms
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 8. Error Code Parsing (ADL codes 61-65) > all ADL error codes 61-65 exist in PERCOLATOR_ERRORS 12ms
+   → expected 'AssetSlotAlreadyConfigured' to be 'EngineSideBlocked' // Object.is equality
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 8. Error Code Parsing (ADL codes 61-65) > decodeError() returns correct name for each ADL code 13ms
+   → expected 'AssetSlotAlreadyConfigured' to be 'EngineSideBlocked' // Object.is equality
+ × test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 8. Error Code Parsing (ADL codes 61-65) > parseErrorFromLogs() extracts error from realistic on-chain logs 2ms
+   → expected 'AssetSlotAlreadyConfigured' to be 'EngineSideBlocked' // Object.is equality
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 8. Error Code Parsing (ADL codes 61-65) > parseErrorFromLogs() handles all hex codes 0x3D-0x41 8ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 8. Error Code Parsing (ADL codes 61-65) > decodeError() returns undefined for out-of-range code 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 9. buildAccountMetas Defensive Checks > throws when a required account key is missing 1ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 10. End-to-End: Live Slab → Parse → Build Instructions > parse live slab + build trade instruction from parsed data 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 10. End-to-End: Live Slab → Parse → Build Instructions > parse all accounts + build ADL instruction targeting highest-idx used account 0ms
+ ✓ test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 10. End-to-End: Live Slab → Parse → Build Instructions > parse live slab + derive vault authority PDA matches config.vault expectation 0ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 52 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  test/devnet-full-api.test.ts > PERC-8468: buildAdlTransaction() devnet integration > buildAdlInstruction() produces valid instruction (offline test)
+Error: buildAdlInstruction: ExecuteAdl transaction building is not supported by the v17 SDK because ExecuteAdl is not accepted by the v17 wrapper. Use ranking/API helpers only, or use a version-specific SDK for deployed legacy ADL.
+ ❯ buildAdlInstruction src/solana/adl.ts:322:9
+    320|     );
+    321|   }
+    322|   throw new Error(V17_ADL_UNSUPPORTED_MESSAGE);
+       |         ^
+    323| }
+    324| 
+ ❯ test/devnet-full-api.test.ts:327:16
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/52]⎯
+
+ FAIL  test/devnet-full-api.test.ts > PERC-8468: buildAdlTransaction() devnet integration > buildAdlInstruction() with backup oracles includes them in keys
+Error: buildAdlInstruction: ExecuteAdl transaction building is not supported by the v17 SDK because ExecuteAdl is not accepted by the v17 wrapper. Use ranking/API helpers only, or use a version-specific SDK for deployed legacy ADL.
+ ❯ buildAdlInstruction src/solana/adl.ts:322:9
+    320|     );
+    321|   }
+    322|   throw new Error(V17_ADL_UNSUPPORTED_MESSAGE);
+       |         ^
+    323| }
+    324| 
+ ❯ test/devnet-full-api.test.ts:347:16
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/52]⎯
+
+ FAIL  test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > PERCOLATOR_ERRORS contains all ADL error codes 61-65
+AssertionError: expected 'AssetSlotAlreadyConfigured' to be 'EngineSideBlocked' // Object.is equality
+
+Expected: "EngineSideBlocked"
+Received: "AssetSlotAlreadyConfigured"
+
+ ❯ test/devnet-full-api.test.ts:381:44
+    379|     for (const code of ADL_ERROR_CODES) {
+    380|       expect(PERCOLATOR_ERRORS[code]).toBeDefined();
+    381|       expect(PERCOLATOR_ERRORS[code].name).toBe(EXPECTED_NAMES[code]);
+       |                                            ^
+    382|       expect(typeof PERCOLATOR_ERRORS[code].hint).toBe("string");
+    383|       expect(PERCOLATOR_ERRORS[code].hint!.length).toBeGreaterThan(0);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/52]⎯
+
+ FAIL  test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > decodeError() returns correct info for codes 61-65
+AssertionError: expected 'AssetSlotAlreadyConfigured' to be 'EngineSideBlocked' // Object.is equality
+
+Expected: "EngineSideBlocked"
+Received: "AssetSlotAlreadyConfigured"
+
+ ❯ test/devnet-full-api.test.ts:391:26
+    389|       const info = decodeError(code);
+    390|       expect(info).toBeDefined();
+    391|       expect(info!.name).toBe(EXPECTED_NAMES[code]);
+       |                          ^
+    392|       expect(typeof info!.hint).toBe("string");
+    393|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/52]⎯
+
+ FAIL  test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > getErrorName() returns correct names for codes 61-65
+AssertionError: expected 'AssetSlotAlreadyConfigured' to be 'EngineSideBlocked' // Object.is equality
+
+Expected: "EngineSideBlocked"
+Received: "AssetSlotAlreadyConfigured"
+
+ ❯ test/devnet-full-api.test.ts:398:34
+    396|   it("getErrorName() returns correct names for codes 61-65", () => {
+    397|     for (const code of ADL_ERROR_CODES) {
+    398|       expect(getErrorName(code)).toBe(EXPECTED_NAMES[code]);
+       |                                  ^
+    399|     }
+    400|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/52]⎯
+
+ FAIL  test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > getErrorHint() returns non-empty hints for codes 61-65
+AssertionError: expected 'undefined' to be 'string' // Object.is equality
+
+Expected: "string"
+Received: "undefined"
+
+ ❯ test/devnet-full-api.test.ts:405:27
+    403|     for (const code of ADL_ERROR_CODES) {
+    404|       const hint = getErrorHint(code);
+    405|       expect(typeof hint).toBe("string");
+       |                           ^
+    406|       expect(hint!.length).toBeGreaterThan(10);
+    407|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/52]⎯
+
+ FAIL  test/devnet-full-api.test.ts > PERC-8468: error codes 61-65 correctly exported and parsed > isAnchorErrorCode() correctly identifies Anchor vs Percolator codes
+TypeError: (0 , __vite_ssr_import_2__.isAnchorErrorCode) is not a function
+ ❯ test/devnet-full-api.test.ts:422:14
+    420|     // ADL codes 61-65 are Percolator codes, not Anchor
+    421|     for (const code of ADL_ERROR_CODES) {
+    422|       expect(isAnchorErrorCode(code)).toBe(false);
+       |              ^
+    423|     }
+    424|     // Anchor codes start at 6000+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/52]⎯
+
+ FAIL  test/devnet-getmarkets.test.ts > devnet — error codes 61-65 [PERC-8410] > all ADL error codes 61-65 are defined in PERCOLATOR_ERRORS
+AssertionError: expected 'AssetSlotAlreadyConfigured' to be 'EngineSideBlocked' // Object.is equality
+
+Expected: "EngineSideBlocked"
+Received: "AssetSlotAlreadyConfigured"
+
+ ❯ test/devnet-getmarkets.test.ts:479:26
+    477|       const entry = PERCOLATOR_ERRORS[code];
+    478|       expect(entry, `PERCOLATOR_ERRORS[${code}] must be defined`).toBe…
+    479|       expect(entry.name).toBe(ADL_ERROR_CODES[code]);
+       |                          ^
+    480|       expect(entry.hint).toBeTruthy();
+    481|       expect(entry.hint.length).toBeGreaterThan(10); // meaningful hin…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/52]⎯
+
+ FAIL  test/devnet-getmarkets.test.ts > devnet — error codes 61-65 [PERC-8410] > decodeError() returns correct info for all codes 61-65
+AssertionError: expected 'AssetSlotAlreadyConfigured' to be 'EngineSideBlocked' // Object.is equality
+
+Expected: "EngineSideBlocked"
+Received: "AssetSlotAlreadyConfigured"
+
+ ❯ test/devnet-getmarkets.test.ts:490:26
+    488|       const info = decodeError(code);
+    489|       expect(info, `decodeError(${code}) must return info`).toBeDefine…
+    490|       expect(info!.name).toBe(expectedName);
+       |                          ^
+    491|       expect(info!.hint).toBeTruthy();
+    492|     }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/52]⎯
+
+ FAIL  test/devnet-getmarkets.test.ts > devnet — error codes 61-65 [PERC-8410] > parseErrorFromLogs() correctly parses each ADL code from realistic devnet logs
+AssertionError: expected 'AssetSlotAlreadyConfigured' to be 'EngineSideBlocked' // Object.is equality
+
+Expected: "EngineSideBlocked"
+Received: "AssetSlotAlreadyConfigured"
+
+ ❯ test/devnet-getmarkets.test.ts:508:28
+    506|       expect(result, `parseErrorFromLogs should parse code ${code}`).n…
+    507|       expect(result!.code).toBe(code);
+    508|       expect(result!.name).toBe(expectedName);
+       |                            ^
+    509|     }
+    510|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/52]⎯
+
+ FAIL  test/devnet-getmarkets.test.ts > devnet — error codes 61-65 [PERC-8410] > ADL error codes 61-65 are contiguous with no gaps
+AssertionError: expected undefined to be defined
+ ❯ test/devnet-getmarkets.test.ts:529:39
+    527|   it("ADL error codes 61-65 are contiguous with no gaps", () => {
+    528|     for (let code = 61; code <= 65; code++) {
+    529|       expect(PERCOLATOR_ERRORS[code]).toBeDefined();
+       |                                       ^
+    530|     }
+    531|     // Boundary check: code 60 should not be one of the ADL-specific e…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/52]⎯
+
+ FAIL  test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 61 (0x3D) — EngineSideBlocked — direct devnet log format
+AssertionError: expected 'AssetSlotAlreadyConfigured' to be 'EngineSideBlocked' // Object.is equality
+
+Expected: "EngineSideBlocked"
+Received: "AssetSlotAlreadyConfigured"
+
+ ❯ test/devnet-integration.test.ts:373:26
+    371|     expect(result).not.toBeNull();
+    372|     expect(result!.code).toBe(61);
+    373|     expect(result!.name).toBe("EngineSideBlocked");
+       |                          ^
+    374|     expect(result!.hint).toBeTruthy();
+    375|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/52]⎯
+
+ FAIL  test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 61 — wrapped CPI devnet log format parsed correctly
+AssertionError: expected 'AssetSlotAlreadyConfigured' to be 'EngineSideBlocked' // Object.is equality
+
+Expected: "EngineSideBlocked"
+Received: "AssetSlotAlreadyConfigured"
+
+ ❯ test/devnet-integration.test.ts:382:26
+    380|     expect(result).not.toBeNull();
+    381|     expect(result!.code).toBe(61);
+    382|     expect(result!.name).toBe("EngineSideBlocked");
+       |                          ^
+    383|   });
+    384| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/52]⎯
+
+ FAIL  test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 62 (0x3E) — EngineCorruptState — devnet log format
+AssertionError: expected 'CreatorFeeOverClaim' to be 'EngineCorruptState' // Object.is equality
+
+Expected: "EngineCorruptState"
+Received: "CreatorFeeOverClaim"
+
+ ❯ test/devnet-integration.test.ts:391:26
+    389|     expect(result).not.toBeNull();
+    390|     expect(result!.code).toBe(62);
+    391|     expect(result!.name).toBe("EngineCorruptState");
+       |                          ^
+    392|     expect(result!.hint).toBeTruthy();
+    393|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/52]⎯
+
+ FAIL  test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 63 (0x3F) — InsuranceFundNotDepleted — devnet log format
+AssertionError: expected 'LpVaultBackingBucketNotEmpty' to be 'InsuranceFundNotDepleted' // Object.is equality
+
+Expected: "InsuranceFundNotDepleted"
+Received: "LpVaultBackingBucketNotEmpty"
+
+ ❯ test/devnet-integration.test.ts:410:26
+    408|     expect(result).not.toBeNull();
+    409|     expect(result!.code).toBe(63);
+    410|     expect(result!.name).toBe("InsuranceFundNotDepleted");
+       |                          ^
+    411|     expect(result!.hint).toMatch(/insurance|depleted/i);
+    412|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[15/52]⎯
+
+ FAIL  test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 63 — realistic devnet log with balance info in log body
+AssertionError: expected 'LpVaultBackingBucketNotEmpty' to be 'InsuranceFundNotDepleted' // Object.is equality
+
+Expected: "InsuranceFundNotDepleted"
+Received: "LpVaultBackingBucketNotEmpty"
+
+ ❯ test/devnet-integration.test.ts:423:26
+    421|     const result = parseErrorFromLogs(logs);
+    422|     expect(result!.code).toBe(63);
+    423|     expect(result!.name).toBe("InsuranceFundNotDepleted");
+       |                          ^
+    424|   });
+    425| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[16/52]⎯
+
+ FAIL  test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 64 (0x40) — NoAdlCandidates — devnet log format
+AssertionError: expected 'Unknown(64)' to be 'NoAdlCandidates' // Object.is equality
+
+Expected: "NoAdlCandidates"
+Received: "Unknown(64)"
+
+ ❯ test/devnet-integration.test.ts:432:26
+    430|     expect(result).not.toBeNull();
+    431|     expect(result!.code).toBe(64);
+    432|     expect(result!.name).toBe("NoAdlCandidates");
+       |                          ^
+    433|     expect(result!.hint).toMatch(/candidate|eligible/i);
+    434|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[17/52]⎯
+
+ FAIL  test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 64 — realistic devnet keeper log (no eligible positions on dominant side)
+AssertionError: expected 'Unknown(64)' to be 'NoAdlCandidates' // Object.is equality
+
+Expected: "NoAdlCandidates"
+Received: "Unknown(64)"
+
+ ❯ test/devnet-integration.test.ts:445:26
+    443|     const result = parseErrorFromLogs(logs);
+    444|     expect(result!.code).toBe(64);
+    445|     expect(result!.name).toBe("NoAdlCandidates");
+       |                          ^
+    446|   });
+    447| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[18/52]⎯
+
+ FAIL  test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 65 (0x41) — BankruptPositionAlreadyClosed — devnet log format
+AssertionError: expected 'Unknown(65)' to be 'BankruptPositionAlreadyClosed' // Object.is equality
+
+Expected: "BankruptPositionAlreadyClosed"
+Received: "Unknown(65)"
+
+ ❯ test/devnet-integration.test.ts:454:26
+    452|     expect(result).not.toBeNull();
+    453|     expect(result!.code).toBe(65);
+    454|     expect(result!.name).toBe("BankruptPositionAlreadyClosed");
+       |                          ^
+    455|     expect(result!.hint).toMatch(/closed|size.*0|re-rank/i);
+    456|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[19/52]⎯
+
+ FAIL  test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > code 65 — realistic devnet keeper retry log (stale target_idx, already closed)
+AssertionError: expected 'Unknown(65)' to be 'BankruptPositionAlreadyClosed' // Object.is equality
+
+Expected: "BankruptPositionAlreadyClosed"
+Received: "Unknown(65)"
+
+ ❯ test/devnet-integration.test.ts:467:26
+    465|     const result = parseErrorFromLogs(logs);
+    466|     expect(result!.code).toBe(65);
+    467|     expect(result!.name).toBe("BankruptPositionAlreadyClosed");
+       |                          ^
+    468|   });
+    469| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[20/52]⎯
+
+ FAIL  test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > adjacent code 60 (0x3C) — EngineInvalidEntryPrice — not confused with ADL codes
+AssertionError: expected 'StakeProgramNotPinned' to be 'EngineInvalidEntryPrice' // Object.is equality
+
+Expected: "EngineInvalidEntryPrice"
+Received: "StakeProgramNotPinned"
+
+ ❯ test/devnet-integration.test.ts:476:26
+    474|     expect(result).not.toBeNull();
+    475|     expect(result!.code).toBe(60);
+    476|     expect(result!.name).toBe("EngineInvalidEntryPrice");
+       |                          ^
+    477|   });
+    478| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[21/52]⎯
+
+ FAIL  test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > all ADL error codes 61-65 are in PERCOLATOR_ERRORS with name + hint
+AssertionError: PERCOLATOR_ERRORS[64] should be defined: expected undefined to be defined
+ ❯ test/devnet-integration.test.ts:492:69
+    490|     for (let code = 61; code <= 65; code++) {
+    491|       const entry = PERCOLATOR_ERRORS[code];
+    492|       expect(entry, `PERCOLATOR_ERRORS[${code}] should be defined`).to…
+       |                                                                     ^
+    493|       expect(entry.name, `code ${code} should have a name`).toBeTruthy…
+    494|       expect(entry.hint, `code ${code} should have a hint`).toBeTruthy…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[22/52]⎯
+
+ FAIL  test/devnet-integration.test.ts > devnet — error code parsing end-to-end [PERC-8365] > decodeError() returns correct entry for all ADL codes 61-65
+AssertionError: expected 'AssetSlotAlreadyConfigured' to be 'EngineSideBlocked' // Object.is equality
+
+Expected: "EngineSideBlocked"
+Received: "AssetSlotAlreadyConfigured"
+
+ ❯ test/devnet-integration.test.ts:510:26
+    508|       const info = decodeError(code);
+    509|       expect(info, `decodeError(${code}) should not be undefined`).toB…
+    510|       expect(info!.name).toBe(name);
+       |                          ^
+    511|     }
+    512|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[23/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > encodeInitUser() produces valid instruction data (tag + feePayment)
+AssertionError: expected 1 to be 9 // Object.is equality
+
+- Expected
++ Received
+
+- 9
++ 1
+
+ ❯ test/mainnet-harness.test.ts:367:27
+    365|       const data = encodeInitUser({ feePayment: 100_000n });
+    366|       expect(data).toBeInstanceOf(Uint8Array);
+    367|       expect(data.length).toBe(9); // tag(1) + u64(8)
+       |                           ^
+    368|       expect(data[0]).toBe(1); // IX_TAG.InitUser = 1
+    369|     });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[24/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > ACCOUNTS_INIT_USER + buildAccountMetas() produces correct metas
+Error: buildAccountMetas: missing key for account "owner". Provided keys: [user, slab, userAta, vault, tokenProgram]
+ ❯ src/abi/accounts.ts:736:15
+    734|       const key = (keys as Record<string, PublicKey>)[s.name];
+    735|       if (!key) {
+    736|         throw new Error(
+       |               ^
+    737|           `buildAccountMetas: missing key for account "${s.name}". ` +
+    738|           `Provided keys: [${Object.keys(keys).join(", ")}]`
+ ❯ buildAccountMetas src/abi/accounts.ts:733:22
+ ❯ test/mainnet-harness.test.ts:372:20
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[25/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > encodeDepositCollateral() produces valid data (tag + userIdx + amount)
+AssertionError: expected 17 to be 11 // Object.is equality
+
+- Expected
++ Received
+
+- 11
++ 17
+
+ ❯ test/mainnet-harness.test.ts:389:27
+    387|       const data = encodeDepositCollateral({ userIdx: 5, amount: 1_000…
+    388|       expect(data).toBeInstanceOf(Uint8Array);
+    389|       expect(data.length).toBe(11); // tag(1) + u16(2) + u64(8)
+       |                           ^
+    390|     });
+    391| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[26/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > ACCOUNTS_DEPOSIT_COLLATERAL builds 6-account meta
+Error: buildAccountMetas: missing key for account "owner". Provided keys: [user, slab, userAta, vault, tokenProgram, clock]
+ ❯ src/abi/accounts.ts:736:15
+    734|       const key = (keys as Record<string, PublicKey>)[s.name];
+    735|       if (!key) {
+    736|         throw new Error(
+       |               ^
+    737|           `buildAccountMetas: missing key for account "${s.name}". ` +
+    738|           `Provided keys: [${Object.keys(keys).join(", ")}]`
+ ❯ buildAccountMetas src/abi/accounts.ts:733:22
+ ❯ test/mainnet-harness.test.ts:393:20
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[27/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > encodeWithdrawCollateral() produces valid data
+AssertionError: expected 17 to be 11 // Object.is equality
+
+- Expected
++ Received
+
+- 11
++ 17
+
+ ❯ test/mainnet-harness.test.ts:407:27
+    405|       const data = encodeWithdrawCollateral({ userIdx: 5, amount: 500_…
+    406|       expect(data).toBeInstanceOf(Uint8Array);
+    407|       expect(data.length).toBe(11);
+       |                           ^
+    408|     });
+    409| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[28/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > ACCOUNTS_WITHDRAW_COLLATERAL builds 8-account meta
+Error: buildAccountMetas: missing key for account "owner". Provided keys: [user, slab, vault, userAta, vaultPda, tokenProgram, clock, oracleIdx]
+ ❯ src/abi/accounts.ts:736:15
+    734|       const key = (keys as Record<string, PublicKey>)[s.name];
+    735|       if (!key) {
+    736|         throw new Error(
+       |               ^
+    737|           `buildAccountMetas: missing key for account "${s.name}". ` +
+    738|           `Provided keys: [${Object.keys(keys).join(", ")}]`
+ ❯ buildAccountMetas src/abi/accounts.ts:733:22
+ ❯ test/mainnet-harness.test.ts:411:20
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[29/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > encodeTradeNoCpi() produces 21-byte instruction data
+Error: encU16: value out of range (0..65535), got undefined
+ ❯ encU16 src/abi/encode.ts:34:11
+     32| export function encU16(val: number): Uint8Array {
+     33|   if (!Number.isInteger(val) || val < 0 || val > U16_MAX) {
+     34|     throw new Error(`encU16: value out of range (0..65535), got ${val}…
+       |           ^
+     35|   }
+     36|   const buf = new Uint8Array(2);
+ ❯ encodeTradeNoCpi src/abi/instructions.ts:1240:5
+ ❯ test/mainnet-harness.test.ts:425:20
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[30/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > ACCOUNTS_TRADE_NOCPI builds 4-account meta
+Error: buildAccountMetas: missing key for account "signerA". Provided keys: [user, lp, slab, oracle]
+ ❯ src/abi/accounts.ts:736:15
+    734|       const key = (keys as Record<string, PublicKey>)[s.name];
+    735|       if (!key) {
+    736|         throw new Error(
+       |               ^
+    737|           `buildAccountMetas: missing key for account "${s.name}". ` +
+    738|           `Provided keys: [${Object.keys(keys).join(", ")}]`
+ ❯ buildAccountMetas src/abi/accounts.ts:733:22
+ ❯ test/mainnet-harness.test.ts:432:20
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[31/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > encodeTradeNoCpi() handles negative size (short position)
+Error: encU16: value out of range (0..65535), got undefined
+ ❯ encU16 src/abi/encode.ts:34:11
+     32| export function encU16(val: number): Uint8Array {
+     33|   if (!Number.isInteger(val) || val < 0 || val > U16_MAX) {
+     34|     throw new Error(`encU16: value out of range (0..65535), got ${val}…
+       |           ^
+     35|   }
+     36|   const buf = new Uint8Array(2);
+ ❯ encodeTradeNoCpi src/abi/instructions.ts:1240:5
+ ❯ test/mainnet-harness.test.ts:444:20
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[32/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > encodeCloseAccount() produces valid data
+AssertionError: expected 1 to be 3 // Object.is equality
+
+- Expected
++ Received
+
+- 3
++ 1
+
+ ❯ test/mainnet-harness.test.ts:454:27
+    452|     it("encodeCloseAccount() produces valid data", () => {
+    453|       const data = encodeCloseAccount({ userIdx: 5 });
+    454|       expect(data.length).toBe(3); // tag(1) + u16(2)
+       |                           ^
+    455|     });
+    456| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[33/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > ACCOUNTS_CLOSE_ACCOUNT builds 8-account meta
+Error: buildAccountMetas: missing key for account "owner". Provided keys: [user, slab, vault, userAta, vaultPda, tokenProgram, clock, oracle]
+ ❯ src/abi/accounts.ts:736:15
+    734|       const key = (keys as Record<string, PublicKey>)[s.name];
+    735|       if (!key) {
+    736|         throw new Error(
+       |               ^
+    737|           `buildAccountMetas: missing key for account "${s.name}". ` +
+    738|           `Provided keys: [${Object.keys(keys).join(", ")}]`
+ ❯ buildAccountMetas src/abi/accounts.ts:733:22
+ ❯ test/mainnet-harness.test.ts:458:20
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[34/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > encodeKeeperCrank() produces valid data
+Error: encodeKeeperCrank: v12.17 wire format is not accepted by the v17 wrapper. Use encodePermissionlessCrank() instead.
+ ❯ encodeKeeperCrank src/abi/instructions.ts:1200:9
+    1198| 
+    1199| export function encodeKeeperCrank(_args: KeeperCrankArgs): Uint8Array {
+    1200|   throw new Error(
+       |         ^
+    1201|     "encodeKeeperCrank: v12.17 wire format is not accepted by the v17 …
+    1202|     "Use encodePermissionlessCrank() instead."
+ ❯ test/mainnet-harness.test.ts:472:20
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[35/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > encodeLiquidateAtOracle() produces valid data
+Error: LiquidateAtOracle (tag 7) is not accepted by the deployed wrapper program. Use PermissionlessCrank (tag 5) instead.
+ ❯ removedInstruction src/abi/instructions.ts:546:9
+    544| function removedInstruction(name: string, tag: number, replacement?: s…
+    545|   const suffix = replacement ? ` Use ${replacement} instead.` : "";
+    546|   throw new Error(
+       |         ^
+    547|     `${name} (tag ${tag}) is not accepted by the deployed wrapper prog…
+    548|   );
+ ❯ encodeLiquidateAtOracle src/abi/instructions.ts:1266:10
+ ❯ test/mainnet-harness.test.ts:477:20
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[36/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 3. Position Open/Close Cycle — Instruction Building > full position lifecycle: init → deposit → trade → close — all encode without error
+Error: encU16: value out of range (0..65535), got undefined
+ ❯ encU16 src/abi/encode.ts:34:11
+     32| export function encU16(val: number): Uint8Array {
+     33|   if (!Number.isInteger(val) || val < 0 || val > U16_MAX) {
+     34|     throw new Error(`encU16: value out of range (0..65535), got ${val}…
+       |           ^
+     35|   }
+     36|   const buf = new Uint8Array(2);
+ ❯ encodeTradeNoCpi src/abi/instructions.ts:1240:5
+ ❯ test/mainnet-harness.test.ts:485:25
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[37/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 4. LP Deposit/Withdraw — Instruction Building > encodeInitLP() produces valid instruction data
+Error: InitLP (tag 2) is not accepted by the deployed wrapper program. Use CreateLpVault (tag 74) instead.
+ ❯ removedInstruction src/abi/instructions.ts:546:9
+    544| function removedInstruction(name: string, tag: number, replacement?: s…
+    545|   const suffix = replacement ? ` Use ${replacement} instead.` : "";
+    546|   throw new Error(
+       |         ^
+    547|     `${name} (tag ${tag}) is not accepted by the deployed wrapper prog…
+    548|   );
+ ❯ encodeInitLP src/abi/instructions.ts:1034:10
+ ❯ test/mainnet-harness.test.ts:512:20
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[38/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 4. LP Deposit/Withdraw — Instruction Building > encodeLpVaultWithdraw() produces valid instruction data
+Error: LpVaultWithdraw (v12 wire, tag 39→76 alias — wire format changed) (tag 76) is not accepted by the deployed wrapper program. Use encodeRequestRedeemLpShares() + encodeExecuteRedemption() instead.
+ ❯ removedInstruction src/abi/instructions.ts:546:9
+    544| function removedInstruction(name: string, tag: number, replacement?: s…
+    545|   const suffix = replacement ? ` Use ${replacement} instead.` : "";
+    546|   throw new Error(
+       |         ^
+    547|     `${name} (tag ${tag}) is not accepted by the deployed wrapper prog…
+    548|   );
+ ❯ encodeLpVaultWithdraw src/abi/instructions.ts:1839:10
+ ❯ test/mainnet-harness.test.ts:522:20
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[39/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 4. LP Deposit/Withdraw — Instruction Building > encodeQueueWithdrawal() produces valid data
+Error: QueueWithdrawal (v12 tag 102 — not in v17) (tag 102) is not accepted by the deployed wrapper program. Use encodeRequestRedeemLpShares() instead.
+ ❯ removedInstruction src/abi/instructions.ts:546:9
+    544| function removedInstruction(name: string, tag: number, replacement?: s…
+    545|   const suffix = replacement ? ` Use ${replacement} instead.` : "";
+    546|   throw new Error(
+       |         ^
+    547|     `${name} (tag ${tag}) is not accepted by the deployed wrapper prog…
+    548|   );
+ ❯ encodeQueueWithdrawal src/abi/instructions.ts:2044:10
+ ❯ test/mainnet-harness.test.ts:549:20
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[40/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 4. LP Deposit/Withdraw — Instruction Building > encodeClaimQueuedWithdrawal() produces 1-byte tag-only data
+Error: ClaimQueuedWithdrawal (v12 tag 103 — not in v17) (tag 103) is not accepted by the deployed wrapper program.
+ ❯ removedInstruction src/abi/instructions.ts:546:9
+    544| function removedInstruction(name: string, tag: number, replacement?: s…
+    545|   const suffix = replacement ? ` Use ${replacement} instead.` : "";
+    546|   throw new Error(
+       |         ^
+    547|     `${name} (tag ${tag}) is not accepted by the deployed wrapper prog…
+    548|   );
+ ❯ encodeClaimQueuedWithdrawal src/abi/instructions.ts:2059:10
+ ❯ test/mainnet-harness.test.ts:566:20
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[41/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 4. LP Deposit/Withdraw — Instruction Building > encodeCancelQueuedWithdrawal() produces 1-byte data
+Error: CancelQueuedWithdrawal (v12 tag 104 — not in v17) (tag 104) is not accepted by the deployed wrapper program.
+ ❯ removedInstruction src/abi/instructions.ts:546:9
+    544| function removedInstruction(name: string, tag: number, replacement?: s…
+    545|   const suffix = replacement ? ` Use ${replacement} instead.` : "";
+    546|   throw new Error(
+       |         ^
+    547|     `${name} (tag ${tag}) is not accepted by the deployed wrapper prog…
+    548|   );
+ ❯ encodeCancelQueuedWithdrawal src/abi/instructions.ts:2073:10
+ ❯ test/mainnet-harness.test.ts:589:20
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[42/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 4. LP Deposit/Withdraw — Instruction Building > full LP lifecycle: initLP → queueWithdraw → cancel — all encode without error
+Error: InitLP (tag 2) is not accepted by the deployed wrapper program. Use CreateLpVault (tag 74) instead.
+ ❯ removedInstruction src/abi/instructions.ts:546:9
+    544| function removedInstruction(name: string, tag: number, replacement?: s…
+    545|   const suffix = replacement ? ` Use ${replacement} instead.` : "";
+    546|   throw new Error(
+       |         ^
+    547|     `${name} (tag ${tag}) is not accepted by the deployed wrapper prog…
+    548|   );
+ ❯ encodeInitLP src/abi/instructions.ts:1034:10
+ ❯ test/mainnet-harness.test.ts:603:26
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[43/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 5. ADL Flow > buildAdlInstruction() produces valid TransactionInstruction
+Error: buildAdlInstruction: ExecuteAdl transaction building is not supported by the v17 SDK because ExecuteAdl is not accepted by the v17 wrapper. Use ranking/API helpers only, or use a version-specific SDK for deployed legacy ADL.
+ ❯ buildAdlInstruction src/solana/adl.ts:322:9
+    320|     );
+    321|   }
+    322|   throw new Error(V17_ADL_UNSUPPORTED_MESSAGE);
+       |         ^
+    323| }
+    324| 
+ ❯ test/mainnet-harness.test.ts:655:18
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[44/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 5. ADL Flow > buildAdlInstruction() includes backup oracles when provided
+Error: buildAdlInstruction: ExecuteAdl transaction building is not supported by the v17 SDK because ExecuteAdl is not accepted by the v17 wrapper. Use ranking/API helpers only, or use a version-specific SDK for deployed legacy ADL.
+ ❯ buildAdlInstruction src/solana/adl.ts:322:9
+    320|     );
+    321|   }
+    322|   throw new Error(V17_ADL_UNSUPPORTED_MESSAGE);
+       |         ^
+    323| }
+    324| 
+ ❯ test/mainnet-harness.test.ts:673:18
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[45/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 5. ADL Flow > encodeExecuteAdl() produces valid data (tag + u16)
+Error: ExecuteAdl (v12 tag 101 — not in v17) (tag 101) is not accepted by the deployed wrapper program.
+ ❯ removedInstruction src/abi/instructions.ts:546:9
+    544| function removedInstruction(name: string, tag: number, replacement?: s…
+    545|   const suffix = replacement ? ` Use ${replacement} instead.` : "";
+    546|   throw new Error(
+       |         ^
+    547|     `${name} (tag ${tag}) is not accepted by the deployed wrapper prog…
+    548|   );
+ ❯ encodeExecuteAdl src/abi/instructions.ts:2104:10
+ ❯ test/mainnet-harness.test.ts:693:20
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[46/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 6. Insurance Instructions > encodeTopUpInsurance() produces valid data
+AssertionError: expected 17 to be 9 // Object.is equality
+
+- Expected
++ Received
+
+- 9
++ 17
+
+ ❯ test/mainnet-harness.test.ts:744:27
+    742|     it("encodeTopUpInsurance() produces valid data", () => {
+    743|       const data = encodeTopUpInsurance({ amount: 10_000_000n });
+    744|       expect(data.length).toBe(9);
+       |                           ^
+    745|     });
+    746|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[47/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 7. PDA Derivation > deriveKeeperFund() returns deterministic PDA
+TypeError: (0 , __vite_ssr_import_2__.deriveKeeperFund) is not a function or its return value is not iterable
+ ❯ test/mainnet-harness.test.ts:780:27
+    778| 
+    779|     it("deriveKeeperFund() returns deterministic PDA", () => {
+    780|       const [pda, bump] = deriveKeeperFund(PROGRAM_ID, slab);
+       |                           ^
+    781|       expect(pda).toBeInstanceOf(PublicKey);
+    782|       expect(bump).toBeLessThanOrEqual(255);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[48/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 7. PDA Derivation > all PDAs for same slab are distinct
+TypeError: (0 , __vite_ssr_import_2__.deriveKeeperFund) is not a function or its return value is not iterable
+ ❯ test/mainnet-harness.test.ts:794:24
+    792|       const [vault] = deriveVaultAuthority(PROGRAM_ID, slab);
+    793|       const [lp0] = deriveLpPda(PROGRAM_ID, slab, 0);
+    794|       const [keeper] = deriveKeeperFund(PROGRAM_ID, slab);
+       |                        ^
+    795|       const [creator] = deriveCreatorLockPda(PROGRAM_ID, slab);
+    796| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[49/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 8. Error Code Parsing (ADL codes 61-65) > all ADL error codes 61-65 exist in PERCOLATOR_ERRORS
+AssertionError: expected 'AssetSlotAlreadyConfigured' to be 'EngineSideBlocked' // Object.is equality
+
+Expected: "EngineSideBlocked"
+Received: "AssetSlotAlreadyConfigured"
+
+ ❯ test/mainnet-harness.test.ts:829:26
+    827|         const err = PERCOLATOR_ERRORS[code];
+    828|         expect(err, `code ${code} missing`).toBeDefined();
+    829|         expect(err.name).toBe(ADL_ERRORS[code]);
+       |                          ^
+    830|         expect(err.hint).toBeTruthy();
+    831|       }
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[50/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 8. Error Code Parsing (ADL codes 61-65) > decodeError() returns correct name for each ADL code
+AssertionError: expected 'AssetSlotAlreadyConfigured' to be 'EngineSideBlocked' // Object.is equality
+
+Expected: "EngineSideBlocked"
+Received: "AssetSlotAlreadyConfigured"
+
+ ❯ test/mainnet-harness.test.ts:838:30
+    836|         const result = decodeError(code);
+    837|         expect(result).not.toBeNull();
+    838|         expect(result!.name).toBe(ADL_ERRORS[code]);
+       |                              ^
+    839|       }
+    840|     });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[51/52]⎯
+
+ FAIL  test/mainnet-harness.test.ts > PERC-8417: Mainnet Readiness Harness (devnet) > 8. Error Code Parsing (ADL codes 61-65) > parseErrorFromLogs() extracts error from realistic on-chain logs
+AssertionError: expected 'AssetSlotAlreadyConfigured' to be 'EngineSideBlocked' // Object.is equality
+
+Expected: "EngineSideBlocked"
+Received: "AssetSlotAlreadyConfigured"
+
+ ❯ test/mainnet-harness.test.ts:853:28
+    851|       expect(result).not.toBeNull();
+    852|       expect(result!.code).toBe(61);
+    853|       expect(result!.name).toBe("EngineSideBlocked");
+       |                            ^
+    854|     });
+    855| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[52/52]⎯
+
+
+ Test Files  4 failed (4)
+      Tests  52 failed | 91 passed | 20 skipped (163)
+   Start at  00:34:05
+   Duration  26.92s (transform 20.02s, setup 0ms, import 89.20s, tests 3.38s, environment 1ms)
+
