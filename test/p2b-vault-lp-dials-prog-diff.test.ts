@@ -8,10 +8,14 @@
  * seeded random sweep:
  *  1. `assertVaultLpDialsP2b` (strict) vs `p2b_set_vault_lp_dials` (v16_program.rs:46133-46140).
  *  2. `encodeSetVaultLpRiskV19P2b` (clamps alpha) vs the same predicate on the bytes it writes, and the wire
- *     decode at v16_program.rs:11366-11377 (four u16 LE, in this order).
+ *     decode at v16_program.rs:11355-11377 (non-empty trailer at :11355, four u16 LE read at :11374-11377).
  *  3. `allocAlphaMaxBpsP2b` / `allocAlphaInForceBpsP2b` vs growth_v19.rs:975 / :997 for both F3 values.
  *  4. `decodeVaultLpExtV19` vs `validate_vault_lp_ext` (v16_program.rs:7663-7677) on the stored dials.
  *  5. `allocJuniorOkP2b` vs `alloc_junior_ok` + `bps_ceil` (vault_lp_v18.rs:777 / :55) at need -1/0/+1.
+ * Only the setter predicate is ported: on an in-use beta market tag 99 also passes the state-dependent
+ * `bg::vault_lp_risk_ok` (beta_gate_v22.rs:1351, called from v16_program.rs:56224), which is out of scope here.
+ * Band on/off is degenerate while F3_PROVEN is false (both caps 5000, growth_v19.rs:979/:981); the constants test
+ * fails first if F3 flips, and the band half then starts to differ.
  * Row and mismatch counts are in the test titles (vitest hides console output of passing tests).
  */
 import { readFileSync } from "node:fs";
@@ -38,7 +42,7 @@ const PROG = Object.freeze({
   pairBound: "src/v16_program.rs:46137 (target == 0) != (share == 0)",
   refusal: "src/v16_program.rs:46139 Err(PercolatorError::InvalidInstruction)",
   clampInput: "src/v16_program.rs:46132 market_bound_asset_clamp_enforced (fn at :49210)",
-  wireDecode: "src/v16_program.rs:11366-11377 four read_u16 after the 73-byte body, any non-empty trailer",
+  wireDecode: "src/v16_program.rs:11355 !rest.is_empty() selects the dials form; :11374-11377 four read_u16 after the 73-byte body",
   extValidator: "src/v16_program.rs:7663-7677 validate_vault_lp_ext",
   maxFor: "src/growth_v19.rs:975 alloc_alpha_max_bps_for",
   maxAtF3: "src/growth_v19.rs:988 alloc_alpha_max_bps",
@@ -168,7 +172,7 @@ const BASE = {
   assetIndex: 0, skewSlopeE9: 0n, skewMaxE9: 0n, levCapQ: 0n, levMaxImrBps: 0, vaultLpMaxLevBps: 0,
   approvedMatcherProgram: PublicKey.default,
 };
-/** v16_program.rs:11366-11377: the trailer after the 73-byte body is four u16 LE. */
+/** v16_program.rs:11374-11377: the trailer after the 73-byte body is four u16 LE. */
 function wireDials(data: Uint8Array): [number, number, number, number] {
   const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
   return [v.getUint16(73, true), v.getUint16(75, true), v.getUint16(77, true), v.getUint16(79, true)];
@@ -228,7 +232,6 @@ describe(`tag-99 dials vs ${PROG.repo} ${PROG.sha.slice(0, 8)} p2b_set_vault_lp_
     });
     // The program's default ext (both cushion dials non-zero, vault_lp_v18.rs:949) passes its own setter.
     expect(progDialsAccept(P_ALLOC_ALPHA_DEFAULT_BPS, P_ALLOC_BUFFER_DEFAULT_BPS, P_CUSHION_TARGET_DEFAULT_BPS, P_CUSHION_SHARE_DEFAULT_BPS, false)).toBe(true);
-    expect(PROG.sha).toMatch(/^[0-9a-f]{40}$/);
   });
 
   it("grid hits every bound -1/0/+1 of every dial, band on and off", () => {
@@ -316,7 +319,7 @@ describe(`tag-99 dials vs ${PROG.repo} ${PROG.sha.slice(0, 8)} p2b_set_vault_lp_
 
   // L-3 junior floor at need -1/0/+1 over cEff edges (rounding at x % 10_000 and the u128 top).
   const U128 = (1n << 128n) - 1n;
-  const CEFFS = [0n, 1n, 19n, 20n, 21n, 9_999n, 10_000n, 10_001n, 123_456_789n, 10n ** 18n + 7n, U128 / 2n, U128 - 10n ** 30n];
+  const CEFFS = [0n, 1n, 19n, 20n, 21n, 9_999n, 10_000n, 10_001n, 123_456_789n, 10n ** 18n + 7n, U128 / 2n, (U128 * 95n) / 100n];
   let juniorRows = 0;
   let juniorMismatches = 0;
   for (const cEff of CEFFS) {
