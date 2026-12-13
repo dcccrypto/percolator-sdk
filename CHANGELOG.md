@@ -1,3 +1,7 @@
+## 9.0.0-candidate: isClosedMarketTombstone(null) is false - BREAKING (stricter)
+
+- **Fixed (BREAKING, stricter):** `isClosedMarketTombstone(null)` returns false. v2.2 CloseSlab never deletes the market (percolator-prog rc23 `handle_close_slab` reallocs to the 16-byte header, writes kind 8 and keeps the tombstone rent), so a missing account means wrong cluster, wrong address or a lagging RPC node. Before, a null read stopped the CloseSlab retry loops (`planCloseSlabAttempt`, `planPayeeGraceCloseSequenceV22`, the stake wind-down `repeatUntil: "tombstone"` step) on a market that was still live. Tests: `test/closed-market-tombstone.test.ts`.
+
 ## 9.0.0-candidate: tag 130 CloseRecoveryLegAtMark (K3'', percolator-prog #818)
 
 - **Added:** `IX_TAG.CloseRecoveryLegAtMark = 130`, `encodeCloseRecoveryLegAtMark({ assetIndex: u16, nowSlot: u64 })` (11 B: `[130, asset_index, now_slot]`) and `ACCOUNTS_CLOSE_RECOVERY_LEG_AT_MARK` (`[cranker (s), market (w), portfolio (w)]`): the permissionless single-leg close of a Recovery asset's leg at the frozen mark after `max(force_close_delay_slots, 10)` slots. A gain is kept; a loss is paid by the holder.

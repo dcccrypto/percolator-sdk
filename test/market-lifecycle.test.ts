@@ -92,11 +92,11 @@ describe("CloseSlab retirement plan", () => {
   it("refuses a market with an Earn LP vault (never retirable; rent unrecoverable)", () => {
     expect(() => planCloseSlabAttempt({ ...base, hasLpVault: true })).toThrow(/never retire/);
   });
-  it("isClosedMarketTombstone: 16-byte header with kind 8 (or gone) = retired; a full market = not retired", () => {
+  it("isClosedMarketTombstone: 16-byte header with kind 8 = retired; missing (null) or a full market = not retired", () => {
     const tomb = new Uint8Array(16);
     tomb[10] = V17_KIND_CLOSED_MARKET;
     expect(isClosedMarketTombstone(tomb)).toBe(true);
-    expect(isClosedMarketTombstone(null)).toBe(true);
+    expect(isClosedMarketTombstone(null)).toBe(false);
     const live = new Uint8Array(24600);
     live[10] = 1;
     expect(isClosedMarketTombstone(live)).toBe(false);
