@@ -1,0 +1,24 @@
+Benchmarking is an experimental feature.
+Breaking changes might not follow SemVer, please pin Vitest's version when using it.
+
+ RUN  v4.1.12 /Users/khubair/agent-work/wt/J-20261213-SDK-PERF-REPORT-BENCHSUITEBASELINE
+
+
+ ✓ bench/nft-parse.bench.ts > nft parse (1000 accounts) 662ms
+     name                               hz     min      max    mean     p75      p99     p995     p999     rme  samples
+   · parsePositionNftAccount x1000  152.70  1.6632  14.8515  6.5490  7.5577  14.8515  14.8515  14.8515  ±8.96%       77
+
+ ✓ bench/nft-parse.bench.ts > nft PDA derivation (1000 keys) 3992ms
+     name                                hz      min      max     mean      p75      p99     p995     p999      rme  samples
+   · deriveNftPda x1000             63.6176  10.6194  39.3315  15.7189  16.7745  39.3315  39.3315  39.3315  ±12.29%       32
+   · deriveExtraAccountMetas x1000  79.4606   6.9914  26.8403  12.5849  14.0145  26.8403  26.8403  26.8403  ±11.52%       40
+   · deriveMintAuthority x1000       135.95   1.6537  24.9730   7.3558   8.2445  24.9730  24.9730  24.9730  ±14.46%       68
+
+ BENCH  Summary
+
+  parsePositionNftAccount x1000 - bench/nft-parse.bench.ts > nft parse (1000 accounts)
+
+  deriveMintAuthority x1000 - bench/nft-parse.bench.ts > nft PDA derivation (1000 keys)
+    1.71x faster than deriveExtraAccountMetas x1000
+    2.14x faster than deriveNftPda x1000
+

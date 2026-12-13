@@ -1,0 +1,13 @@
+round 1 start 21:13:49 load { 23.15 24.99 28.15 }
+dex 1 done 21:14:42 load { 27.15 25.75 28.23 }
+matcher 1 done 21:14:57 load { 25.41 25.42 28.07 }
+nft 1 done 21:15:15 load { 23.56 24.99 27.85 }
+round 2 start 21:15:16 load { 23.56 24.99 27.85 }
+dex 2 done 21:16:13 load { 22.76 24.60 27.53 }
+matcher 2 done 21:16:28 load { 23.42 24.69 27.51 }
+nft 2 done 21:17:08 load { 33.88 27.41 28.39 }
+round 3 start 21:17:08 load { 33.88 27.41 28.39 }
+dex 3 done 21:17:49 load { 28.15 26.79 28.11 }
+matcher 3 done 21:18:03 load { 26.92 26.60 28.02 }
+nft 3 done 21:18:17 load { 25.38 26.27 27.88 }
+ALLDONE
