@@ -15,7 +15,11 @@ import { describe, it, expect, afterAll, beforeAll } from "vitest";
 import { PublicKey } from "@solana/web3.js";
 import { ROWS, SIZE, parseSpec, valuesByName, expectedLength, type Field, type FieldType } from "./wire-size-v22/table.js";
 
-const SEED_COUNT = 8;
+// Default run: fixed seeds (same inputs every run). SDK_HEAVY=1: 256 random draws per type from a fresh base
+// seed (override with SDK_SEED=<int> to replay). Boundary values (0, 1, max, signed min/max/-1) are always pinned.
+const HEAVY = process.env.SDK_HEAVY === "1";
+const BASE_SEED = HEAVY ? Number(process.env.SDK_SEED ?? (Date.now() % 0x7fffffff)) : 0;
+const SEED_COUNT = HEAVY ? 256 : 8;
 
 // Deterministic xorshift128+ so failures reproduce.
 function rng(seed: number) {
@@ -148,7 +152,7 @@ describe("v2.2 instruction encoders round-trip boundary and random values", () =
       const free = base.filter((_, i) => !pinned[i]);
       stats.rows++;
       if (free.length) stats.rowsWithFreeFields++;
-      const next = rng(1000 + rowIdx);
+      const next = rng(1000 + rowIdx + BASE_SEED);
       let accepted = 0;
       let rejected = 0;
       const bad: string[] = [];
@@ -184,7 +188,7 @@ describe("v2.2 instruction encoders round-trip boundary and random values", () =
       stats.accepted += accepted;
       stats.rejected += rejected;
       if (rejected) rejectedByRow.push(`tag ${row.tag} ${row.name}[${row.form}]: ${rejected} rejected / ${accepted} accepted`);
-      expect(bad.slice(0, 5), "round-trip mismatches").toEqual([]);
+      expect(bad.slice(0, 5), `round-trip mismatches (replay: SDK_HEAVY=${HEAVY ? 1 : 0} SDK_SEED=${BASE_SEED}, row seed ${1000 + rowIdx + BASE_SEED})`).toEqual([]);
       // Every row must actually exercise the encoder with something other than the fixed table value.
       if (free.length) expect(accepted, "no boundary/random value was accepted").toBeGreaterThan(0);
     });
