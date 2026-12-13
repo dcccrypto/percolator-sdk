@@ -3,10 +3,10 @@
  *
  * Lead 2 (bug): lev_guard_lp_stop walks `accounts.iter().skip(6)` (:50236) and refuses the whole instruction with LevGuardInvalid (134)
  *   at :50237 `if victim_ai.key == lp_ai.key || victim_ai.owner != program_id`. buildLevGuardLpStopIxV22 used to append any opposing key,
- *   so listing the LP's own portfolio (or the caller, which is not program-owned) built an LP stop the program always refuses. The other
+ *   so listing the LP's own portfolio built an LP stop the program always refuses. The other
  *   fixed accounts (market, guard, vault_lp_state, vault_lp_ext) are program-owned but not portfolios: lev_position_of fails on them
  *   (:50136-50141). Duplicates are NOT refused: a repeat is skipped by touched_has_in (:50245) or by the same-side check, so the builder
- *   keeps them as given.
+ *   keeps them as given. The caller is not refused: a portfolio keypair can sign as caller and still be a valid victim.
  * Lead 1 (no bug): lev_guard_split (:49304) strips only the LAST account; withLevGuardTailV22 is idempotent and never emits two guards.
  * Lead 3 (no bug): INIT t0 0 = now, non-zero only for the upgrade authority and <= now (:49729-49734); SET_T0 refuses 0 or > now (:49660).
  *   The encoders already refuse SET_T0 0 and anything outside u64; `<= now` and upgrade-authority are runtime facts the SDK cannot see.
@@ -31,7 +31,6 @@ describe("lead 2: LP stop opposing list", () => {
   });
   it("refuses any other fixed account of the instruction in the opposing list", () => {
     const fixed = [
-      caller,
       MARKET,
       B.deriveLevGuardV22(PROGRAM, MARKET)[0],
       B.deriveVaultLpStateV22(PROGRAM, MARKET)[0],
@@ -46,6 +45,7 @@ describe("lead 2: LP stop opposing list", () => {
     expect(ix.keys.slice(6).map((k) => k.pubkey.toBase58())).toEqual([a, b, a].map((k) => k.toBase58()));
     expect(ix.keys.slice(6).every((k) => k.isWritable && !k.isSigner)).toBe(true);
     expect(B.buildLevGuardLpStopIxV22(C, caller, lp).keys).toHaveLength(6);
+    expect(B.buildLevGuardLpStopIxV22(C, caller, lp, [caller]).keys).toHaveLength(7);
   });
 });
 
