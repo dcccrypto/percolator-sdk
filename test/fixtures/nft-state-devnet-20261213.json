@@ -1,5 +1,5 @@
 {
- "note": "Read-only devnet getProgramAccounts captures of PositionNft state accounts (test/nft-state-layout-prog.test.ts). v3 (239 B): 0 found on any NFT program. v2 (199 B): 8 on EMYT15LZ; first 5 by pubkey kept.",
+ "note": "Read-only devnet getProgramAccounts captures of PositionNft state accounts (test/nft-state-layout-prog.test.ts). v3 (239 B): 0 found on any NFT program. v2 (199 B): 8 on EMYT15LZ; first 5 in getProgramAccounts order kept. Raw fields only; fetch was getProgramAccounts(dataSize) + getMultipleAccountsInfo(portfolio, mint) on public devnet RPC.",
  "rpc": "https://api.devnet.solana.com",
  "slot": 532769519,
  "capturedAt": "2026-12-13T22:17:30.484Z",

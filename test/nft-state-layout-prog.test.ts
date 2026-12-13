@@ -256,7 +256,8 @@ describe("PositionNft state layout vs percolator-nft b22280c1 state_v16.rs", () 
     expect(isNftCurrentForPortfolio(s, live)).toBe(true);
     expect(isNftCurrentForPortfolio(s, { ...live, portfolioId: RUST_VALUES.portfolioIdAtMint + 1n })).toBe(false);
     expect(isNftCurrentForPortfolio(s, { ...live, marketGroupId: new PublicKey(RUST_VALUES.lastHolder) })).toBe(false);
-    expect(isNftCurrentForPortfolio(s, { ...live, portfolioId: 0n })).toBe(false);
+    // zero live id never matches, even against an NFT that also stores 0 (program rejects id 0)
+    expect(isNftCurrentForPortfolio({ ...s, portfolioIdAtMint: 0n }, { ...live, portfolioId: 0n })).toBe(false);
   });
 });
 
