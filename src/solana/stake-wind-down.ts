@@ -287,6 +287,10 @@ export interface StakeWindDownArgs {
   /** If set, a tag-84 WithdrawProtocolFee(amount 0 = all) claim is planned between tag-30 repeats. */
   protocolFee?: { authority: PublicKey; destToken: PublicKey; authorityEpoch: bigint };
   tokenProgram?: PublicKey;
+  /** The wrapper CloseSlab aux-PDA tail for tag 30 (`fetchCloseSlabAuxTailV22(...).metas`); see {@link AdminCloseSlabAccounts.auxAccounts}. */
+  auxAccounts?: AdminCloseSlabAccounts["auxAccounts"];
+  /** `devnet,beta-gate` wrapper: tag 30 ends with `["beta_market", market]`; see {@link AdminCloseSlabAccounts.betaGate}. */
+  betaGate?: boolean;
 }
 
 /**
@@ -376,7 +380,7 @@ export function planStakeWindDown(a: StakeWindDownArgs): StakeWindDownStep[] {
     ix: buildAdminCloseSlabIx({
       stakeProgram: a.stakeProgram, admin: a.admin, pool: a.pool, market: a.market, wrapperVault: a.wrapperVault,
       wrapperVaultAuthority, poolDestToken: a.poolDestToken, collateralMint: a.collateralMint, poolVault: a.poolVault,
-      wrapperProgram: a.wrapperProgram, tokenProgram,
+      wrapperProgram: a.wrapperProgram, tokenProgram, auxAccounts: a.auxAccounts, betaGate: a.betaGate,
     }),
   });
   return steps;
