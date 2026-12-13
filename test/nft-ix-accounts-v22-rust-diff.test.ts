@@ -23,7 +23,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { Keypair } from "@solana/web3.js";
+import { PublicKey } from "@solana/web3.js";
 import * as nft from "../src/abi/nft.js";
 import {
   ACCOUNTS_NFT_BURN,
@@ -163,7 +163,9 @@ const CASES: [name: string, constName: string, sdk: Spec, rust: Row[]][] = [
 const BRANCHES = (["A", "B"] as const).map((b) => [b, SHA[b]] as const);
 
 function flagsOf(spec: Spec) {
-  const keys = spec.map(() => Keypair.generate().publicKey);
+  // Fixed distinct keys (no ed25519 keygen: first Keypair.generate pays a ~0.5 s cold table init).
+  // buildNftAccountMetas only copies key/flags per index, so any distinct 32-byte key works.
+  const keys = spec.map((_, i) => new PublicKey(Uint8Array.from({ length: 32 }, () => i + 1)));
   return buildNftAccountMetas(spec, keys).map(({ isSigner, isWritable }) => ({ isSigner, isWritable }));
 }
 
