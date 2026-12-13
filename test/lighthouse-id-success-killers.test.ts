@@ -19,7 +19,22 @@
  * - P2, D6, D7 are equivalent mutants (P2: every later check uses the exact
  *   id; D6/D7: the depth counter in isLighthouseFailureInLogs is never read).
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+
+// The functions under test parse log strings only. lighthouse.ts pulls in
+// @solana/web3.js solely for the PublicKey/Transaction helpers (not exercised
+// here), and that import is ~99% of this file's wall time. Stub it.
+vi.mock("@solana/web3.js", () => ({
+  PublicKey: class {
+    constructor(readonly s: string) {}
+    toBase58() {
+      return this.s;
+    }
+  },
+  Transaction: class {},
+  TransactionInstruction: class {},
+}));
+
 import {
   LIGHTHOUSE_PROGRAM_ID_STR as LH,
   LIGHTHOUSE_USER_MESSAGE,
