@@ -19,7 +19,7 @@
  * At capture time all 33 kind-10 records on the two v2.2 wrappers (22 on 5NGg, 11 on 6kpg) agreed between
  * both readers, re-derived their PDA from the stored bump, and had registry byte 161 == 1. other_flow,
  * cushion_accrued and deallocated_total were 0 on every live record, so the synthetic block covers those
- * bytes.
+ * bytes. Capture harness: ~/agent-work/J-20261213-SDK-DIFF-VAULTLPEXTOFFSETSPROG-live (fetch.mts, regs.mts).
  *
  * Overlap: `test/p2b-earn.test.ts` pins the same constants against `offset_of!` from a fixture built at
  * prog d9e3e2d7 (draft #526). That is an older commit than rc23, and the fixture predates #641
@@ -231,7 +231,7 @@ const ROWS: Row[] = [
 ];
 
 describe(`VaultLpExtV19 / registry flags / ext tails: SDK vs prog rc23 ${PROG_SHA.slice(0, 8)} (computed repr(C))`, () => {
-  it("covers every listed SDK constant (5 record consts, 12 field keys (stale `reserved` tested apart), 3 other_flow, 3 tails, 2 flags)", () => {
+  it("has a row for each goal-listed SDK constant (5 record consts, 12 field keys (stale `reserved` tested apart), 3 other_flow, 3 tails, 2 flags)", () => {
     expect(ROWS.map((r) => r.sdk)).toEqual(expect.arrayContaining([
       "KIND_VAULT_LP_EXT_P2B", "VAULT_LP_EXT_BODY_LEN_P2B", "VAULT_LP_EXT_ACCOUNT_LEN_P2B", "VAULT_LP_EXT_VERSION_P2B", "VAULT_LP_EXT_SEED_P2B",
       "VAULT_LP_EXT_OTHER_FLOW_OFF_P2B.in", "VAULT_LP_EXT_OTHER_FLOW_OFF_P2B.out", "VAULT_LP_EXT_OTHER_FLOW_BYTES_P2B",
@@ -378,7 +378,7 @@ describe("live devnet ext records (slot 532699491): SDK decode == prog-offset de
     expect(isLpVaultRegistryBondP2b(reg)).toBe(r.expect.bond);
   });
 
-  it("synthetic: every body byte a distinct value, so a shifted offset in any field changes the decode", () => {
+  it("synthetic: distinct bytes in every u128 and other_flow byte, so a shifted wide-field offset changes the decode", () => {
     const d = unhex(LIVE[0].extHex);
     // Fill the u128 / other_flow regions with distinct bytes, keeping the validated dials and version valid.
     for (const n of ["allocated_atoms", "cushion_accrued_atoms", "allocated_total_atoms", "deallocated_total_atoms", "other_flow"]) {
