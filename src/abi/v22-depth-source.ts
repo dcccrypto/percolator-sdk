@@ -150,12 +150,40 @@ export interface SetDepthSourceArgsV22 {
    * `[11]`). Omit for a first pin or a re-pin of the same pool. Ignored by programs before #606 (extra accounts).
    */
   previousPool?: PublicKey;
+  /**
+   * RC27-3 (prog#841): the LP token account(s) of the vault's sole holder (the bound vault LP's junior owner) when the vault already has
+   * Earn shares above the 1,000 dead-share floor. Omit for an empty vault or no vault. The wrapper refuses (129) a pin while anyone else
+   * holds Earn shares or any bond shares exist.
+   */
+  holderLpAccounts?: PublicKey[];
+}
+
+const enc8 = (s: string): Uint8Array => new TextEncoder().encode(s);
+/**
+ * The three PDAs tag 123 op 1 reads after `[10]` since prog#841 RC27-3 (`reject_pin_of_vault_with_outside_money`): the market's LP-vault
+ * registry `["lp_vault", market]`, its vault-LP state `["vault_lp", market]` and its bond tranche `["bond_tranche", market]`. Each may be
+ * uninitialised (no vault / not bound / no tranche); a pin without them is refused 129 ("registry account missing").
+ *
+ * @param programId  Wrapper program id.
+ * @param market     Market account.
+ * @returns `[registry, vaultLpState, bondTranche]`.
+ */
+export function setDepthSourceVaultTailV22(programId: PublicKey, market: PublicKey): [PublicKey, PublicKey, PublicKey] {
+  const pda = (seed: string): PublicKey => PublicKey.findProgramAddressSync([enc8(seed), market.toBytes()], programId)[0];
+  return [pda("lp_vault"), pda("vault_lp"), pda("bond_tranche")];
 }
 
 /**
- * Tag 123 op 1: pin (or replace) the market's DEX depth source. 10 accounts. The wrapper refuses (129) a pool off the allow-list, vault / mint
- * keys that are not the pool's own, vaults that are not initialized token accounts of their mints, a refused Token-2022 extension, an asset mint
- * equal to the market's collateral mint, or a wrong PDA; non-authority: 8 `Unauthorized`.
+ * Tag 123 op 1: pin (or replace) the market's DEX depth source. 14 accounts (+1 when the pin moves pool, + the holder's LP account(s)). The
+ * wrapper refuses (129) a pool off the allow-list, vault / mint keys that are not the pool's own, vaults that are not initialized token accounts
+ * of their mints, a refused Token-2022 extension, an asset mint equal to the market's collateral mint, or a wrong PDA; non-authority: 8
+ * `Unauthorized`. prog#841: also (129) an asset with no growth record (council rc-longtail-g1 finding 2), a market whose vault holds outside
+ * Earn or bond money (RC27-3), or a pin without the vault tail ({@link setDepthSourceVaultTailV22}, appended here).
+ *
+ * ORDER (RC27-3, council rc-longtail-g1 finding 1): pin a long-tail asset BEFORE its vault takes any money, i.e. before the launch bundle
+ * (tags 74 / 94 / 107) or at least before any tag 75 / 96 deposit. On mainnet builds the wrapper keeps a growth asset's vault closed to
+ * outside money from creation, so nobody can block the pin; on devnet an outsider's deposit on an unpinned asset makes the pin wait (129)
+ * until that outsider has redeemed.
  *
  * @param a  See {@link SetDepthSourceArgsV22}.
  * @returns The instruction.
@@ -177,6 +205,10 @@ export function buildSetDepthSourceIxV22(a: SetDepthSourceArgsV22): TransactionI
   if (a.previousPool && !a.previousPool.equals(a.pool)) {
     // [11] the old pool's claim, released when the pin moves.
     keys.push({ pubkey: derivePoolClaimV22(a.programId, a.previousPool)[0], isSigner: false, isWritable: true });
+  }
+  // prog#841 RC27-3: registry, vault-LP state, bond tranche (read-only, may be uninitialised), then the sole holder's LP account(s).
+  for (const pubkey of [...setDepthSourceVaultTailV22(a.programId, a.market), ...(a.holderLpAccounts ?? [])]) {
+    keys.push({ pubkey, isSigner: false, isWritable: false });
   }
   return new TransactionInstruction({ programId: a.programId, keys, data: Buffer.from(encodeSetDepthSourceV22(1, a.assetIndex, a.marketId)) });
 }
