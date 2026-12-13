@@ -1,0 +1,8 @@
+dex-oracle bench: 200,000 calls x 5 runs, medians
+pumpswap parse                     461,290 ops/s  p50 885 ns  p95 7461 ns
+pumpswap price                     588,866 ops/s  p50 520 ns  p95 2411 ns
+raydium-clmm parse                 819,737 ops/s  p50 517 ns  p95 1493 ns
+raydium-clmm price                 867,753 ops/s  p50 450 ns  p95 1073 ns
+meteora-dlmm parse                 657,429 ops/s  p50 495 ns  p95 1359 ns
+meteora-dlmm price (hot)           236,848 ops/s  p50 975 ns  p95 20766 ns
+meteora-dlmm price (cold)           33,383 ops/s  p50 1957 ns  p95 68820 ns

@@ -1,0 +1,19 @@
+old r1 dex start 21:18:27 { 25.28 26.23 27.85 }
+new r1 dex start 21:18:48 { 22.13 25.45 27.53 }
+old r1 matcher start 21:19:05 { 18.13 24.32 27.08 }
+new r1 matcher start 21:19:31 { 17.55 23.72 26.78 }
+old r1 nft start 21:19:43 { 16.69 23.34 26.61 }
+new r1 nft start 21:19:53 { 16.57 23.09 26.48 }
+old r2 dex start 21:20:03 { 15.96 22.74 26.32 }
+new r2 dex start 21:20:21 { 15.98 22.31 26.08 }
+old r2 matcher start 21:21:26 { 21.87 22.71 25.94 }
+new r2 matcher start 21:21:38 { 20.19 22.32 25.77 }
+old r2 nft start 21:21:52 { 18.60 21.86 25.54 }
+new r2 nft start 21:22:01 { 17.21 21.46 25.35 }
+old r3 dex start 21:22:10 { 16.63 21.27 25.26 }
+new r3 dex start 21:22:25 { 15.34 20.67 24.95 }
+old r3 matcher start 21:22:42 { 13.93 20.09 24.67 }
+new r3 matcher start 21:22:52 { 13.39 19.78 24.51 }
+old r3 nft start 21:23:02 { 12.72 19.42 24.33 }
+new r3 nft start 21:23:11 { 12.38 19.13 24.16 }
+ALLDONE 21:23:20

@@ -1,0 +1,4 @@
+buildBackingFeeCapIx       median 117,235 ops/s
+decodeMatcherCallExt       median 654,324 ops/s
+isMatcherCtxV2             median 4,326,289 ops/s
+encodeMatcherBatchCall     median 585,001 ops/s
