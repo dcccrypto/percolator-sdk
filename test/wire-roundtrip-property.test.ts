@@ -11,7 +11,7 @@
  * It is not allowed to ACCEPT a value and then emit different bytes (truncation, wrap, wrong offset,
  * or a changed length). Rejections are counted and printed so over-strict validation is visible.
  */
-import { describe, it, expect, afterAll } from "vitest";
+import { describe, it, expect, afterAll, beforeAll } from "vitest";
 import { PublicKey } from "@solana/web3.js";
 import { ROWS, SIZE, parseSpec, valuesByName, expectedLength, type Field, type FieldType } from "./wire-size-v22/table.js";
 
@@ -111,6 +111,35 @@ function tryEncode(row: (typeof ROWS)[number], fields: Field[]): Uint8Array | nu
 }
 
 describe("v2.2 instruction encoders round-trip boundary and random values", () => {
+  // Cold work (lazy module init, PublicKey construction, bigint/DataView JIT) used to land inside the first
+  // timed row. Pay it here, in a hook with its own timeout, by encoding and checking every row once with its
+  // table default values. Uses a throwaway rng and sinks, so stats/triples and the timed rows are untouched.
+  beforeAll(() => {
+    const sink: string[] = [];
+    const saved = triples;
+    for (const row of ROWS) {
+      if (row.mismatch) continue;
+      const base = parseSpec(row.spec);
+      const next = rng(1);
+      for (const f of base) candidates(f.type, next);
+      const bytes = tryEncode(row, base);
+      if (bytes) check(row, base, bytes, sink);
+    }
+    // Full one-field-at-a-time sweep of the widest row (InitMarket, the first timed row) so the hot loop is JIT-warm.
+    const first = ROWS.find((r) => !r.mismatch)!;
+    const fb = parseSpec(first.spec);
+    fb.forEach((t, idx) => {
+      if (isPinned(first.spec, t.name)) return;
+      for (const v of candidates(t.type, rng(2))) {
+        const fields = fb.slice();
+        fields[idx] = { ...t, value: v };
+        const bytes = tryEncode(first, fields);
+        if (bytes) check(first, fields, bytes, sink);
+      }
+    });
+    triples = saved;
+  }, 120_000);
+
   ROWS.forEach((row, rowIdx) => {
     if (row.mismatch) return; // legacy shape the program rejects; covered by it.fails in wire-size-v22.test.ts
     it(`tag ${row.tag} ${row.name} [${row.form}]`, () => {
