@@ -25,9 +25,10 @@ const out = process.argv[2] ?? "/tmp/sim-lp-share-meta-v22.json";
 const rpc = process.env.PERCOLATOR_RPC_URL ?? "https://api.devnet.solana.com";
 const conn = new Connection(rpc, { commitment: "confirmed", disableRetryOnRateLimit: true });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+let retries = 0;
 async function retry<T>(f: () => Promise<T>, n = 6): Promise<T> {
   for (let i = 0; ; i++) {
-    try { return await f(); } catch (e: any) { if (i >= n) throw e; await sleep(/429/.test(String(e?.message)) ? 15000 : 3000); }
+    try { return await f(); } catch (e: any) { if (i >= n) throw e; retries++; await sleep(/429/.test(String(e?.message)) ? 8000 : 3000); }
   }
 }
 if (!process.env.PAYER) throw new Error("set PAYER to a funded devnet pubkey");
@@ -50,13 +51,13 @@ async function getMany(keys: PublicKey[]) {
   return r;
 }
 
-async function sim(programId: PublicKey, market: PublicKey, feePayer: PublicKey, ticker?: string, marketauth?: PublicKey) {
+// preL = pre-state lamports of [feePayer, metadata PDA, fee-payer PDA], read in batches before the simulations (one RPC call per market).
+async function sim(programId: PublicKey, market: PublicKey, feePayer: PublicKey, preL: number[], ticker?: string, marketauth?: PublicKey) {
   const ix = buildInitLpShareMetadataIxV22({ programId, market, payer: feePayer, ticker, marketauth });
   const [mint] = deriveInsuranceLpMint(programId, market);
   const [meta] = deriveLpShareMetadataPdaV22(mint);
   const [feePda] = deriveLpShareMetaPayerPdaV22(programId, mint);
   const watch = [feePayer, meta, feePda];
-  const pre = await getMany(watch);
   const msg = new TransactionMessage({ payerKey: feePayer, recentBlockhash: "11111111111111111111111111111111", instructions: [ix] }).compileToV0Message();
   const s = await retry(() => conn.simulateTransaction(new VersionedTransaction(msg), {
     sigVerify: false, replaceRecentBlockhash: true, commitment: "confirmed",
@@ -65,13 +66,14 @@ async function sim(programId: PublicKey, market: PublicKey, feePayer: PublicKey,
   const v = s.value;
   const err = v.err ? JSON.stringify(v.err) : null;
   const custom = (v.err as any)?.InstructionError?.[1]?.Custom;
-  const preL = pre.map((a) => a?.lamports ?? 0);
-  const postL = (v.accounts ?? []).map((a: any) => (a ? a.lamports : 0));
+  // A failed simulation returns no post-state (null entries), so deltas are only meaningful on success.
+  const ok = !v.err && !!v.accounts && v.accounts[0] != null;
+  const postL = ok ? v.accounts!.map((a: any) => (a ? a.lamports : 0)) : [];
   return {
     keys: ix.keys.length, signers: msg.header.numRequiredSignatures, err, custom: custom ?? null, sdkErrName: custom !== undefined ? getErrorName(custom) : null,
     cu: v.unitsConsumed ?? null,
-    payerDelta: v.accounts ? postL[0] - preL[0] : null, metadataPost: v.accounts ? postL[1] : null, metadataSize: (v.accounts?.[1] as any)?.data ? Buffer.from((v.accounts![1] as any).data[0], "base64").length : null,
-    feePdaPost: v.accounts ? postL[2] : null, payerPre: preL[0],
+    payerDelta: ok ? postL[0] - preL[0] : null, metadataPost: ok ? postL[1] : null, metadataSize: ok && (v.accounts![1] as any)?.data ? Buffer.from((v.accounts![1] as any).data[0], "base64").length : null,
+    feePdaPost: ok ? postL[2] : null, payerPre: preL[0],
     logs: v.logs ?? [],
   };
 }
@@ -89,16 +91,17 @@ for (const [label, programId] of PROGRAMS) {
   const mkts = [...accts].sort((a, b) => a.pubkey.toBase58().localeCompare(b.pubkey.toBase58()));
   const mints = mkts.map((m) => deriveInsuranceLpMint(programId, m.pubkey)[0]);
   const metas = mints.map((k) => deriveLpShareMetadataPdaV22(k)[0]);
-  const mi = await getMany(mints), me = await getMany(metas);
+  const feePdas = mints.map((k) => deriveLpShareMetaPayerPdaV22(programId, k)[0]);
+  const mi = await getMany(mints), me = await getMany(metas), fp = await getMany(feePdas);
   for (let i = 0; i < mkts.length; i++) {
     const market = mkts[i].pubkey;
     const marketauth = new PublicKey(mkts[i].account.data.subarray(0, 32));
     const row: any = { wrapper: label, market: market.toBase58(), marketauth: marketauth.toBase58(), mintExists: !!mi[i], metadataExists: !!me[i] };
     if (market.toBase58().startsWith(TICKER_MARKET) && !me[i]) tickerTarget = { programId, market, marketauth };
     if (!me[i]) {
-      const r = await sim(programId, market, payer);
+      const r = await sim(programId, market, payer, [payerBal, 0, fp[i]?.lamports ?? 0]);
       Object.assign(row, { form: "generic", ...r, logs: r.logs.slice(-4) });
-      await sleep(4000);
+      await sleep(2500);
     }
     report.rows.push(row);
     console.log(JSON.stringify({ ...row, logs: undefined, lastLog: row.logs?.at(-1)?.slice(0, 120) }));
@@ -108,12 +111,16 @@ for (const [label, programId] of PROGRAMS) {
 if (tickerTarget) {
   const { programId, market, marketauth } = tickerTarget;
   const bal = await retry(() => conn.getBalance(marketauth));
-  const r = await sim(programId, market, marketauth, TICKER, marketauth);
+  if (BigInt(bal) < LP_SHARE_META_FUND_LAMPORTS_V22) console.log(JSON.stringify({ warn: "marketauth holds < 30,000,000 lamports", bal }));
+  const feePda = deriveLpShareMetaPayerPdaV22(programId, deriveInsuranceLpMint(programId, market)[0])[0];
+  const fpBal = (await retry(() => conn.getBalance(feePda))) ?? 0;
+  const r = await sim(programId, market, marketauth, [bal, 0, fpBal], TICKER, marketauth);
   report.ticker = { market: market.toBase58(), marketauth: marketauth.toBase58(), marketauthBal: bal, ticker: TICKER, ...r };
   console.log(JSON.stringify({ ticker: { ...report.ticker, logs: undefined } }));
   console.log(r.logs.join("\n"));
 } else console.log(JSON.stringify({ ticker: `no metadata-less market starting ${TICKER_MARKET}` }));
 
 report.slot1 = await retry(() => conn.getSlot("confirmed"));
+report.retries = retries;
 writeFileSync(out, JSON.stringify(report, null, 1));
 console.log("wrote", out);
