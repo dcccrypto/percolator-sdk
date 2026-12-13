@@ -17,7 +17,7 @@
  * throw is likewise wrong at pool == 0 (CloseSlab does not refuse 71 there).
  */
 import { describe, it, expect } from "vitest";
-import { Keypair, PublicKey } from "@solana/web3.js";
+import { PublicKey } from "@solana/web3.js";
 import {
   planCloseSlabAttempt,
   planPayeeGraceCloseSequenceV22,
@@ -25,7 +25,9 @@ import {
 } from "../src/solana/market-lifecycle.js";
 
 const W = new PublicKey("ETDLAdiAyWnEUngspYczTXUceT6X8f92eZQvr8nmSkWB");
-const pk = (): PublicKey => Keypair.generate().publicKey;
+// Distinct fixed keys (no ed25519 keygen); the planners never check the curve.
+let pkN = 0;
+const pk = (): PublicKey => new PublicKey(new Uint8Array(32).fill(++pkN));
 const tags = (ixs: { data: Uint8Array }[]) => ixs.map((i) => i.data[0]);
 
 const base: CloseSlabAttemptArgs = {
