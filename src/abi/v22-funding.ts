@@ -117,6 +117,10 @@ export interface AssetFundingV22 {
   fundingMarkE6: bigint;
   /** True when a prospective mark is pending past `slotLast`: the wrapper then derives a counterfactual index, so `rateE9PerSlot` is approximate. */
   pendingMark: boolean;
+  /** `funding_mark_pending_slot` (0 when no mark is pending): where an observe-crank segment stops (percolator-prog#852). */
+  pendingMarkSlot: bigint;
+  /** `mark_ewma_last_slot`: a later push re-arms a second pending boundary here when the first activates. */
+  markEwmaLastSlot: bigint;
   /** The vault LP is bound on this asset. */
   vaultLpBound: boolean;
   /** Vault LP signed position (engine Q). Negative = the crowd is net long. */
@@ -271,6 +275,8 @@ export function decodeMarketFundingV22(marketData: Uint8Array): MarketFundingV22
       oracleMode,
       fundingMarkE6: activeMark,
       pendingMark: pendingE6 !== 0n && pendingSlot > slotLast,
+      pendingMarkSlot: pendingE6 !== 0n ? pendingSlot : 0n,
+      markEwmaLastSlot: u64(marketData, wrapperProfile + P_MARK_EWMA_LAST_SLOT),
       vaultLpBound: bound,
       lpNetQ,
       skewSlopeE9: slope,
@@ -288,6 +294,51 @@ export function decodeMarketFundingV22(marketData: Uint8Array): MarketFundingV22
     maxAccrualDtSlots: u64(marketData, cfg + OFF_CFG_MAX_ACCRUAL_DT),
     assets,
   };
+}
+
+/**
+ * Slots where an observe-crank segment of `asset` ends early because a funding mark activates strictly inside it
+ * (percolator-prog#852 `crank_single_segment_end_slot_view`): the pending boundary, then (a later push re-armed at
+ * promotion) the EWMA slot. Empty unless the oracle mode is price-managed, `max_abs_funding_e9_per_slot` is non-zero
+ * and a mark is pending past `slotLast`. Only the boundaries the program is certain to stop at are returned: a count
+ * too low costs a retry, a count too high makes a crank refuse 22 (nothing to accrue) and reverts the transaction.
+ *
+ * @param asset   One entry of {@link MarketFundingV22.assets}.
+ * @param maxAbsFundingE9PerSlot  {@link MarketFundingV22.maxAbsFundingE9PerSlot}.
+ * @returns Ascending stop slots, at most 2.
+ */
+export function crankStopSlotsV22(asset: AssetFundingV22, maxAbsFundingE9PerSlot: bigint): bigint[] {
+  if (!PRICE_MANAGED_MODES.has(asset.oracleMode) || maxAbsFundingE9PerSlot === 0n || !asset.pendingMark) return [];
+  const stops = [asset.pendingMarkSlot];
+  if (asset.markEwmaLastSlot > asset.pendingMarkSlot) stops.push(asset.markEwmaLastSlot);
+  return stops;
+}
+
+/**
+ * Observe-crank calls that bring an asset from `slotLast` to `now`: one per `maxAccrualDtSlots` window, and a call
+ * ends early at the first stop slot strictly inside its segment (so the count can exceed `ceil((now - slotLast) / dt)`
+ * by up to 2). Mirrors the program (prog test `fundfix_6`/`fundfix_7` assert the same count). 0 when already current.
+ *
+ * @param slotLast  The asset's `slot_last`.
+ * @param now  The slot the cranks land in (a later slot needs more calls: re-read and re-plan).
+ * @param maxAccrualDtSlots  Window size, > 0.
+ * @param stops  {@link crankStopSlotsV22}.
+ * @returns The exact number of observe-cranks; a further crank would be refused 22.
+ */
+export function observeCrankCallsV22(slotLast: bigint, now: bigint, maxAccrualDtSlots: bigint, stops: readonly bigint[]): number {
+  if (maxAccrualDtSlots <= 0n) throw new RangeError("observeCrankCallsV22: maxAccrualDtSlots must be positive");
+  let slot = slotLast;
+  let calls = 0;
+  let i = 0;
+  while (slot < now) {
+    while (i < stops.length && stops[i]! <= slot) i++;
+    const cap = slot + maxAccrualDtSlots;
+    const end = cap < now ? cap : now;
+    const stop = stops[i];
+    slot = stop !== undefined && stop > slot && stop < end ? stop : end;
+    calls++;
+  }
+  return calls;
 }
 
 /**
