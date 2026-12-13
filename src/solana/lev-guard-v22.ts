@@ -239,7 +239,9 @@ export function buildLevGuardPokeIxV22(c: LevGuardCtxV22, caller: PublicKey, o: 
  * @param c                 Program and market.
  * @param caller            Any key; listed as signer (fee payer).
  * @param vaultLpPortfolio  The vault-LP portfolio (writable).
- * @param opposing          Opposing user portfolios to cut (writable), may be empty.
+ * @param opposing          Opposing user portfolios to cut (writable), may be empty; duplicates are kept (the program skips them).
+ * @throws If `opposing` holds one of the six fixed accounts (the LP portfolio, caller, market, guard, vault_lp_state, vault_lp_ext): the
+ *   program refuses the whole instruction (`Custom(134)`).
  * @returns The instruction.
  * @example
  * ```ts
@@ -251,7 +253,13 @@ export function buildLevGuardLpStopIxV22(c: LevGuardCtxV22, caller: PublicKey, v
     caller, market: c.market, guard: deriveLevGuardV22(c.programId, c.market)[0], vaultLpPortfolio,
     vaultLpState: deriveVaultLpStateV22(c.programId, c.market)[0], vaultLpExt: deriveVaultLpExtV22(c.programId, c.market)[0],
   });
-  for (const p of opposing) keys.push(w(p));
+  // The program refuses the whole instruction (LevGuardInvalid) when a listed account is the LP itself or not program-owned, and the
+  // other fixed accounts are not portfolios; duplicates are skipped there, so they are kept.
+  const fixed = keys.slice();
+  for (const p of opposing) {
+    if (fixed.some((k) => k.pubkey.equals(p))) throw new Error(`buildLevGuardLpStopIxV22: opposing list contains a fixed account of the instruction (${p.toBase58()})`);
+    keys.push(w(p));
+  }
   return new TransactionInstruction({ programId: c.programId, keys, data: Buffer.from(encodeLevGuardLpStopV22()) });
 }
 
