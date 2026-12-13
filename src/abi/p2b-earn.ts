@@ -154,6 +154,10 @@ export const U128_MAX_P2B = U128;
  * {@link ACCOUNTS_VAULT_LP_ALLOCATE_BOND_P2B}. Handler: `handle_vault_lp_allocate`, percolator-prog
  * `v16_program.rs:37972-37981` (accounts 0..8) and `:38020` (`load_bond_tranche_if_flagged(.., 9, ..)`).
  *
+ * v2.2 (rc23 `6dc0c019` `v16_program.rs:45160`): this is only the BASE list. The handler also reads the lev guard at
+ * the fixed slot `[10]` and refuses a growth market without it (LevGuardInvalid, Custom 134, `:50102`). On v2.2 build
+ * with `buildVaultLpAllocateIxV22` (11 accounts: `[9]` tranche or a pad, `[10]` guard).
+ *
  * Tag 103 accounts (9). `registry` is writable because the first allocation CREATES the ext and
  * raises the registry flag; `ext` is `["vault_lp_ext", market]` (writable; created with the
  * defaults alpha 50% / buffer 30% / cushion ON 20% / 50% (controller round) if it does not exist, the cranker paying rent).
