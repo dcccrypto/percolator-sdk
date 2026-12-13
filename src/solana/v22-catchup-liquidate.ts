@@ -112,7 +112,8 @@ export function buildCatchUpAndRefreshIxsV22(input: CatchUpAndRefreshInputV22): 
   const dt = f.maxAccrualDtSlots;
   // Calls per asset: one per window, plus one for each funding mark that activates inside a segment (prog#852). The
   // crank accrues every observed asset, so the slowest asset sets the count. Never padded: a crank with nothing to
-  // accrue is refused 22.
+  // accrue is refused 22. A faster asset's surplus calls do NOT revert: the program accepts a call while ANY hinted
+  // asset still moves (prog tests/fundfix_crank_pending_mark.rs fundfix_8), and the maximum is the slowest asset's last call.
   let total = 1;
   for (const a of assets) {
     const st = f.assets[a]!;

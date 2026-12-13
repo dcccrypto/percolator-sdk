@@ -197,3 +197,44 @@ describe("buildCatchUpAndRefreshIxsV22 with a pending funding mark (AUTH_MARK)",
     expect(crankStopSlotsV22(decodeMarketFundingV22(withPending(SL + 2n, null)).assets[0]!, 0n)).toEqual([]);
   });
 });
+
+describe("buildCatchUpAndRefreshIxsV22 over several assets with a pending funding mark: the maximum of the per-asset schedules", () => {
+  // percolator-prog tests/fundfix_crank_pending_mark.rs fundfix_8: a call is accepted while ANY hinted asset still moves
+  // (`market_accrual_performed |=` per hinted asset), so a faster asset's surplus calls do NOT revert; a call where none
+  // moves is refused 22. The count is therefore the slowest asset's schedule, never more.
+  const geom = resolveMarketGeometry(marketData, { parser: "test", strictLength: false });
+  const withPendingOn = (asset: number, after: bigint): Uint8Array => {
+    const d = new Uint8Array(marketData);
+    const dv = new DataView(d.buffer);
+    const prof = geom.slotOff(asset) + geom.layout.wrapperSlot.oracleProfile;
+    d[prof] = 3;
+    dv.setBigUint64(prof + 440, 1_200_000n, true);
+    dv.setBigUint64(prof + 448, decodeMarketFundingV22(marketData).assets[asset]!.slotLast + after, true);
+    dv.setBigUint64(prof + 176, 0n, true);
+    return d;
+  };
+  const read = (d: Uint8Array, assets: number[], gap: bigint) => {
+    const slots = assets.map((a) => decodeMarketFundingV22(d).assets[a]!.slotLast);
+    const newest = slots.reduce((m, s) => (s > m ? s : m));
+    return buildCatchUpAndRefreshIxsV22({ programId: W, market: MKT, marketData: d, cranker: OWNER, portfolio: P, observePortfolio: LP, readSlot: newest + gap, assets });
+  };
+  it("fixture sanity: the observed assets share one slot_last, so the schedules below differ only by their stops", () => {
+    const s = decodeMarketFundingV22(marketData).assets.map((a) => a.slotLast);
+    expect(new Set(s.slice(0, 5)).size).toBe(1);
+  });
+  it("a stop on ONE of the observed assets sets the count (2, not 1); no stop anywhere: 1", () => {
+    expect(read(marketData, [0, 3], 10n).totalObserveCranks).toBe(1);
+    expect(read(withPendingOn(3, 2n), [0, 3], 10n).totalObserveCranks).toBe(2);
+    expect(read(withPendingOn(0, 2n), [0, 3], 10n).totalObserveCranks).toBe(2);
+  });
+  it("stops on two assets at different slots: the maximum (3 with a 2-boundary asset), not the sum", () => {
+    const d = withPendingOn(3, 2n);
+    const dv = new DataView(d.buffer);
+    const prof0 = geom.slotOff(0) + geom.layout.wrapperSlot.oracleProfile;
+    d[prof0] = 3;
+    dv.setBigUint64(prof0 + 440, 1_200_000n, true);
+    dv.setBigUint64(prof0 + 448, decodeMarketFundingV22(marketData).assets[0]!.slotLast + 2n, true);
+    dv.setBigUint64(prof0 + 176, decodeMarketFundingV22(marketData).assets[0]!.slotLast + 5n, true); // asset 0: pending + re-armed EWMA = 2 stops
+    expect(read(d, [0, 3], 10n).totalObserveCranks).toBe(3);
+  });
+});
