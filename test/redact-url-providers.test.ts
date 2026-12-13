@@ -4,7 +4,7 @@
  *
  * - PROVIDERS: the public, documented endpoint shapes of Solana RPC providers. Every key is fake.
  * - LEAKS: the concrete shapes that leaked on feat/v22-sdk-growth 6625cfea (exact old output quoted).
- * - Fuzz: a seeded generator builds 10k URLs from PROVIDERS with a random secret in the slot.
+ * - Fuzz: a seeded generator builds 3k URLs from PROVIDERS with a random secret in the slot.
  *   Seed is printed; override with REDACT_URL_FUZZ_SEED=<uint32> to replay a failure.
  *
  * Masking rule being tested: a value is masked when it sits under a credential-looking query name
@@ -53,7 +53,8 @@ const PROVIDERS: Shape[] = [
 
 const DEFAULT_SEED = 0x5eed2026;
 const SEED = Number(process.env.REDACT_URL_FUZZ_SEED ?? DEFAULT_SEED) >>> 0;
-const N = 10_000;
+// 3k URLs = ~150 per provider shape (20 shapes); 10k cost ~300 ms idle and several s under load (#measured 2026-12-13).
+const N = 3_000;
 
 /** mulberry32: tiny deterministic PRNG. */
 function rng(seed: number): () => number {
@@ -240,7 +241,15 @@ describe(`redactUrl seeded fuzz (${N} URLs, seed ${SEED})`, () => {
     }
     expect(generated).toBe(N);
     expect(perShape.size).toBe(PROVIDERS.length);
+    for (const [name, n] of perShape) expect(n, `${name} fuzz count`).toBeGreaterThanOrEqual(50);
     expect(failures, `seed=${SEED}, ${leakCount} leaks (first 20 below)\n${failures.join("\n")}`).toEqual([]);
     expect(leakCount).toBe(0);
-  }, 60_000); // ~1 s idle; generous budget for a loaded CI/Mac mini
+  }, 60_000); // ~0.1 s idle; generous budget for a loaded CI/Mac mini
+});
+
+describe("negative control: leaks() detects an unredacted key", () => {
+  const key = "Fk3yAAAAbbbbCCCCddddEEEEffff9999";
+  it.each(PROVIDERS)("$provider: identity 'redactor' is flagged as leaking", ({ build }) => {
+    expect(leaks(build(key), key)).toBe(true);
+  });
 });
