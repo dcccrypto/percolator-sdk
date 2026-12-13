@@ -120,7 +120,6 @@ const flags = (ix: TransactionInstruction): [boolean, boolean][] => ix.keys.map(
 
 const MARKETS: Record<string, Market> = {};
 for (const bond of [false, true]) for (const growth of [false, true]) for (const guardInit of [false, true]) for (const extExists of [false, true]) {
-  if (guardInit && !growth) continue; // a guard exists only on a growth market (tag 124 needs growth)
   MARKETS[`bond=${+bond} growth=${+growth} guard=${+guardInit} ext=${+extExists}`] = { bond, growth, guardInit, extExists };
 }
 
@@ -144,6 +143,7 @@ describe(`tag 103 accounts vs handle_vault_lp_allocate @ ${PROG_SHA.slice(0, 8)}
       expect(ix.keys[0]!.pubkey.equals(cranker)).toBe(true);
       expect(ix.keys[1]!.pubkey.equals(market)).toBe(true);
       expect(ix.keys[2]!.pubkey.equals(S.deriveLpVaultRegistry(programId, market)[0])).toBe(true);
+      expect(ix.keys[3]!.pubkey.equals(S.deriveVaultLpStateP3(programId, market)[0])).toBe(true);
       expect(ix.keys[4]!.pubkey.equals(lpPortfolio)).toBe(true);
       expect(ix.keys[5]!.pubkey.equals(S.deriveLpBackingLedger(programId, market, 1)[0])).toBe(true);
       expect(ix.keys[6]!.pubkey.equals(S.deriveLpBackingLedger(programId, market, 0)[0])).toBe(true);
@@ -224,7 +224,7 @@ describe("tag 103 data length and amount bounds vs Instruction::decode + :45111"
     expect(() => S.encodeVaultLpAllocateP2b(-1n)).toThrow();
   });
 
-  it("only 17 bytes decode: 1..16 short and 18..40 long are InvalidInstructionData", () => {
+  it("model check (no SDK): rsDecode accepts only 17 bytes, as read_u128 :12944 + trailing refusal :11600", () => {
     const good = S.encodeVaultLpAllocateP2b(12345n);
     for (let n = 1; n <= 40; n++) {
       const d = new Uint8Array(n);
@@ -274,6 +274,13 @@ describe.skipIf(!hasCommit(PROG_SHA))(`live: percolator-prog @ ${PROG_SHA.slice(
       [45229, "lev_nav_flow_end(program_id, accounts, 10, 7, market_ai, lp_ai, vault_lp_ai, nav_before, (0, 0))"],
       [50100, "let guard_ai = match accounts.get(guard_idx) {"],
       [50102, "None if growth_on => return Err(PercolatorError::LevGuardInvalid.into()),"],
+      [50108, "return Err(PercolatorError::LevGuardInvalid.into());"],
+      [50112, "if guard_ai.owner != program_id || guard_ai.data_is_empty() {"],
+      [42400, "expect_key(ext_ai, &pda)?;"],
+      [42402, "return Err(PercolatorError::InvalidInstruction.into());"],
+      [42426, "state::write_lp_vault_registry(&mut registry_ai.try_borrow_mut_data()?, registry)?;"],
+      [46364, "if !state::registry_bond_tranche(registry)? {"],
+      [46367, "let ai = account(accounts, idx)?;"],
       [50115, "expect_writable(guard_ai)?;"],
     ];
     for (const [n, text] of want) expect(at(src, n), `:${n}`).toBe(text);
@@ -288,7 +295,7 @@ describe.skipIf(!hasCommit(PROG_SHA))(`live: percolator-prog @ ${PROG_SHA.slice(
     const body = src.slice(45087 - 1, 45230).join("\n");
     expect(body.match(/expect_writable\(/g)).toHaveLength(6);
     expect(body.match(/expect_signer\(/g)).toHaveLength(1);
-    const tranche = src.slice(46336 - 1, 46350).join("\n");
+    const tranche = src.slice(46336 - 1, 46352).join("\n");
     expect(tranche).not.toMatch(/expect_writable/);
   });
 });
