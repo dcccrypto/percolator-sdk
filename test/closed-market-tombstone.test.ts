@@ -16,7 +16,7 @@ import { V17_HEADER_LEN, V17_KIND_OFF, V17_MAGIC } from "../src/solana/slab.js";
 function header(len: number, kind: number): Uint8Array {
   const d = new Uint8Array(len);
   new DataView(d.buffer).setBigUint64(0, V17_MAGIC, true);
-  d[8] = 1;
+  d[8] = 19; // VERSION (prog :152)
   d[V17_KIND_OFF] = kind;
   return d;
 }
@@ -50,7 +50,7 @@ describe("isClosedMarketTombstone", () => {
     }
   });
 
-  it("zero-length data (0-lamport / reclaimed shape) = not retired", () => {
+  it("zero-length data (not reachable from v2.2 CloseSlab; defensive) = not retired", () => {
     expect(isClosedMarketTombstone(new Uint8Array(0))).toBe(false);
   });
 });
