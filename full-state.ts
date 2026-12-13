@@ -64,14 +64,15 @@ export async function marketStateLinesV22(rpc: FullStateRpc, market: PublicKey):
   out.push(`insurance=${u128(data, G("insurance"))}`);
   out.push(`cTot=${u128(data, G("cTot"))}`);
   out.push(`mode=${data[G("mode")]}`);
-  out.push(`materializedPortfolioCount=${u64(data, G("materializedPortfolioCount"))}`);  out.push(`oracleMode=${cfg.oracleMode} oracleTargetPriceE6=${cfg.oracleTargetPriceE6} markEwmaE6=${cfg.markEwmaE6} lastGoodOracleSlot=${cfg.lastGoodOracleSlot}`);
+  const materialized = u64(data, G("materializedPortfolioCount"));
+  out.push(`materializedPortfolioCount=${materialized}`);
+  out.push(`oracleMode=${cfg.oracleMode} oracleTargetPriceE6=${cfg.oracleTargetPriceE6} markEwmaE6=${cfg.markEwmaE6} lastGoodOracleSlot=${cfg.lastGoodOracleSlot}`);
 
   const f = portfolioFilterForLayout(L);
   const pfs = await rpc.getProgramAccounts(program, {
     filters: [{ dataSize: f.dataSize }, { memcmp: f.versionMemcmp }, { memcmp: { offset: PORTFOLIO_MARKET_OFF, bytes: market.toBase58() } }],
   });
   const rows = [...pfs].sort((a, b) => a.pubkey.toBase58().localeCompare(b.pubkey.toBase58()));
-  const materialized = u64(data, G("materializedPortfolioCount"));
   out.push("");
   out.push(`=== PORTFOLIOS (${rows.length}) ===`);
   if (BigInt(rows.length) !== materialized) {
