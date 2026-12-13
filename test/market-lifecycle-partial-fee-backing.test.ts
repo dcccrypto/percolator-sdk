@@ -13,11 +13,13 @@
  * at what is left, and a leg with nothing left is treated like the fully unbacked case.
  */
 import { describe, it, expect } from "vitest";
-import { Keypair, PublicKey, type TransactionInstruction } from "@solana/web3.js";
+import { PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import { planCloseSlabAttempt, planPayeeGraceCloseSequenceV22, type CloseSlabAttemptArgs } from "../src/solana/market-lifecycle.js";
 
 const W = new PublicKey("ETDLAdiAyWnEUngspYczTXUceT6X8f92eZQvr8nmSkWB");
-const pk = (): PublicKey => Keypair.generate().publicKey;
+// Fixed distinct keys: Keypair.generate() pays a cold ed25519 table init, and these cases only need unique addresses.
+let pkSeq = 0;
+const pk = (): PublicKey => new PublicKey(new Uint8Array(32).fill(++pkSeq));
 const own = (ixs: TransactionInstruction[]) => ixs.filter((i) => i.programId.equals(W));
 const tags = (ixs: TransactionInstruction[]) => own(ixs).map((i) => i.data[0]);
 const u128 = (d: Uint8Array, o: number) => {
