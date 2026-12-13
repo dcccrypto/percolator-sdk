@@ -70,13 +70,13 @@ const info = (data: Buffer, owner: PublicKey): AccountInfo<Buffer> => ({
   rentEpoch: 0,
 });
 
-/** Plain comparable form of a decoded Account (PublicKey -> base58, Buffer -> hex). */
+/** Plain comparable form of a decoded Account (PublicKey -> "pk:"+base58, Buffer -> "hex:"+hex, so a type change still differs). */
 function norm(a: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const k of Object.keys(a).sort()) {
     const v = a[k];
     out[k] =
-      v instanceof PublicKey ? v.toBase58() : Buffer.isBuffer(v) ? `hex:${v.toString("hex")}` : v;
+      v instanceof PublicKey ? `pk:${v.toBase58()}` : Buffer.isBuffer(v) ? `hex:${v.toString("hex")}` : v;
   }
   return out;
 }
@@ -113,6 +113,9 @@ const STATES: Array<[string, number, boolean, boolean]> = [
   ["out-of-enum 3", 3, true, false],
   ["out-of-enum 0x7f", 0x7f, true, false],
   ["out-of-enum 0xff", 0xff, true, false],
+  ["out-of-enum 4 (&3 == 0)", 4, true, false],
+  ["out-of-enum 6 (&3 == 2)", 6, true, false],
+  ["out-of-enum 0x82 (&3 == 2)", 0x82, true, false],
 ];
 const TAGS = [0, 1, 2, 0x100, 0x0100_0000, 0xffff_ffff];
 
