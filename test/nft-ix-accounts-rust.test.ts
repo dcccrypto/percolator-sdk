@@ -20,7 +20,7 @@
  *         nft_registry (under the WRAPPER id): cpi_v16.rs:60,70-75 ["nft_registry", market_group].
  */
 import { describe, expect, it } from "vitest";
-import { Keypair, PublicKey } from "@solana/web3.js";
+import { PublicKey } from "@solana/web3.js";
 import {
   ACCOUNTS_NFT_BURN,
   ACCOUNTS_NFT_EMERGENCY_BURN,
@@ -114,7 +114,10 @@ const RUST_RECONCILE: Row[] = [
   r("token_program", false, false, "processor.rs:1417,1547 key == TOKEN_2022"),
 ];
 
-const keys = (n: number) => Array.from({ length: n }, () => Keypair.generate().publicKey);
+// Fixed distinct keys: no ed25519 keygen (first Keypair.generate pays a cold table init). Builders only
+// copy key/flags per index and the PDA derivations accept any 32-byte key.
+const fixedKey = (b: number) => new PublicKey(Uint8Array.from({ length: 32 }, () => b));
+const keys = (n: number) => Array.from({ length: n }, (_, i) => fixedKey(i + 1));
 
 function flagsOf(spec: Parameters<typeof buildNftAccountMetas>[0]) {
   return buildNftAccountMetas(spec, keys(spec.length)).map(({ isSigner, isWritable }) => ({ isSigner, isWritable }));
@@ -175,11 +178,11 @@ describe("NFT account lists vs processor.rs handlers", () => {
 
 describe("NFT PDAs vs state_v16.rs / transfer_hook.rs / cpi_v16.rs seeds", () => {
   const enc = new TextEncoder();
-  const other = Keypair.generate().publicKey;
+  const other = fixedKey(200);
   const programs = [NFT_PROGRAM_ID, other];
 
   it("deriveNftPda = ['position_nft', portfolio, market_id u64 LE] (state_v16.rs:130-143)", () => {
-    const portfolio = Keypair.generate().publicKey;
+    const portfolio = fixedKey(201);
     for (const pid of programs) {
       for (const marketId of [0n, 1n, 0x0102030405060708n, 0xffff_ffff_ffff_ffffn]) {
         const le = new Uint8Array(8);
@@ -202,7 +205,7 @@ describe("NFT PDAs vs state_v16.rs / transfer_hook.rs / cpi_v16.rs seeds", () =>
   });
 
   it("deriveExtraAccountMetas = ['extra-account-metas', mint] (transfer_hook.rs:68-73)", () => {
-    const mint = Keypair.generate().publicKey;
+    const mint = fixedKey(202);
     for (const pid of programs) {
       const want = PublicKey.findProgramAddressSync([enc.encode("extra-account-metas"), mint.toBytes()], pid);
       const got = deriveExtraAccountMetas(mint, pid);
@@ -212,8 +215,8 @@ describe("NFT PDAs vs state_v16.rs / transfer_hook.rs / cpi_v16.rs seeds", () =>
   });
 
   it("deriveNftRegistry = ['nft_registry', market_group] under the WRAPPER id (cpi_v16.rs:60,70-75)", () => {
-    const wrapper = Keypair.generate().publicKey;
-    const group = Keypair.generate().publicKey;
+    const wrapper = fixedKey(203);
+    const group = fixedKey(204);
     const want = PublicKey.findProgramAddressSync([enc.encode("nft_registry"), group.toBytes()], wrapper);
     expect(deriveNftRegistry(wrapper, group)[0].toBase58()).toBe(want[0].toBase58());
   });
