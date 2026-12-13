@@ -12,7 +12,7 @@
  *   - feat/v22-layout-nft fe76ca82, release/v22-nft, release/v22-nft-rem, main and b257417 (the build on
  *     devnet NFT 27LWmR72): same enum without 28 StalePortfolioIncarnation. The SDK row 28 is then unused,
  *     never wrong.
- * No percolator-nft source file returns a raw ProgramError::Custom(n); every custom code is an NftError.
+ * At b22280c1 no percolator-nft source file returns a raw ProgramError::Custom(n); every custom code is an NftError.
  *
  * Checked: numbering (0..N contiguous, same key set), names (exact) and text (each SDK hint states the
  * same reason as the Rust doc comment for that code, via a reviewed phrase pair per code).
@@ -61,7 +61,8 @@ function diffTable(rust: RustRow[], table: Readonly<Record<number, ErrorInfo>>):
   return out;
 }
 
-// Reviewed reason pairs: [phrase in the Rust doc, phrase in the SDK hint] (case-insensitive).
+// Reviewed reason pairs: [phrase in the Rust doc, phrase in the SDK hint] (case-insensitive). A snapshot of a manual
+// read of all 29 rows on 2026-12-13: it catches a hint moved to another code or rewritten, not every change in meaning.
 const SAME_REASON: Record<number, [string, string]> = {
   0: ["position is not open", "no open position"],
   1: ["nft already minted", "already been minted"],
