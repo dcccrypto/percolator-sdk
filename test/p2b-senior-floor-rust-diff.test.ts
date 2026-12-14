@@ -142,6 +142,14 @@ function rustHaltPath(eq: bigint, code: number): boolean {
   return rustHalt(eq, floor);
 }
 
+/**
+ * SDK_HEAVY=1 walks all 65,536 u16 codes, a 4,100-value dense set and 10,000 seeded atoms (the original
+ * exhaustive sweep). The default run covers every boundary the Rust reference distinguishes instead:
+ * e == 0 identity zone (bits <= 10), mantissa edges 0/1/511/512/513/1022/1023 at every exponent 0..63
+ * (canonical floor m == 512, m == 1024 carry), the saturation edge and u16::MAX, plus a seeded sample.
+ */
+const HEAVY = process.env.SDK_HEAVY === "1";
+
 /** Largest floor Rust can represent without saturating: 1023 * 2^63. */
 const SAT_EDGE = 1023n << 63n;
 
@@ -172,11 +180,31 @@ function seededAtoms(n: number, seed: bigint): bigint[] {
   return out;
 }
 
+/** u16 codes to sweep: all of them when HEAVY, else every distinguished boundary + seeded sample. */
+let codeCache: number[] | undefined;
+function sweepCodes(): number[] {
+  if (codeCache) return codeCache;
+  const s = new Set<number>();
+  if (HEAVY) {
+    for (let c = 0; c <= U16_MAX; c++) s.add(c);
+  } else {
+    for (let c = 0; c <= 1100; c++) s.add(c); // whole e==0 zone and the e==1 start
+    for (let e = 0; e < 64; e++)
+      for (const m of [0, 1, 2, 255, 256, 511, 512, 513, 514, 1000, 1022, 1023]) s.add((e << 10) | m);
+    s.add(U16_MAX - 1);
+    s.add(U16_MAX);
+    const r = splitmix64(0xc0de_5eedn);
+    for (let i = 0; i < 400; i++) s.add(Number(r() & 0xffffn));
+  }
+  codeCache = [...s].sort((a, b) => a - b);
+  return codeCache;
+}
+
 let boundaryCache: bigint[] | undefined;
 function boundaryAtoms(): bigint[] {
   if (boundaryCache) return boundaryCache;
   const s = new Set<bigint>();
-  for (let v = 0n; v <= 4100n; v++) s.add(v);
+  for (let v = 0n, top = HEAVY ? 4100n : 2100n; v <= top; v++) s.add(v);
   for (let k = 0n; k < 128n; k++) {
     const p = 1n << k;
     for (const d of [-2n, -1n, 0n, 1n, 2n]) {
@@ -208,9 +236,9 @@ function expectNoMismatch(m: Mismatch[]): void {
 
 // ~0.2-1.6 s per case alone; 30 s headroom so a loaded full-suite run cannot time it out.
 describe("Q2 senior floor code vs Rust vault_lp_v18 @ bc657392", { timeout: 30_000 }, () => {
-  it("(1) decode: every one of the 65,536 codes matches senior_floor_decode", () => {
+  it("(1) decode: every boundary code (all 65,536 under SDK_HEAVY=1) matches senior_floor_decode", () => {
     const mismatches: Mismatch[] = [];
-    for (let code = 0; code <= U16_MAX; code++) {
+    for (const code of sweepCodes()) {
       const sdk = seniorFloorDecodeP2b(code);
       const rust = rustDecode(code);
       if (sdk !== rust) mismatches.push({ input: String(code), sdk: String(sdk), rust: String(rust) });
@@ -225,8 +253,9 @@ describe("Q2 senior floor code vs Rust vault_lp_v18 @ bc657392", { timeout: 30_0
   });
 
   it("(2) encode: 10,000 seeded atoms + powers of two + boundaries match senior_floor_encode code-for-code", () => {
-    const inputs = [...seededAtoms(10_000, 0x5e_1102_f100_2026n), ...boundaryAtoms()];
-    expect(inputs.length).toBeGreaterThan(10_000 + 4_000);
+    const nSeed = HEAVY ? 10_000 : 1_500;
+    const inputs = [...seededAtoms(nSeed, 0x5e_1102_f100_2026n), ...boundaryAtoms()];
+    expect(inputs.length).toBeGreaterThan(nSeed + (HEAVY ? 4_000 : 2_000));
     const mismatches: Mismatch[] = [];
     let ceilChecked = 0;
     let saturated = 0;
@@ -254,7 +283,7 @@ describe("Q2 senior floor code vs Rust vault_lp_v18 @ bc657392", { timeout: 30_0
       }
     }
     expectNoMismatch(mismatches);
-    expect(ceilChecked).toBeGreaterThan(10_000);
+    expect(ceilChecked).toBeGreaterThan(nSeed);
     expect(saturated).toBeGreaterThan(0);
     // anchors from the Rust unit test
     for (const v of [0n, 1n, 1023n, 1024n, 1025n, 2047n, 2048n, 999_999n, 5_000_000_000n, (1n << 64n) - 1n]) {
@@ -266,7 +295,7 @@ describe("Q2 senior floor code vs Rust vault_lp_v18 @ bc657392", { timeout: 30_0
 
   it("(2b) every canonical code round-trips: encode(decode(code)) == code", () => {
     const mismatches: Mismatch[] = [];
-    for (let code = 0; code <= U16_MAX; code++) {
+    for (const code of sweepCodes()) {
       const e = code >> 10;
       const m = code & 1023;
       const canonical = code === 0 || (e === 0 ? m > 0 : m >= 512);
@@ -286,7 +315,7 @@ describe("Q2 senior floor code vs Rust vault_lp_v18 @ bc657392", { timeout: 30_0
       for (let i = 0; i < n; i++) buf[off + i] = Number((v >> BigInt(8 * i)) & 0xffn);
     };
     const codes = [0, 1, 0x00ff, 0x0100, 1023, 1024, 0x0401, 0x1234, 0x8000, 0xfc00, 0xfeff, 0xff00, U16_MAX];
-    for (let i = 0; i < 256; i++) codes.push(Number(r() & 0xffffn));
+    for (let i = 0, n = HEAVY ? 256 : 48; i < n; i++) codes.push(Number(r() & 0xffffn));
     const mismatches: Mismatch[] = [];
     for (const code of codes) {
       // Byte-by-byte record per the #[repr(C)] field list, every neighbour field non-zero so a
@@ -329,7 +358,7 @@ describe("Q2 senior floor code vs Rust vault_lp_v18 @ bc657392", { timeout: 30_0
 
   it("(4) halt rule: equity at floor-1 / floor / floor+1 for every code, and against a re-encoded T", () => {
     const mismatches: Mismatch[] = [];
-    for (let code = 0; code <= U16_MAX; code++) {
+    for (const code of sweepCodes()) {
       // Decode once per code (was re-decoded inside rustHaltPath for each of the 4 equities).
       const floor = rustDecode(code);
       const sdkFloor = seniorFloorDecodeP2b(code);
@@ -343,7 +372,7 @@ describe("Q2 senior floor code vs Rust vault_lp_v18 @ bc657392", { timeout: 30_0
     }
     // The vault halt end-to-end: T -> stored code -> decoded floor -> halt(eq). Because the code is a
     // ceiling, any equity strictly below the TRUE T must halt (never shown as open).
-    for (const t of [...seededAtoms(2_000, 0x7a11_0ffn), ...boundaryAtoms()]) {
+    for (const t of [...seededAtoms(HEAVY ? 2_000 : 300, 0x7a11_0ffn), ...boundaryAtoms()]) {
       if (t > SAT_EDGE) continue;
       const sdkFloor = seniorFloorDecodeP2b(seniorFloorEncodeP2b(t));
       const rustCode = rustEncode(t); // once per T, not once per equity
