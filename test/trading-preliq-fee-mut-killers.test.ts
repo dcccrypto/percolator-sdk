@@ -16,7 +16,7 @@ describe("computePreTradeLiqPrice", () => {
   });
 
   it("fee adjustment floors oracle*feeBps/10000 (kills: fee adjust rounds up)", () => {
-    // 1_000_001 * 30 / 10000 = 3000.0003 -> 3000 (ceil would give 3001)
+    // 1_000_001 * 30 / 10000 = 3000.003 -> 3000 (ceil would give 3001)
     // long:  entry 1_003_001; (1_003_001 - 100_000) * 10000 / 9500  = 950_527
     expect(computePreTradeLiqPrice(1_000_001n, 100_000n, 1_000_000n, 500n, 30n, "long")).toBe(950_527n);
     // short: entry   997_001; (997_001 + 100_000) * 10000 / 10500 = 1_044_762
@@ -41,7 +41,7 @@ describe("computeRequiredMargin", () => {
     expect(computeRequiredMargin(15_000n, 1000n)).toBe(1500n);
   });
 
-  it("1x leverage (10000 bps) requires the full notional, not a multiple of 10000", () => {
+  it("1x leverage (10000 bps) requires the full notional (kills: (notional / 10000) * bps)", () => {
     expect(computeRequiredMargin(12_345n, 10000n)).toBe(12_345n);
   });
 });
