@@ -11,6 +11,24 @@ import {
 } from "../src/solana/rpc-pool.js";
 import { Connection, PublicKey } from "@solana/web3.js";
 
+/**
+ * Drive a promise that depends on fake-timer backoff to completion without
+ * wall-clock waits. The promise is pre-handled so a rejection is never unhandled.
+ */
+async function drive<T>(p: Promise<T>): Promise<T> {
+  p.catch(() => {});
+  await vi.runAllTimersAsync();
+  return p;
+}
+
+function driveCall<T>(
+  pool: RpcPool,
+  fn: (c: Connection, s: AbortSignal) => Promise<T>,
+  opts?: { idempotent?: boolean },
+): Promise<T> {
+  return drive(pool.call(fn, opts));
+}
+
 // ============================================================================
 // Internal helpers
 // ============================================================================
@@ -182,7 +200,7 @@ describe("_internal helpers", () => {
 
 describe("withRetry", () => {
   beforeEach(() => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers();
   });
 
   afterEach(() => {
@@ -191,7 +209,7 @@ describe("withRetry", () => {
 
   it("returns result on first success", async () => {
     const fn = vi.fn().mockResolvedValue(42);
-    const result = await withRetry(fn);
+    const result = await drive(withRetry(fn));
     expect(result).toBe(42);
     expect(fn).toHaveBeenCalledTimes(1);
   });
@@ -201,14 +219,14 @@ describe("withRetry", () => {
       .mockRejectedValueOnce(new Error("429 Too Many Requests"))
       .mockResolvedValue("ok");
 
-    const result = await withRetry(fn, { maxRetries: 2, baseDelayMs: 10, jitterFactor: 0 });
+    const result = await drive(withRetry(fn, { maxRetries: 2, baseDelayMs: 10, jitterFactor: 0 }));
     expect(result).toBe("ok");
     expect(fn).toHaveBeenCalledTimes(2);
   });
 
   it("throws immediately on non-retryable error", async () => {
     const fn = vi.fn().mockRejectedValue(new Error("401 Unauthorized"));
-    await expect(withRetry(fn, { maxRetries: 3, retryableStatusCodes: [429] }))
+    await expect(drive(withRetry(fn, { maxRetries: 3, retryableStatusCodes: [429] })))
       .rejects.toThrow("401 Unauthorized");
     expect(fn).toHaveBeenCalledTimes(1);
   });
@@ -216,7 +234,7 @@ describe("withRetry", () => {
   it("throws after maxRetries exhausted", async () => {
     const fn = vi.fn().mockRejectedValue(new Error("429 rate limited"));
     await expect(
-      withRetry(fn, { maxRetries: 2, baseDelayMs: 10, jitterFactor: 0 }),
+      drive(withRetry(fn, { maxRetries: 2, baseDelayMs: 10, jitterFactor: 0 })),
     ).rejects.toThrow("429 rate limited");
     expect(fn).toHaveBeenCalledTimes(3); // 1 initial + 2 retries
   });
@@ -227,14 +245,14 @@ describe("withRetry", () => {
       .mockRejectedValueOnce(new Error("socket hang up"))
       .mockResolvedValue("recovered");
 
-    const result = await withRetry(fn, { maxRetries: 3, baseDelayMs: 10, jitterFactor: 0 });
+    const result = await drive(withRetry(fn, { maxRetries: 3, baseDelayMs: 10, jitterFactor: 0 }));
     expect(result).toBe("recovered");
     expect(fn).toHaveBeenCalledTimes(3);
   });
 
   it("uses default config when none provided", async () => {
     const fn = vi.fn().mockResolvedValue("default");
-    const result = await withRetry(fn);
+    const result = await drive(withRetry(fn));
     expect(result).toBe("default");
   });
 });
@@ -308,7 +326,7 @@ describe("RpcPool", () => {
 
 describe("RpcPool.call() retry logic", () => {
   beforeEach(() => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers();
   });
 
   afterEach(() => {
@@ -324,7 +342,7 @@ describe("RpcPool.call() retry logic", () => {
     });
 
     const fn = vi.fn().mockResolvedValue(42);
-    const result = await pool.call(() => fn());
+    const result = await driveCall(pool, () => fn());
     expect(result).toBe(42);
     expect(fn).toHaveBeenCalledTimes(1);
   });
@@ -338,7 +356,7 @@ describe("RpcPool.call() retry logic", () => {
     });
 
     let callCount = 0;
-    const result = await pool.call(async () => {
+    const result = await driveCall(pool, async () => {
       callCount++;
       if (callCount < 3) throw new Error("429 Too Many Requests");
       return "success";
@@ -356,7 +374,7 @@ describe("RpcPool.call() retry logic", () => {
     });
 
     await expect(
-      pool.call(async () => { throw new Error("Invalid parameter"); }),
+      driveCall(pool, async () => { throw new Error("Invalid parameter"); }),
     ).rejects.toThrow("Invalid parameter");
   });
 
@@ -370,7 +388,7 @@ describe("RpcPool.call() retry logic", () => {
 
     let callCount = 0;
     await expect(
-      pool.call(async () => {
+      driveCall(pool, async () => {
         callCount++;
         throw new Error("429 rate limit");
       }),
@@ -387,7 +405,7 @@ describe("RpcPool.call() retry logic", () => {
     });
 
     let receivedConn: unknown = null;
-    await pool.call(async (conn) => {
+    await driveCall(pool, async (conn) => {
       receivedConn = conn;
       return null;
     });
@@ -401,7 +419,7 @@ describe("RpcPool.call() retry logic", () => {
 
 describe("RpcPool.call() failover", () => {
   beforeEach(() => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.useFakeTimers();
   });
 
   afterEach(() => {
@@ -421,7 +439,7 @@ describe("RpcPool.call() failover", () => {
     });
 
     const endpointsHit: string[] = [];
-    const result = await pool.call(async (conn) => {
+    const result = await driveCall(pool, async (conn) => {
       // Determine which endpoint was used based on Connection internals
       // Since we can't access private state, track by mock behavior:
       const rpcEndpoint = (conn as any)._rpcEndpoint as string;
@@ -452,7 +470,7 @@ describe("RpcPool.call() failover", () => {
     let callCount = 0;
     // All calls fail with retryable error
     try {
-      await pool.call(async () => {
+      await driveCall(pool, async () => {
         callCount++;
         throw new Error("503 Service Unavailable");
       });
@@ -598,6 +616,15 @@ describe("checkRpcHealth", () => {
 // ============================================================================
 
 describe("RpcPool timeout", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    expect(vi.getTimerCount()).toBe(0);
+    vi.useRealTimers();
+  });
+
   it("rejects when call exceeds requestTimeoutMs", async () => {
     const pool = new RpcPool({
       endpoints: ["https://rpc1.example.com"],
@@ -606,13 +633,17 @@ describe("RpcPool timeout", () => {
       verbose: false,
     });
 
-    await expect(
-      pool.call(async () => {
-        // Simulate a slow call
-        await new Promise(resolve => setTimeout(resolve, 5000));
-        return "too late";
-      }),
-    ).rejects.toThrow(/timed out/);
+    // Callback parks on a promise the test controls (no real timer to leak).
+    let release!: () => void;
+    const parked = new Promise<void>((r) => { release = r; });
+    const p = pool.call(async () => {
+      await parked;
+      return "too late";
+    });
+    const assertion = expect(p).rejects.toThrow(/timed out/);
+    await vi.advanceTimersByTimeAsync(100);
+    await assertion;
+    release();
   });
 });
 
@@ -724,6 +755,14 @@ describe("#350 redactUrl", () => {
 // ============================================================================
 
 describe("#351 RpcPool timeout failover", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   const mk = () =>
     new RpcPool({
       endpoints: ["https://rpc1.example.com", "https://rpc2.example.com"],
@@ -744,23 +783,29 @@ describe("#351 RpcPool timeout failover", () => {
       running--;
       return "late";
     });
-    await expect(pool.call(fn)).rejects.toBeInstanceOf(RpcTimeoutError);
+    const assertion = expect(pool.call(fn)).rejects.toBeInstanceOf(RpcTimeoutError);
+    await vi.advanceTimersByTimeAsync(30);
+    await assertion;
     expect(fn).toHaveBeenCalledTimes(1);
     expect(maxConcurrent).toBe(1);
-    await new Promise((r) => setTimeout(r, 350));
+    await vi.advanceTimersByTimeAsync(350); // let the late callback and any (wrongly) scheduled retry run
     expect(fn).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("the attempt's AbortSignal is aborted when the SDK timeout fires", async () => {
     const pool = mk();
     let sig: AbortSignal | undefined;
-    await expect(
+    const assertion = expect(
       pool.call(async (_c, s) => {
         sig = s;
         await new Promise((r) => setTimeout(r, 200));
       }),
     ).rejects.toBeInstanceOf(RpcTimeoutError);
+    await vi.advanceTimersByTimeAsync(30);
+    await assertion;
     expect(sig?.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(200);
   });
 
   it("idempotent: true still fails over to the next endpoint after a timeout", async () => {
@@ -771,7 +816,9 @@ describe("#351 RpcPool timeout failover", () => {
       if (fn.mock.calls.length === 1) await new Promise((r) => setTimeout(r, 300));
       return "ok";
     });
-    await expect(pool.call(fn, { idempotent: true })).resolves.toBe("ok");
+    const result = pool.call(fn, { idempotent: true });
+    await vi.runAllTimersAsync();
+    await expect(result).resolves.toBe("ok");
     expect(fn).toHaveBeenCalledTimes(2);
     expect(seen[0].aborted).toBe(true); // first attempt told to stop before the retry ran
   });
@@ -782,7 +829,7 @@ describe("#351 RpcPool timeout failover", () => {
       if (fn.mock.calls.length === 1) throw new Error("HTTP 429 Too Many Requests");
       return "ok";
     });
-    await expect(pool.call(fn)).resolves.toBe("ok");
+    await expect(driveCall(pool, fn)).resolves.toBe("ok");
     expect(fn).toHaveBeenCalledTimes(2);
   });
 });
