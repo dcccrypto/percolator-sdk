@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { Keypair, PublicKey } from "@solana/web3.js";
+import { PublicKey } from "@solana/web3.js";
 import {
   buildMatcherConfigureBackingFeeCapIx,
   encodeMatcherConfigureBackingFeeCap,
@@ -27,6 +27,15 @@ function fakeFind(seeds: Uint8Array[], program: PublicKey): [PublicKey, number] 
   return [program, h & 0xff];
 }
 
+// Deterministic keys from fixed bytes: no ed25519 keygen. Distinct counter -> distinct 32B key.
+let keyCtr = 0;
+const detKey = (): PublicKey => {
+  const b = new Uint8Array(32);
+  new DataView(b.buffer).setUint32(0, ++keyCtr, true);
+  for (let i = 4; i < 32; i++) b[i] = (Math.imul(keyCtr, 2654435761) >>> (i % 24)) ^ (i * 37);
+  return new PublicKey(b);
+};
+
 let seed = 0x1234abcd;
 const rnd = (n: number) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed % n; };
 
@@ -35,7 +44,7 @@ const BUMP_MEMO_MAX = 512;
 
 describe("deriveProof memo: differential vs uncached derivation", () => {
   it("700 random inputs (cache hits, misses, eviction) give identical ix bytes/keys", () => {
-    const pool = Array.from({ length: 40 }, () => Keypair.generate().publicKey);
+    const pool = Array.from({ length: 40 }, detKey);
     const pick = () => pool[rnd(pool.length)];
     const seen: MatcherConfigureIxArgs[] = [];
     // The un-memoised reference is derived once per distinct input object (it is pure),
@@ -77,7 +86,7 @@ describe("deriveProof memo: differential vs uncached derivation", () => {
   });
 
   it("real PDA derivation: memo hit == cold compute for 24 inputs", () => {
-    const pool = Array.from({ length: 8 }, () => Keypair.generate().publicKey);
+    const pool = Array.from({ length: 8 }, detKey);
     const pick = () => pool[rnd(pool.length)];
     for (let i = 0; i < 24; i++) {
       const a: MatcherConfigureIxArgs = { matcherProgramId: pick(), wrapperProgramId: pick(), market: pick(), lpPortfolio: pick(), lpOwner: pick(), matcherCtx: pick() };
@@ -90,7 +99,7 @@ describe("deriveProof memo: differential vs uncached derivation", () => {
   });
 
   it("negative control: a stale memoised proof is detected by the differential", () => {
-    const k = () => Keypair.generate().publicKey;
+    const k = () => detKey();
     const a: MatcherConfigureIxArgs = { matcherProgramId: k(), wrapperProgramId: k(), market: k(), lpPortfolio: k(), lpOwner: k(), matcherCtx: k() };
     const spy = vi.spyOn(PublicKey, "findProgramAddressSync").mockImplementation(fakeFind);
     try {
@@ -109,7 +118,7 @@ describe("deriveProof memo: differential vs uncached derivation", () => {
 
 describe("deriveProof memo: derivation count", () => {
   it("derives once for repeated identical inputs, again for different inputs", () => {
-    const k = () => Keypair.generate().publicKey;
+    const k = () => detKey();
     const a: MatcherConfigureIxArgs = {
       matcherProgramId: k(), wrapperProgramId: k(), market: k(), lpPortfolio: k(), lpOwner: k(), matcherCtx: k(),
     };
