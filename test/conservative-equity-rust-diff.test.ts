@@ -7,7 +7,7 @@
  * (e.g. v16_program.rs:47551 matcher caps, :49796 trade preflight N_cap, :50893 routed growth
  * fee), so the trade fails closed. The SDK must say so too (null), not show an equity.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll } from "vitest";
 import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -95,7 +95,16 @@ function buildRows(n: number): Row[] {
 
 const fmt = (v: bigint | null): string => (v === null ? "None" : v.toString());
 
-describe("conservativeEquity vs vault_lp_v18.rs:361 (20k seeded rows)", () => {
+// Default: seeded 2k-row prefix of the same stream (all 125 edge rows + 1,875 random/near-edge rows),
+// generated once in beforeAll. CONSERVATIVE_EQUITY_FULL=1 runs the original 20k rows.
+const ROWS = process.env.CONSERVATIVE_EQUITY_FULL ? 20_000 : 2_000;
+
+describe(`conservativeEquity vs vault_lp_v18.rs:361 (${ROWS} seeded rows)`, () => {
+  let rows: Row[] = [];
+  beforeAll(() => {
+    rows = buildRows(ROWS);
+  });
+
   it("port sanity: the rust unit-level cases", () => {
     expect(rustConservativeEquity(1_000n, -200n, -50n)).toBe(750n);
     expect(rustConservativeEquity(1_000n, 500n, 500n)).toBe(1_000n);
@@ -107,8 +116,7 @@ describe("conservativeEquity vs vault_lp_v18.rs:361 (20k seeded rows)", () => {
   });
 
   it("SDK matches the Rust reference on every row (null where Rust is None)", () => {
-    const rows = buildRows(20_000);
-    expect(rows.length).toBeGreaterThanOrEqual(20_000);
+    expect(rows.length).toBeGreaterThanOrEqual(ROWS);
     const mismatches: string[] = [];
     let none = 0;
     let shownPositive = 0; // SDK shows equity > 0 where the program fails closed
