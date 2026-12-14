@@ -26,6 +26,7 @@ import { ceilingImrBps, GROWTH_POS_SCALE, isqrtCeil, nCapQ, sigmaHBps, usersSide
 const BPS = 10_000n;
 const U16_MAX = 0xffff;
 const U128_MAX = (1n << 128n) - 1n;
+const U64_MAX = (1n << 64n) - 1n;
 
 /** `growth_v19::GROWTH_FLAG_LEV_GUARD`: growth `flags` bit 2, set by tag 124 op 0 INIT. */
 export const GROWTH_FLAG_LEV_GUARD_V22 = 0x04;
@@ -259,8 +260,9 @@ export function levObservePriceV22(b: LevPriceBandV22, px: bigint, nowSlot: bigi
   let trip: LevTripV22 = "None";
   if (sample > LEV_BREAKER_SAMPLE_BPS || hour > LEV_BREAKER_HOUR_BPS) trip = "Breaker";
   else if (sigma1hBps !== null && sigma1hBps > 0n && hour > sigma1hBps * LEV_ABNORMAL_SIGMA_MULT) trip = "Freeze";
-  if (trip !== "None") n.freezeUntil = maxB(n.freezeUntil, nowSlot + LEV_FREEZE_SLOTS);
-  if (trip === "Breaker") n.oracleUntil = maxB(n.oracleUntil, nowSlot + LEV_M_ORACLE_SLOTS);
+  // now.saturating_add (lev_guard_v22.rs:440-446): the slots stay u64.
+  if (trip !== "None") n.freezeUntil = maxB(n.freezeUntil, minB(nowSlot + LEV_FREEZE_SLOTS, U64_MAX));
+  if (trip === "Breaker") n.oracleUntil = maxB(n.oracleUntil, minB(nowSlot + LEV_M_ORACLE_SLOTS, U64_MAX));
   n.lastPx = px;
   n.lastSlot = nowSlot;
   if ((nowSlot > n.refSlot ? nowSlot - n.refSlot : 0n) >= LEV_SLOTS_PER_HOUR) {
@@ -446,17 +448,21 @@ export function levGuardShortCapOkV22(lim: LevGuardOpenLimitsV22, i: LevGuardOpe
 /**
  * The largest fill (Q, unsigned) in `direction` the guard's SIZE rule (LP net, W1 round) and SHORT cap admit, for a taker at
  * `takerEffQ`. Leverage is separate ({@link levGuardMaxPositionQV22}): it depends on the taker's equity. `null` = no guard rules.
+ * A fill that only reduces or closes the taker (`taker_risk_increasing` false) is never checked, so it is always admitted, also
+ * on a blocked market: the result is never below `|takerEffQ|` when `direction` is against the taker's position.
  */
 export function levGuardMaxFillQV22(lim: LevGuardOpenLimitsV22, i: LevGuardOpenInputV22, direction: "long" | "short", takerEffQ: bigint): bigint | null {
   if (!lim.applies) return null;
-  if (lim.blocked !== null) return 0n;
+  // Closes are not checked (lev_trade_post returns before any rule when the taker's risk does not grow).
+  const close = (direction === "long" ? takerEffQ < 0n : takerEffQ > 0n) ? absB(takerEffQ) : 0n;
+  if (lim.blocked !== null) return close;
   // LP is the counterparty: a taker long of Δ moves the LP by −Δ. Allowed iff |LP after| <= lpAbsMaxQ.
   const b = i.lpEffQ;
   let size = direction === "long" ? b + lim.lpAbsMaxQ : lim.lpAbsMaxQ - b;
   if (size < 0n) size = 0n;
-  if (direction === "long") return size;
+  if (direction === "long") return maxB(size, close);
   // Short cap: monotone in the fill (users' shorts rise, users' longs fall), so the largest passing fill by bisection.
-  if (levGuardShortCapOkV22(lim, i, takerEffQ, -size)) return size;
+  if (levGuardShortCapOkV22(lim, i, takerEffQ, -size)) return maxB(size, close);
   let lo = 0n;
   let hi = size;
   while (lo < hi) {
@@ -464,7 +470,7 @@ export function levGuardMaxFillQV22(lim: LevGuardOpenLimitsV22, i: LevGuardOpenI
     if (levGuardShortCapOkV22(lim, i, takerEffQ, -mid)) lo = mid;
     else hi = mid - 1n;
   }
-  return lo;
+  return maxB(lo, close);
 }
 
 export type LevGuardRefusalV22 = "guard_required" | "age_under_6h" | "lp_stop_round" | "leverage" | "size" | "short_dump_cap";
