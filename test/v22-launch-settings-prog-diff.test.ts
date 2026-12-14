@@ -12,8 +12,8 @@
  *
  * The Rust literals below are copies. When those repos are checked out next to this one
  * (`~/agent-work/percolator-prog`, `~/agent-work/percolator-stake`, or PERCOLATOR_PROG_DIR /
- * PERCOLATOR_STAKE_DIR), the last block re-reads each line at the pinned SHA with `git show`
- * and checks the copy (expected text is built from `RUST`, so a drifted literal fails). CI (no
+ * PERCOLATOR_STAKE_DIR), the last block re-reads each line at the pinned SHA (one
+ * `git cat-file --batch` per repo) and checks the copy (expected text is built from `RUST`, so a drifted literal fails). CI (no
  * sibling repos) skips that block; the literal checks still run.
  */
 import { describe, it, expect } from "vitest";
@@ -155,39 +155,69 @@ describe("v22 launch settings vs the Rust bounds (prog bc657392, stake 0e19e36)"
 
 // ---- Optional live re-read of the Rust at the pinned SHAs (skipped when the repos are absent). ----
 
-function repoAt(envVar: string, name: string, sha: string): string | null {
+/**
+ * One `git cat-file --batch` spawn per repo: the first request checks the pinned commit exists,
+ * the rest read each named file once at that commit. Returns null (block skipped) when the repo
+ * or the commit is absent; a file missing at the commit yields no lines, so its rows fail.
+ */
+function readRepoAt(
+  envVar: string,
+  name: string,
+  sha: string,
+  files: string[],
+): Map<string, string[]> | null {
   const dir = process.env[envVar] ?? join(homedir(), "agent-work", name);
   if (!existsSync(join(dir, ".git"))) return null;
+  const reqs = [`${sha}^{commit}`, ...files.map((f) => `${sha}:${f}`)];
+  let out: Buffer;
   try {
-    execFileSync("git", ["-C", dir, "cat-file", "-e", `${sha}^{commit}`], { stdio: "ignore" });
-    return dir;
+    out = execFileSync("git", ["-C", dir, "cat-file", "--batch"], {
+      input: reqs.join("\n") + "\n",
+      maxBuffer: 256 * 1024 * 1024,
+      stdio: ["pipe", "pipe", "ignore"],
+    });
   } catch {
+    return null;
+  }
+  // Each reply: "<oid> <type> <size>\n<size bytes>\n", or "<request> missing\n".
+  const blobs: (string[] | null)[] = [];
+  let at = 0;
+  for (let i = 0; i < reqs.length; i++) {
+    const nl = out.indexOf(0x0a, at);
+    if (nl < 0) throw new Error(`git cat-file --batch: short reply for ${name}`);
+    const m = /^[0-9a-f]+ \w+ (\d+)$/.exec(out.toString("utf8", at, nl));
+    at = nl + 1;
+    if (!m) {
+      blobs.push(null);
+      continue;
+    }
+    const size = Number(m[1]);
+    blobs.push(out.toString("utf8", at, at + size).split("\n"));
+    at += size + 1;
+  }
+  if (!blobs[0]) {
     console.warn(`${dir} exists but lacks ${sha}; fetch it to run the live Rust re-read`);
     return null;
   }
+  return new Map(files.map((f, i) => [f, blobs[i + 1] ?? []]));
 }
 
-const rustFiles = new Map<string, string[]>();
-function rustLine(dir: string, sha: string, file: string, line: number): string {
-  const key = `${dir}\0${sha}\0${file}`;
-  let lines = rustFiles.get(key);
-  if (!lines) {
-    lines = execFileSync("git", ["-C", dir, "show", `${sha}:${file}`], {
-      encoding: "utf8",
-      maxBuffer: 256 * 1024 * 1024,
-    }).split("\n");
-    rustFiles.set(key, lines);
-  }
-  return lines[line - 1] ?? "";
+function rustLine(files: Map<string, string[]>, file: string, line: number): string {
+  return files.get(file)?.[line - 1] ?? "";
 }
 
 /** Rust integer literal for a JS number: 6480000 -> "6_480_000". */
 const rs = (n: number) => n.toLocaleString("en-US").replace(/,/g, "_");
 
-const PROG_DIR = repoAt("PERCOLATOR_PROG_DIR", "percolator-prog", PROG_SHA);
-const STAKE_DIR = repoAt("PERCOLATOR_STAKE_DIR", "percolator-stake", STAKE_SHA);
+const PROG_FILES = readRepoAt("PERCOLATOR_PROG_DIR", "percolator-prog", PROG_SHA, [
+  "src/v16_program.rs",
+]);
+const STAKE_FILES = readRepoAt("PERCOLATOR_STAKE_DIR", "percolator-stake", STAKE_SHA, [
+  "src/processor.rs",
+  "src/state.rs",
+]);
 
-describe.skipIf(!PROG_DIR)(`live: percolator-prog @ ${PROG_SHA.slice(0, 8)}`, () => {
+describe.skipIf(!PROG_FILES)(`live: percolator-prog @ ${PROG_SHA.slice(0, 8)}`, () => {
   const F = "src/v16_program.rs";
   it.each([
     [911, `pub const MAX_PERMISSIONLESS_RESOLVE_STALE_SLOTS: u64 = ${rs(RUST.MAX_PERMISSIONLESS_RESOLVE_STALE_SLOTS)};`],
@@ -201,11 +231,11 @@ describe.skipIf(!PROG_DIR)(`live: percolator-prog @ ${PROG_SHA.slice(0, 8)}`, ()
     [38008, "fn handle_init_vault_lp<'a>("],
     [38057, "< crate::constants::MIN_BOUND_VAULT_REDEMPTION_COOLDOWN_SLOTS"],
   ])(`${F}:%i is %s`, (line, text) => {
-    expect(rustLine(PROG_DIR!, PROG_SHA, F, line).trim()).toBe(text);
+    expect(rustLine(PROG_FILES!, F, line).trim()).toBe(text);
   });
 });
 
-describe.skipIf(!STAKE_DIR)(`live: percolator-stake @ ${STAKE_SHA.slice(0, 8)}`, () => {
+describe.skipIf(!STAKE_FILES)(`live: percolator-stake @ ${STAKE_SHA.slice(0, 8)}`, () => {
   it.each([
     ["src/processor.rs", 96, `const MAX_COOLDOWN_SLOTS: u64 = ${rs(RUST.STAKE_MAX_COOLDOWN_SLOTS)};`],
     ["src/processor.rs", 155, "if cooldown_slots == 0 {"],
@@ -217,6 +247,6 @@ describe.skipIf(!STAKE_DIR)(`live: percolator-stake @ ${STAKE_SHA.slice(0, 8)}`,
     ["src/state.rs", 305, `pub const RISK_MODE_FIRST_LOSS: u8 = ${RUST.RISK_MODE_FIRST_LOSS};`],
     ["src/state.rs", 306, `pub const RISK_MODE_FEE_ONLY: u8 = ${RUST.RISK_MODE_FEE_ONLY};`],
   ])("%s:%i is %s", (file, line, text) => {
-    expect(rustLine(STAKE_DIR!, STAKE_SHA, file, line).trim()).toBe(text);
+    expect(rustLine(STAKE_FILES!, file, line).trim()).toBe(text);
   });
 });
