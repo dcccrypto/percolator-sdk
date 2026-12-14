@@ -1,0 +1,326 @@
+{
+ "source": "devnet public RPC (api.devnet.solana.com), getMultipleAccountsInfo, commitment confirmed",
+ "capturedAt": "2026-12-12T22:32:53.138Z",
+ "slot": 532413728,
+ "script": "scripts/spl-token-lite-devnet-diff/capture.mts",
+ "rows": [
+  {
+   "category": "market-vault",
+   "address": "7AjyymNPigb4cs1nefGRYQVdoxEYt2EedDMQtuaZJHYM",
+   "note": "v2.2 market collateral vault (6kpg)",
+   "account": {
+    "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "lamports": 1488440,
+    "executable": false,
+    "rentEpoch": "18446744073709552000",
+    "dataBase64": "x3e9gv4uJpCZEgTFHR7G20cm8o0Xrz7joymapMyFaFf87OxaPuj37FPs0t0f4ZfiNKWKYErWOJou1JT534rN6oCEMHoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   }
+  },
+  {
+   "category": "market-vault",
+   "address": "DrUhaizQnQtQNqbSmK84a1APCu6rEdp4XgQ2X6iumiu",
+   "note": "v2.2 market collateral vault (6kpg)",
+   "account": {
+    "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "lamports": 1488440,
+    "executable": false,
+    "rentEpoch": "18446744073709552000",
+    "dataBase64": "x3e9gv4uJpCZEgTFHR7G20cm8o0Xrz7joymapMyFaFf11EDUG6WTMwxmnpXoCxGOAOTOOiHwfZt0Iw10PRfEfwA/xrgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   }
+  },
+  {
+   "category": "market-vault",
+   "address": "2wqAKsEv72pjvQnyHfrN4T4mrTTEcvTa67cbkkz5rrG3",
+   "note": "v2.2 market collateral vault (5NGg)",
+   "account": {
+    "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "lamports": 1488440,
+    "executable": false,
+    "rentEpoch": "18446744073709552000",
+    "dataBase64": "tqu2b++i9KylVtMJAKf0jZzXHoaFQnlMoa1Xyr1NaKFp8x2bYFcJ1tAI81DTlhu8fm+2sxYkcuvoln9XVwz/HdV6R3oAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   }
+  },
+  {
+   "category": "market-vault",
+   "address": "CwsSmVfp2quX5ad8dkgyWHwmsiWHzqTJkC4tULiznMTu",
+   "note": "v2.2 market collateral vault (5NGg)",
+   "account": {
+    "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "lamports": 1488440,
+    "executable": false,
+    "rentEpoch": "18446744073709552000",
+    "dataBase64": "tqu2b++i9KylVtMJAKf0jZzXHoaFQnlMoa1Xyr1NaKFh0glGKQIM2+lYIv69J7YI6I0GqbvZI+/5/pxBbFTfAgDh9QUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   }
+  },
+  {
+   "category": "market-vault",
+   "address": "DYXWq6htuBQ6YkbhQ6axaBqnwXvYj2Ze5XChLqV5hH8b",
+   "note": "v2.2 market collateral vault, native wSOL (5NGg)",
+   "account": {
+    "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "lamports": 81488440,
+    "executable": false,
+    "rentEpoch": "18446744073709552000",
+    "dataBase64": "BpuIV/6rgYT7aH9jRhjANdrEOdwa6ztVmKDwAAAAAAE75KW+R61IYDbYVSluDsRNiEPN3y6+SFqOl/Chxu5HEQC0xAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQEAAAA4thYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   }
+  },
+  {
+   "category": "stake-vault",
+   "address": "8enZF4iDrqJMEBJi6La8aqZSDshEaLmDAwqmg1euedPU",
+   "note": "stake pool vault (7Jrg)",
+   "account": {
+    "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "lamports": 2039280,
+    "executable": false,
+    "rentEpoch": "18446744073709552000",
+    "dataBase64": "x3e9gv4uJpCZEgTFHR7G20cm8o0Xrz7joymapMyFaFeS24pAoJEE69vdDNQkrJXzhM17H923M1vFTLlbsrTLmegDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   }
+  },
+  {
+   "category": "stake-vault",
+   "address": "E8eAN7j6Be1CSzVbCPmTBjSbixAjFTXV2WwDfr736eiT",
+   "note": "stake pool vault (7Jrg)",
+   "account": {
+    "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "lamports": 2039280,
+    "executable": false,
+    "rentEpoch": "18446744073709552000",
+    "dataBase64": "x3e9gv4uJpCZEgTFHR7G20cm8o0Xrz7joymapMyFaFckxQ0rQUs7WBko+LQr7+VgB8jBUTqzrxV3X4+x2iJhYihGDwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   }
+  },
+  {
+   "category": "stake-vault",
+   "address": "9tHEFYGv6nsm2KntmKGjkAh8JiUq4skbxoFAYoX42ztC",
+   "note": "stake pool vault (7Jrg)",
+   "account": {
+    "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "lamports": 2039280,
+    "executable": false,
+    "rentEpoch": "18446744073709552000",
+    "dataBase64": "x3e9gv4uJpCZEgTFHR7G20cm8o0Xrz7joymapMyFaFfxi+hHs6+a5QAYe0Q+PX93Qzcu3Q+vlOqXw2FWw3doDegDAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   }
+  },
+  {
+   "category": "user-ata",
+   "address": "47n6hqtCa7RKiifNyFjzjPfKXtEgcZ51KEJSGjJSMQDh",
+   "note": "collateral ATA of a v2.2 wallet",
+   "account": {
+    "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "lamports": 1488440,
+    "executable": false,
+    "rentEpoch": "18446744073709552000",
+    "dataBase64": "x3e9gv4uJpCZEgTFHR7G20cm8o0Xrz7joymapMyFaFevWBv3RMIwdb+3xXDy/EYwgR5TFjmfPW4PB55sifNeawBRefVnAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   }
+  },
+  {
+   "category": "user-ata",
+   "address": "7LBePvEgSjwpB7qrQ2tij6F5E7WX7mt9EMhqUep5XYFZ",
+   "note": "collateral ATA of a v2.2 wallet",
+   "account": {
+    "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "lamports": 1488440,
+    "executable": false,
+    "rentEpoch": "18446744073709552000",
+    "dataBase64": "x3e9gv4uJpCZEgTFHR7G20cm8o0Xrz7joymapMyFaFfmnGOVbk93z0slAXidKVUiegWxg9wtFM4pA9ZwjAAri+MfOx+nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   }
+  },
+  {
+   "category": "user-ata",
+   "address": "HViHxvREyeY2V83TUF4KAYM5AKuq7wyMQLKiFSiXCkKN",
+   "note": "collateral ATA of a v2.2 wallet",
+   "account": {
+    "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "lamports": 1488440,
+    "executable": false,
+    "rentEpoch": "18446744073709552000",
+    "dataBase64": "x3e9gv4uJpCZEgTFHR7G20cm8o0Xrz7joymapMyFaFcS8eAVQ+xgTbrQaT4uCq0nvGfGDYicFTIKsWrXKaNxIwDPbfByAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   }
+  },
+  {
+   "category": "lp-ata",
+   "address": "FnJj2kDThuHWY4BxZAtbYGyXKnryiS6Ed78x6tPJJk1T",
+   "note": "LP-mint ATA of a v2.2 wallet",
+   "account": {
+    "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "lamports": 1488440,
+    "executable": false,
+    "rentEpoch": "18446744073709552000",
+    "dataBase64": "B6kA6NTn2qeaZCXr6fmZ+dJkRNRRBv30Ti+24jPx9MGvWBv3RMIwdb+3xXDy/EYwgR5TFjmfPW4PB55sifNeaxhhzR0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   }
+  },
+  {
+   "category": "lp-ata",
+   "address": "36dbT7qP6ZsqgoRCpvb7YgPYLAw62QH4egCw8kSko3zF",
+   "note": "LP-mint ATA of a v2.2 wallet",
+   "account": {
+    "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "lamports": 1488440,
+    "executable": false,
+    "rentEpoch": "18446744073709552000",
+    "dataBase64": "Tpw3ZSr70zcS+bdtD8DXr+BrLv2YKVjjM1P/uIC7pFGvWBv3RMIwdb+3xXDy/EYwgR5TFjmfPW4PB55sifNeaxhhzR0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   }
+  },
+  {
+   "category": "t22-account",
+   "address": "BRZJbt3M7W48w6j3CQRdxCq2P7aBk5FT5ErTxPbQKrqs",
+   "note": "PYUSD devnet Token-2022 account",
+   "account": {
+    "owner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "lamports": 1600200,
+    "executable": false,
+    "rentEpoch": "18446744073709552000",
+    "dataBase64": "q1CflCGxKlXbOVD9s3WLPA1sF18DTA5B536l8JkRPg7Lk9OHZe+GzDQUvA10gvhzeR317yl5OUTEjXE//KXNRAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgcAAAACAAgAAAAAAAAAAAAPAAEAAA=="
+   }
+  },
+  {
+   "category": "t22-account",
+   "address": "54MgjoGNEbTE3MFH7NVPF2ubSz52nxET6UgSxZ74YLmw",
+   "note": "PYUSD devnet Token-2022 account",
+   "account": {
+    "owner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "lamports": 2192400,
+    "executable": false,
+    "rentEpoch": "18446744073709552000",
+    "dataBase64": "q1CflCGxKlXbOVD9s3WLPA1sF18DTA5B536l8JkRPg5ST3xSmp9lKpp2smXyUhhGh7UFb2f97R9UUeQbuzntgoZArBgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgcAAAACAAgAAAAAAAAAAAAPAAEAAA=="
+   }
+  },
+  {
+   "category": "t22-account",
+   "address": "9rVGhf5xACymko6E9q3Vj924EdxacLnkWevoXZEFnYSG",
+   "note": "PYUSD devnet Token-2022 account",
+   "account": {
+    "owner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "lamports": 2192400,
+    "executable": false,
+    "rentEpoch": "18446744073709552000",
+    "dataBase64": "q1CflCGxKlXbOVD9s3WLPA1sF18DTA5B536l8JkRPg5DKg8qh3CpYf1yl9s3t+VeFr4vfii+3JFnRge7PlOyIvqk7AsAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgcAAAACAAgAAAAAAAAAAAAPAAEAAA=="
+   }
+  },
+  {
+   "category": "t22-account",
+   "address": "3TK3MheTpayaHoZQ62hZHfGVucaoDeYE9dDsPVyqqstZ",
+   "note": "PYUSD devnet Token-2022 account (no ImmutableOwner)",
+   "account": {
+    "owner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "lamports": 800825,
+    "executable": false,
+    "rentEpoch": "18446744073709552000",
+    "dataBase64": "q1CflCGxKlXbOVD9s3WLPA1sF18DTA5B536l8JkRPg4aeq3Oq/gn0O5Dsi856uFcqDsYBR9rXAqboACt2qJiEQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIACAAAAAAAAAAAAA8AAQAA"
+   }
+  },
+  {
+   "category": "mint",
+   "address": "CXk2AMBfi3TwaEL2468s6zP8xq9NxTXjp9gjMgzeUynM",
+   "note": "PYUSD devnet Token-2022 mint (must be refused)",
+   "account": {
+    "owner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "lamports": 16892448160,
+    "executable": false,
+    "rentEpoch": "18446744073709552000",
+    "dataBase64": "AQAAAIdUYnTegR7JBNOBrWoJ70ECPDPP2Nk7sK/K1aBprzCy8NzkK1PyEQAGAQEAAAC2A2hmyCAyD9MAxkeJZEM3kPBO5qfgVcyifycPIgDlKwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQMAIADguXyXPtsXwH8I3QK2CEU98b5KrBGAas3RO6/kTKQQYAwAIAC2A2hmyCAyD9MAxkeJZEM3kPBO5qfgVcyifycPIgDlKwEAbADguXyXPtsXwH8I3QK2CEU98b5KrBGAas3RO6/kTKQQYOC5fJc+2xfAfwjdArYIRT3xvkqsEYBqzdE7r+RMpBBgAAAAAAAAAACEAgAAAAAAAAAAAAAAAAAAAACEAgAAAAAAAAAAAAAAAAAAAAAEAEEA4Ll8lz7bF8B/CN0CtghFPfG+SqwRgGrN0Tuv5EykEGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAIEA4Ll8lz7bF8B/CN0CtghFPfG+SqwRgGrN0Tuv5EykEGB8Vfu0zHx4muheboAQGPwDUy/hi0qmz1gGRHyNgWVvcwEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADgBAAOC5fJc+2xfAfwjdArYIRT3xvkqsEYBqzdE7r+RMpBBgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAASAEAA4Ll8lz7bF8B/CN0CtghFPfG+SqwRgGrN0Tuv5EykEGCrUJ+UIbEqVds5UP2zdYs8DWwXXwNMDkHnfqXwmRE+DhMAsQDguXyXPtsXwH8I3QK2CEU98b5KrBGAas3RO6/kTKQQYKtQn5QhsSpV2zlQ/bN1izwNbBdfA0wOQed+pfCZET4OCgAAAFBheVBhbCBVU0QFAAAAUFlVU0RSAAAAaHR0cHM6Ly90b2tlbi1tZXRhZGF0YS5wYXhvcy5jb20vcHl1c2RfbWV0YWRhdGEvc2FuZGJveC9zb2xhbmEvcHl1c2RfbWV0YWRhdGEuanNvbgAAAAA="
+   }
+  },
+  {
+   "category": "mint",
+   "address": "ERe2nVetnKFH4Am7hh1cVWXd52s7uhWjorwFkU61kwan",
+   "note": "v2.2 collateral mint (6kpg) (must be refused)",
+   "account": {
+    "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "lamports": 1066800,
+    "executable": false,
+    "rentEpoch": "18446744073709552000",
+    "dataBase64": "AQAAAPPacvtSY9W7yDBpR8LFWnFovDV3F30CibkxgWbzRz+K7IvwHcoMAAAGAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+   }
+  },
+  {
+   "category": "mint",
+   "address": "AQGmHYBByh8K7PeHNAEYxTwgK7b8ofB6ikHqTamRrK3k",
+   "note": "stake LP mint (7Jrg) (must be refused)",
+   "account": {
+    "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "lamports": 1066800,
+    "executable": false,
+    "rentEpoch": "18446744073709552000",
+    "dataBase64": "AQAAALaQfqwkAq1/cZzfLb/OFrhlUoGZ1bPV3Sv+7t5LTF1nAAAAAAAAAAAGAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+   }
+  },
+  {
+   "category": "multisig",
+   "address": "GrNg1XM2ctzeE2mXxXCfhcTUbejM8Z4z4wNVTy2FjMEz",
+   "note": "Token multisig, USDC devnet mint authority (must be refused)",
+   "account": {
+    "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "lamports": 6006361680,
+    "executable": false,
+    "rentEpoch": "18446744073709552000",
+    "dataBase64": "AgMBkj007upp1qkU25gj6itL2MVGCblRg/CqtPZhzEh6Mac0CvjbGKbUqNIm9Majt8FYHEs9ZYDbnFw8+teTDiMU3hSkWNsnB6dPHVmyD6fRcnsxhu8Y0NBOZ2c5BwIUwNl1AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+   }
+  },
+  {
+   "category": "multisig",
+   "address": "CJtyoKSLrktozQzjERTiK3btQtiTK3nN4QrqGHLidyCT",
+   "note": "Token multisig, USDC devnet freeze authority (must be refused)",
+   "account": {
+    "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "lamports": 3361680,
+    "executable": false,
+    "rentEpoch": "18446744073709552000",
+    "dataBase64": "AgMBprF9m7dTGpyt/zAXA+ks7/PebmshNpPCEeg352QVHRIXX11KYjcdgMPUt0NEWmo0syqNY3x00zsCG4GjZDsN3bySrRSDCTw5nbk5ZHxBZqKixHbE4EPhRGeEk40mOZF0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+   }
+  },
+  {
+   "category": "multisig",
+   "address": "A7Gfpja2PainfhxwLVqXuzH7AYAM7eaTdkNirSox4YJM",
+   "note": "Token-2022 multisig, PYUSD devnet mint authority (must be refused)",
+   "account": {
+    "owner": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "lamports": 2453640,
+    "executable": false,
+    "rentEpoch": "18446744073709552000",
+    "dataBase64": "AQYBtgNoZsggMg/TAMZHiWRDN5DwTuan4FXMon8nDyIA5StIcCtRZuBQSr2ixSg4XCOg9amzBtP9S4C36AdUxfFiidjuBJJBwEHu9Faa90KaIp+f+Q3qhoXO1re6PEVpGcw6BSgnbsXjWqCWF9vj7hedUR5bVv+eZywpwMtpJJRVOS7ww39ElzUrUuXkWSxUQRJTG+fuod6ODNv+Wl/P7ORpPYgm7ORrnr/C8E6i134nSNrjn4j/sKkwSjFBAPC+P52JAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+   }
+  },
+  {
+   "category": "frozen",
+   "address": "2FnvNuJukuWLpZLRjfR4hDaXj7mrKBHCEdKxwinrDMqp",
+   "note": "frozen USDC devnet token account",
+   "account": {
+    "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "lamports": 2039280,
+    "executable": false,
+    "rentEpoch": "18446744073709552000",
+    "dataBase64": "O0Qss5EhV/E6kz0BNCgtAytf/s0Botvxt3kGCN8ALqfAcvjRwOzxjWDUN+S9EpkjXdu1Oh4h92mO1aF6e7S6TgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   }
+  },
+  {
+   "category": "frozen",
+   "address": "5JJHixCXVUApUBMhh5KRJsWL3qmmNATq4vCDWwGEvDzQ",
+   "note": "frozen USDC devnet token account",
+   "account": {
+    "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "lamports": 2039280,
+    "executable": false,
+    "rentEpoch": "18446744073709552000",
+    "dataBase64": "O0Qss5EhV/E6kz0BNCgtAytf/s0Botvxt3kGCN8ALqc7RCyzkSFX8TqTPQE0KC0DK1/+zQGi2/G3eQYI3wAup8mqfngBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   }
+  },
+  {
+   "category": "frozen",
+   "address": "HF6MX1KreBSh5PCWSVfaoVzs4jRTMp7QcNKRymeyW49Q",
+   "note": "frozen EURC devnet token account",
+   "account": {
+    "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "lamports": 2039280,
+    "executable": false,
+    "rentEpoch": "18446744073709552000",
+    "dataBase64": "/JMaK1jNI9stkdKW2WUFoG+AlCCD+EHoqIfxOKwDBDf8kxorWM0j2y2R0pbZZQWgb4CUIIP4Qeioh/E4rAMEN0BCDwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   }
+  },
+  {
+   "category": "missing",
+   "address": "DbB5fFazFzangQvGGxPmoCuyzeXeApNihsGMSWodVDr",
+   "note": "closed v2.2 vault (5NGg)",
+   "account": null
+  }
+ ]
+}
