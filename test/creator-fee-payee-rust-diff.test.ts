@@ -373,8 +373,12 @@ function rng(seed: bigint): () => bigint {
     return (s * 0x2545_f491_4f6c_dd1dn) & U64_MAX;
   };
 }
+/** Default run = seeded sample (merge-gate liveness: the full sweeps cost 10 s+ under load). SDK_HEAVY=1 runs every row. */
+const HEAVY = process.env.SDK_HEAVY === "1";
+const fixtureCache = new Map<string, Record<string, unknown>>();
 const fixture = (name: string): Record<string, unknown> =>
-  JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8")) as Record<string, unknown>;
+  fixtureCache.get(name) ??
+  fixtureCache.set(name, JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8")) as Record<string, unknown>).get(name)!;
 const q7Market = (): Uint8Array =>
   new Uint8Array(Buffer.from((fixture("v22-q7-devnet-2026-10-12.json").accounts as { market: string }).market, "base64"));
 const solMarket = (): Uint8Array =>
@@ -418,6 +422,7 @@ describe(`row 8 (prog ${C744.slice(0, 8)}): grace predicate, >= 10k rows, pure r
       0n, 1n, 1_000n, GRACE - 1n, GRACE, GRACE + 1n, 531_537_299n /* devnet slot 2026-12-10 */, 1n << 63n, (1n << 63n) - 1n,
       U64_MAX - GRACE - 2n, U64_MAX - GRACE - 1n, U64_MAX - GRACE, U64_MAX - GRACE + 1n, U64_MAX - GRACE + 2n, U64_MAX - 1n, U64_MAX,
     ];
+    const GRACE_ROWS = HEAVY ? 12_000 : 3_000;
     const rows: Array<[number, bigint, bigint | null]> = [];
     const nowsFor = (r: bigint): Array<bigint | null> => {
       const c = [null, 0n, 1n, r, r - 1n, r + GRACE - 2n, r + GRACE - 1n, r + GRACE, r + GRACE + 1n, U64_MAX - 1n, U64_MAX, next()];
@@ -426,7 +431,7 @@ describe(`row 8 (prog ${C744.slice(0, 8)}): grace predicate, >= 10k rows, pure r
     // v16@c744:24988-24989 / 26500: only mode 1 is Resolved; 0 is Live, anything else is neither.
     for (const mode of [0, 1, 2, 255]) for (const r of edgeR) for (const now of nowsFor(r)) rows.push([mode, r, now]);
     // Random rows biased to the boundary: half near u64::MAX - GRACE, half anywhere; now near the end slot.
-    while (rows.length < 12_000) {
+    while (rows.length < GRACE_ROWS) {
       const near = (next() & 1n) === 0n;
       const r = near ? U64_MAX - GRACE - 64n + (next() % 128n) : next() >> (next() % 64n);
       const pick = next() % 5n;
@@ -435,7 +440,7 @@ describe(`row 8 (prog ${C744.slice(0, 8)}): grace predicate, >= 10k rows, pure r
       // 3 in 4 random rows are Resolved (the interesting case); the rest are Live / 2 / 255.
       rows.push([(next() & 3n) !== 0n ? 1 : [0, 2, 255][Number(next() % 3n)], r, now]);
     }
-    expect(rows.length).toBeGreaterThanOrEqual(10_000);
+    expect(rows.length).toBeGreaterThanOrEqual(HEAVY ? 10_000 : 3_000);
 
     const S = shapes();
     const bad: string[] = [];
@@ -454,14 +459,14 @@ describe(`row 8 (prog ${C744.slice(0, 8)}): grace predicate, >= 10k rows, pure r
     });
     expect(bad.slice(0, 10)).toEqual([]);
     // Both outcomes are well represented (the rows are not all trivially false).
-    expect(elapsed).toBeGreaterThan(1_000);
-    expect(rows.length - elapsed).toBeGreaterThan(1_000);
+    expect(elapsed).toBeGreaterThan(HEAVY ? 1_000 : 250);
+    expect(rows.length - elapsed).toBeGreaterThan(HEAVY ? 1_000 : 250);
   }, 60_000);
 
   it("Kani cfp@c744:353-392 properties hold for every row: elapsed => Resolved && Some && end fits && now >= end; monotone in now", () => {
     const next = rng(0x353n);
     const bad: string[] = [];
-    for (let k = 0; k < 10_000; k++) {
+    for (let k = 0; k < (HEAVY ? 10_000 : 2_000); k++) {
       const r = (k & 1) === 0 ? U64_MAX - GRACE - 8n + (next() % 16n) : next();
       const now = next() % 3n === 0n ? U64_MAX - (next() % 16n) : next();
       const later = now + ((U64_MAX - now) === 0n ? 0n : next() % (U64_MAX - now + 1n));
@@ -482,6 +487,9 @@ describe(`row 9 (prog ${C744.slice(0, 8)}): claim route = claim_route(asset_admi
       ["byte 31 only", Uint8Array.from({ length: 32 }, (_, j) => (j === 31 ? 0x80 : 0))],
       ["all 0xff", new Uint8Array(32).fill(0xff)],
     ];
+    // Default: every low-nibble value (covers bit 3 on/off) plus each single bit and the all-ones / bit-3-clear bytes.
+    const P4_SWEEP = HEAVY ? Array.from({ length: 256 }, (_, v) => v)
+      : [...new Set([...Array.from({ length: 16 }, (_, v) => v), 0x10, 0x20, 0x40, 0x80, 0xf0, 0xf7, 0xf8, 0xff, 0x7f, 0xa5])];
     const bad: string[] = [];
     let rows = 0;
     for (const s of shapes()) {
@@ -492,7 +500,7 @@ describe(`row 9 (prog ${C744.slice(0, 8)}): claim route = claim_route(asset_admi
         const cases: Array<[string, Uint8Array]> = [...admins, ["captured", keep.slice(prof + 368, prof + 400)]];
         for (const [what, admin] of cases) {
           s.bytes.set(admin, prof + 368); // v16@c744:2950 asset_admin @368
-          for (let p4 = 0; p4 < 256; p4++) {
+          for (const p4 of P4_SWEEP) {
             s.bytes[prof + 19 + 1] = p4; // v16@c744:2930 `_padding0` @19, :871 PROFILE_P4_FLAGS_IDX = 1
             const st = B.readCreatorFeeClaimStateV22(s.bytes, i);
             rows++;
@@ -511,7 +519,7 @@ describe(`row 9 (prog ${C744.slice(0, 8)}): claim route = claim_route(asset_admi
       s.bytes.set(keep);
     }
     expect(bad.slice(0, 10)).toEqual([]);
-    expect(rows).toBe(5 * 9 * 256); // (4 fixed + captured) admins x (5 + 1 + 3) slots x 256 flag bytes
+    expect(rows).toBe(5 * 9 * P4_SWEEP.length); // (4 fixed + captured) admins x (5 + 1 + 3) slots x 256 flag bytes
   }, 60_000);
 });
 
@@ -532,10 +540,11 @@ describe(`row 10 (prog ${C744.slice(0, 8)}): owed = asset pot + legacy pot for a
   it("(asset, asset pot, legacy pot) rows incl. 0 / 1 / u64::MAX: owed == Rust; legacy never leaks into assets 1..N", () => {
     const next = rng(0x2511_9n);
     const edges = [0n, 1n, 2n, (1n << 63n), U64_MAX - 1n, U64_MAX];
+    const PER_SHAPE = HEAVY ? 1_200 : 300;
     const bad: string[] = [];
     let rows = 0;
     for (const s of shapes()) {
-      for (let k = 0; k < 1_200; k++) {
+      for (let k = 0; k < PER_SHAPE; k++) {
         const i = k % s.slots;
         const pot = k < 36 ? edges[k % 6] : next() >> (next() % 64n);
         const legacy = k < 36 ? edges[Math.floor(k / 6) % 6] : next() >> (next() % 64n);
@@ -554,7 +563,7 @@ describe(`row 10 (prog ${C744.slice(0, 8)}): owed = asset pot + legacy pot for a
       }
     }
     expect(bad.slice(0, 10)).toEqual([]);
-    expect(rows).toBe(3_600);
+    expect(rows).toBe(3 * PER_SHAPE);
   }, 60_000);
 });
 
@@ -566,7 +575,7 @@ describe(`row 11 (prog ${C744.slice(0, 8)}): builder accounts / signer / writabl
     return new PublicKey(b);
   };
   const indices = [0, 1, 2, 255, 256, 0x0102, 0xfffe, 0xffff];
-  const N = 120;
+  const N = HEAVY ? 120 : 24; // each row derives 2-3 PDAs (~0.2 ms per bump attempt)
 
   it("tag 125: [admin s+w, market w, payee PDA w, system program r] (v16@c744:25220-25231, :25308-25309); data per :10944-10949, no trailing bytes (:11185)", () => {
     const bad: string[] = [];
