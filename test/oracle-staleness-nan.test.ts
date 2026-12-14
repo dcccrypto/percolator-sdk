@@ -9,8 +9,15 @@
  * Layout used here: decimals u8 @138, timestamp u32 LE @208, answer i128 LE
  * @216, min length 248 (see oracle-chainlink-bytes.test.ts).
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { parseChainlinkPrice } from "../src/solana/oracle.js";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+// oracle.ts pulls in @solana/web3.js; under gate load that cold import took
+// ~19 s and was billed to the first test (default 5 s timeout). Load it in a
+// hook with its own budget so the assertions below only time the parse.
+let parseChainlinkPrice: typeof import("../src/solana/oracle.js").parseChainlinkPrice;
+beforeAll(async () => {
+  ({ parseChainlinkPrice } = await import("../src/solana/oracle.js"));
+}, 120_000);
 
 const NOW = 1_800_000_000;
 
@@ -49,6 +56,13 @@ describe("parseChainlinkPrice with a NaN bound", () => {
     expect(() => parseChainlinkPrice(stale, { maxStalenessSeconds: NaN })).toThrow(
       /maxStalenessSeconds/,
     );
+  });
+
+  it("a negative maxStalenessSeconds still refuses (never accepts a price)", () => {
+    expect(() => parseChainlinkPrice(feed(NOW), { maxStalenessSeconds: -1 })).toThrow(/stale/);
+    expect(() =>
+      parseChainlinkPrice(feed(NOW - 30 * 86_400), { maxStalenessSeconds: -Infinity }),
+    ).toThrow(/stale/);
   });
 
   it("rejects maxStalenessSeconds: NaN even on a fresh feed", () => {
