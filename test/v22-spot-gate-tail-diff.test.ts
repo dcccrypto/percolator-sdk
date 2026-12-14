@@ -21,7 +21,7 @@
  * Mismatches found: 0. The "wrong flag" rows show what the program does when a caller passes `levGuardLast` wrongly; the SDK has no
  * internal caller of withSpotProofTailV22 (grep src/), and withLevGuardTailV22 already refuses tag 67.
  */
-import { describe, it, expect, afterAll, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, afterAll } from "vitest";
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import type { AccountMeta } from "@solana/web3.js";
 import { spotProofTailV22, withSpotProofTailV22, WSOL_MINT_V22, PYTH_SOL_USD_PUSH_FEED_V22 } from "../src/abi/v22-spot-gate.js";
