@@ -488,10 +488,8 @@ export interface PositionNftState {
 /**
  * Read a little-endian signed i128 from a DataView at `offset`.
  *
- * Both 64-bit halves are read as UNSIGNED to avoid the sign-extension that
- * `getBigInt64` applies to the low half. If bit 127 of the combined 128-bit
- * value is set the result is negative and two's-complement sign extension is
- * applied explicitly.
+ * The low half is read UNSIGNED and the high half SIGNED, so the high half carries
+ * the i128 sign; values that fit in 64 bits take a single u64 / i64 read.
  *
  * Bug fixed (S-3): the prior code used `getBigInt64` for the low half, which
  * returns a *signed* BigInt. When bit 63 of the low half is set the value is
