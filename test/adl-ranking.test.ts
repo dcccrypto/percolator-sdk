@@ -8,7 +8,7 @@
  * expected number below is computed by hand from the mocked inputs.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { Keypair, PublicKey } from "@solana/web3.js";
+import { PublicKey } from "@solana/web3.js";
 
 const m = vi.hoisted(() => ({
   detectSlabLayout: vi.fn(),
@@ -36,9 +36,18 @@ import { AccountKind } from "../src/solana/slab.js";
 const OI_LAYOUT = { engineLongOiOff: 1, engineShortOiOff: 2 };
 const NO_OI_LAYOUT = { engineLongOiOff: -1, engineShortOiOff: -1 };
 
+// Deterministic keys: Keypair.generate() runs an ed25519 keygen per call and
+// its first use (curve table setup) cost 118-899 ms of this file's test time
+// under gate load. Nothing here signs, so fixed byte-pattern keys are enough.
+let keySeq = 0;
+const fixedKey = () => {
+  keySeq = (keySeq + 1) % 255;
+  return new PublicKey(new Uint8Array(32).fill(keySeq + 1));
+};
+
 const user = (idx: number, positionSize: bigint, pnl: bigint, capital: bigint) => ({
   idx,
-  account: { kind: AccountKind.User, owner: Keypair.generate().publicKey, positionSize, pnl, capital },
+  account: { kind: AccountKind.User, owner: fixedKey(), positionSize, pnl, capital },
 });
 
 function setup(opts: {
@@ -96,6 +105,29 @@ describe("rankAdlPositions (mocked slab)", () => {
     const r = rankAdlPositions(new Uint8Array(8));
     expect(r.longs.map((p) => p.idx)).toEqual([7, 3, 9]);
     expect(r.longs.map((p) => p.adlRank)).toEqual([0, 1, 2]);
+  });
+
+  it("equal pnlPct: shorts keep insertion order and the merged list puts longs before shorts", () => {
+    // Every account is +1000 bps. Insertion order is neither idx-ascending nor
+    // idx-descending, so any idx-based tie-break changes the result.
+    setup({
+      accounts: [
+        user(4, -1n, 10n, 100n),
+        user(6, 1n, 10n, 100n),
+        user(8, -1n, 10n, 100n),
+        user(1, 1n, 10n, 100n),
+        user(2, -1n, 10n, 100n),
+        user(9, 1n, 10n, 100n),
+      ],
+    });
+    const r = rankAdlPositions(new Uint8Array(8));
+    expect(r.longs.map((p) => p.idx)).toEqual([6, 1, 9]);
+    expect(r.shorts.map((p) => [p.idx, p.adlRank])).toEqual([
+      [4, 0],
+      [8, 1],
+      [2, 2],
+    ]);
+    expect(r.ranked.map((p) => p.idx)).toEqual([6, 1, 9, 4, 8, 2]);
   });
 
   it("skips LP accounts and flat user accounts", () => {
@@ -193,7 +225,7 @@ describe("isAdlTriggered (mocked slab)", () => {
 });
 
 describe("fetchAdlRankedPositions / buildAdlTransaction", () => {
-  const K = () => Keypair.generate().publicKey;
+  const K = fixedKey;
   const conn = {} as never;
 
   it("fetchAdlRankedPositions ranks the fetched slab bytes", async () => {
