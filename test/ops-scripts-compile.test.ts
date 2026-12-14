@@ -14,7 +14,7 @@ describe("operator scripts", () => {
     );
     expect(r.stdout + r.stderr).toBe("");
     expect(r.status).toBe(0);
-  }, 120_000);
+  }, 300_000); // tsc is ~5s CPU; wall time balloons under a loaded gate (136-187s seen). Incremental cache + 300s headroom.
 
   it("pinned scripts keep the canonical wrapper program id (no devnet swap)", () => {
     for (const f of ["deep-check.ts", "scripts/inspect-slab.ts"]) {
