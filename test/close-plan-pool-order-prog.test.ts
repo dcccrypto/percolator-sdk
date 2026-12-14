@@ -1,6 +1,6 @@
 /**
  * planCloseSlabAttempt pool-spend ORDER vs the program (percolator-prog feat/v22-rc23-2026-10-22 fa5a84da,
- * src/v16_program.rs). The SDK pushes tag 84 first (market-lifecycle.ts:314-316; the goal text cites :311-313), then payee tag 90 legs. Is there a
+ * src/v16_program.rs). The SDK pushes tag 84 first (market-lifecycle.ts:314-316), then payee tag 90 legs. Is there a
  * program rule that payee claims are paid first, or that CloseSlab refuses after this order?
  *
  * Program rule (quoted):
@@ -11,6 +11,10 @@
  *   tag 90 handle_withdraw_creator_fee :25979. EXACT DEBIT, NO PARTIAL FILL (:25962-25971): amount 0 -> Invalid
  *     (:26119), amount > claimable -> CreatorFeeOverClaim (:26145), above the remaining surplus ->
  *     withdraw_insurance_surplus_not_atomic fails (EngineLockActive) and nothing is debited (:26155-26157).
+ *     That engine bound is insurance - reserved - budget with NO rent_unrouted term (percolator engine
+ *     src/v16.rs withdraw_insurance_surplus_delta :11581-11585), and tag 90 has no wrapper-side rent check, so tag 90
+ *     can draw up to pool + rent_unrouted (the comments at :25888-25889 / :28352-28353 say the engine excludes rent; it
+ *     does not). The model keeps `rent` separate for that reason; the SDK sizes off feeBackingAtoms = pool only.
  *   CloseSlab close_slab_scan_and_check :28295. Same pool (:28341-28354). Refuses with CloseSlabFeesOutstanding =
  *     Custom(71) (:1838) iff close_refused_for_fees(outstanding, pool) (:28355-28360), where
  *     close_refused_for_fees = `outstanding.min(unbudgeted_pool) > 0` (:15039-15041) and outstanding =
@@ -20,11 +24,14 @@
  * So the program has NO priority between tag 84 and tag 90. Each instruction draws on the shared pool in transaction
  * order. Whatever the order, CloseSlab passes once the pool is 0 or nothing is owed. Since tag 84 clamps and the
  * planner sizes each tag 90 at min(owed, left), every order spends exactly min(sum owed, pool). The refusal result is
- * therefore the same for every order, and the SDK's "tag 84 first" never makes CloseSlab refuse and never makes a
- * leg fail. Order only decides WHO gets a pool that is too small: the SDK pays the protocol first, and a payee's
+ * therefore the same for every order, and (with the LP and staker legs at 0: they clear only via tag 87, which this
+ * plan never sends, and they are the same in every order) the SDK's "tag 84 first" never makes CloseSlab refuse and
+ * never makes a leg fail. Order only decides WHO gets a pool that is too small: the SDK pays the protocol first, and a payee's
  * unbacked rest is retired by the close (:28336-28340 "the unbacked remainder is unpayable by anyone"). The program
- * allows either split, so this is not a mismatch. The comment at :337-338 (goal: :327-328) is about payee legs vs the AdminSigned check
- * (that check runs after the loop), not about payees vs tag 84; the JSDoc at :230 already says "tag 84 first".
+ * allows either split, so this is not a mismatch. The comment at market-lifecycle.ts:337-338 is about payee legs vs the
+ * AdminSigned check (that check runs after the loop), not about payees vs tag 84; the JSDoc at :230 already says "tag 84
+ * first". Not modelled (runProgram throws on them, fail-closed): tag 41 insuranceRecredit, the Refused route,
+ * payeeGraceOver, several legs on one asset.
  */
 import { describe, it, expect } from "vitest";
 import { Keypair, PublicKey, type TransactionInstruction } from "@solana/web3.js";
@@ -52,19 +59,20 @@ const admin = (assetIndex: number, owed: bigint): CloseSlabCreatorFeeLegV22 => (
   assetIndex, route: "AdminSigned", owed, authorityEpoch: 0n,
 });
 
-interface World { pool: bigint; protocolOwed: bigint; creatorOwed: Map<number, bigint> }
+/** pool = the CloseSlab / tag 84 unbudgeted pool (rent excluded); rent = rent_unrouted, reachable by tag 90 only. */
+interface World { pool: bigint; rent: bigint; protocolOwed: bigint; creatorOwed: Map<number, bigint> }
 type Step = { tag: number; amount: bigint; asset?: number };
 interface Outcome { steps: Step[]; refused71: boolean; poolLeft: bigint; paidProtocol: bigint; paidCreator: Map<number, bigint> }
 
-function world(pool: bigint, protocolOwed: bigint, legs: CloseSlabCreatorFeeLegV22[]): World {
+function world(pool: bigint, protocolOwed: bigint, legs: CloseSlabCreatorFeeLegV22[], rent = 0n): World {
   const creatorOwed = new Map<number, bigint>();
   for (const l of legs) creatorOwed.set(l.assetIndex, (creatorOwed.get(l.assetIndex) ?? 0n) + l.owed);
-  return { pool, protocolOwed, creatorOwed };
+  return { pool, rent, protocolOwed, creatorOwed };
 }
 
 /** The program's tag 84 / tag 90 / tag 13 pool rules (file header). Throws where the program errors (tx sinks). */
 function runProgram(w0: World, steps: Step[]): Outcome {
-  const w: World = { pool: w0.pool, protocolOwed: w0.protocolOwed, creatorOwed: new Map(w0.creatorOwed) };
+  const w: World = { ...w0, creatorOwed: new Map(w0.creatorOwed) };
   const paidCreator = new Map<number, bigint>();
   let paidProtocol = 0n;
   let refused71: boolean | undefined;
@@ -81,8 +89,11 @@ function runProgram(w0: World, steps: Step[]): Outcome {
       const owed = w.creatorOwed.get(s.asset!) ?? 0n;
       if (s.amount === 0n) throw new Error("tag 90 InvalidInstruction"); // :26119
       if (s.amount > owed) throw new Error("tag 90 CreatorFeeOverClaim"); // :26145
-      if (s.amount > w.pool) throw new Error("tag 90 EngineLockActive (surplus too thin, no partial fill)"); // :26156
-      w.pool -= s.amount; w.creatorOwed.set(s.asset!, owed - s.amount);
+      // :26156 -> engine withdraw_insurance_surplus_delta: bound is pool + rent (no rent_unrouted term)
+      if (s.amount > w.pool + w.rent) throw new Error("tag 90 EngineLockActive (surplus too thin, no partial fill)");
+      if (s.amount <= w.pool) w.pool -= s.amount;
+      else { w.rent -= s.amount - w.pool; w.pool = 0n; }
+      w.creatorOwed.set(s.asset!, owed - s.amount);
       paidCreator.set(s.asset!, (paidCreator.get(s.asset!) ?? 0n) + s.amount);
     } else if (s.tag === 13) {
       let outstanding = w.protocolOwed;
@@ -172,6 +183,12 @@ describe("planCloseSlabAttempt pool-spend order vs program tag 84 / tag 90 / Clo
     expect(sdk.refused71).toBe(false);
     expect(() => runProgram(w, [{ tag: 84, amount: 0n }, { tag: 13, amount: 0n }])).toThrow(/EngineLockActive/);
     expect(() => runProgram(w, [{ tag: 90, amount: 1n, asset: 0 }, { tag: 13, amount: 0n }])).toThrow(/EngineLockActive/);
+    // with rent_unrouted 30 the pool is still 0 for tag 84 / CloseSlab, but tag 90 could draw the rent (header);
+    // the SDK does not plan that claim, and CloseSlab passes either way
+    const wr = world(0n, 100n, [payee(0, 40n)], 30n);
+    expect(() => runProgram(wr, [{ tag: 84, amount: 0n }, { tag: 13, amount: 0n }])).toThrow(/EngineLockActive/);
+    expect(runProgram(wr, [{ tag: 90, amount: 30n, asset: 0 }, { tag: 13, amount: 0n }]).refused71).toBe(false);
+    expect(runProgram(wr, [{ tag: 13, amount: 0n }]).refused71).toBe(false);
   });
 
   it("AdminSigned pot: SDK throws exactly when the program refuses 71 (pool left after 84 + payee > 0), plans when it passes", () => {
@@ -208,7 +225,7 @@ describe("planCloseSlabAttempt pool-spend order vs program tag 84 / tag 90 / Clo
     const rows: string[] = [];
     // fixed keys: a Keypair.generate per row costs more than the planner
     const keys = [pk(), pk(), pk(), pk(), pk()];
-    const fixedProto = { ...proto(0n) };
+    const fixedProto = proto(0n);
     for (let i = 0; i < 1000; i++) {
       const P = rnd(3) === 0n ? 0n : rnd(200);
       const legs: CloseSlabCreatorFeeLegV22[] = [];
