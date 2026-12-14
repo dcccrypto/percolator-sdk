@@ -15,6 +15,13 @@ import type { LevGuardV22 } from "../src/abi/lev-guard-v22.js";
 import * as R from "./lev-guard-prog-ref-v22.js";
 
 export const N = 20_000;
+/**
+ * Case count for the five single-function margin-path files (open limits, leverage ok, max position, max fill, short cap): the first
+ * 2 000 cases of each file's own seeded stream by default, the full 20 000 with SDK_HEAVY=1. genCase draws each boundary pick (age band
+ * edges, zero equity, max price, frozen / breaker edges, missing guard, sigma null) with probability >= 3% per case, so 2 000 cases hit
+ * each one dozens of times; the open-limits file asserts that the default run reaches every band and verdict.
+ */
+export const N_FN = process.env.SDK_HEAVY === "1" ? N : 2_000;
 export const HOUR = R.SLOTS_PER_HOUR;
 export const DAY = R.SLOTS_PER_DAY;
 export const HL = R.BURST_HALF_LIFE_SLOTS;
@@ -23,6 +30,19 @@ export const MAX_PRICE = 1_000_000_000_000n; // percolator lib.rs:18 MAX_ORACLE_
 export const MAX_POS = 100_000_000_000_000n; // percolator lib.rs:28 MAX_POSITION_ABS_Q
 
 // ── seeded generator ──────────────────────────────────────────────────────────────────────────
+/** n.toString(2).length for n > 0, without the string (and without a bigint-keyed cache, which cost more than it saved). */
+export function bitLength(n: bigint): number {
+  if (n <= 0xffff_ffffn) return 32 - Math.clz32(Number(n));
+  if (n <= 0x1f_ffff_ffff_ffffn) return 64 - Math.clz32(Math.floor(Number(n) / 4294967296)); // exact below 2^53
+  let b = 0;
+  let m = n;
+  while (m > 0xffff_ffffn) {
+    m >>= 32n;
+    b += 32;
+  }
+  return b + 32 - Math.clz32(Number(m));
+}
+
 export function rng(seed: number) {
   let s = seed >>> 0;
   const u32 = (): number => {
@@ -47,23 +67,17 @@ export function rng(seed: number) {
     for (let i = 0; i < bits; i += 32) x = (x << 32n) | BigInt(u32());
     return x & ((1n << BigInt(bits)) - 1n);
   };
-  const bitLen = new Map<bigint, number>();
   /** uniform-ish in [0, n] with a log-scale spread, so small and large magnitudes both show up. */
   const upTo = (n: bigint): bigint => {
     if (n <= 0n) return 0n;
-    let bits = bitLen.get(n);
-    if (bits === undefined) {
-      bits = n.toString(2).length;
-      bitLen.set(n, bits);
-    }
-    const b = 1 + (u32() % bits);
     if (n <= 0xffff_ffffn) {
       const nn = Number(n);
+      const b = 1 + (u32() % (32 - Math.clz32(nn)));
       const w = u32();
       const x = b === 32 ? w : w & ((1 << b) - 1);
       return BigInt(x > nn ? x % (nn + 1) : x);
     }
-    const x = big(b);
+    const x = big(1 + (u32() % bitLength(n)));
     return x > n ? x % (n + 1n) : x;
   };
   const chance = (p: number): boolean => u32() / 2 ** 32 < p;
