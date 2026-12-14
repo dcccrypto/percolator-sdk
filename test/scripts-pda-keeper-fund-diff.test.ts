@@ -1,7 +1,7 @@
 /**
- * Differential: scripts/pda.mjs `deriveKeeperFund` (used by scripts/inspect-slab.ts:53 and
- * scripts/probe-closeslab.ts:41 to find the keeper fund account) vs the program's seed rule and
- * the SDK PDA module.
+ * Differential: scripts/pda.mjs `deriveKeeperFund` (used by scripts/inspect-slab.ts:53,
+ * scripts/probe-closeslab.ts:41 and scripts/close-market-v3.ts:52 to find the keeper fund
+ * account) vs the program's seed rule and the SDK PDA module.
  *
  * Program source (percolator-prog):
  *  - Last commit that HAS a keeper fund: fc73d0829e282cfd96fdc5a94c140b0c8be14ff1
@@ -14,7 +14,10 @@
  *    `git grep keeper_fund -- src` is empty; the only hit is the disabled legacy test
  *    tests/_legacy_v12_disabled/e2e_simulation.rs:156 (same seeds).
  *
- * SDK: src/solana/pda.ts has no keeper fund derivation; the script copy is the only one.
+ * SDK: src/solana/pda.ts has no keeper fund derivation today. Its last one, removed by 4852fbc
+ * (2026-04-12), was `4852fbc^:src/solana/pda.ts:52-60` with the same seeds
+ * `[textEncoder.encode("keeper_fund"), slab.toBytes()]`. scripts/finalize-market.ts:54-55
+ * keeps another inline copy with the same seeds.
  *
  * Devnet census 2026-12-14 (read-only, free RPC): 6kpg 71 markets (50 checked) + 5NGg 34
  * markets (34 checked): 0/84 derived keeper fund accounts exist, as expected on v2.2.
@@ -127,6 +130,7 @@ describe.skipIf(!haveCommits)("live percolator-prog source (git show, no cargo)"
     // Every derivation site uses [KEEPER_FUND_SEED, slab.key] with program_id.
     for (const ln of [6620, 13196, 13808]) {
       expect(lines[ln - 1]).toContain("crate::keeper_fund::KEEPER_FUND_SEED, a_slab.key.as_ref()");
+      expect(lines[ln].trim()).toBe("program_id,");
     }
   });
 
