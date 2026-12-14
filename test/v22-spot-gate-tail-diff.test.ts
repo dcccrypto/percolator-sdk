@@ -21,7 +21,7 @@
  * Mismatches found: 0. The "wrong flag" rows show what the program does when a caller passes `levGuardLast` wrongly; the SDK has no
  * internal caller of withSpotProofTailV22 (grep src/), and withLevGuardTailV22 already refuses tag 67.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterAll, beforeEach, afterEach } from "vitest";
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import type { AccountMeta } from "@solana/web3.js";
 import { spotProofTailV22, withSpotProofTailV22, WSOL_MINT_V22, PYTH_SOL_USD_PUSH_FEED_V22 } from "../src/abi/v22-spot-gate.js";
@@ -31,6 +31,19 @@ import { encodeTradeCpi, encodeBatchTradeCpi, encodeTradeNoCpi } from "../src/ab
 import { ACCOUNTS_TRADE_CPI, ACCOUNTS_TRADE_NOCPI, buildAccountMetas } from "../src/abi/accounts.js";
 import { buildEvictAndTradeCpiIxV22 } from "../src/solana/v22.js";
 import { withLevGuardTailV22, deriveLevGuardV22 } from "../src/solana/lev-guard-v22.js";
+
+// Every test derives the same two PDAs (fixed PROGRAM + MARKET) inside spotProofTailV22 / withLevGuardTailV22; each real derivation is a
+// bump search (~ms under load). Memoise findProgramAddressSync by (seeds, program): the first call per key is the real derivation, so the
+// SDK's seeds and program id are still what is exercised; only repeat calls are served from the cache. Restored after this file.
+const realFindPda = PublicKey.findProgramAddressSync;
+const pdaCache = new Map<string, [PublicKey, number]>();
+PublicKey.findProgramAddressSync = (seeds: Array<Buffer | Uint8Array>, programId: PublicKey): [PublicKey, number] => {
+  const key = seeds.map((s) => Buffer.from(s).toString("hex")).join("/") + "|" + programId.toBase58();
+  let hit = pdaCache.get(key);
+  if (!hit) pdaCache.set(key, (hit = realFindPda.call(PublicKey, seeds, programId)));
+  return hit;
+};
+afterAll(() => { PublicKey.findProgramAddressSync = realFindPda; });
 
 const PROGRAM = new PublicKey(new Uint8Array(32).fill(7));
 let seq = 0;
