@@ -162,6 +162,16 @@ const dirOf = (s: unknown, r: unknown): string => {
   }
   return "outcome differs";
 };
+// Fast structural equality; a true result implies show() equality. Only unequal pairs (rare) pay the JSON.stringify
+// fallback, which keeps the exact previous mismatch semantics without 2 stringifies per push (the old hot path).
+const same = (a: unknown, b: unknown): boolean => {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return show(a) === show(b);
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a), kb = Object.keys(b);
+  if (ka.length === kb.length && ka.every((k) => k in b && same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))) return true;
+  return show(a) === show(b);
+};
 function report(name: string, mm: Mm[]): void {
   const by = new Map<string, number>();
   for (const m of mm) by.set(`${m.fn} | ${m.dir}`, (by.get(`${m.fn} | ${m.dir}`) ?? 0) + 1);
@@ -172,7 +182,7 @@ function report(name: string, mm: Mm[]): void {
 // ── family A: the pure formula helpers (every input in-domain) ─────────────────────────────────
 function runFormulas(seed: bigint): Mm[] {
   const g = rng(seed); const mm: Mm[] = [];
-  const push = (fn: string, inputs: unknown, sdk: unknown, rust: unknown) => { if (show(sdk) !== show(rust)) mm.push({ fn, inputs, sdk, rust, dir: dirOf(sdk, rust) }); };
+  const push = (fn: string, inputs: unknown, sdk: unknown, rust: unknown) => { if (!same(sdk, rust)) mm.push({ fn, inputs, sdk, rust, dir: dirOf(sdk, rust) }); };
   for (let k = 0; k < N; k++) {
     // NAV (per-pot min, per-pot earnings floor), held, idle
     const f0 = g.amt(63) * (g.bool() ? BOUND_SCALE : 1n) + g.below(BOUND_SCALE), v0 = g.amt(63) * (g.bool() ? BOUND_SCALE : 1n);
@@ -214,7 +224,7 @@ function runFormulas(seed: bigint): Mm[] {
 // family C: the same path with rc23's full input space (any worse, backstop >= 0).
 function runPath(seed: bigint, full: boolean, anyWorse = full, withBackstop = full): Mm[] {
   const g = rng(seed); const mm: Mm[] = [];
-  const push = (fn: string, inputs: unknown, sdk: unknown, rust: unknown) => { if (show(sdk) !== show(rust)) mm.push({ fn, inputs, sdk, rust, dir: dirOf(sdk, rust) }); };
+  const push = (fn: string, inputs: unknown, sdk: unknown, rust: unknown) => { if (!same(sdk, rust)) mm.push({ fn, inputs, sdk, rust, dir: dirOf(sdk, rust) }); };
   for (let k = 0; k < N; k++) {
     const small = g.bool(); const a = (): bigint => (small ? g.below(5_000n) : g.amt(60));
     const C = a(), nav = a(), lpValue = a(), physical = a(), resolved = g.below(4n) === 0n;
