@@ -530,9 +530,22 @@ function readI128FromView(view: DataView, offset: number): bigint {
 // fixed patterns; if anything differs (a future web3.js / bn.js), every call falls back to the
 // constructor. test/nft-parse-identity.test.ts deep-equals the old and new parser on 5,000 buffers.
 
-type BnCtor = new (n: null) => { words: number[] | null; length: number };
-/** The BN class web3.js itself uses; read inside the self-check so a partial web3.js mock cannot break import. */
-let BN_CTOR: BnCtor;
+// Plain constructors sharing BN.prototype / PublicKey.prototype (J-20261214). They create each object with
+// its final own keys in bn.js / web3.js order in one step, instead of `new BN(null)` + two overwrites and
+// `Object.create` + adding `_bn`. Prototypes are wired in the self-check (from the BN class web3.js itself
+// uses, read there so a partial web3.js mock cannot break import), which then deep-compares the result.
+type FastBnObj = { negative: number; words: number[]; length: number; red: null };
+function FastBnFn(this: FastBnObj, words: number[], length: number): void {
+  this.negative = 0;
+  this.words = words;
+  this.length = length;
+  this.red = null;
+}
+function FastKeyFn(this: { _bn: FastBnObj }, bn: FastBnObj): void {
+  this._bn = bn;
+}
+const FastBn = FastBnFn as unknown as new (words: number[], length: number) => FastBnObj;
+const FastKey = FastKeyFn as unknown as new (bn: FastBnObj) => PublicKey;
 
 function pubkeyAtFast(data: Uint8Array, start: number): PublicKey {
   // Same result as bn.js `_initArray(bytes, 10, "be")` for a 32-byte input: 11 words, word k = bits
@@ -555,12 +568,7 @@ function pubkeyAtFast(data: Uint8Array, start: number): PublicKey {
   const words = [w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, 0];
   let length = 10;
   while (length > 1 && words[length - 1] === 0) length--;
-  const bn = new BN_CTOR(null); // negative = 0, red = null; skips _init
-  bn.words = words;
-  bn.length = length;
-  const key = Object.create(PublicKey.prototype) as PublicKey & { _bn: unknown };
-  key._bn = bn;
-  return key;
+  return new FastKey(new FastBn(words, length));
 }
 
 function pubkeyAtSlow(data: Uint8Array, start: number): PublicKey {
@@ -569,7 +577,8 @@ function pubkeyAtSlow(data: Uint8Array, start: number): PublicKey {
 
 function fastPubkeyMatchesConstructor(): boolean {
   try {
-    BN_CTOR = (PublicKey.default as unknown as { _bn: { constructor: BnCtor } })._bn.constructor;
+    FastBnFn.prototype = Object.getPrototypeOf((PublicKey.default as unknown as { _bn: object })._bn);
+    FastKeyFn.prototype = PublicKey.prototype;
     const patterns: Uint8Array[] = [new Uint8Array(32), new Uint8Array(32).fill(0xff)];
     for (let s = 1; s <= 6; s++) {
       const p = new Uint8Array(32);
