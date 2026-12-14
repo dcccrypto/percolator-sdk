@@ -1,6 +1,8 @@
 /**
  * Mutant killers for levObservePriceV22 (src/abi/lev-guard-limits-v22.ts): 13 hand mutants of the band edges, trip
- * combination and freeze / m_oracle bookkeeping survived the branches / diff / perm-proof tests. Each case pins
+ * combination and freeze / m_oracle bookkeeping survived the branches / diff / perm-proof tests; the 600-vector parity
+ * table in lev-guard-limits-v22.test.ts kills 10 of them, but the hour edge (`>` 3 000), the 4σ edge and the freeze
+ * `max` survived every existing test. Each case pins
  * percolator-prog feat/v22-rc23-2026-10-22 `src/lev_guard_v22.rs` observe_price (lines at 37045813; the function is
  * unchanged since 02524b05). A missed breaker makes the app quote more leverage than the program allows; a spurious
  * one blocks trades it accepts.
