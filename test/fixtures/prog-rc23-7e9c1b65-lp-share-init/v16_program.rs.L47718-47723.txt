@@ -1,0 +1,6 @@
+    fn account<'a>(
+        accounts: &'a [AccountInfo<'a>],
+        idx: usize,
+    ) -> Result<&'a AccountInfo<'a>, ProgramError> {
+        accounts.get(idx).ok_or(ProgramError::NotEnoughAccountKeys)
+    }

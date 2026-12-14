@@ -1,0 +1,1 @@
+pub const LP_SHARE_TICKER_MAX: usize = 8;

@@ -1,0 +1,19 @@
+    pub fn derive_lp_vault_registry(
+        program_id: &solana_program::pubkey::Pubkey,
+        market_group: &solana_program::pubkey::Pubkey,
+    ) -> (solana_program::pubkey::Pubkey, u8) {
+        solana_program::pubkey::Pubkey::find_program_address(
+            &[LP_VAULT_REGISTRY_SEED, market_group.as_ref()],
+            program_id,
+        )
+    }
+
+    pub fn derive_lp_vault_mint(
+        program_id: &solana_program::pubkey::Pubkey,
+        market_group: &solana_program::pubkey::Pubkey,
+    ) -> (solana_program::pubkey::Pubkey, u8) {
+        solana_program::pubkey::Pubkey::find_program_address(
+            &[LP_VAULT_MINT_SEED, market_group.as_ref()],
+            program_id,
+        )
+    }

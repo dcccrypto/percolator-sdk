@@ -1,0 +1,7 @@
+            Instruction::InitLpShareMetadata { ticker_len, ticker } => {
+                handle_init_lp_share_metadata(
+                    program_id,
+                    accounts,
+                    &ticker[..(ticker_len as usize).min(8)],
+                )
+            }

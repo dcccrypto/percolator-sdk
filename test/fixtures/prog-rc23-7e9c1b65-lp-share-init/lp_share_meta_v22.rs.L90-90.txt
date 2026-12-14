@@ -1,0 +1,1 @@
+pub const LP_SHARE_META_PAYER_SEED: &[u8] = b"lp_share_meta_payer";

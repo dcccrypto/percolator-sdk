@@ -1,0 +1,2 @@
+    pub const LP_VAULT_REGISTRY_SEED: &[u8] = b"lp_vault";
+    pub const LP_VAULT_MINT_SEED: &[u8] = b"lp_vault_mint";

@@ -1,0 +1,13 @@
+    fn expect_signer(ai: &AccountInfo) -> Result<(), ProgramError> {
+        if !ai.is_signer {
+            return Err(PercolatorError::ExpectedSigner.into());
+        }
+        Ok(())
+    }
+
+    fn expect_writable(ai: &AccountInfo) -> Result<(), ProgramError> {
+        if !ai.is_writable {
+            return Err(PercolatorError::ExpectedWritable.into());
+        }
+        Ok(())
+    }

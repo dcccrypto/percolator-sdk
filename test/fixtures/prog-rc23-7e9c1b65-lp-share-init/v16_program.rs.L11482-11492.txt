@@ -1,0 +1,11 @@
+                crate::constants::TAG_INIT_LP_SHARE_METADATA => {
+                    let ticker_len = read_u8(&mut rest)?;
+                    if ticker_len as usize > crate::lp_share_meta_v22::LP_SHARE_TICKER_MAX {
+                        return Err(ProgramError::InvalidInstructionData);
+                    }
+                    let mut ticker = [0u8; 8];
+                    for b in ticker.iter_mut().take(ticker_len as usize) {
+                        *b = read_u8(&mut rest)?;
+                    }
+                    Self::InitLpShareMetadata { ticker_len, ticker }
+                }
