@@ -3,7 +3,7 @@
  * account list (prog `beta_gate_pre`, CloseSlab class; Custom(145) without it). Every close-slab builder must be able
  * to append it after the aux tail. prog check: tests/stakepin_c1_admin_close_slab_tail.rs (real stake + beta-gate .so).
  */
-import { Keypair, PublicKey } from "@solana/web3.js";
+import { PublicKey } from "@solana/web3.js";
 import { describe, expect, it } from "vitest";
 import {
   BETA_GATE_MARKET_SEED_V22, betaGateCloseSlabMetaV22, deriveBetaGateMarketRecordV22,
@@ -13,16 +13,25 @@ import { buildAdminCloseSlabIx } from "../src/solana/stake-wind-down.js";
 import { planCloseSlabAttempt } from "../src/solana/market-lifecycle.js";
 import * as Index from "../src/solana/index.js";
 
-const pk = (): PublicKey => Keypair.generate().publicKey;
+// Deterministic distinct keys: no ed25519 keygen (cold curve-table init was most of the old test time).
+let keySeq = 0;
+const pk = (): PublicKey => {
+  const b = new Uint8Array(32);
+  b[0] = 0xb7;
+  b[1] = ++keySeq;
+  return new PublicKey(b);
+};
 const W = new PublicKey("ESa89R5Es3rJ5mnwGybVRG1GrNt9etP11Z5V2QWD4edv");
+const PINNED_MARKET = new PublicKey("6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM");
+// Pay the one-time PDA / curve warm-up at import, not inside the first test that derives a PDA.
+const PINNED_RECORD = deriveBetaGateMarketRecordV22(W, PINNED_MARKET)[0].toBase58();
 
 describe("beta_market record PDA", () => {
   it("seed matches prog beta_gate_v22::MARKET_SEED", () => {
     expect(BETA_GATE_MARKET_SEED_V22).toBe("beta_market");
   });
   it("pinned vector (solana find-program-derived-address <wrapper> string:beta_market pubkey:<market>)", () => {
-    const market = new PublicKey("6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM");
-    expect(deriveBetaGateMarketRecordV22(W, market)[0].toBase58()).toBe("aYSBgk4bwh6MddWot1hSngV2WSMHEpBBt73KSdEr6g7");
+    expect(PINNED_RECORD).toBe("aYSBgk4bwh6MddWot1hSngV2WSMHEpBBt73KSdEr6g7");
   });
   it("exported from the solana index", () => {
     expect(Index.deriveBetaGateMarketRecordV22).toBe(deriveBetaGateMarketRecordV22);
