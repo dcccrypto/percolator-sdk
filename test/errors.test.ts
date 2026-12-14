@@ -50,7 +50,7 @@ describe("PERCOLATOR_ERRORS table", () => {
     }
   });
 
-  it("error code 63 is LpVaultBackingBucketNotEmpty, 64-103 are defined (v18.2 64-65, P1 66-71, P3 72-90, NAV floor 91, growth-v19 92-99, P2b Earn 100-103) and the v2.2 Phase 4 block 104-119 / 123-124 is defined too (120-122 are the P2b lock-exit block); 139+ is not (136 = prog#587, 137 = prog#816, 138 = authfreeze InsuranceAuthorityFrozen)", () => {
+  it("error code 63 is LpVaultBackingBucketNotEmpty, 64-103 are defined (v18.2 64-65, P1 66-71, P3 72-90, NAV floor 91, growth-v19 92-99, P2b Earn 100-103) and the v2.2 Phase 4 block 104-119 / 123-124 is defined too (120-122 are the P2b lock-exit block); 160-161 are creator-fee and LP-vault bound; 162-163 are spot gate; 139+ is not (136 = prog#587, 137 = prog#816, 138 = authfreeze InsuranceAuthorityFrozen)", () => {
     // Boundary moved 62 -> 63 by the LP-vault reachability guard, DEPLOYED to devnet
     // 2026-08-29 (wrapper 02326f4f, sha c9827970bf02098b, slot 490057417). The PROPERTY
     // this test encodes is unchanged — the tail is pinned so an accidental insertion or
@@ -91,6 +91,11 @@ describe("PERCOLATOR_ERRORS table", () => {
     expect(PERCOLATOR_ERRORS[119]?.name).toBe("LotConfigInvalid");
     expect(PERCOLATOR_ERRORS[123]?.name).toBe("BondDepositAboveCap");
     expect(PERCOLATOR_ERRORS[137]?.name).toBe("CloseSlabAuxRentOpen");
+    // v22-allocations (2026-12-10): 160-161 appended after 138, before 162-163 spot gate.
+    expect(PERCOLATOR_ERRORS[160]?.name).toBe("CreatorFeePotOutstanding");
+    expect(PERCOLATOR_ERRORS[161]?.name).toBe("LpVaultRedemptionStale");
+    expect(PERCOLATOR_ERRORS[162]?.name).toBe("SpotGateUnavailable");
+    expect(PERCOLATOR_ERRORS[163]?.name).toBe("SpotMarkDivergence");
     expect(PERCOLATOR_ERRORS[139]).toBeUndefined();
   });
 
@@ -278,6 +283,15 @@ describe("decodeError", () => {
     expect(decodeError(139)).toBeUndefined();
   });
 
+  it("decodes 160/161 (v22-allocations CreatorFeePotOutstanding and LpVaultRedemptionStale)", () => {
+    expect(decodeError(160)).toBeDefined();
+    expect(decodeError(160)!.name).toBe("CreatorFeePotOutstanding");
+    expect(decodeError(160)!.hint).toBeTruthy();
+    expect(decodeError(161)).toBeDefined();
+    expect(decodeError(161)!.name).toBe("LpVaultRedemptionStale");
+    expect(decodeError(161)!.hint).toBeTruthy();
+  });
+
   it("returns undefined for unknown code 10_000", () => {
     expect(decodeError(10_000)).toBeUndefined();
   });
@@ -311,7 +325,7 @@ describe("getErrorName", () => {
     // bug-fix pass added 61 (AssetSlotAlreadyConfigured), and the creator-fee
     // claim added 62 (CreatorFeeOverClaim); the LP-vault reachability guard added 63
     // (LpVaultBackingBucketNotEmpty, deployed 2026-08-29); 64-65 (deployed v18.2) and 66-71
-    // (P1 safety release) and 72-88 (P3 vault-owned LP; 87/88 senior draw d119eebd) followed; 89 = VaultLpPausedForSeniorDraw (4b1a5d30), 90 = VaultLpBindRequiresFlatAsset (592286b4), 91 = LpVaultTargetPotImpaired (7a3ac04c); 92-99 growth-v19, 100-103 P2b Earn (#526), 120-122 P2b lock exits (#525); 104 is the first unknown.
+    // (P1 safety release) and 72-88 (P3 vault-owned LP; 87/88 senior draw d119eebd) followed; 89 = VaultLpPausedForSeniorDraw (4b1a5d30), 90 = VaultLpBindRequiresFlatAsset (592286b4), 91 = LpVaultTargetPotImpaired (7a3ac04c); 92-99 growth-v19, 100-103 P2b Earn (#526), 120-122 P2b lock exits (#525); 160-161 v22-allocations (2026-12-10); 162-163 spot gate.
     expect(getErrorName(62)).toBe("CreatorFeeOverClaim");
     expect(getErrorName(63)).toBe("LpVaultBackingBucketNotEmpty");
     expect(getErrorName(64)).toBe("RentExemptRequired");
@@ -328,6 +342,10 @@ describe("getErrorName", () => {
     expect(getErrorName(97)).toBe("GrowthRequiresBoundVaultLp");
     expect(getErrorName(98)).toBe("GrowthUtilisationFeeNotCovered");
     expect(getErrorName(99)).toBe("GrowthUtilisationFeeRequiresTradeCpi");
+    expect(getErrorName(160)).toBe("CreatorFeePotOutstanding");
+    expect(getErrorName(161)).toBe("LpVaultRedemptionStale");
+    expect(getErrorName(162)).toBe("SpotGateUnavailable");
+    expect(getErrorName(163)).toBe("SpotMarkDivergence");
     expect(getErrorName(999)).toBe("Unknown(999)");
     expect(getErrorName(103)).toBe("VaultLpSeniorCapitalHalt");
     expect(getErrorName(139)).toBe("Unknown(139)");
@@ -481,5 +499,27 @@ describe("parseErrorFromLogs", () => {
     expect(result).not.toBeNull();
     expect(result!.code).toBe(0xffff_ffff);
     expect(result!.name).toBe("Unknown(4294967295)");
+  });
+
+  it("parses v22-allocations error 0xa0 (CreatorFeePotOutstanding = 160)", () => {
+    const logs = [
+      "Program xyz failed: custom program error: 0xa0",
+    ];
+    const result = parseErrorFromLogs(logs);
+    expect(result).not.toBeNull();
+    expect(result!.code).toBe(160);
+    expect(result!.name).toBe("CreatorFeePotOutstanding");
+    expect(result!.hint).toBeTruthy();
+  });
+
+  it("parses v22-allocations error 0xa1 (LpVaultRedemptionStale = 161)", () => {
+    const logs = [
+      "Program xyz failed: custom program error: 0xa1",
+    ];
+    const result = parseErrorFromLogs(logs);
+    expect(result).not.toBeNull();
+    expect(result!.code).toBe(161);
+    expect(result!.name).toBe("LpVaultRedemptionStale");
+    expect(result!.hint).toBeTruthy();
   });
 });
