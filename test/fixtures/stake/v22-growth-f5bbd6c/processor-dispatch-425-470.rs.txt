@@ -1,0 +1,46 @@
+            process_propose_deploy_target(program_id, accounts, target_bps)
+        }
+        StakeInstruction::CommitDeployTarget => process_commit_deploy_target(program_id, accounts),
+        StakeInstruction::Withdraw { lp_amount } => {
+            process_withdraw(program_id, accounts, lp_amount)
+        }
+        // v5: the creator-admin flush is removed (I-S1).
+        StakeInstruction::FlushToInsurance { .. } => Err(StakeError::DeprecatedV5.into()),
+        StakeInstruction::UpdateConfig {
+            new_cooldown_slots,
+            new_deposit_cap,
+        } => process_update_config(program_id, accounts, new_cooldown_slots, new_deposit_cap),
+        StakeInstruction::ProposeAdmin { new_admin } => {
+            process_propose_admin(program_id, accounts, new_admin)
+        }
+        StakeInstruction::AcceptAdmin => process_accept_admin(program_id, accounts),
+        StakeInstruction::ProposeCooldownIncrease { new_cooldown_slots } => {
+            process_propose_cooldown_increase(program_id, accounts, new_cooldown_slots)
+        }
+        StakeInstruction::CommitCooldownIncrease => {
+            process_commit_cooldown_increase(program_id, accounts)
+        }
+        StakeInstruction::CancelCooldownIncrease => {
+            process_cancel_cooldown_increase(program_id, accounts)
+        }
+        StakeInstruction::BindInsuranceAuthority => {
+            process_bind_insurance_authority(program_id, accounts)
+        }
+        StakeInstruction::RotateInsuranceAuthority => {
+            process_rotate_insurance_authority(program_id, accounts)
+        }
+        StakeInstruction::BurnAssetAdmin => process_burn_asset_admin(program_id, accounts),
+        StakeInstruction::RotateInsuranceOperator => {
+            process_rotate_insurance_operator(program_id, accounts)
+        }
+        StakeInstruction::ReturnInsurance { amount } => {
+            process_return_insurance(program_id, accounts, amount)
+        }
+        // v5: recovery is part of SyncInsuranceDeployment.
+        StakeInstruction::RecoverFlushedInsurance { .. } => Err(StakeError::DeprecatedV5.into()),
+        StakeInstruction::RecoverTerminalInsurance { amount } => {
+            process_recover_terminal_insurance(program_id, accounts, amount)
+        }
+        StakeInstruction::AdminCloseSlab => process_admin_close_slab(program_id, accounts),
+        StakeInstruction::AccrueFees => process_accrue_fees(program_id, accounts),
+        StakeInstruction::InitTradingPool {
