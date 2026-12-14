@@ -11,14 +11,15 @@
   "exports": {
     ".": { "types": "./dist/src/index.d.ts", "default": "./dist/src/index.js" }
   },
-  "files": ["dist", "vendor/percolator-cli/UPSTREAM.json"],
+  "files": ["dist", "vendor/percolator-cli/UPSTREAM.json", "vendor/companions/UPSTREAM.json"],
   "scripts": {
     "lint": "tsc --noEmit -p tsconfig.json",
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "test": "vitest run --config vitest.config.ts",
     "test:integration": "vitest run --config vitest.integration.config.ts",
-    "vendor:check": "node scripts/sync-upstream.mjs --check",
-    "vendor:sync": "node scripts/sync-upstream.mjs --from \"$PERCOLATOR_CLI_DIR\""
+    "vendor:check": "node scripts/sync-upstream.mjs --check && node scripts/sync-companions.mjs --check",
+    "vendor:sync": "node scripts/sync-upstream.mjs --from \"$PERCOLATOR_CLI_DIR\"",
+    "vendor:sync:companions": "node scripts/sync-companions.mjs --from \"$COMPANIONS_DIR\" --rev \"${COMPANIONS_REV:-HEAD}\""
   },
   "dependencies": {
     "@solana/spl-token": "^0.3.11",

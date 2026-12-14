@@ -14,3 +14,5 @@ export * from "./decode.js";
 export * from "./client.js";
 export * from "./tx.js";
 export * from "./coverage.js";
+export * from "./companions/index.js";
+export * as companions from "./companions/index.js";

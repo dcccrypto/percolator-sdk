@@ -1,0 +1,28 @@
+{
+  "repo": "companions (local git ~/leanmig/companions; PR dcccrypto/percolator-lean#2)",
+  "commit": "675a8df2a4605e02dcbbbfe3e00d5f7b65211543",
+  "transform": "import path ../(../)work/percolator-cli-local/src/lean/ -> ../percolator-cli/lean/ (nothing else)",
+  "filesFormat": "sha256sum lines: '<sha256>  <path relative to vendor/companions>' (files = vendored output, sources = bytes at commit in the companions repo)",
+  "files": [
+    "bbb0a790f7131db6adbbe91bcabc0cf9a604a321a1ee5fbe0f9b6e9ee981be14  launcher.ts",
+    "db6e7fc5d7517381a6226355ece9a90cc5dc5b5b546f039751bb39ed718cb367  betagate.ts",
+    "e6c66f95b71abe06320b6901a2dd2e7d8b9570b354ef301b281ed2bca6d1b996  feedrelay.ts",
+    "66e6a059f5537f82e436fa351ebf2d64732c39a76ffde57dc8a016711d746d63  custody.ts",
+    "05b2eeb65d9e6d4563da1fa669ac10f378075e5deae6fc2c9a33f7a751914e39  risk.ts",
+    "9a11ad8b5a8dac45483bd01d3281c41096b0ec1fbead35fe14b2a17cee09b143  earn-tranche.ts",
+    "cca8830f426c81444121c8a1bb757b6b4d5dfa21d6950aa57c919f64eda2b0e7  buffer-tranche.ts",
+    "dbb1590a75c5cf5c2408c8a49e9e3498501545c94745a75e9f724be706e1bd26  long-tail-vault.ts",
+    "15cccecb1e56fe8ef9be9cf72dda2f58d8e64b230ddac34aba3904db283f8cce  stake.ts"
+  ],
+  "sources": [
+    "bbb0a790f7131db6adbbe91bcabc0cf9a604a321a1ee5fbe0f9b6e9ee981be14  client/launcher.ts",
+    "db6e7fc5d7517381a6226355ece9a90cc5dc5b5b546f039751bb39ed718cb367  client/betagate.ts",
+    "e6c66f95b71abe06320b6901a2dd2e7d8b9570b354ef301b281ed2bca6d1b996  client/feedrelay.ts",
+    "66e6a059f5537f82e436fa351ebf2d64732c39a76ffde57dc8a016711d746d63  client/custody.ts",
+    "05b2eeb65d9e6d4563da1fa669ac10f378075e5deae6fc2c9a33f7a751914e39  client/risk.ts",
+    "9a11ad8b5a8dac45483bd01d3281c41096b0ec1fbead35fe14b2a17cee09b143  earn-tranche/client/tranche.ts",
+    "306d2186dbd434549ec97e23ef2b495aa0f2697ff7b9d313954ec93da3e04b4d  client/btranche.ts",
+    "dbb1590a75c5cf5c2408c8a49e9e3498501545c94745a75e9f724be706e1bd26  client/ltv.ts",
+    "b5b7c9f45d58007ebc240ee165a0d1c07dbdce5cca1a55d9cc83e118fd01fad0  stake-buffer/client/stake.ts"
+  ]
+}
