@@ -1,21 +1,21 @@
 /**
  * Differential test: src/abi/risk-limits-p1.ts (tag 93 `SetAssetRiskLimits` + the `AssetRiskLimitsV17`
- * record) against the Rust in percolator-prog `origin/feat/v22-rc23-2026-10-22` @ bc657392, read with
+ * record) against the Rust in percolator-prog `origin/feat/v22-rc23-2026-10-22` @ 74fdf1a4 (re-pinned from bc657392), read with
  * `git grep` / `git show` only (no checkout, no cargo). Engine consts from percolator
- * `origin/feat/v22-engine-rc23-2026-10-22` @ 67a4c5b9.
+ * `origin/feat/v22-engine-rc23-2026-10-22` @ e474de3d.
  *
  * Every Rust rule this file uses is quoted below with its file:line. The helpers `rustDecode93`,
  * `rustEncode93`, `rustHandlerRefuses`, `rustRecordBytes` and `rustAssetRiskLimitsStart` are line-for-line
  * TS ports of those excerpts; the SDK must agree with them on bytes, accounts, caps and offsets.
  *
- * Rust excerpts (prog src/v16_program.rs @ bc657392):
+ * Rust excerpts (prog src/v16_program.rs @ 74fdf1a4):
  *
- *   :446  pub const ASSET_RISK_LIMITS_OFF: usize = PROTOCOL_FEE_AUTHORITY_EPOCH_OFF + PROTOCOL_FEE_AUTHORITY_EPOCH_LEN;
- *   :448  pub const ASSET_RISK_LIMITS_LEN: usize = 64;
- *   :449  const _: () = assert!(ASSET_RISK_LIMITS_OFF == 608);
- *   :463  pub const TAG_SET_ASSET_RISK_LIMITS: u8 = 93;
+ *   :454  pub const ASSET_RISK_LIMITS_OFF: usize = PROTOCOL_FEE_AUTHORITY_EPOCH_OFF + PROTOCOL_FEE_AUTHORITY_EPOCH_LEN;
+ *   :456  pub const ASSET_RISK_LIMITS_LEN: usize = 64;
+ *   :457  const _: () = assert!(ASSET_RISK_LIMITS_OFF == 608);
+ *   :471  pub const TAG_SET_ASSET_RISK_LIMITS: u8 = 93;
  *
- *   decode arm :10666
+ *   decode arm :10910
  *     asset_index: read_u16, exec_band_bps: read_u16, lp_exposure_k_bps: read_u32,
  *     lp_floor_atoms: read_u128, side_oi_cap_q: read_u128,
  *     matcher_ext_mode: if rest.is_empty() { 0 } else { read_u8 },
@@ -23,42 +23,42 @@
  *     then: rest.len() == 6 + 2 + TIER_CONFIG_WIRE_LEN + 1 => SetAssetRiskLimitsV22Tiers,
  *           rest.len() == 6 || rest.len() == 8              => SetAssetRiskLimitsV19,
  *           else                                            => base SetAssetRiskLimits
- *     the 8-byte V19 form must carry a non-zero util-fee dial (:10702), and after the match
- *     `if !rest.is_empty() { return Err(InvalidInstructionData) }` (:10971).
- *   readers :12205.. all `from_le_bytes`, `InvalidInstructionData` when short.
+ *     the 8-byte V19 form must carry a non-zero util-fee dial (:10951), and after the match
+ *     `if !rest.is_empty() { return Err(InvalidInstructionData) }` (:11220).
+ *   readers :12446.. all `from_le_bytes`, `InvalidInstructionData` when short.
  *
- *   encode arm :11749
+ *   encode arm :11996
  *     out.push(93); push_u16(asset_index); push_u16(exec_band_bps); push_u32(lp_exposure_k_bps);
  *     push_u128(lp_floor_atoms); push_u128(side_oi_cap_q);
  *     if matcher_ext_mode != 0 || max_requested_fee_bps != 0 { out.push(matcher_ext_mode); }
  *     if max_requested_fee_bps != 0 { push_u16(max_requested_fee_bps); }
  *
- *   handle_set_asset_risk_limits :24625
+ *   handle_set_asset_risk_limits :25429
  *     upgrade_authority = account(accounts, 0); program_data_ai = account(accounts, 1); market_ai = account(accounts, 2);
  *     expect_signer(upgrade_authority); expect_writable(market_ai); expect_owner(market_ai, program_id);
- *     expect_key(program_data_ai, derive_program_data_address(program_id))   // :50403 find_program_address(&[program_id], bpf_loader_upgradeable)
+ *     expect_key(program_data_ai, derive_program_data_address(program_id))   // :52491 find_program_address(&[program_id], bpf_loader_upgradeable)
  *     if exec_band_bps > MAX_EXEC_BAND_BPS || lp_exposure_k_bps > MAX_LP_EXPOSURE_K_BPS
  *        || side_oi_cap_q > percolator::MAX_OI_SIDE_Q || matcher_ext_mode > MATCHER_EXT_MODE_V1
  *        || max_requested_fee_bps > MAX_REQUESTED_FEE_BPS  => InvalidInstruction
  *     (no bound on lp_floor_atoms: any u128)
  *
- *   :13676  pub const MAX_EXEC_BAND_BPS: u16 = 10_000;
- *   :13678  pub const MAX_LP_EXPOSURE_K_BPS: u32 = 10_000_000;
- *   :13922  pub const MAX_REQUESTED_FEE_BPS: u16 = 1023;
- *   :3487   pub const MATCHER_EXT_MODE_V1: u8 = 1;
- *   engine src/lib.rs:31  pub const MAX_OI_SIDE_Q: u128 = 100_000_000_000_000;
+ *   :13942  pub const MAX_EXEC_BAND_BPS: u16 = 10_000;
+ *   :13944  pub const MAX_LP_EXPOSURE_K_BPS: u32 = 10_000_000;
+ *   :14188  pub const MAX_REQUESTED_FEE_BPS: u16 = 1023;
+ *   :3579   pub const MATCHER_EXT_MODE_V1: u8 = 1;
+ *   engine src/lib.rs:37  pub const MAX_OI_SIDE_Q: u128 = 100_000_000_000_000;
  *
- *   #[repr(C)] struct AssetRiskLimitsV17 :3367 (size asserted == 64 at :3488)
+ *   #[repr(C)] struct AssetRiskLimitsV17 :3459 (size asserted == 64 at :3580)
  *     side_oi_cap_q: u128, lp_floor_atoms: u128, lp_exposure_k_bps: u32, exec_band_bps: u16,
  *     matcher_ext_mode: u8, _reserved0: u8, max_requested_fee_bps: u16,
  *     p2b_senior_floor_code: [u8; 2] (offset_of == 42), adl_max_episode_slots: u32 (== 44),
  *     adl_episode_since_slot: u64 (== 48), adl_episode_epoch_long: u32 (== 56), adl_episode_epoch_short: u32 (== 60)
  *
- *   asset_risk_limits_range :3557
- *     capacity = market_slot_capacity(data)?;           // :5192 (len - MARKET_GROUP_OFF - size_of header) / stride, must divide exactly
+ *   asset_risk_limits_range :3650
+ *     capacity = market_slot_capacity(data)?;           // :5357 (len - MARKET_GROUP_OFF - size_of header) / stride, must divide exactly
  *     if asset_index >= capacity => InvalidInstruction;
- *     start = dynamic_slot_offset(asset_index)? + ASSET_RISK_LIMITS_OFF;   // :5213 MARKET_GROUP_OFF + header + i * stride
- *   engine src/v16.rs:9474 dynamic_asset_slot_offset = size_of::<Self>() + asset_index * slot_len
+ *     start = dynamic_slot_offset(asset_index)? + ASSET_RISK_LIMITS_OFF;   // :5378 MARKET_GROUP_OFF + header + i * stride
+ *   engine src/v16.rs:10865 dynamic_asset_slot_offset = size_of::<Self>() + asset_index * slot_len
  *
  * The VERSION 19 sizes (MARKET_GROUP_OFF, MARKET_GROUP_LEN, MARKET_ASSET_SLOT_LEN, ASSET_RISK_LIMITS_OFF) come from
  * test/fixtures/v22-parity.json `layout`, which scripts/v22-parity/sdk_v22_parity.rs prints from those very Rust
@@ -66,10 +66,21 @@
  * That fixture was printed at prog f7a54350 (= rc23 2b5dce8a + #571) on engine 2f05df8c, not at bc657392: the prog
  * diff 2b5dce8a..bc657392 does not touch MARKET_GROUP_*, MARKET_ASSET_SLOT_LEN, ASSET_ORACLE_WRAPPER_LEN or
  * ASSET_RISK_LIMITS_*; the engine `size_of` values were not recomputed here (no cargo).
+ * At 74fdf1a4 the VERSION 19 market geometry is also spelled out in Rust source, src/migrate_market_4107.rs:28..39:
+ *   MARKET_GROUP_OFF = 16 + 576; OLD_HEADER_LEN = 806; NEW_HEADER_LEN = 790; OLD_SLOT_LEN = 1024 + 1637 = 2661;
+ *   NEW_SLOT_LEN = 1024 + 1701 = 2725 (tests :382..385 assert 4059 / 4107 / 4107 + 2725). OLD = LAYOUT_V22_VARIANT_B,
+ *   NEW = LAYOUT_V22 (variant D, the current default).
+ *
+ * Read-side validation (prog @ 74fdf1a4): every reader of the stored record goes through
+ *   validate_asset_risk_limits :3587 (called by asset_risk_limits_from_wrapper_bytes :3609 and read_asset_risk_limits :3672):
+ *     _reserved0 != 0 || adl_max_episode_slots > ADL_WIND_DOWN_DEFAULT_MAX_EPISODE_SLOTS (:3517 = 9_000)
+ *     || max_requested_fee_bps > MAX_REQUESTED_FEE_BPS || matcher_ext_mode > MATCHER_EXT_MODE_V1
+ *     || exec_band_bps > MAX_EXEC_BAND_BPS || lp_exposure_k_bps > MAX_LP_EXPOSURE_K_BPS  => InvalidAccountData
+ *   (side_oi_cap_q and lp_floor_atoms are NOT checked on read.)
  * The VERSION 18 rows (592 / 758 / 2325) are a regression pin of the frozen v2.1 numbers, not a Rust differential.
  */
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import {
   IX_TAG_P1,
@@ -88,8 +99,8 @@ import {
   decodeAssetRiskLimitsRecordP1,
   decodeAssetRiskLimitsP1,
 } from "../src/abi/risk-limits-p1.js";
-import type { SetAssetRiskLimitsArgsP1 } from "../src/abi/risk-limits-p1.js";
-import { LAYOUT_V21, LAYOUT_V22, LAYOUT_V22_VARIANT_C, LAYOUT_V22_VARIANT_D } from "../src/abi/layout.js";
+import type { SetAssetRiskLimitsArgsP1, AssetRiskLimitsP1 } from "../src/abi/risk-limits-p1.js";
+import { LAYOUT_V21, LAYOUT_V22, LAYOUT_V22_VARIANT_B, LAYOUT_V22_VARIANT_C, LAYOUT_V22_VARIANT_D } from "../src/abi/layout.js";
 import type { LayoutTable } from "../src/abi/layout.js";
 import { stampMarket } from "./helpers/stamp.js";
 
@@ -103,14 +114,15 @@ const RUST = Object.freeze({
   MAX_OI_SIDE_Q: 100_000_000_000_000n, // engine u128
   MATCHER_EXT_MODE_V1: 1, // u8
   MAX_REQUESTED_FEE_BPS: 1023, // u16
+  ADL_WIND_DOWN_DEFAULT_MAX_EPISODE_SLOTS: 9_000, // u32, :3517
   ASSET_RISK_LIMITS_OFF: 608,
   ASSET_RISK_LIMITS_LEN: 64,
-  // 6 + 2 + growth_v19::TIER_CONFIG_WIRE_LEN (growth_v19.rs:1849 = 18) + 1 = 27 (decode arm :10684).
+  // 6 + 2 + growth_v19::TIER_CONFIG_WIRE_LEN (growth_v19.rs:1849 = 18) + 1 = 27 (decode arm :10928).
   V22_TRAILER_LEN: 6 + 2 + 18 + 1,
 });
 const U128_MAX = (1n << 128n) - 1n;
 
-/** rustc field offsets of `AssetRiskLimitsV17` (struct :3367 + offset_of asserts :3402..3409). */
+/** rustc field offsets of `AssetRiskLimitsV17` (struct :3459 + offset_of asserts :3504..3509). */
 const RUST_RECORD_OFF = Object.freeze({
   side_oi_cap_q: 0, lp_floor_atoms: 16, lp_exposure_k_bps: 32, exec_band_bps: 36, matcher_ext_mode: 38,
   _reserved0: 39, max_requested_fee_bps: 40, p2b_senior_floor_code: 42, adl_max_episode_slots: 44,
@@ -123,7 +135,7 @@ interface Rust93 {
   lp_floor_atoms: bigint; side_oi_cap_q: bigint; matcher_ext_mode: number; max_requested_fee_bps: number;
 }
 
-/** Port of the tag-93 decode arm (:10666) over the `read_*` helpers (:12205..). Throws like `InvalidInstructionData`. */
+/** Port of the tag-93 decode arm (:10910) over the `read_*` helpers (:12446..). Throws like `InvalidInstructionData`. */
 function rustDecode93(data: Uint8Array): Rust93 {
   let rest = data;
   const take = (n: number): DataView => {
@@ -149,16 +161,16 @@ function rustDecode93(data: Uint8Array): Rust93 {
     variant = "SetAssetRiskLimitsV22Tiers";
   } else if (rest.length === 6 || rest.length === 8) {
     u32(); u16();
-    // :10702 "the 8-byte form must carry a non-zero dial (0 = the 6-byte form)"
+    // :10951 "the 8-byte form must carry a non-zero dial (0 = the 6-byte form)"
     if (rest.length !== 0 && u16() === 0) throw new Error("InvalidInstructionData");
     variant = "SetAssetRiskLimitsV19";
   }
-  // :10971 `Instruction::decode`: `if !rest.is_empty() { return Err(InvalidInstructionData) }`
+  // :11220 `Instruction::decode`: `if !rest.is_empty() { return Err(InvalidInstructionData) }`
   if (rest.length !== 0) throw new Error("InvalidInstructionData");
   return { variant, ...base };
 }
 
-/** Port of the tag-93 encode arm (:11749). */
+/** Port of the tag-93 encode arm (:11996). */
 function rustEncode93(i: Omit<Rust93, "variant">): Uint8Array {
   const out: number[] = [RUST.TAG_SET_ASSET_RISK_LIMITS];
   const push = (v: bigint, n: number): void => { for (let k = 0; k < n; k++) out.push(Number((v >> BigInt(8 * k)) & 0xffn)); };
@@ -169,7 +181,7 @@ function rustEncode93(i: Omit<Rust93, "variant">): Uint8Array {
   return Uint8Array.from(out);
 }
 
-/** Port of the handler's range check (:24647..24654). true = `InvalidInstruction`. */
+/** Port of the handler's range check (:25451..25457). true = `InvalidInstruction`. */
 function rustHandlerRefuses(l: Omit<Rust93, "variant" | "asset_index">): boolean {
   return l.exec_band_bps > RUST.MAX_EXEC_BAND_BPS || l.lp_exposure_k_bps > RUST.MAX_LP_EXPOSURE_K_BPS
     || l.side_oi_cap_q > RUST.MAX_OI_SIDE_Q || l.matcher_ext_mode > RUST.MATCHER_EXT_MODE_V1
@@ -201,7 +213,7 @@ function rustRecordBytes(r: {
 /** Rust market geometry for one wrapper VERSION (MARKET_GROUP_OFF, size_of header, MARKET_ASSET_SLOT_LEN). */
 interface RustGeom { marketGroupOff: number; marketGroupLen: number; slotLen: number }
 
-/** Port of `asset_risk_limits_range` (:3557) + `market_slot_capacity` (:5192) + `dynamic_slot_offset` (:5213). */
+/** Port of `asset_risk_limits_range` (:3650) + `market_slot_capacity` (:5357) + `dynamic_slot_offset` (:5378). */
 function rustAssetRiskLimitsStart(g: RustGeom, dataLen: number, assetIndex: number): number {
   if (dataLen < g.marketGroupOff + g.marketGroupLen) throw new Error("InvalidAccountLen");
   const trailing = dataLen - g.marketGroupOff - g.marketGroupLen;
@@ -217,6 +229,8 @@ const FX = JSON.parse(readFileSync(new URL("./fixtures/v22-parity.json", import.
 };
 const RUST_V19_C: RustGeom = { marketGroupOff: FX.layout.marketGroupOff, marketGroupLen: FX.layout.marketGroupLen, slotLen: FX.layout.assetSlotStride };
 const RUST_V19_D: RustGeom = { marketGroupOff: 592, marketGroupLen: 790, slotLen: 2725 };
+// migrate_market_4107.rs:29,34 OLD_HEADER_LEN 806 / OLD_SLOT_LEN 2661 (the 4059-byte variant-B market).
+const RUST_V19_B: RustGeom = { marketGroupOff: 592, marketGroupLen: 806, slotLen: 2661 };
 // VERSION 18 (v2.1, frozen): the constants the v2.1 decoders were pinned to (test/risk-limits-p1.test.ts: 592 + 758 + 2325·i).
 const RUST_V18: RustGeom = { marketGroupOff: 592, marketGroupLen: 758, slotLen: 2325 };
 
@@ -289,7 +303,7 @@ describe("tag 93 wire bytes vs the Rust decode/encode arms", () => {
     // fee != 0 with ext 0 still writes the 0 ext byte first (Rust: `matcher_ext_mode != 0 || fee != 0`).
     expect(hex(encodeSetAssetRiskLimitsP1({ ...base, maxRequestedFeeBps: 1 }).subarray(41))).toBe("000100");
     // Port sanity: the trailer is measured AFTER ext + fee are read, so 44+6 / 44+8 route to V19 and 44+27 to
-    // V22Tiers; 47 B (41+6) leaves 3 bytes unread and is refused (:10971); the 8-byte form needs a non-zero dial.
+    // V22Tiers; 47 B (41+6) leaves 3 bytes unread and is refused (:11220); the 8-byte form needs a non-zero dial.
     const pad = (n: number): Uint8Array => { const b = new Uint8Array(n); b.set(encodeSetAssetRiskLimitsP1(base)); return b; };
     expect(() => rustDecode93(pad(47))).toThrow("InvalidInstructionData");
     expect(() => rustDecode93(pad(41 + 1))).not.toThrow(); // ext byte 0 then nothing left: base form
@@ -408,6 +422,7 @@ describe("AssetRiskLimitsV17 record vs the Rust struct", () => {
 describe("record account offset for asset 0..max vs asset_risk_limits_range", () => {
   const ROWS: Array<[string, LayoutTable, RustGeom, number]> = [
     ["VERSION 18 / LAYOUT_V21", LAYOUT_V21, RUST_V18, 18],
+    ["VERSION 19 / LAYOUT_V22_VARIANT_B (migrate_market_4107 OLD, 4059-byte market)", LAYOUT_V22_VARIANT_B, RUST_V19_B, 19],
     ["VERSION 19 / LAYOUT_V22_VARIANT_C (083a0d08 crate dump)", LAYOUT_V22_VARIANT_C, RUST_V19_C, 19],
     ["VERSION 19 / LAYOUT_V22 (engine 514e416d / 2725-byte slot)", LAYOUT_V22, RUST_V19_D, 19],
   ];
@@ -476,5 +491,211 @@ describe("record account offset for asset 0..max vs asset_risk_limits_range", ()
     expect(() => rustAssetRiskLimitsStart(g, cut, 1)).toThrow("InvalidConfig");
     expect(decodeAssetRiskLimitsP1(m, 1).sideOiCapQ).toBe(9n);
     expect(() => decodeAssetRiskLimitsP1(m.subarray(0, cut - 1), 1)).toThrow(/too short/);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Seeded fuzz (>= 10k rows): random + boundary rows (each bound -1 / 0 / max / max+1) against the Rust ports above.
+// A mismatch is: SDK accepts what Rust refuses, SDK refuses what Rust accepts, or SDK bytes / fields differ.
+// ---------------------------------------------------------------------------------------------
+
+/** splitmix32: deterministic, seedable. */
+function rng(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x9e3779b9) >>> 0;
+    let z = s;
+    z = Math.imul(z ^ (z >>> 16), 0x85ebca6b) >>> 0;
+    z = Math.imul(z ^ (z >>> 13), 0xc2b2ae35) >>> 0;
+    return ((z ^ (z >>> 16)) >>> 0) / 0x1_0000_0000;
+  };
+}
+const randBig = (r: () => number, bits: number): bigint => {
+  let x = 0n;
+  for (let k = 0; k < bits; k += 16) x = (x << 16n) | BigInt(Math.floor(r() * 0x10000));
+  return x & ((1n << BigInt(bits)) - 1n);
+};
+
+/** One wire field: protocol bound (`max`) and wire width (`bits`). */
+interface FieldSpec { key: keyof SetAssetRiskLimitsArgsP1; max: bigint; bits: number; big: boolean; optional?: boolean }
+const FIELDS: FieldSpec[] = [
+  { key: "assetIndex", max: 0xffffn, bits: 16, big: false }, // Rust bound on asset_index is the account's capacity, not the wire
+  { key: "execBandBps", max: BigInt(RUST.MAX_EXEC_BAND_BPS), bits: 16, big: false },
+  { key: "lpExposureKBps", max: BigInt(RUST.MAX_LP_EXPOSURE_K_BPS), bits: 32, big: false },
+  { key: "lpFloorAtoms", max: U128_MAX, bits: 128, big: true },
+  { key: "sideOiCapQ", max: RUST.MAX_OI_SIDE_Q, bits: 128, big: true },
+  { key: "matcherExtMode", max: BigInt(RUST.MATCHER_EXT_MODE_V1), bits: 8, big: false, optional: true },
+  { key: "maxRequestedFeeBps", max: BigInt(RUST.MAX_REQUESTED_FEE_BPS), bits: 16, big: false, optional: true },
+];
+
+/** Rust verdict on a candidate: it must fit the wire type to reach the program at all, then pass the handler. */
+function rustAccepts(raw: Record<string, bigint>): boolean {
+  for (const f of FIELDS) if (raw[f.key] < 0n || raw[f.key] >= 1n << BigInt(f.bits)) return false;
+  return !rustHandlerRefuses({
+    exec_band_bps: Number(raw.execBandBps), lp_exposure_k_bps: Number(raw.lpExposureKBps), lp_floor_atoms: raw.lpFloorAtoms,
+    side_oi_cap_q: raw.sideOiCapQ, matcher_ext_mode: Number(raw.matcherExtMode), max_requested_fee_bps: Number(raw.maxRequestedFeeBps),
+  });
+}
+const toArgs = (raw: Record<string, bigint>): SetAssetRiskLimitsArgsP1 => {
+  const o: Record<string, number | bigint> = {};
+  for (const f of FIELDS) o[f.key] = f.big ? raw[f.key] : Number(raw[f.key]);
+  return o as unknown as SetAssetRiskLimitsArgsP1;
+};
+
+function encoderRows(): Array<Record<string, bigint>> {
+  const rows: Array<Record<string, bigint>> = [];
+  const zero = (): Record<string, bigint> => Object.fromEntries(FIELDS.map((f) => [f.key, 0n]));
+  // Deterministic: each bound at -1 / 0 / max / max+1 (and the wire max / wire max+1), the other fields 0.
+  for (const f of FIELDS)
+    for (const v of [-1n, 0n, f.max - 1n, f.max, f.max + 1n, (1n << BigInt(f.bits)) - 1n, 1n << BigInt(f.bits)]) rows.push({ ...zero(), [f.key]: v });
+  // Random: per field, 15% a boundary value, otherwise uniform in-bound (70%) or uniform over the wire (15%),
+  // so roughly a quarter of the rows are accepted and the rest are refused for one or more fields.
+  const r = rng(0x93_0001);
+  for (let n = 0; n < 6000; n++) {
+    const row = zero();
+    for (const f of FIELDS) {
+      const B = [-1n, 0n, 1n, f.max - 1n, f.max, f.max + 1n, (1n << BigInt(f.bits)) - 1n, 1n << BigInt(f.bits)];
+      const p = r();
+      row[f.key] = p < 0.15 ? B[Math.floor(r() * B.length)]
+        : p < 0.85 ? randBig(r, f.bits) % (f.max + 1n)
+          : randBig(r, f.bits);
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
+/** Port of `validate_asset_risk_limits` (:3587) over the bytemuck view of the 64 bytes. true = `InvalidAccountData`. */
+function rustRecordRefused(rec: Uint8Array): boolean {
+  const v = new DataView(rec.buffer, rec.byteOffset, rec.byteLength);
+  const O = RUST_RECORD_OFF;
+  return v.getUint8(O._reserved0) !== 0
+    || v.getUint32(O.adl_max_episode_slots, true) > RUST.ADL_WIND_DOWN_DEFAULT_MAX_EPISODE_SLOTS
+    || v.getUint16(O.max_requested_fee_bps, true) > RUST.MAX_REQUESTED_FEE_BPS
+    || v.getUint8(O.matcher_ext_mode) > RUST.MATCHER_EXT_MODE_V1
+    || v.getUint16(O.exec_band_bps, true) > RUST.MAX_EXEC_BAND_BPS
+    || v.getUint32(O.lp_exposure_k_bps, true) > RUST.MAX_LP_EXPOSURE_K_BPS;
+}
+/** `bytemuck::pod_read_unaligned::<AssetRiskLimitsV17>` (P1 fields only). */
+function rustRecordFields(rec: Uint8Array): Record<string, bigint | number> {
+  const v = new DataView(rec.buffer, rec.byteOffset, rec.byteLength);
+  const O = RUST_RECORD_OFF;
+  const u128 = (o: number): bigint => (v.getBigUint64(o + 8, true) << 64n) | v.getBigUint64(o, true);
+  return {
+    sideOiCapQ: u128(O.side_oi_cap_q), lpFloorAtoms: u128(O.lp_floor_atoms), lpExposureKBps: v.getUint32(O.lp_exposure_k_bps, true),
+    execBandBps: v.getUint16(O.exec_band_bps, true), matcherExtMode: v.getUint8(O.matcher_ext_mode),
+    maxRequestedFeeBps: v.getUint16(O.max_requested_fee_bps, true),
+  };
+}
+
+function recordRows(): Uint8Array[] {
+  const rows: Uint8Array[] = [];
+  const valid = (): Uint8Array => rustRecordBytes({
+    side_oi_cap_q: 0n, lp_floor_atoms: 0n, lp_exposure_k_bps: 0, exec_band_bps: 0, matcher_ext_mode: 0, max_requested_fee_bps: 0,
+    p2b_senior_floor_code: 0, adl_max_episode_slots: 0, adl_episode_since_slot: 0n, adl_episode_epoch_long: 0, adl_episode_epoch_short: 0,
+  });
+  // [offset, width, bound] of every field the Rust read validates (`_reserved0` bound 0).
+  const CHECKED: Array<[number, number, number]> = [
+    [RUST_RECORD_OFF._reserved0, 1, 0], [RUST_RECORD_OFF.adl_max_episode_slots, 4, RUST.ADL_WIND_DOWN_DEFAULT_MAX_EPISODE_SLOTS],
+    [RUST_RECORD_OFF.max_requested_fee_bps, 2, RUST.MAX_REQUESTED_FEE_BPS], [RUST_RECORD_OFF.matcher_ext_mode, 1, RUST.MATCHER_EXT_MODE_V1],
+    [RUST_RECORD_OFF.exec_band_bps, 2, RUST.MAX_EXEC_BAND_BPS], [RUST_RECORD_OFF.lp_exposure_k_bps, 4, RUST.MAX_LP_EXPOSURE_K_BPS],
+  ];
+  const put = (b: Uint8Array, o: number, w: number, x: number): void => {
+    const v = new DataView(b.buffer);
+    if (w === 1) v.setUint8(o, x); else if (w === 2) v.setUint16(o, x, true); else v.setUint32(o, x, true);
+  };
+  // Deterministic: each checked field at 0 / max / max+1 / wire max, others 0.
+  for (const [o, w, max] of CHECKED)
+    for (const x of [0, max, max + 1, 2 ** (8 * w) - 1]) { const b = valid(); put(b, o, w, x); rows.push(b); }
+  // Random: uniform bytes everywhere, then each checked field in-bound with p = 0.85 (so ~38% of rows are valid).
+  const r = rng(0x93_0002);
+  for (let n = 0; n < 4000; n++) {
+    const b = new Uint8Array(RUST.ASSET_RISK_LIMITS_LEN);
+    for (let k = 0; k < b.length; k++) b[k] = Math.floor(r() * 256);
+    for (const [o, w, max] of CHECKED) if (r() < 0.85) put(b, o, w, Math.floor(r() * (max + 1)));
+    rows.push(b);
+  }
+  return rows;
+}
+
+describe("seeded fuzz vs prog rc23 @ 74fdf1a4 (>= 10k rows)", () => {
+  const ENC = encoderRows();
+  const REC = recordRows();
+  const OFF_LAYOUTS: Array<[string, LayoutTable, RustGeom]> = [
+    ["V21", LAYOUT_V21, RUST_V18], ["V22-B", LAYOUT_V22_VARIANT_B, RUST_V19_B],
+    ["V22-C", LAYOUT_V22_VARIANT_C, RUST_V19_C], ["V22-D", LAYOUT_V22, RUST_V19_D],
+  ];
+  const OFF: Array<[number, number]> = [];
+  {
+    const r = rng(0x93_0003);
+    for (let li = 0; li < OFF_LAYOUTS.length; li++) for (const i of [0, 1, 2, 0xfffe, 0xffff]) OFF.push([li, i]);
+    for (let n = 0; n < 2000; n++) OFF.push([Math.floor(r() * OFF_LAYOUTS.length), Math.floor(r() * 0x10000)]);
+  }
+  const report: Record<string, number> = {};
+
+  it(`tag 93 encoder: ${ENC.length} rows, SDK accept/refuse == Rust (wire fit + handler), accepted bytes == Rust encoder, Rust decodes the base variant back`, () => {
+    const bad: string[] = [];
+    let accepted = 0;
+    for (const raw of ENC) {
+      const rust = rustAccepts(raw);
+      let sdk: Uint8Array | null = null;
+      try { sdk = encodeSetAssetRiskLimitsP1(toArgs(raw)); } catch { sdk = null; }
+      const tag = (): string => JSON.stringify(raw, (_, v) => (typeof v === "bigint" ? v.toString() : v));
+      if (sdk && !rust) { bad.push(`SDK accepts, Rust refuses ${tag()}`); continue; }
+      if (!sdk && rust) { bad.push(`SDK refuses, Rust accepts ${tag()}`); continue; }
+      if (!sdk) continue;
+      accepted++;
+      const a = toArgs(raw);
+      const want = rustEncode93(toRust(a));
+      if (hex(sdk) !== hex(want)) { bad.push(`bytes ${tag()}`); continue; }
+      const d = rustDecode93(sdk);
+      if (d.variant !== "SetAssetRiskLimits" || JSON.stringify({ ...d, variant: undefined }, (_, v) => (typeof v === "bigint" ? v.toString() : v))
+        !== JSON.stringify({ ...toRust(a), variant: undefined }, (_, v) => (typeof v === "bigint" ? v.toString() : v))) bad.push(`decode ${tag()}`);
+    }
+    report.encoderRows = ENC.length; report.encoderAccepted = accepted; report.encoderMismatches = bad.length;
+    expect(accepted).toBeGreaterThan(1000);
+    expect(ENC.length - accepted).toBeGreaterThan(1000);
+    expect(bad.slice(0, 5)).toEqual([]);
+  });
+
+  it(`AssetRiskLimitsV17 read: ${REC.length} rows, SDK decodes exactly the records validate_asset_risk_limits accepts, with the Rust field values`, () => {
+    const bad: string[] = [];
+    let valid = 0;
+    for (const rec of REC) {
+      const refused = rustRecordRefused(rec);
+      let sdk: AssetRiskLimitsP1 | null = null;
+      try { sdk = decodeAssetRiskLimitsRecordP1(rec); } catch { sdk = null; }
+      if (sdk && refused) { bad.push(`SDK decodes, Rust InvalidAccountData ${hex(rec)}`); continue; }
+      if (!sdk && !refused) { bad.push(`SDK refuses, Rust reads ${hex(rec)}`); continue; }
+      if (!sdk) continue;
+      valid++;
+      expect(sdk).toEqual(rustRecordFields(rec));
+    }
+    report.recordRows = REC.length; report.recordValid = valid; report.recordMismatches = bad.length;
+    expect(valid).toBeGreaterThan(500);
+    expect(REC.length - valid).toBeGreaterThan(500);
+    expect(bad.slice(0, 5)).toEqual([]);
+  });
+
+  it(`record account offset: ${OFF.length} rows (V21 / V22 variants B, C, D x asset 0..0xffff), SDK == Rust start, Rust refuses i == capacity`, () => {
+    const bad: string[] = [];
+    for (const [li, i] of OFF) {
+      const [name, layout, g] = OFF_LAYOUTS[li];
+      const sdk = assetRiskLimitsAccountOffsetP1(i, layout);
+      const lenFor = (cap: number): number => g.marketGroupOff + g.marketGroupLen + cap * g.slotLen;
+      if (sdk !== rustAssetRiskLimitsStart(g, lenFor(i + 1), i)) bad.push(`${name} asset ${i}: ${sdk}`);
+      let refused = false;
+      try { rustAssetRiskLimitsStart(g, lenFor(i), i); } catch { refused = true; }
+      if (!refused) bad.push(`${name} asset ${i}: Rust did not refuse i == capacity`);
+      // the SDK account decoder refuses too: the record would end past the account
+      if (sdk + RUST.ASSET_RISK_LIMITS_LEN <= lenFor(i)) bad.push(`${name} asset ${i}: record fits a capacity-${i} account`);
+    }
+    report.offsetRows = OFF.length; report.offsetMismatches = bad.length;
+    expect(bad.slice(0, 5)).toEqual([]);
+  });
+
+  it("total rows >= 10k", () => {
+    expect(ENC.length + REC.length + OFF.length).toBeGreaterThanOrEqual(10_000);
+    if (process.env.RL_DIFF_REPORT) writeFileSync(process.env.RL_DIFF_REPORT, JSON.stringify({ ...report, total: ENC.length + REC.length + OFF.length }, null, 2));
   });
 });

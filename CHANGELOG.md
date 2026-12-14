@@ -1,3 +1,9 @@
+## 9.0.0-candidate: AssetRiskLimitsV17 decoder refuses what the program refuses - BREAKING (stricter)
+
+- **Changed (BREAKING, stricter):** `decodeAssetRiskLimitsRecordP1` and `decodeAssetRiskLimitsP1` (so also `readTradeFeeInputsV22`) now throw on a record that prog rc23 `state::validate_asset_risk_limits` reads as `InvalidAccountData`. That means a non-zero `_reserved0`, `adl_max_episode_slots` > 9000, or `max_requested_fee_bps` / `matcher_ext_mode` / `exec_band_bps` / `lp_exposure_k_bps` above the setter bound. Before this change they returned limits the program never applies. `side_oi_cap_q` and `lp_floor_atoms` are not checked on read, the same as in the program.
+- **Added:** `ADL_WIND_DOWN_DEFAULT_MAX_EPISODE_SLOTS_P1 = 9000`.
+- **Proof:** `test/risk-limits-p1-rust-diff.test.ts` is re-pinned to prog 74fdf1a4 and gains a 12,093-row seeded fuzz. Before the fix: 2,458 of 4,024 record rows were decoded by the SDK and refused by the program. After the fix: 0. The encoder (6,049 rows) and the offsets (2,020 rows) had 0 mismatches.
+
 ## 9.0.0-candidate: tag 130 CloseRecoveryLegAtMark (K3'', percolator-prog #818)
 
 - **Added:** `IX_TAG.CloseRecoveryLegAtMark = 130`, `encodeCloseRecoveryLegAtMark({ assetIndex: u16, nowSlot: u64 })` (11 B: `[130, asset_index, now_slot]`) and `ACCOUNTS_CLOSE_RECOVERY_LEG_AT_MARK` (`[cranker (s), market (w), portfolio (w)]`): the permissionless single-leg close of a Recovery asset's leg at the frozen mark after `max(force_close_delay_slots, 10)` slots. A gain is kept; a loss is paid by the holder.
