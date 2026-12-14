@@ -11,9 +11,11 @@
  *      allowOwnerOffCurve=false throws the same error on both sides, true gives the same address,
  *      and that address is the account that really exists on devnet.
  *   3. Non-token program ids passed as tokenProgramId (derivation and fetch).
- *   4. fetchTokenAccount vs spl.getAccount on 21 real devnet accounts captured by
+ *   4. fetchTokenAccount vs spl.getAccount on 22 real devnet accounts captured by
  *      test/helpers/ata-devnet-capture.ts (fixtures/accounts/devnet-ata-token-accounts.json), and,
  *      with ATA_DIFF_LIVE=1, the same comparison against the live devnet RPC (read-only).
+ *      None of the 20 real token accounts is delegated, frozen, native or has a close authority, so
+ *      those optional fields are covered only by the synthetic bytes in test/ata-vs-spltoken.test.ts.
  */
 import { readFileSync } from "node:fs";
 import { Worker } from "node:worker_threads";
@@ -33,6 +35,7 @@ import {
 import { deriveStakeVaultAuth, deriveStakePool } from "../src/solana/stake.js";
 import { deriveVaultLpStateP3 } from "../src/solana/p3-vault-lp.js";
 import { PROGRAM_IDS_DEVNET_V22 } from "../src/config/program-id-strings.js";
+import { ATA_DEVNET_ADDRESSES } from "./helpers/ata-devnet-capture.js";
 
 /** mulberry32: deterministic so a failure reproduces. */
 function rng(seed: number) {
@@ -417,6 +420,7 @@ async function diffFetchAll(c: Connection, programs: Prog[], live = false) {
 describe(`fetchTokenAccount vs spl.getAccount: ${FIXTURE.rows.length} devnet accounts (slot ${FIXTURE.slot})`, { timeout: 60_000 }, () => {
   it("fixture shape: 20 token accounts (14 Token, 6 Token-2022) + PYUSD mint + 1 missing", () => {
     expect(FIXTURE.cluster).toBe("devnet");
+    expect(FIXTURE.rows.map((r) => [r.address, r.kind])).toEqual(ATA_DEVNET_ADDRESSES);
     expect(TOKEN_ROWS.length).toBe(20);
     expect(TOKEN_ROWS.filter((t) => t.program.equals(T22)).length).toBe(6);
     expect(FIXTURE.rows.filter((r) => r.account === null).length).toBe(1);
