@@ -5,8 +5,9 @@
  * from the P1 source; the field order was re-read at 58e379f1 and is unchanged).
  */
 import { describe, it, expect } from "vitest";
-import { Keypair, PublicKey } from "@solana/web3.js";
-import * as root from "../src/index.js";
+import { PublicKey } from "@solana/web3.js";
+import { readFileSync } from "node:fs";
+import * as defining from "../src/abi/risk-limits-p1.js";
 import {
   encodeSetAssetRiskLimitsP1,
   buildSetAssetRiskLimitsIxP1,
@@ -50,7 +51,7 @@ describe("tag 93 SetAssetRiskLimits", () => {
   });
   it("accounts = [upgrade authority (s), ProgramData, market (w)]", () => {
     const W = new PublicKey("ETDLAdiAyWnEUngspYczTXUceT6X8f92eZQvr8nmSkWB");
-    const market = Keypair.generate().publicKey, ua = Keypair.generate().publicKey;
+    const market = new PublicKey("SysvarC1ock11111111111111111111111111111111"), ua = new PublicKey("SysvarRent111111111111111111111111111111111");
     const ix = buildSetAssetRiskLimitsIxP1(W, market, ua, base);
     const [pd] = PublicKey.findProgramAddressSync([W.toBytes()], new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111"));
     expect(ix.keys).toEqual([
@@ -79,7 +80,12 @@ describe("AssetRiskLimitsV17 decoder", () => {
     expect(decodeAssetRiskLimitsP1(m, 0).maxRequestedFeeBps).toBe(0);
   });
   it("exported from the package root", () => {
-    const r = root as Record<string, unknown>;
+    // package root re-exports the abi barrel (checked on source text: importing src/index.ts costs ~6 s of transform)
+    // and the abi barrel re-exports this module (`export *`), so each name below reaches the root.
+    const src = (f: string): string => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+    expect(src("index.ts")).toMatch(/^export \* from "\.\/abi\/index\.js";/m);
+    expect(src("abi/index.ts")).toMatch(/^export \* from "\.\/risk-limits-p1\.js";/m);
+    const r = defining as Record<string, unknown>;
     for (const n of ["encodeSetAssetRiskLimitsP1", "buildSetAssetRiskLimitsIxP1", "decodeAssetRiskLimitsP1", "decodeAssetRiskLimitsRecordP1", "assetRiskLimitsAccountOffsetP1", "IX_TAG_P1"]) {
       expect(typeof r[n], n).not.toBe("undefined");
     }
