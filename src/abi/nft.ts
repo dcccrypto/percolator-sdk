@@ -507,6 +507,12 @@ function readI128FromView(view: DataView, offset: number): bigint {
   // The high half is read SIGNED, so `hi << 64n` already carries the i128 sign; its low 64 bits are
   // zero, so OR-ing in the unsigned low half is exact. Same value as `unsigned >= 2^127 ? unsigned - 2^128
   // : unsigned`, without allocating three extra BigInts per call.
+  // Fast paths (J-20261214): a value that fits in 64 bits (high half all 0, or all 1 with bit 63 of the low
+  // half set) is exactly the u64 / i64 read of the low half, one BigInt instead of four.
+  const h0 = view.getInt32(offset + 8, true);
+  const h1 = view.getInt32(offset + 12, true);
+  if ((h0 | h1) === 0) return view.getBigUint64(offset, true);
+  if ((h0 & h1) === -1 && view.getInt32(offset + 4, true) < 0) return view.getBigInt64(offset, true);
   return (view.getBigInt64(offset + 8, true) << 64n) | view.getBigUint64(offset, true);
 }
 
@@ -529,23 +535,25 @@ type BnCtor = new (n: null) => { words: number[] | null; length: number };
 let BN_CTOR: BnCtor;
 
 function pubkeyAtFast(data: Uint8Array, start: number): PublicKey {
-  // Same algorithm as bn.js `_initArray(bytes, 10, "be")` for a 32-byte input: 11 words of 26 bits.
-  const words: number[] = new Array(11);
-  for (let i = 0; i < 11; i++) words[i] = 0;
-  let j = 0;
-  let off = 0;
-  for (let i = start + 31; i >= start; i -= 3) {
-    // At i === start + 1 the third byte is before the key (bn.js reads `undefined` there, i.e. 0).
-    const w = data[i] | (data[i - 1] << 8) | (i - 2 >= start ? data[i - 2] << 16 : 0);
-    words[j] |= (w << off) & 0x3ffffff;
-    words[j + 1] = (w >>> (26 - off)) & 0x3ffffff;
-    off += 24;
-    if (off >= 26) {
-      off -= 26;
-      j++;
-    }
-  }
-  let length = 11;
+  // Same result as bn.js `_initArray(bytes, 10, "be")` for a 32-byte input: 11 words, word k = bits
+  // [26k, 26k + 26) of the 256-bit big-endian value, word 10 always 0. Unrolled (J-20261214): little-endian
+  // byte b of the key is data[e - b]; word k starts at bit 26k = byte (26k >> 3), shift (26k & 7), and
+  // 4 bytes (32 bits) always cover shift + 26. Word 9 (bits 234..255) needs only bytes 29..31, so no
+  // read ever leaves the key.
+  const e = start + 31;
+  const M = 0x3ffffff;
+  const w0 = (data[e] | (data[e - 1] << 8) | (data[e - 2] << 16) | (data[e - 3] << 24)) & M;
+  const w1 = ((data[e - 3] | (data[e - 4] << 8) | (data[e - 5] << 16) | (data[e - 6] << 24)) >>> 2) & M;
+  const w2 = ((data[e - 6] | (data[e - 7] << 8) | (data[e - 8] << 16) | (data[e - 9] << 24)) >>> 4) & M;
+  const w3 = ((data[e - 9] | (data[e - 10] << 8) | (data[e - 11] << 16) | (data[e - 12] << 24)) >>> 6) & M;
+  const w4 = (data[e - 13] | (data[e - 14] << 8) | (data[e - 15] << 16) | (data[e - 16] << 24)) & M;
+  const w5 = ((data[e - 16] | (data[e - 17] << 8) | (data[e - 18] << 16) | (data[e - 19] << 24)) >>> 2) & M;
+  const w6 = ((data[e - 19] | (data[e - 20] << 8) | (data[e - 21] << 16) | (data[e - 22] << 24)) >>> 4) & M;
+  const w7 = ((data[e - 22] | (data[e - 23] << 8) | (data[e - 24] << 16) | (data[e - 25] << 24)) >>> 6) & M;
+  const w8 = (data[e - 26] | (data[e - 27] << 8) | (data[e - 28] << 16) | (data[e - 29] << 24)) & M;
+  const w9 = (data[e - 29] | (data[e - 30] << 8) | (data[e - 31] << 16)) >>> 2;
+  const words = [w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, 0];
+  let length = 10;
   while (length > 1 && words[length - 1] === 0) length--;
   const bn = new BN_CTOR(null); // negative = 0, red = null; skips _init
   bn.words = words;

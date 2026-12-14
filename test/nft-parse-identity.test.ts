@@ -6,6 +6,10 @@
  * parser builds each PublicKey directly and reads the i128 with a signed high half. This test decodes
  * 5,000 seeded random and boundary buffers with both and requires deep-strict equality (same
  * prototypes, same own keys, same bn.js words/length/negative/red), or the same thrown error.
+ *
+ * J-20261214-SDK-PERF-NFTPARSEHOTPATH unrolled the key decode and added 64-bit fast paths to the i128 read.
+ * The same corpus is also checked against the committed frozen parser (test/fixtures/nft-frozen.ts @ 9666228),
+ * and an i128 grid hits every fast/slow path boundary that random bytes almost never reach.
  */
 import { describe, expect, it } from "vitest";
 import { PublicKey } from "@solana/web3.js";
@@ -14,6 +18,7 @@ import {
   POSITION_NFT_STATE_LEN,
   POSITION_NFT_LEGACY_V2_LEN,
 } from "../src/abi/nft.js";
+import { parsePositionNftAccount as parsePositionNftAccountFrozen } from "./fixtures/nft-frozen.js";
 
 // ---- old code, copied verbatim from src/abi/nft.ts @ 0be4f0dd -----------------------------------
 const POSITION_NFT_MAGIC = 0x5045_5243_4e46_5400n;
@@ -203,6 +208,8 @@ describe("parsePositionNftAccount: new == old on 5,000 seeded buffers", () => {
       const b = run(parsePositionNftAccount, d);
       const diff = firstDiff(a, b);
       if (diff !== null) throw new Error(`case ${n} (len ${d.length}): ${diff}`);
+      const frozenDiff = firstDiff(run(parsePositionNftAccountFrozen, d), b);
+      if (frozenDiff !== null) throw new Error(`case ${n} (len ${d.length}) vs frozen fixture: ${frozenDiff}`);
       if (Buffer.compare(Buffer.from(d.buffer, d.byteOffset, d.byteLength), Buffer.from(before)) !== 0) {
         throw new Error(`case ${n}: parser mutated its input`);
       }
@@ -254,6 +261,37 @@ describe("parsePositionNftAccount: new == old on 5,000 seeded buffers", () => {
       expect(firstDiff(a, b)).toBeNull();
       expect(b.portfolioAccount.toBase58()).toBe(new PublicKey(k).toBase58());
     }
+  });
+
+  it("i128 fields: every 64-bit fast-path boundary decodes as the old parser and as plain BigInt math", () => {
+    // high half: 0 and -1 take the fast paths (the -1 one only when bit 63 of the low half is set); the rest,
+    // and -1 with bit 63 clear, must take the full 128-bit read.
+    const his = [0n, -1n, 1n, -2n, 0x7fff_ffff_ffff_ffffn, -(1n << 63n), 0xffff_ffffn, -(1n << 32n), 1n << 32n];
+    const los = [0n, 1n, 0x7fff_ffffn, 0x8000_0000n, 0xffff_ffffn, (1n << 63n) - 1n, 1n << 63n, (1n << 63n) + 1n, (1n << 64n) - 1n, 0xdead_beef_0bad_f00dn];
+    let fast = 0;
+    let slow = 0;
+    for (const hi of his) {
+      for (const lo of los) {
+        const d = new Uint8Array(POSITION_NFT_STATE_LEN);
+        const v = new DataView(d.buffer);
+        v.setBigUint64(0, POSITION_NFT_MAGIC, true);
+        d[8] = 3;
+        v.setBigUint64(79, lo, true);
+        v.setBigInt64(87, hi, true);
+        v.setBigUint64(95, lo ^ 0x5555_5555_5555_5555n, true); // fSnap: a different low half, same high half
+        v.setBigInt64(103, hi, true);
+        const want = (hi << 64n) + lo; // two's-complement i128 value of (hi:lo)
+        const b = parsePositionNftAccount(d);
+        expect(b.basisPosQAtMint).toBe(want);
+        expect(b.fSnapAtMint).toBe((hi << 64n) + (lo ^ 0x5555_5555_5555_5555n));
+        expect(firstDiff(parsePositionNftAccountOld(d), b)).toBeNull();
+        expect(firstDiff(parsePositionNftAccountFrozen(d), b)).toBeNull();
+        if (hi === 0n || (hi === -1n && lo >= 1n << 63n)) fast++;
+        else slow++;
+      }
+    }
+    expect(fast).toBeGreaterThan(10);
+    expect(slow).toBeGreaterThan(60);
   });
 
   it("the comparator catches a one-word BN difference, a key-order difference and a bigint difference", () => {

@@ -21,12 +21,27 @@ function mk(len: number, version: number, seed: number): Uint8Array {
 const accounts: Uint8Array[] = [];
 for (let i = 0; i < 1000; i++) accounts.push(i % 2 ? mk(239, 3, i) : mk(199, 2, i));
 
-const owners = Array.from({ length: 1000 }, () => Keypair.generate().publicKey);
+// 200 v3 accounts with realistic i128 fields: basis and fSnap fit in 64 bits (high half 0 or sign-extended).
+const realistic: Uint8Array[] = [];
+for (let i = 0; i < 200; i++) {
+  const d = mk(239, 3, i);
+  const v = new DataView(d.buffer);
+  v.setBigInt64(79, BigInt((i - 100) * 1_000_003), true);
+  v.setBigInt64(87, i < 100 ? -1n : 0n, true);
+  v.setBigInt64(95, BigInt(i) * 12_345n, true);
+  v.setBigInt64(103, 0n, true);
+  realistic.push(d);
+}
+
+const owners =Array.from({ length: 1000 }, () => Keypair.generate().publicKey);
 const mints = Array.from({ length: 1000 }, () => Keypair.generate().publicKey);
 
 describe("nft parse (1000 accounts)", () => {
   bench("parsePositionNftAccount x1000", () => {
     for (let i = 0; i < accounts.length; i++) parsePositionNftAccount(accounts[i]);
+  });
+  bench("parsePositionNftAccount x200 (v3, i128 fits 64 bits)", () => {
+    for (let i = 0; i < realistic.length; i++) parsePositionNftAccount(realistic[i]);
   });
 });
 
