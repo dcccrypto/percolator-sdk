@@ -96,6 +96,17 @@ describe("stake mut killers: StakePool money words", () => {
     expect(p.juniorTotalLp).toBe(sentinel(41));
   });
 
+  it("decodes an exactly-352-byte v1 pool (discriminator at 288, no pending_admin)", () => {
+    const d = new Uint8Array(352);
+    d.set(raw(poolFx).subarray(0, 288), 0);
+    d.set(SPOOL_V1, 288);
+    d[296] = 1;
+    const p = decodeStakePool(d);
+    expect(p.version).toBe(1);
+    expect(p.totalDeposited).toBe(BigInt(poolFx.expected_decoded["totalDeposited"] as string));
+    expect(p.pendingAdmin).toBeNull();
+  });
+
   it("treats only is_initialized == 1 as initialized", () => {
     const d = stampedPool(384, 2);
     d[0] = 2;
