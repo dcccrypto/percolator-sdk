@@ -5,7 +5,7 @@
  * bbaa0e7b = #644 + #645 + #651 payee grace, on engine 2f05df8c) by scripts/creator-fee-payee-parity/sdk_587_parity.rs (see its header).
  */
 import { readFileSync } from "node:fs";
-import { Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
+import { PublicKey, SystemProgram } from "@solana/web3.js";
 import { ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { describe, expect, it } from "vitest";
 import * as P from "../src/abi/creator-fee-payee-v22.js";
@@ -34,7 +34,14 @@ interface Fx {
 const FX = JSON.parse(readFileSync(new URL("./fixtures/creator-fee-payee-parity.json", import.meta.url), "utf8")) as Fx;
 const hex = (b: Uint8Array): string => Buffer.from(b).toString("hex");
 const unhex = (s: string): Uint8Array => Uint8Array.from(Buffer.from(s, "hex"));
-const pk = (): PublicKey => Keypair.generate().publicKey;
+// Deterministic keys: no ed25519 keygen per call, and every run sees identical addresses.
+let pkSeq = 0;
+const pk = (): PublicKey => {
+  const b = new Uint8Array(32);
+  b[0] = 0xc7;
+  new DataView(b.buffer).setUint32(1, ++pkSeq, false);
+  return new PublicKey(b);
+};
 
 describe("pinned oracle", () => {
   it("is prog 9a0ff591 (rc23 incl. #644 + #645 + #651, InitMarket without public_b_chunk_atoms) on engine 0eed1705 (header 790)", () => {
