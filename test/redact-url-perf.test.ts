@@ -75,6 +75,19 @@ describe("redactUrl: linear in the number of masked query params", () => {
     expect(scalingRatio(run, [errFor(SMALL_URL), SMALL_URL], [err, BIG_URL])).toBeLessThan(MAX_RATIO);
   }, PERF_TIMEOUT_MS);
 
+  it("opaque values with a non-plain char (`~`, matched by regex not split): redactUrlError scales linearly", () => {
+    // Each such part used to build and run its own RegExp even after the whole URL was masked:
+    // 400 parts took ~16 s. The plain-run prefilter skips parts no longer in the text.
+    const tildeUrl = (n: number) => distinctUrl(n).replace(/=(x*)(\d+)&/g, "=$1$2~&");
+    const big = tildeUrl(N_PARAMS / 4);
+    const small = tildeUrl(N_PARAMS / 4 / SCALE);
+    const err = errFor(big);
+    const out = redactUrlError(err, big) as Error;
+    expect(out.message).not.toContain("x".repeat(19) + "1~");
+    const run = ([e, u]: [Error, string]) => redactUrlError(e, u);
+    expect(scalingRatio(run, [errFor(small), small], [err, big])).toBeLessThan(MAX_RATIO);
+  }, PERF_TIMEOUT_MS);
+
   it("10k credential-named params (key=v&...): scales linearly", () => {
     const keyUrl = (n: number) => `https://h.example/?${"key=v&".repeat(n)}`;
     const url = keyUrl(10_000);
