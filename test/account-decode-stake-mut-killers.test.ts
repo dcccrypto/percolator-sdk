@@ -32,7 +32,7 @@ const HIGH = 1n << 63n;
 const dv = (d: Uint8Array): DataView => new DataView(d.buffer, d.byteOffset, d.byteLength);
 const putU64 = (d: Uint8Array, off: number, v: bigint): void => dv(d).setBigUint64(off, v, true);
 const putU32 = (d: Uint8Array, off: number, v: number): void => dv(d).setUint32(off, v, true);
-/** Distinct per offset, high bit set, every byte non-zero: wrong offset or i64 read cannot match. */
+/** Low byte = off & 0xff, high bit set, middle bytes 0x11..0x66: a shifted or i64 read cannot match. */
 const sentinel = (off: number): bigint => HIGH | (0x11_22_33_44_55_66n << 8n) | BigInt(off & 0xff);
 
 const poolFx = load("devnet-stake-pool.json");
