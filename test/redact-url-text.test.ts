@@ -2,6 +2,7 @@
  * redactSecretsInText / redactUrlError (src/solana/redact-url.ts): mask a URL's secret parts in free
  * text and in a thrown error's whole chain. Used by fetchAdlRankings; see
  * test/secret-url-error-sweep.test.ts for the path-by-path sweep. Fake secrets only, no network.
+ * Deliberately no global Request/Response/fetch here (see nodeFetchError).
  */
 import { describe, it, expect } from "vitest";
 import { redactSecretsInText, redactUrlError } from "../src/solana/redact-url.js";
@@ -25,13 +26,21 @@ function errorText(e: unknown, depth = 0): string {
   return `${e.message}\n${e.stack ?? ""}\n${own}\n${errorText((e as { cause?: unknown }).cause, depth + 1)}`;
 }
 
-/** Node's real TypeError for a URL fetch refuses (credentials / unparseable). */
+/**
+ * The TypeError Node's fetch/Request throws for a URL it refuses (credentials / unparseable), built
+ * without touching the global `Request`: the first access lazily loads undici (90-540 ms per test
+ * worker, the bulk of this file's run time). Same class, message and own props as undici's; the
+ * unparseable form keeps Node's real URL error (code + input) as cause.
+ * test/secret-url-error-sweep.test.ts pins this shape against the real `new Request(url)`.
+ */
 function nodeFetchError(url: string): unknown {
   try {
-    new Request(url);
-  } catch (e) {
-    return e;
+    new URL(url);
+  } catch (cause) {
+    return new TypeError(`Failed to parse URL from ${url}`, { cause });
   }
+  const { username, password } = new URL(url);
+  if (username || password) return new TypeError(`Request cannot be constructed from a URL that includes credentials: ${url}`);
   throw new Error(`expected Request to reject ${url}`);
 }
 
@@ -91,10 +100,14 @@ describe("redactSecretsInText / redactUrlError", () => {
     expect(redactUrlError(circular, FORMS.Q)).toBe(circular);
     const big = { n: 1n };
     expect(redactUrlError(big, FORMS.Q)).toBe(big);
-    const withCause = new Error(`wrap ${FORMS.Q}`, { cause: circular });
+    // V8 spends 18-190 ms (under load) naming the constructor in each circular-JSON TypeError for an
+    // Object.prototype object, ~0.02 ms for a null-prototype one; this case stringifies it twice.
+    const bareCircular: Record<string, unknown> = Object.create(null);
+    bareCircular.self = bareCircular;
+    const withCause = new Error(`wrap ${FORMS.Q}`, { cause: bareCircular });
     const safe = redactUrlError(withCause, FORMS.Q) as Error;
     expect(safe.message).not.toContain(SECRET);
-    expect(safe.cause).toBe(circular);
+    expect(safe.cause).toBe(bareCircular);
   });
 
   it("rebuilds an error whose message, stack, props or cause carry the secret, keeping prototype/name/code", () => {

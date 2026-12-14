@@ -22,6 +22,20 @@ import { fetchAdlRankings } from "../src/solana/adl.js";
 import { checkRpcHealth, RpcPool } from "../src/solana/rpc-pool.js";
 import { simulateV1 } from "../src/runtime/txv1.js";
 
+// Import cost only: none of the swept paths reach these modules (each stub throws if one ever does).
+// Together they were ~0.8-1.1 s of this file's import time (v22-funding pulls v22-wire/instructions/
+// accounts; tx.js pulls the abi/errors tree; src's noble ed25519 is a second copy beside web3.js's).
+// adl.ts uses v22-funding only in its slab-decode path; txv1.ts uses tx.js for one heap-size
+// constant and ed25519 only to sign, never in simulateV1.
+const { notOnSweptPath } = vi.hoisted(() => ({
+  notOnSweptPath: (name: string) => () => {
+    throw new Error(`${name} is mocked out in secret-url-error-sweep: a swept path now reaches it, drop the mock`);
+  },
+}));
+vi.mock("../src/abi/v22-funding.js", () => ({ decodeMarketFundingV22: notOnSweptPath("decodeMarketFundingV22"), ADL_ONE_V22: 1_000_000_000_000_000n }));
+vi.mock("../src/runtime/tx.js", () => ({ V17_WRAPPER_HEAP_FRAME_BYTES: 128 * 1024 }));
+vi.mock("@noble/curves/ed25519", () => ({ ed25519: { sign: notOnSweptPath("ed25519.sign") } }));
+
 const SECRET = "SECRET123";
 const FORMS = {
   Q: `https://x.example/?api-key=${SECRET}`,
@@ -189,6 +203,7 @@ describe("secret URL error sweep", () => {
     for (const p of PATHS) {
       for (const f of Object.keys(FORMS) as Form[]) {
         const seen = await p.run(FORMS[f]);
+        expect(seen, `${p.id} :: ${f} reached a mocked-out module`).not.toMatch(/is mocked out in secret-url-error-sweep|export is defined on the .*mock/);
         const leaked = seen.includes(SECRET);
         rows.push(`${leaked ? "LEAK" : "ok  "} ${p.id} :: ${f}`);
         if (leaked) leaks.push(`${p.id} :: ${f}`);
@@ -198,5 +213,28 @@ describe("secret URL error sweep", () => {
     expect(leaks.filter((l) => l.startsWith("fetchAdlRankings"))).toEqual([]);
     expect(leaks.filter((l) => !KNOWN_UNFIXED.has(l))).toEqual([]);
     expect([...KNOWN_UNFIXED].filter((k) => !leaks.includes(k))).toEqual([]);
+  });
+
+  it("Node's real Request errors for U / M have the shape test/redact-url-text.test.ts builds without loading undici", () => {
+    const thrown = (u: string): unknown => {
+      try {
+        new Request(u);
+      } catch (e) {
+        return e;
+      }
+      return undefined;
+    };
+    const u = thrown(FORMS.U) as TypeError;
+    expect(u).toBeInstanceOf(TypeError);
+    expect(u.message).toBe(`Request cannot be constructed from a URL that includes credentials: ${FORMS.U}`);
+    expect(u.cause).toBeUndefined();
+    expect(Object.getOwnPropertyNames(u)).toEqual(["stack", "message"]);
+    const m = thrown(FORMS.M) as TypeError & { cause?: Error & { code?: string; input?: string } };
+    expect(m).toBeInstanceOf(TypeError);
+    expect(m.message).toBe(`Failed to parse URL from ${FORMS.M}`);
+    expect(Object.getOwnPropertyNames(m)).toEqual(["stack", "message", "cause"]);
+    expect(m.cause).toBeInstanceOf(TypeError);
+    expect(m.cause?.code).toBe("ERR_INVALID_URL");
+    expect(m.cause?.input).toBe(FORMS.M);
   });
 });
