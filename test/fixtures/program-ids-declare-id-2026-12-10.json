@@ -1,0 +1,59 @@
+{
+  "_doc": "v2.2 program ids the SDK signs against, pinned to the program sources (repo@sha:file:line + the verbatim source line) and to a read-only devnet getAccountInfo probe (scripts/probe-program-ids-devnet.mjs). Captured 2026-12-10 by J-20261210-SDK-DIFF-PROGRAMIDSDECLAREID against SDK 2ee8fa6 (src/config/program-id-strings.ts identical to 8b1aa69).",
+  "sources": {
+    "prog": { "repo": "dcccrypto/percolator-prog", "branch": "feat/v22-rc23-2026-10-22", "sha": "fa998d2f0b73736f359d1f486bd56cd1c0bfed64" },
+    "stake": { "repo": "dcccrypto/percolator-stake", "branch": "devnet/v22-fresh-ids", "sha": "165696cab6405d3034b5ab623e45d90986c0fa54", "deployedPin": "53f548034f188ce3a348bfd37a8f51be6cc82802" },
+    "nft": { "repo": "dcccrypto/percolator-nft", "branch": "devnet/v22-fresh-ids", "sha": "b22280c1eed03df64a66a45d6611c4b2c9d2aa5b", "deployedPin": "b257417f2e873981ce63f4c94ffb3c74f98514cb", "note": "no declare_id! and no own-id literal in src/ at the deployed pin; the id is pinned by the wrapper's NFT_PROGRAM_ID. b22280c1 is only cited for its matching PERCOLATOR_DEVNET at src/cpi_v16.rs:110" },
+    "match": { "repo": "dcccrypto/percolator-match", "deployedPin": "2b08537ac193fddf16b859d159902752618a887f", "note": "no declare_id! and no own-id literal in src/ at the deployed pin; the id is pinned by the wrapper's CANONICAL_VAULT_LP_MATCHER_PROGRAM" }
+  },
+  "wrapperDeclareIdPlaceholder": {
+    "ref": "prog@fa998d2f:src/v16_program.rs:37",
+    "line": "declare_id!(\"Perco1ator111111111111111111111111111111111\");",
+    "note": "the wrapper's declare_id! is a placeholder; its real id comes from the deploy keypair and is pinned in ci/deployed-refs.env and in the stake/nft allowlists"
+  },
+  "ids": {
+    "percolator": {
+      "sdk": "6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM",
+      "sdkRefs": ["src/config/program-id-strings.ts:37 PROGRAM_IDS.devnet.percolator", "src/config/program-id-strings.ts:70 PROGRAM_IDS_DEVNET_V22.percolator", "src/config/program-id-strings.ts:92 PROGRAM_IDS_V17 (alias)"],
+      "source": [
+        { "ref": "prog@fa998d2f:ci/deployed-refs.env:223", "kind": "deploy pin", "line": "WRAPPER_PROGRAM_ID_DEVNET=6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM" },
+        { "ref": "stake@53f54803:src/processor.rs:614", "kind": "stake wrapper allowlist (PERCOLATOR_DEVNET)", "line": "            solana_program::pubkey!(\"6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM\");" },
+        { "ref": "nft@b257417f:src/cpi_v16.rs:110", "kind": "nft wrapper allowlist (PERCOLATOR_DEVNET)", "line": "    solana_program::pubkey!(\"6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM\");" }
+      ]
+    },
+    "matcher": {
+      "sdk": "AsHvEJ8zNctKmdeS57H5E4w6nkTLi3bPVpd6ZCLc2ayN",
+      "sdkRefs": ["src/config/program-id-strings.ts:38 PROGRAM_IDS.devnet.matcher", "src/config/program-id-strings.ts:72 PROGRAM_IDS_DEVNET_V22.matcher"],
+      "source": [
+        { "ref": "prog@fa998d2f:src/v16_program.rs:562", "kind": "wrapper CANONICAL_VAULT_LP_MATCHER_PROGRAM (devnet)", "line": "        solana_program::pubkey!(\"AsHvEJ8zNctKmdeS57H5E4w6nkTLi3bPVpd6ZCLc2ayN\");" }
+      ]
+    },
+    "nft": {
+      "sdk": "27LWmR72Ru1NCkbN2xgxB7BgYcTUrU7qeEJoV3D8sZh1",
+      "sdkRefs": ["src/config/program-id-strings.ts:74 PROGRAM_IDS_DEVNET_V22.nft", "src/config/program-id-strings.ts:138 NFT_PROGRAM_IDS.devnet"],
+      "source": [
+        { "ref": "prog@fa998d2f:src/v16_program.rs:1442", "kind": "wrapper NFT_PROGRAM_ID (devnet / host)", "line": "        solana_program::pubkey!(\"27LWmR72Ru1NCkbN2xgxB7BgYcTUrU7qeEJoV3D8sZh1\");" }
+      ]
+    },
+    "vault": {
+      "sdk": "7JrgAUHi4PxaRv5JKHoGAxodDFbozYexpERei66Xgq4V",
+      "sdkRefs": ["src/config/program-id-strings.ts:76 PROGRAM_IDS_DEVNET_V22.vault", "src/solana/stake-errors.ts:37 STAKE_PROGRAM_IDS.devnet"],
+      "source": [
+        { "ref": "stake@53f54803:src/lib.rs:101", "kind": "declare_id! (also at devnet/v22-fresh-ids 165696ca:src/lib.rs:101)", "line": "solana_program::declare_id!(\"7JrgAUHi4PxaRv5JKHoGAxodDFbozYexpERei66Xgq4V\"); // v2.1 fresh ID (2026-10-05); was VmpVUArR… (ETDLAdi world), GCHhcgw… before" },
+        { "ref": "prog@fa998d2f:src/v16_program.rs:1417", "kind": "wrapper STAKE_PROGRAM_ID (devnet)", "line": "        solana_program::pubkey!(\"7JrgAUHi4PxaRv5JKHoGAxodDFbozYexpERei66Xgq4V\");" }
+      ]
+    }
+  },
+  "devnet": {
+    "rpc": "https://api.devnet.solana.com",
+    "probedAt": "2026-12-10T22:35:12.656Z",
+    "slot": 531694657,
+    "upgradeableLoader": "BPFLoaderUpgradeab1e11111111111111111111111",
+    "ids": {
+      "percolator": { "executable": true, "owner": "BPFLoaderUpgradeab1e11111111111111111111111", "stateTag": 2, "programData": "C6yjMetoTgaiUQLPYYJcYwyy7atrBFd7eNkpWbf89obG", "programDataExists": true, "programDataOwner": "BPFLoaderUpgradeab1e11111111111111111111111", "programDataTag": 3, "lastDeploySlot": 511471118 },
+      "matcher": { "executable": true, "owner": "BPFLoaderUpgradeab1e11111111111111111111111", "stateTag": 2, "programData": "7DLo1kZUgKgYaEZZiC3ynxp1dcvRpbvCZx7KPUeWYk3D", "programDataExists": true, "programDataOwner": "BPFLoaderUpgradeab1e11111111111111111111111", "programDataTag": 3, "lastDeploySlot": 509429117 },
+      "nft": { "executable": true, "owner": "BPFLoaderUpgradeab1e11111111111111111111111", "stateTag": 2, "programData": "9uDHAjxT35rz5BAHEKcCCAJvJrrD3ndF5Yv83y6jwG9S", "programDataExists": true, "programDataOwner": "BPFLoaderUpgradeab1e11111111111111111111111", "programDataTag": 3, "lastDeploySlot": 509429254 },
+      "vault": { "executable": true, "owner": "BPFLoaderUpgradeab1e11111111111111111111111", "stateTag": 2, "programData": "h5yb9SZMmJEuNNUVxy6T4eiZBVZQpoUa43tboUS9y1Z", "programDataExists": true, "programDataOwner": "BPFLoaderUpgradeab1e11111111111111111111111", "programDataTag": 3, "lastDeploySlot": 511553239 }
+    }
+  }
+}
