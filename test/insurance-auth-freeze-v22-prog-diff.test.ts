@@ -29,7 +29,7 @@
  *   `7JrgAUHi4PxaRv5JKHoGAxodDFbozYexpERei66Xgq4V` (v16_program.rs:1373).
  */
 import { PublicKey } from "@solana/web3.js";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   LAYOUT_V21,
   LAYOUT_V22_ROWS,
@@ -42,6 +42,23 @@ import { P4_FLAG_INSURANCE_AUTH_FROZEN_V22 } from "../src/abi/v22-wire.js";
 import { isInsuranceAuthFrozenV22, readInsuranceAuthStateV22 } from "../src/solana/insurance-auth-freeze-v22.js";
 import { STAKE_PROGRAM_IDS, deriveStakePool, deriveStakeVaultAuth } from "../src/solana/stake.js";
 import { stampMarket } from "./helpers/stamp.js";
+
+// Speed only: the same (address, program) pair is re-derived hundreds of times (the 256-byte p4 sweeps read one market
+// 512x per row). Memoise the REAL derivations by input; every result is still the real findProgramAddressSync output
+// and is still compared against the independent Rust-seed derivation in moduleKeyRust below.
+vi.mock("../src/solana/stake.js", async (orig) => {
+  const real = await orig<typeof import("../src/solana/stake.js")>();
+  const memo = <F extends (a: PublicKey, b: PublicKey) => [PublicKey, number]>(f: F): F => {
+    const m = new Map<string, [PublicKey, number]>();
+    return ((a: PublicKey, b: PublicKey) => {
+      const k = a.toBase58() + "|" + b.toBase58();
+      let v = m.get(k);
+      if (!v) { v = f(a, b); m.set(k, v); }
+      return v;
+    }) as F;
+  };
+  return { ...real, deriveStakePool: memo(real.deriveStakePool), deriveStakeVaultAuth: memo(real.deriveStakeVaultAuth) };
+});
 
 // ---- Rust-derived constants (see header for citations) ----
 const RUST = Object.freeze({
