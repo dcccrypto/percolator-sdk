@@ -114,6 +114,41 @@ export function isLighthouseInstruction(ix: TransactionInstruction): boolean {
   return ix.programId.equals(LIGHTHOUSE_PROGRAM_ID);
 }
 
+/**
+ * The top-level program of each instruction of the transaction that failed, in
+ * message order: the signed `Transaction`, its instructions, or their program ids.
+ * Pass what the wallet signed (it may have appended Lighthouse instructions), so
+ * `InstructionError` index i points at the right program. For a
+ * `VersionedTransaction` pass
+ * `msg.compiledInstructions.map((ix) => msg.staticAccountKeys[ix.programIdIndex])`.
+ */
+export type LighthouseInstructionContext =
+  | Transaction
+  | readonly (TransactionInstruction | PublicKey | string)[];
+
+/** Lighthouse multi-assert codes: assertion i fails as Custom(0x1900 + i), i a u8. */
+function isMultiAssertCode(code: number): boolean {
+  return code >= LIGHTHOUSE_CONSTRAINT_ADDRESS && code <= LIGHTHOUSE_CONSTRAINT_ADDRESS + 0xff;
+}
+
+/** Program id (base58) of instruction `i` in `ctx`, or undefined when out of range. */
+function contextProgramId(ctx: LighthouseInstructionContext, i: number): string | undefined {
+  const list = Array.isArray(ctx) ? ctx : (ctx as Transaction).instructions;
+  if (!Array.isArray(list) || i >= list.length) return undefined;
+  const entry = list[i] as TransactionInstruction | PublicKey | string | undefined;
+  if (typeof entry === "string") return entry;
+  if (entry instanceof PublicKey) return entry.toBase58();
+  return entry?.programId?.toBase58();
+}
+
+/** Index of the failing instruction named by the error text, if any. */
+function failingInstructionIndex(msg: string): number | undefined {
+  const m =
+    /"InstructionError"\s*:\s*\[\s*(\d+)/.exec(msg) ??
+    /Error processing Instruction (\d+)/.exec(msg);
+  return m ? Number(m[1]) : undefined;
+}
+
 /** Lighthouse log lines that show it ran, not that it failed. */
 const LIGHTHOUSE_BENIGN_LINE = new RegExp(
   `Program ${LIGHTHOUSE_PROGRAM_ID_STR} (?:invoke \\[\\d+\\]|success|consumed \\d+ of \\d+ compute units)`,
@@ -127,11 +162,23 @@ const LIGHTHOUSE_BENIGN_LINE = new RegExp(
  * - `custom program error: 0x1900` (Lighthouse multi-assert AssertionFailed)
  * - References to the Lighthouse program ID in error text (not counting
  *   invoke/consumed/success lines of a Lighthouse ix that completed)
- * - `"Custom": 6400` in JSON-encoded InstructionError
+ * - `custom program error: 0x1901`..`0x19ff` (multi-assert, assertion index 1..255)
+ * - `"Custom": 6400..6655` in JSON-encoded InstructionError
  * - Any code (LIGHTHOUSE_ERROR_CODES or other) when the
  *   failing program is Lighthouse (identified by program ID in logs)
+ * - With `instructions`: any code whose failing instruction index points at a
+ *   Lighthouse instruction; a non-Lighthouse failing instruction is never
+ *   Lighthouse, whatever the code
+ *
+ * Logs are read from the message, or from `logs` / `data.logs` /
+ * `error.data.logs` (JSON-RPC error objects, wallet-adapter wrappers) when the
+ * message does not already carry them.
+ *
+ * Decision order: a "Program <id> failed" log line names the failing program;
+ * else the failing instruction's program from `instructions`; else the code.
  *
  * @param error - An Error object, error message string, or transaction logs array.
+ * @param instructions - Optional: the signed transaction or its per-instruction program ids.
  * @returns `true` if the error appears to originate from Lighthouse, not Percolator.
  *
  * @example
@@ -145,7 +192,10 @@ const LIGHTHOUSE_BENIGN_LINE = new RegExp(
  * }
  * ```
  */
-export function isLighthouseError(error: unknown): boolean {
+export function isLighthouseError(
+  error: unknown,
+  instructions?: LighthouseInstructionContext,
+): boolean {
   const msg = extractErrorMessage(error);
   if (!msg) return false;
 
@@ -160,6 +210,13 @@ export function isLighthouseError(error: unknown): boolean {
     return failed.some((m) => m[1] === LIGHTHOUSE_PROGRAM_ID_STR);
   }
 
+  // No failing-program log line: the failing instruction's program decides.
+  if (instructions) {
+    const i = failingInstructionIndex(msg);
+    const pid = i === undefined ? undefined : contextProgramId(instructions, i);
+    if (pid !== undefined) return pid === LIGHTHOUSE_PROGRAM_ID_STR;
+  }
+
   // Direct program ID reference. A Lighthouse ix that ran and returned success
   // ("invoke [n]" ... "success") is not evidence it failed: ignore those
   // lines unless some invoke is still unfinished.
@@ -170,11 +227,12 @@ export function isLighthouseError(error: unknown): boolean {
     if (invokes > successes || rest.includes(LIGHTHOUSE_PROGRAM_ID_STR)) return true;
   }
 
-  // 0x1900 hex error code (case-insensitive)
-  if (/custom\s+program\s+error:\s*0x1900\b/i.test(msg)) return true;
+  // Multi-assert hex code 0x1900 + i (case-insensitive)
+  if (/custom\s+program\s+error:\s*0x19[0-9a-f]{2}\b/i.test(msg)) return true;
 
-  // JSON InstructionError format: {"Custom": 6400}
-  if (/"Custom"\s*:\s*6400\b/.test(msg) && /InstructionError/i.test(msg)) return true;
+  // JSON InstructionError format: {"Custom": 6400 + i}
+  const custom = /"Custom"\s*:\s*(\d+)\b/.exec(msg);
+  if (custom && isMultiAssertCode(Number(custom[1])) && /InstructionError/i.test(msg)) return true;
 
   return false;
 }
@@ -362,10 +420,14 @@ export const LIGHTHOUSE_USER_MESSAGE =
  * Otherwise returns `null` (callers should use their own error display).
  *
  * @param error - An Error, string, or logs array.
+ * @param instructions - Optional: the signed transaction or its per-instruction program ids.
  * @returns User-facing message string, or `null` if not a Lighthouse error.
  */
-export function classifyLighthouseError(error: unknown): string | null {
-  if (isLighthouseError(error)) {
+export function classifyLighthouseError(
+  error: unknown,
+  instructions?: LighthouseInstructionContext,
+): string | null {
+  if (isLighthouseError(error, instructions)) {
     return LIGHTHOUSE_USER_MESSAGE;
   }
   return null;
@@ -378,13 +440,38 @@ export function classifyLighthouseError(error: unknown): string | null {
 function extractErrorMessage(error: unknown): string | null {
   if (!error) return null;
   if (typeof error === "string") return error;
-  if (error instanceof Error) return error.message;
+  if (error instanceof Error) return withAttachedLogs(error.message, error);
   if (typeof error === "object" && "message" in error) {
-    return String((error as { message: unknown }).message);
+    return withAttachedLogs(String((error as { message: unknown }).message), error);
   }
   try {
     return JSON.stringify(error);
   } catch {
     return null;
   }
+}
+
+/** First string[] at logs, data.logs, error.logs or error.data.logs. */
+function attachedLogs(error: object): string[] | undefined {
+  const o = error as { logs?: unknown; data?: { logs?: unknown }; error?: { logs?: unknown; data?: { logs?: unknown } } };
+  for (const c of [o.logs, o.data?.logs, o.error?.logs, o.error?.data?.logs]) {
+    if (Array.isArray(c) && c.length > 0 && c.every((l) => typeof l === "string")) return c;
+  }
+  return undefined;
+}
+
+/**
+ * Append logs carried beside the message (JSON-RPC `data.logs`, wallet-adapter
+ * `error.data.logs`) when the message does not already embed them
+ * (SendTransactionError embeds its last 10 lines).
+ */
+function withAttachedLogs(msg: string, error: object): string {
+  let logs: string[] | undefined;
+  try {
+    logs = attachedLogs(error);
+  } catch {
+    return msg; // throwing getter
+  }
+  if (!logs || msg.includes(logs[logs.length - 1])) return msg;
+  return `${msg}\n${logs.join("\n")}`;
 }

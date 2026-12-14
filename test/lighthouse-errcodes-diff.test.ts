@@ -164,14 +164,17 @@ describe("(2) no Percolator custom code falls in the Lighthouse code space", () 
   });
 });
 
-describe("(3) bare (unattributed) codes: only the exact 0x1900 is blamed on the guard", () => {
+describe("(3) bare (unattributed) codes: only multi-assert 0x1900..0x19ff is blamed on the guard", () => {
   const bare = (h: string) => `Transaction simulation failed: Error processing Instruction 0: custom program error: ${h}`;
 
   // Unattributed 6000+ codes are shared by every Anchor program (custom errors start at 6000 = 0x1770), so
-  // a bare 0x1771 must not be blamed on Lighthouse. Kills a widened range such as 0x1000..0x1eff.
-  it("bare 0x1900 is Lighthouse; neighbouring and Anchor-range codes are not", () => {
-    expect(isLighthouseError(bare("0x1900"))).toBe(true);
-    for (const c of [0x1000, 0x1770, 0x1771, 0x1780, 0x1901, 0x1903, 0x18ff, 0x1eff]) {
+  // a bare 0x1771 must not be blamed on Lighthouse. Multi-assert assertion i fails as 0x1900 + i (u8 i), so
+  // 0x1901/0x1903 are the same guard failure as 0x1900. Kills a widened range such as 0x1000..0x1eff.
+  it("bare 0x1900..0x19ff is Lighthouse; neighbouring and Anchor-range codes are not", () => {
+    for (const c of [0x1900, 0x1901, 0x1903, 0x19ff]) {
+      expect(isLighthouseError(bare(hex(c))), hex(c)).toBe(true);
+    }
+    for (const c of [0x1000, 0x1770, 0x1771, 0x1780, 0x18ff, 0x1a00, 0x1eff]) {
       expect(isLighthouseError(bare(hex(c))), hex(c)).toBe(false);
     }
   });
