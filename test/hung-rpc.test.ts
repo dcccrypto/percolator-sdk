@@ -14,14 +14,12 @@ import { sendV1 } from "../src/runtime/txv1.js";
 import * as runtime from "../src/runtime/index.js";
 
 /** The deadline each flow is given. */
-const DEADLINE_MS = 300;
+const DEADLINE_MS = 100;
 /** How long the test waits before calling the flow hung. */
 const HUNG_AFTER_MS = 3_000;
 const TEST_TIMEOUT_MS = 8_000;
-/** Overall deadline and settle cap for the two /frozen send cases (see the comment there). */
+/** Overall deadline for the fake-clock frozen send case (virtual time, costs no wall time). */
 const FROZEN_OVERALL_MS = 8_000;
-const FROZEN_SETTLE_MS = 15_000;
-const FROZEN_TEST_TIMEOUT_MS = 20_000;
 const HUNG = Symbol("hung");
 
 /** Resolves to HUNG if `p` has neither resolved nor rejected after `ms`. */
@@ -38,12 +36,11 @@ async function settleWithin<T>(p: Promise<T>, ms = HUNG_AFTER_MS): Promise<T | E
 // --- fake RPC --------------------------------------------------------------------------------------
 // /accept/...  : never writes a byte.
 // /headers/... : 200 + headers + the first body bytes, then stalls.
-// /frozen/...  : answers getLatestBlockhash + sendTransaction, holds getSignatureStatuses and getBlockHeight.
+// frozen RPC (injected fetch + fake timers, see frozenRpc): answers getLatestBlockhash + sendTransaction, holds the rest.
 // /error/...   : answers every request at once with a JSON-RPC error (a dead-but-responsive RPC).
 const held = new Set<Socket>();
 let server: http.Server;
 let base = "";
-let h = 0;
 const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 const b58 = (buf: Uint8Array) => { let n = 0n; for (const b of buf) n = (n << 8n) | BigInt(b); let s = ""; while (n > 0n) { s = B58[Number(n % 58n)] + s; n /= 58n; } for (const b of buf) { if (b) break; s = "1" + s; } return s; };
 
@@ -58,10 +55,6 @@ beforeAll(async () => {
       if (mode === "error") {
         res.setHeader("content-type", "application/json");
         return res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32010, message: "stub: method rejected" } }));
-      }
-      if (mode === "frozen") {
-        if (msg.method === "getLatestBlockhash") return reply({ context: { slot: 1 }, value: { blockhash: b58(new Uint8Array(32).fill(++h % 250 + 1)), lastValidBlockHeight: 1_000 } });
-        if (msg.method === "sendTransaction") return reply(b58(Buffer.from(msg.params[0], "base64").subarray(1, 65)));
       }
       held.add(req.socket);
       if (mode === "headers") { res.writeHead(200, { "content-type": "application/json" }); res.write('{"jsonrpc":"2.0","id":'); }
@@ -114,29 +107,6 @@ describe("RPC that stalls: every flow settles soon after its deadline", () => {
     expect(Date.now() - t0).toBeLessThan(HUNG_AFTER_MS);
   }, TEST_TIMEOUT_MS);
 
-  it.concurrent("frozen: simulateOrSend simulate:false settles when getSignatureStatuses and getBlockHeight hang (confirm deadline)", async () => {
-    const c = new Connection(`${base}/frozen/send-confirm-deadline`, "confirmed");
-    // Frozen cases settle only after a real blockhash + send through web3.js, which is slow on a loaded
-    // runner, so they get FROZEN_SETTLE_MS rather than HUNG_AFTER_MS. Without the fix they hang forever.
-    const out = await settleWithin(simulateOrSend({ connection: c, ix: ix(), signers: [payer], simulate: false, confirmTimeoutMs: DEADLINE_MS }), FROZEN_SETTLE_MS);
-    expect(out, "send+confirm still pending with a frozen RPC").not.toBe(HUNG);
-    // The send reached the node, so the result must carry the real signature and say the outcome is unknown.
-    const r = out as { signature: string; err: string | null };
-    expect(r.signature).toMatch(/^[1-9A-HJ-NP-Za-km-z]{43,88}$/);
-    expect(r.err).toMatch(/confirmation status unknown/);
-  }, FROZEN_TEST_TIMEOUT_MS);
-
-  it.concurrent("frozen: simulateOrSend simulate:false settles under an overall timeoutMs", async () => {
-    const c = new Connection(`${base}/frozen/send-overall-deadline`, "confirmed");
-    // A roomier deadline than the other cases so that, even on a loaded runner, it passes after the send
-    // (blockhash and send are answered at once) and the post-send path is what gets exercised.
-    const out = await settleWithin(simulateOrSend({ connection: c, ix: ix(), signers: [payer], simulate: false, timeoutMs: FROZEN_OVERALL_MS }), FROZEN_SETTLE_MS);
-    expect(out, "send+confirm still pending with a frozen RPC").not.toBe(HUNG);
-    const r = out as { signature: string; err: string | null };
-    expect(r.signature).toMatch(/^[1-9A-HJ-NP-Za-km-z]{43,88}$/);
-    expect(r.err).toMatch(/confirmation status unknown/);
-  }, FROZEN_TEST_TIMEOUT_MS);
-
   it.concurrent("a caller AbortSignal ends a stalled read", async () => {
     const c = new Connection(`${base}/accept/abort-signal`, "confirmed");
     const ac = new AbortController();
@@ -153,11 +123,74 @@ describe("RPC that stalls: every flow settles soon after its deadline", () => {
   }, TEST_TIMEOUT_MS);
 });
 
+describe("frozen RPC on a fake clock: deadline ends the flow, nothing is retried", () => {
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+  // The two frozen cases run on an injected fetch and fake timers: the RPC answers getLatestBlockhash and
+  // sendTransaction at once and holds every other request until the caller's AbortSignal fires. The deadline is
+  // crossed by advancing the fake clock, so no real time is spent waiting and a loaded worker cannot skew it.
+  function frozenRpc() {
+    const calls: string[] = [];
+    let n = 0;
+    const fetchImpl = ((_url: unknown, init?: { body?: string; signal?: AbortSignal }) => {
+      const msg = JSON.parse(String(init?.body));
+      calls.push(msg.method);
+      const json = (result: unknown) => Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }), { headers: { "content-type": "application/json" } }));
+      if (msg.method === "getLatestBlockhash") return json({ context: { slot: 1 }, value: { blockhash: b58(new Uint8Array(32).fill(++n % 250 + 1)), lastValidBlockHeight: 1_000 } });
+      if (msg.method === "sendTransaction") return json(b58(Buffer.from(msg.params[0], "base64").subarray(1, 65)));
+
+      return new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener("abort", () => { reject(init.signal?.reason ?? new Error("aborted")); });
+      });
+    }) as unknown as typeof fetch;
+    return { calls, connection: new Connection("http://127.0.0.1:1/frozen", { commitment: "confirmed", fetch: fetchImpl, disableRetryOnRateLimit: true }) };
+  }
+
+  async function runFrozen(opts: { confirmTimeoutMs?: number; timeoutMs?: number }, advanceMs: number) {
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => {}); // web3.js logs its refused websocket reconnects
+    const rpc = frozenRpc();
+    let settled = false;
+    const p = simulateOrSend({ connection: rpc.connection, ix: ix(), signers: [payer], simulate: false, ...opts }).finally(() => { settled = true; });
+    // Just before the deadline the flow is still pending (the deadline, not something else, ends it).
+    await vi.advanceTimersByTimeAsync(advanceMs - 1);
+    const pendingBefore = !settled;
+    await vi.advanceTimersByTimeAsync(1_000);
+    const r = await p;
+    return { r, rpc, pendingBefore };
+  }
+
+  it("frozen: simulateOrSend simulate:false settles when getSignatureStatuses and getBlockHeight hang (confirm deadline)", async () => {
+    const { r, rpc, pendingBefore } = await runFrozen({ confirmTimeoutMs: DEADLINE_MS }, DEADLINE_MS);
+    expect(pendingBefore, "must still be waiting just before the confirm deadline").toBe(true);
+    // The send reached the node, so the result must carry the real signature and say the outcome is unknown.
+    expect(r.signature).toMatch(/^[1-9A-HJ-NP-Za-km-z]{43,88}$/);
+    expect(r.err).toMatch(/confirmation status unknown/);
+    // Nothing is retried silently: exactly one send.
+    expect(rpc.calls.filter((m) => m === "sendTransaction")).toHaveLength(1);
+    expect(rpc.calls.filter((m) => m === "getLatestBlockhash").length).toBeLessThanOrEqual(2);
+  }, TEST_TIMEOUT_MS);
+
+  it("frozen: simulateOrSend simulate:false settles under an overall timeoutMs", async () => {
+    const { r, rpc, pendingBefore } = await runFrozen({ timeoutMs: FROZEN_OVERALL_MS }, FROZEN_OVERALL_MS);
+    expect(pendingBefore, "must still be waiting just before the overall deadline").toBe(true);
+    expect(r.signature).toMatch(/^[1-9A-HJ-NP-Za-km-z]{43,88}$/);
+    expect(r.err).toMatch(/confirmation status unknown/);
+    expect(rpc.calls.filter((m) => m === "sendTransaction")).toHaveLength(1);
+    expect(rpc.calls.filter((m) => m === "getLatestBlockhash").length).toBeLessThanOrEqual(2);
+    // Nothing keeps polling after the deadline: no new RPC request is issued once the flow has settled.
+    const callsAtSettle = rpc.calls.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(rpc.calls).toHaveLength(callsAtSettle);
+  }, TEST_TIMEOUT_MS);
+});
+
 describe("discoverMarkets: a scan in which every RPC query failed is an error, not []", () => {
   it("throws DiscoveryFailedError when the RPC rejects every query and there is no fallback", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const c = new Connection(`${base}/error/discover`, "confirmed");
+      // Injected fetch: every RPC call is answered at once with a JSON-RPC error, no socket involved.
+      const errFetch = ((_u: unknown, init?: { body?: string }) => Promise.resolve(new Response(JSON.stringify({ jsonrpc: "2.0", id: JSON.parse(String(init?.body)).id, error: { code: -32010, message: "stub: method rejected" } }), { headers: { "content-type": "application/json" } }))) as unknown as typeof fetch;
+      const c = new Connection("http://127.0.0.1:1/error", { commitment: "confirmed", fetch: errFetch });
       const out = await settleWithin(discoverMarkets(c, PID));
       expect(out).toBeInstanceOf(Error);
       expect((out as Error).name).toBe("DiscoveryFailedError");
