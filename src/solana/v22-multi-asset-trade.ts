@@ -16,7 +16,9 @@
  *     PermissionlessCrank(LP, [])                           re-certify the LP at the new epoch
  *     TradeCpi ]
  *
- * with a 1,400,000 CU limit (measured 1.13M - 1.38M at 3-4 legs) and the wrapper heap. Client rules: simulate
+ * with a 1,400,000 CU limit and the wrapper heap. Replayed on the deployed wrapper (devnet 2xhsLP9N, 2026-12-09):
+ * 1.13M - 1.25M at 3 legs; 1.39M - 1.51M at 4 legs, so a trade with both portfolios at 4 legs usually does not fit
+ * one transaction (refine reports it as out of compute). Client rules: simulate
  * first; drop a crank refused 22 (already current); if the trade is still 19 append one more refresh (taker,
  * then LP, alternating) — {@link refineMultiAssetTradePlanV22} applies them.
  */
@@ -31,7 +33,7 @@ import { computeBudgetPrelude } from "./v22.js";
 
 /** `WRAPPER_PRE_CRANK_MIN_LEGS`: active legs at which a trade portfolio needs a current health certificate (3). */
 export const WRAPPER_PRE_CRANK_MIN_LEGS_V22 = WRAPPER_MAX_PORTFOLIO_ASSETS_V22 > 1 ? WRAPPER_MAX_PORTFOLIO_ASSETS_V22 - 1 : 1;
-/** Compute-unit limit for the multi-asset trade shape (measured 1,126,791 - 1,376,127 CU at 3-4 legs on devnet). */
+/** Compute-unit limit for the multi-asset trade shape: the transaction maximum (measured 1.13M - 1.25M CU at 3 legs, 1.39M - 1.51M at 4 legs). */
 export const MULTI_ASSET_TRADE_COMPUTE_UNITS_V22 = 1_400_000;
 /** Extra refresh cranks {@link refineMultiAssetTradePlanV22} may append when the trade is still refused 19. */
 export const MULTI_ASSET_TRADE_MAX_EXTRA_CRANKS_V22 = 4;
@@ -159,7 +161,7 @@ function assemble(base: Omit<MultiAssetTradePlanV22, "instructions" | "budgetIxs
  *   const sim = await simulate(plan.instructions);
  *   if (!sim.value.err) break;
  *   const next = refineMultiAssetTradePlanV22(plan, sim.value.err);
- *   if (next.action === "fail") throw new Error(parseErrorFromLogs(sim.value.logs ?? [], { context: { action: "trade", healthCheckStale: true } })?.hint);
+ *   if (next.action === "fail") throw new Error(parseErrorFromLogs(sim.value.logs ?? [], { context: { action: "trade", healthCheckStale: true } })?.hint ?? next.reason);
  *   if (next.action === "wait") await sleep(700);
  *   plan = next.plan;
  * }
@@ -193,6 +195,7 @@ export type MultiAssetTradeRefinementV22 =
  *   - a refresh crank refused 22 (already current) is dropped — except the first, observing crank: wait a slot and retry;
  *   - the trade refused 19 gets one more refresh appended (taker, then LP, alternating; at most 4);
  *   - a 19 on the simple path is a failure here: rebuild the plan from fresh account data;
+ *   - running out of compute is a failure with reason "out of compute: ..." (the limit is already the 1.4M maximum);
  *   - anything else is a real refusal.
  *
  * @param plan  The plan that was simulated.
@@ -209,6 +212,11 @@ export function refineMultiAssetTradePlanV22(plan: MultiAssetTradePlanV22, err: 
   const inner = ie?.[1];
   const code = typeof inner === "object" && inner !== null && typeof (inner as { Custom?: unknown }).Custom === "number" ? (inner as { Custom: number }).Custom : null;
   if (!ie) return { action: "fail", plan, code, reason: "not an instruction error" };
+  // The limit is already the 1.4M transaction maximum, so neither a retry nor a larger limit can fix this.
+  if (inner === "ComputationalBudgetExceeded" || logs?.some((l) => /^Program [1-9A-HJ-NP-Za-km-z]{32,44} failed: .*(exceeded CUs meter|Computational budget exceeded)/.test(l))) {
+    const legs = Math.max(plan.takerActiveLegs, plan.lpActiveLegs);
+    return { action: "fail", plan, code: null, reason: `out of compute: the plan needs more than the ${MULTI_ASSET_TRADE_COMPUTE_UNITS_V22.toLocaleString("en-US")} CU transaction limit (${legs} legs, ${plan.cranks.length} cranks); close a leg first` };
+  }
   // The wrapper `?`-propagates a matcher CPI's error, so a matcher's Custom 19/22 reaches us as the trade's own code.
   // The first "Program X failed" log names the program that raised it; only the wrapper's codes drive the rules below.
   const origin = logs?.map((l) => /^Program ([1-9A-HJ-NP-Za-km-z]{32,44}) failed:/.exec(l)?.[1]).find((p) => p !== undefined);
