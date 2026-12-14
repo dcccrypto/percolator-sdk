@@ -54,8 +54,14 @@ const FORMS: Record<string, (k: string, url: string) => string> = {
 };
 
 /** Every 10-char window of the key: any one left in the text is a leak. */
+const windowsCache = new Map<string, string[]>();
 function windows(k: string): string[] {
-  return Array.from({ length: k.length - 9 }, (_, i) => k.slice(i, i + 10));
+  let w = windowsCache.get(k);
+  if (!w) {
+    w = Array.from({ length: k.length - 9 }, (_, i) => k.slice(i, i + 10));
+    windowsCache.set(k, w);
+  }
+  return w;
 }
 
 /** The text with JSON `\/` undone and percent-encoding undone (repeatedly, any hex case). */
@@ -68,13 +74,15 @@ function decodedViews(text: string): string[] {
       views.push(s, s.replace(/\+/g, " "));
     }
   }
-  return views;
+  return [...new Set(views)];
 }
 
 function leaked(text: string, k: string): boolean {
-  const views = decodedViews(text);
+  // One haystack: views joined by NUL, which no 10-char key window contains, so a window
+  // matches the joined text iff it matches some single view.
+  const hay = decodedViews(text).join("\0");
   const keyViews = [k, k.replace(/\+/g, " ")];
-  return keyViews.some((kv) => windows(kv).some((w) => views.some((v) => v.includes(w))));
+  return keyViews.some((kv) => windows(kv).some((w) => hay.includes(w)));
 }
 
 interface Row {
@@ -111,7 +119,16 @@ describe("redact-url: credential forms table (keeper #498 follow-up)", () => {
   it.each(ROWS.map((r) => [`${r.key} ${r.place} ${r.form}`, r] as const))(
     "redactUrlError masks %s in message, stack and cause",
     (_name, r) => {
-      const err = new Error(r.text, { cause: new Error(`at ${r.text}`) });
+      // Each stack is formatted through vitest's source-map hook (~1.5 ms per frame-heavy stack);
+      // two real frames keep the text-bearing header and a frame line while cutting that cost.
+      const limit = Error.stackTraceLimit;
+      Error.stackTraceLimit = 2;
+      let err: Error;
+      try {
+        err = new Error(r.text, { cause: new Error(`at ${r.text}`) });
+      } finally {
+        Error.stackTraceLimit = limit;
+      }
       const out = redactUrlError(err, r.url) as Error;
       const all = `${out.message}\n${out.stack ?? ""}\n${(out.cause as Error).message}`;
       expect(leaked(all, r.k), all).toBe(false);
