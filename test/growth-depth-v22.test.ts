@@ -6,8 +6,11 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import {
   decodeAssetGrowthRecordV19, ASSET_GROWTH_LEN, ASSET_GROWTH_FIELD_OFF, ASSET_GROWTH_DEPTH_FIELD_OFF, ASSET_GROWTH_LEGACY_FIELD_OFF, effectiveDepthE6, bandRGapBps, clampEnforced,
-  DEPTH_MAX_AGE_SLOTS, encodePushAuthMark, IX_TAG, stakePoolValue, collateralForLpV5, creatorCollateralAtaV5, decodeError, PERCOLATOR_ERRORS,
-} from "../src/index.js";
+  DEPTH_MAX_AGE_SLOTS,
+} from "../src/abi/growth-v19.js";
+import { encodePushAuthMark, IX_TAG } from "../src/abi/instructions.js";
+import { stakePoolValue, collateralForLpV5, creatorCollateralAtaV5 } from "../src/abi/v22-stake.js";
+import { decodeError, PERCOLATOR_ERRORS } from "../src/abi/errors.js";
 
 const M = 1_000_000n; // 1 USD of 6-decimal collateral
 
