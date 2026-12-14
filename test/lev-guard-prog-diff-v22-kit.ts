@@ -18,7 +18,7 @@ export const N = 20_000;
 /**
  * Case count for the five single-function margin-path files (open limits, leverage ok, max position, max fill, short cap): the first
  * 2 000 cases of each file's own seeded stream by default, the full 20 000 with SDK_HEAVY=1. genCase draws each boundary pick (age band
- * edges, zero equity, max price, frozen / breaker edges, missing guard, sigma null) with probability >= 3% per case, so 2 000 cases hit
+ * edges, zero equity, max price, frozen / breaker edges, missing guard) with probability >= 3% per case, so 2 000 cases hit
  * each one dozens of times; the open-limits file asserts that the default run reaches every band and verdict.
  */
 export const N_FN = process.env.SDK_HEAVY === "1" ? N : 2_000;

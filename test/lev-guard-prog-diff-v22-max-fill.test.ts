@@ -23,7 +23,7 @@ describe("lev guard margin path: SDK vs program transcription (2 000 seeded case
     const r = rng(0xf111);
     for (let k = 0; k < N; k++) {
       const c = genCase(r);
-      const small = k % 10 === 0; // 2 000 cases small enough to brute-force every fill
+      const small = k % 10 === 0; // every 10th case (200 by default, 2 000 with SDK_HEAVY=1) small enough to brute-force every fill
       const bk = genBook(r, c, small);
       const tr = R.refTrace(c.mk);
       const lim = levGuardOpenLimitsV22(c.sdk);
@@ -53,5 +53,6 @@ describe("lev guard margin path: SDK vs program transcription (2 000 seeded case
       tally("levGuardMaxFillQV22", F === want, () => j({ dir, bk, nEff: tr.nEff, roundLive: tr.roundLive, blocked: tr.blocked, F, want }));
     }
     expect(report("levGuardMaxFillQV22")).toMatchObject({ cases: N, mismatches: 0 });
+    expect(report("levGuardMaxFillQV22 [0, F] all accepted (brute-force slice)")).toMatchObject({ cases: N / 10, mismatches: 0 });
   });
 });

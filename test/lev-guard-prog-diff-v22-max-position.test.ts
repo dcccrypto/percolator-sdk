@@ -31,7 +31,7 @@ describe("lev guard margin path: SDK vs program transcription (2 000 seeded case
       const ok0 = R.refLeverageOk(c.mk, tr, eq, 0n);
       const got = levGuardMaxPositionQV22(lim, eq, c.mk.price);
       if (k % 10 === 0) {
-        // every 10th case: full bisection on the monotone Rust gate (also exercises the monotonicity the edge check relies on)
+        // every 10th case: full bisection on the monotone Rust gate (refLeverageOk is mulDivFloor then bpsCeil then eq >= req, all non-decreasing in q, so the admitted set is a prefix of [0, top])
         let lo = 0n;
         let hi = ok0 ? top : 0n;
         while (lo < hi) {
