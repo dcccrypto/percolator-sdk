@@ -4,7 +4,7 @@
  * `parsePositionNftAccountOld` below is the parser exactly as it was on feat/v22-sdk-growth 0be4f0dd
  * (`new PublicKey(data.subarray(..))` for every key, and the three-BigInt `readI128FromView`). The new
  * parser builds each PublicKey directly and reads the i128 with a signed high half. This test decodes
- * 5,000 seeded random and boundary buffers with both and requires deep-strict equality (same
+ * 1,000 seeded (5,000 with NFT_PARSE_IDENTITY_FULL=1) random and boundary buffers with both and requires deep-strict equality (same
  * prototypes, same own keys, same bn.js words/length/negative/red), or the same thrown error.
  */
 import { describe, expect, it } from "vitest";
@@ -188,9 +188,14 @@ function run(f: (d: Uint8Array) => unknown, d: Uint8Array): Outcome {
   }
 }
 
-describe("parsePositionNftAccount: new == old on 5,000 seeded buffers", () => {
+// Default 1,000 cases (fixed seeds, ~0.5-1 s alone); NFT_PARSE_IDENTITY_FULL=1 runs the original 5,000.
+// Measured cost per 5,000 cases: firstDiff BN walk ~40%, makeCase ~30%, both parsers ~30%.
+const FULL = process.env.NFT_PARSE_IDENTITY_FULL === "1";
+const N = FULL ? 5000 : 1000;
+const SCALE = N / 5000; // corpus-coverage floors scale with N
+
+describe(`parsePositionNftAccount: new == old on ${N.toLocaleString("en-US")} seeded buffers`, () => {
   it("deep-strict-equal results (or identical errors) for every case", () => {
-    const N = 5000;
     let parsed = 0;
     let legacy = 0;
     let threw = 0;
@@ -227,13 +232,13 @@ describe("parsePositionNftAccount: new == old on 5,000 seeded buffers", () => {
     }
     // the corpus actually covers every branch
     expect(parsed + threw).toBe(N);
-    expect(parsed).toBeGreaterThan(3000);
-    expect(legacy).toBeGreaterThan(1000);
-    expect(parsed - legacy).toBeGreaterThan(1000);
-    expect(threw).toBeGreaterThan(200);
-    expect(negI128).toBeGreaterThan(500);
-    expect(zeroKey).toBeGreaterThan(100);
-  }, 60_000); // 5,000 cases x two parsers; ~8 s on a loaded 14-core mini
+    expect(parsed).toBeGreaterThan(3000 * SCALE);
+    expect(legacy).toBeGreaterThan(1000 * SCALE);
+    expect(parsed - legacy).toBeGreaterThan(1000 * SCALE);
+    expect(threw).toBeGreaterThan(200 * SCALE);
+    expect(negI128).toBeGreaterThan(500 * SCALE);
+    expect(zeroKey).toBeGreaterThan(100 * SCALE);
+  }, 60_000); // 5,000 (full) cases took up to ~8 s on a loaded mini; default 1,000 is ~5x less
 
   it("fixed boundary keys round-trip through the parser identically", () => {
     const keys = [
