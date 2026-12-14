@@ -225,6 +225,9 @@ export async function fetchVaultLpExtP2b(conn: Pick<Connection, "getAccountInfo"
  * (the first call creates it, the cranker paying rent). `amount` defaults to `u128::MAX`: the
  * program clamps to `min(alpha*C_eff - allocated, drawable - buffer*C_eff)`.
  *
+ * Pre-v2.2 form. The v2.2 program (rc23 `6dc0c019`) refuses this 9/10-account list on a growth market with
+ * LevGuardInvalid (Custom 134): it needs the lev guard at `[10]`. On v2.2 use `buildVaultLpAllocateIxV22`.
+ *
  * On a BOND market (registry bond flag set, see {@link isLpVaultRegistryBondP2b}) the program requires the
  * `["bond_tranche", market]` account at `[9]` (fail closed): pass `opts.bondTranche: true`. Without it the deployed
  * wrapper returns NotEnoughAccountKeys (devnet 6kpg2wi7, SOL market, simulated 2026-10-14).
