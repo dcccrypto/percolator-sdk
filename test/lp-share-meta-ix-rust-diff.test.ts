@@ -205,9 +205,12 @@ describe("tag 122 InitLpShareMetadata: SDK vs percolator-prog c7442467", () => {
     }, 30_000);
   }
 
-  it("1,000 random mints x programs: fee-payer PDA and metadata PDA (and bumps) equal the independent Rust / Metaplex derivation", () => {
+  // Each row derives 4 PDAs (SDK + independent), ~15 ms under load; default 100 rows (seed 0x122, row index in every failure
+  // label), SDK_HEAVY=1 runs the full 1,000 (the first 100 rows are identical in both modes).
+  const PDA_ROWS = process.env.SDK_HEAVY === "1" ? 1000 : 100;
+  it(`${PDA_ROWS} random mints x programs (1,000 with SDK_HEAVY=1): fee-payer PDA and metadata PDA (and bumps) equal the independent Rust / Metaplex derivation`, () => {
     const r = rng(0x122);
-    for (let i = 0; i < 1000; i++) {
+    for (let i = 0; i < PDA_ROWS; i++) {
       const program = bytes32(r), mint = bytes32(r);
       const [payerPda, payerBump] = deriveLpShareMetaPayerPdaV22(new PublicKey(program), new PublicKey(mint));
       const [wantPayer, wantPayerBump] = rustMetaPayerPda(program, mint);
