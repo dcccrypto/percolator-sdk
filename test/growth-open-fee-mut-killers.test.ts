@@ -46,7 +46,7 @@ describe("stored λ below λ_depth binds the G8 N_cap", () => {
   });
 });
 
-// growth_v19.rs `n_cap_g8_q_dials` (what the program reads since 666df893): λ_eff = min(stored λ, SMOOTHED λ_depth), not the tier step.
+// growth_v19.rs `n_cap_g8_q_dials` (what the program reads since 71681f01): λ_eff = min(stored λ, SMOOTHED λ_depth), not the tier step.
 describe("nCapG8Q reads the smoothed λ_depth dial", () => {
   it("dial λ_depth 1.5x at step tier 0 (1x): N_cap 1.5e11 with stored 3x", () => {
     const base = { clamp: true, cM: 100_000n * M, lambdaBps: 30_000, tier: 0, capDepth: null, priceE6: M };
@@ -60,7 +60,7 @@ describe("nCapG8Q reads the smoothed λ_depth dial", () => {
 });
 
 // v16_program.rs `growth_clip_n_cap_view` passes the market's clamp predicate: a v2.2 market with no band (clamp off) prices on the
-// stored λ, so a 3x stored λ is NOT cut to λ_depth.
+// stored λ, so a 3x stored λ is NOT cut to λ_depth. (Reachable when the band is dropped after λ was raised; growth_dials_ok caps λ at 1x off-clamp only at the setter.)
 describe("v22 input on a market without the clamp", () => {
   it("band 0, stored λ 3x: N_cap 3e11, fee ceil(500 * (2e9 + 1) / 3e11) = 4 bps, not 11", () => {
     const i = inp(rec({ lambda: 30_000, kink: 0 }), { v22: { bandBps: 0, nowSlot: 1_000n, vol: { liquidationFeeBps: 0n, bandMaxEpochSlots: 600n } } });
@@ -116,7 +116,7 @@ describe("kink 10_000: a None utilisation fee charges 0 (wrapper unwrap_or(0))",
     expect(utilisationFeeBps(p.usersOiAfterQ, nCap, 10_000, 500)).toBeNull(); // Rust None
     expect(p.utilFeeBps).toBe(0); // unwrap_or(0); the max would be 500
     expect(p.minSignedFeeBpsExMatcher).toBe(30n);
-    expect(p.batchAllowed).toBe(true);
+    expect(p.batchAllowed).toBe(true); // batchAllowed is util-fee-only; the room gate refuses this over-N_cap open separately
   });
   it("max fee 0 returns Some(0) before the kink-100% None", () => {
     expect(utilisationFeeBps(2n, 1n, 10_000, 0)).toBe(0);
