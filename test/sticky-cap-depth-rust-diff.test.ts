@@ -294,7 +294,11 @@ afterAll(() => {
   writeFileSync("/tmp/sticky-cap-depth-rust-diff.json", JSON.stringify({ rows, mismatchKinds: seen.size, mismatches }, null, 2));
 });
 
-const N = 30_000;
+// Hand-picked edges (window ends, u64 edges, byte 0..255 sweeps) always run. The random part is a seeded
+// default sized for ~1 s; SDK_HEAVY=1 runs the full 30k per function. NP covers the 256*16 source/byte grid.
+const HEAVY = process.env.SDK_HEAVY === "1";
+const N = HEAVY ? 30_000 : 2_048;
+const NP = HEAVY ? 30_000 : 4_096;
 
 describe("sticky depth cap: SDK vs percolator-prog growth_v19.rs (rc23 c7442467)", () => {
   it("constants match the Rust ones", () => {
@@ -305,7 +309,7 @@ describe("sticky depth cap: SDK vs percolator-prog growth_v19.rs (rc23 c7442467)
     expect([DEPTH_TW_BUCKET_SLOTS, DEPTH_TW_BUCKET_RING, DEPTH_TW_ABSENT, DEPTH_RISE_STAMP_SLOTS]).toEqual([R_TW_BUCKET_SLOTS, R_TW_RING, R_TW_ABSENT, R_RISE_STAMP_SLOTS]);
   }, 120_000);
 
-  it("stickyDepthE6 == sticky_depth_e6 (:1540): same slot, skew, every window end k*9000 +-1 for k 0..65, u64 edges, 30k seeded", () => {
+  it("stickyDepthE6 == sticky_depth_e6 (:1540): same slot, skew, every window end k*9000 +-1 for k 0..65, u64 edges, seeded (30k with SDK_HEAVY=1)", () => {
     const g = rng(0x5717c4n);
     const check = (kind: string, lg: bigint, lgs: bigint, now: bigint): void => {
       const a = stickyDepthE6(lg, lgs, now), r = r_sticky_depth_e6(lg, lgs, now);
@@ -333,7 +337,7 @@ describe("sticky depth cap: SDK vs percolator-prog growth_v19.rs (rc23 c7442467)
     expectNone("sticky");
   }, 120_000);
 
-  it("capDepthE6 == cap_depth_e6 (:1556) and usableDepthE6 == usable_depth_e6 (:1431): fresh null vs 0, byte 0..255, twMin null/0/u64, 30k seeded", () => {
+  it("capDepthE6 == cap_depth_e6 (:1556) and usableDepthE6 == usable_depth_e6 (:1431): fresh null vs 0, byte 0..255, twMin null/0/u64, seeded (30k with SDK_HEAVY=1)", () => {
     const g = rng(0xcafd3e6n);
     for (let i = 0; i < N; i++) {
       const b = i < 256 * 8 ? i & 0xff : g.int(256);
@@ -358,7 +362,7 @@ describe("sticky depth cap: SDK vs percolator-prog growth_v19.rs (rc23 c7442467)
     expectNone("usable");
   }, 120_000);
 
-  it("depthRateLimited == depth_rate_limited (:1397): ever, w 0, rise window edges, stamp saturation, u64 edges, 30k seeded", () => {
+  it("depthRateLimited == depth_rate_limited (:1397): ever, w 0, rise window edges, stamp saturation, u64 edges, seeded (30k with SDK_HEAVY=1)", () => {
     const g = rng(0x4a7e11n);
     for (let i = 0; i < N; i++) {
       const ever = g.int(5) !== 0;
@@ -400,9 +404,9 @@ describe("sticky depth cap: SDK vs percolator-prog growth_v19.rs (rc23 c7442467)
   };
   const units = [1_000_000n, 1n, 0n, 1_000_000_000_000n, U64_MAX];
 
-  it("depthPushUpdate == depth_push_update (:1464), FULL returned state: source 0..255, same / earlier / later slot, depthSlot 0, u64 edges, 30k seeded", () => {
+  it("depthPushUpdate == depth_push_update (:1464), FULL returned state: source 0..255, same / earlier / later slot, depthSlot 0, u64 edges, seeded (30k with SDK_HEAVY=1)", () => {
     const g = rng(0xd3b7f5n);
-    for (let i = 0; i < N; i++) {
+    for (let i = 0; i < NP; i++) {
       const { st, now } = genState(g, i);
       const source = i < 256 * 16 ? (i >> 4) & 0xff : g.pick([0, 1, 2, 3, g.int(256)]);
       const nd = g.pick([0n, 1n, g.u64v(), g.u64v()]);
@@ -418,11 +422,11 @@ describe("sticky depth cap: SDK vs percolator-prog growth_v19.rs (rc23 c7442467)
       // The input must not be mutated (Rust takes it by value).
       record("pushUpdate", "input-mutated", sdkIn.depthE6 === st.depth_e6 && sdkIn.depthSource === st.depth_source && sdkIn.lastGoodE6 === st.last_good_e6, () => `in=${fmtState(st)}`);
     }
-    expect(rows.pushUpdate).toBeGreaterThanOrEqual(N);
+    expect(rows.pushUpdate).toBeGreaterThanOrEqual(NP);
     expectNone("pushUpdate");
   }, 120_000);
 
-  it("push modes null / 0 / 1 / 2: SDK depthPushModeAllowed + depthPushUpdate under a test-side copy of the handler mapping (v16_program.rs:31053-31102), pin byte, full state, 30k seeded", () => {
+  it("push modes null / 0 / 1 / 2: SDK depthPushModeAllowed + depthPushUpdate under a test-side copy of the handler mapping (v16_program.rs:31053-31102), pin byte, full state, seeded (30k with SDK_HEAVY=1)", () => {
     const g = rng(0x9054e0n);
     for (let i = 0; i < N; i++) {
       const { st, now } = genState(g, i);
