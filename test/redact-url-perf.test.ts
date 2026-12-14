@@ -9,7 +9,7 @@
  * the tests count the operations that made the old code quadratic (whole-query URLSearchParams
  * mutators called once per hit; one RegExp built and run over the whole text per part) on a small
  * and a SCALE-times bigger input. Linear code does the same constant number of those on both; the
- * old code did O(N) of them, so `big <= small` fails on it. Counts do not depend on load.
+ * old code did O(N) of them, so `big <= small` fails on it (the whole-query ops and RegExp builds). Counts do not depend on load.
  * (The key=v case was never quadratic in the old code; it is a generic check, not that guard.)
  */
 import { describe, it, expect, vi, afterEach } from "vitest";
@@ -29,7 +29,8 @@ const N_PARAMS = 3200;
 const BIG_URL = distinctUrl(N_PARAMS);
 const SMALL_URL = distinctUrl(N_PARAMS / SCALE);
 
-const WHOLE_QUERY_OPS = ["set", "delete", "append", "sort"] as const;
+/** Each of these re-serializes or re-parses the whole query, so once per hit is quadratic. */
+const WHOLE_QUERY_OPS = ["set", "delete", "sort"] as const;
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -37,14 +38,22 @@ afterEach(() => vi.restoreAllMocks());
  * Run `f` and return how many times it (a) called a URLSearchParams mutator and (b) constructed a
  * RegExp. Each of the old quadratic paths bumped one of these once per masked part.
  */
-function countWork(f: () => unknown): { query: number; regex: number } {
-  const spies = WHOLE_QUERY_OPS.map((m) => vi.spyOn(URLSearchParams.prototype, m));
+function countWork(f: () => unknown): { query: number; append: number; regex: number } {
+  const spies: { mock: { calls: unknown[] }; mockRestore(): void }[] = WHOLE_QUERY_OPS.map((m) =>
+    vi.spyOn(URLSearchParams.prototype, m),
+  );
+  spies.push(vi.spyOn(URL.prototype, "search", "set"));
+  const appendSpy = vi.spyOn(URLSearchParams.prototype, "append");
   const RealRegExp = globalThis.RegExp;
   let regex = 0;
   globalThis.RegExp = new Proxy(RealRegExp, {
     construct(target, args, nt) {
       regex++;
       return Reflect.construct(target, args, nt);
+    },
+    apply(target, thisArg, args) {
+      regex++;
+      return Reflect.apply(target, thisArg, args);
     },
   });
   try {
@@ -53,8 +62,10 @@ function countWork(f: () => unknown): { query: number; regex: number } {
     globalThis.RegExp = RealRegExp;
   }
   const query = spies.reduce((n, s) => n + s.mock.calls.length, 0);
+  const append = appendSpy.mock.calls.length;
+  appendSpy.mockRestore();
   spies.forEach((s) => s.mockRestore());
-  return { query, regex };
+  return { query, append, regex };
 }
 
 /** Linear means the per-part counters do not grow with the input: big does no more than small. */
@@ -62,7 +73,8 @@ function expectNoGrowth<T>(f: (x: T) => unknown, small: T, big: T) {
   const s = countWork(() => f(small));
   const b = countWork(() => f(big));
   expect(b.regex).toBeLessThanOrEqual(s.regex);
-  expect(b.query).toBeLessThanOrEqual(s.query * SCALE); // one append per kept/masked name is fine (linear)
+  expect(b.query).toBeLessThanOrEqual(s.query); // whole-query ops: a constant, never once per hit
+  expect(b.append).toBeLessThanOrEqual(s.append * SCALE); // one append per name is linear and fine
   return { s, b };
 }
 
