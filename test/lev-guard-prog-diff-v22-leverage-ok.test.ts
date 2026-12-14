@@ -1,7 +1,7 @@
 /**
  * Differential test: the margin-path leverage guard in src/abi/lev-guard-limits-v22.ts vs a test-only transcription of the program
  * (test/lev-guard-prog-ref-v22.ts, percolator-prog feat/v22-rc23-2026-10-22 @ c7442467). 20 000 seeded cases per function, shared
- * generator in test/lev-guard-prog-diff-v22-kit.ts. The seven functions are split over five test files so the gate runs them in
+ * generator in test/lev-guard-prog-diff-v22-kit.ts. The seven functions are split over six test files so the gate runs them in
  * parallel; every file keeps its own seeds and case count. This file: levGuardLeverageOkV22.
  * Set LEV_PROG_DIFF_OUT=<file> to write the per-function mismatch counts (merged across files; run with --maxWorkers=1 to avoid races).
  */
