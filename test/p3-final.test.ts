@@ -43,6 +43,8 @@ import {
 } from "../src/solana/p3-vault-lp.js";
 import { deriveInsuranceLpMint, deriveLpBackingLedger, deriveLpEscrow, deriveLpRedemption, deriveLpVaultRegistry, deriveVaultAuthority } from "../src/solana/pda.js";
 import { deriveVaultLpStateP3 } from "../src/solana/p3-vault-lp.js";
+import * as p3Mod from "../src/solana/p3-vault-lp.js";
+import * as matcherMod from "../src/abi/matcher-v2.js";
 import { stampMarket, stampPortfolio } from "./helpers/stamp.js";
 
 const hex = (b: Uint8Array): string => Buffer.from(b).toString("hex");
@@ -153,15 +155,21 @@ describe("planResolvedVaultLpExitP3: 78 → 77 per senior → 102 junior", () =>
     expect(planResolvedVaultLpExitP3({ market: m, crankFeesIx: mk(78, 6), seniorRedemptionIxs: [] }).junior).toBeNull();
     expect(() => planResolvedVaultLpExitP3({ market: m, crankFeesIx: mk(78, 7), seniorRedemptionIxs: [] })).toThrow();
   });
-  it("exported from the package root", async () => {
-    // Barrel loaded lazily so the file's collect phase doesn't pay for all of src/index.js (worker-start timeouts under coverage load).
-    const root = await import("../src/index.js");
-    const r = root as Record<string, unknown>;
+  it("exported from the package root", () => {
+    // Cold-importing the barrel chain (src/index.js -> solana/index.js -> runtime, oracle, ...) took ~4 s alone and 10-15 s under
+    // gate load: this file's only load-scaling step. Each name below is defined in p3-vault-lp.js or matcher-v2.js (already imported
+    // above), so check the names on those modules and statically that every barrel link up to the root is an `export *`.
+    const rd = (f: string): string => readFileSync(new URL(f, import.meta.url), "utf8");
+    expect(rd("../src/index.ts")).toMatch(/^export \* from "\.\/solana\/index\.js";$/m);
+    expect(rd("../src/index.ts")).toMatch(/^export \* from "\.\/abi\/index\.js";$/m);
+    expect(rd("../src/solana/index.ts")).toMatch(/^export \* from "\.\/p3-vault-lp\.js";$/m);
+    expect(rd("../src/abi/index.ts")).toMatch(/^export \* from "\.\/matcher-v2\.js";$/m);
+    const r: Record<string, unknown> = { ...p3Mod, ...matcherMod };
     for (const n of ["planResolvedVaultLpExitP3", "boundVaultNavFlooredP3", "boundVaultSeniorValueP3", "boundVaultRedemptionAtomsP3",
       "boundVaultDepositQuoteP3", "buildExecuteRedemptionIxP3", "vaultPotHeldAtomsP3", "decodeAssetVaultLpDrawP3", "vaultPhysicalIdleBackingAtomsP3", "encodeMatcherBatchCall", "encodeWrapperMatcherCallExt"]) {
       expect(typeof r[n], n).toBe("function");
     }
-  }, 60_000);
+  });
 });
 
 describe("tag 77 on a bound vault (221cf006 security condition)", () => {
