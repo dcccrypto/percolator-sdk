@@ -132,14 +132,14 @@ function rustBondUtilBps(oi: bigint, n: bigint): bigint {
 // Row generation (seeded, deterministic)
 // ---------------------------------------------------------------------------------------------
 
-/** splitmix64 over bigint: deterministic across runs and platforms. */
+/** splitmix64 over bigint: deterministic across runs and platforms (BigInt.asUintN is the u64 wrap; same stream as `& U64_MAX`, ~2.6x faster). */
 function rng(seed: bigint): () => bigint {
-  let s = seed & U64_MAX;
+  let s = BigInt.asUintN(64, seed);
   return () => {
-    s = (s + 0x9e3779b97f4a7c15n) & U64_MAX;
+    s = BigInt.asUintN(64, s + 0x9e3779b97f4a7c15n);
     let z = s;
-    z = ((z ^ (z >> 30n)) * 0xbf58476d1ce4e5b9n) & U64_MAX;
-    z = ((z ^ (z >> 27n)) * 0x94d049bb133111ebn) & U64_MAX;
+    z = BigInt.asUintN(64, (z ^ (z >> 30n)) * 0xbf58476d1ce4e5b9n);
+    z = BigInt.asUintN(64, (z ^ (z >> 27n)) * 0x94d049bb133111ebn);
     return z ^ (z >> 31n);
   };
 }
@@ -250,16 +250,23 @@ const EDGE_ROWS: Row[] = [
   { lp: (1n << 112n), n: (1n << 112n), base: 0n, kink: 0n, tag: "span*num overflows" },
 ];
 
-function diffRows(rows: Row[]): { mismatches: Array<Row & { sdk: bigint | null; rust: bigint | null }>; specFails: Row[] } {
+function diffRows(rows: Row[]): {
+  mismatches: Array<Row & { sdk: bigint | null; rust: bigint | null }>;
+  specFails: Row[];
+  rustVals: Array<bigint | null>;
+} {
   const mismatches: Array<Row & { sdk: bigint | null; rust: bigint | null }> = [];
   const specFails: Row[] = [];
-  for (const row of rows) {
+  const rustVals: Array<bigint | null> = new Array(rows.length);
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
     const sdk = dynImrBps(row.lp, row.n, row.base, row.kink);
     const rust = rustDynImrBps(row.lp, row.n, row.base, row.kink);
+    rustVals[i] = rust;
     if (sdk !== rust) mismatches.push({ ...row, sdk, rust });
     if (!specDynImrBps(row.lp, row.n, row.base, row.kink, sdk)) specFails.push(row);
   }
-  return { mismatches, specFails };
+  return { mismatches, specFails, rustVals };
 }
 
 describe("dynImrBps vs prog growth_v19.rs:292 dyn_imr_bps (c7442467)", () => {
@@ -304,37 +311,41 @@ describe("dynImrBps vs prog growth_v19.rs:292 dyn_imr_bps (c7442467)", () => {
     });
   });
 
-  it(">= 50k seeded rows: zero value or null-vs-Some mismatches; every SDK result satisfies spec::dyn_imr_bps", () => {
+  it("60,000 seeded rows (>= 50k): zero value or null-vs-Some mismatches; every SDK result satisfies spec::dyn_imr_bps", () => {
     const rows = [...genRows(0x5eed_d1a1n, 30_000), ...genRows(0x0dd5_cafen, 30_000)];
-    expect(rows.length).toBeGreaterThanOrEqual(50_000);
-    const { mismatches, specFails } = diffRows(rows);
+    expect(rows.length).toBe(60_000);
+    const { mismatches, specFails, rustVals } = diffRows(rows);
 
     // Coverage of the requested edge classes in the random rows.
-    const count = (p: (r: Row) => boolean) => rows.filter(p).length;
     const inRange = (r: Row) => r.base <= MAX_IMR_BPS && r.kink <= BPS;
     const cov = {
-      lp0: count((r) => r.lp === 0n),
-      kinkExact: count((r) => r.n > 0n && r.lp * BPS === r.kink * r.n && r.lp > 0n && r.kink < BPS && inRange(r)),
-      reachesArithmetic: count((r) => inRange(r) && r.n > 0n && r.lp <= r.n),
-      lpEqN: count((r) => r.n > 0n && r.lp === r.n),
-      lpEqNPlus1: count((r) => r.lp === r.n + 1n),
-      kink0: count((r) => r.kink === 0n),
-      kink10000: count((r) => r.kink === BPS),
-      base0: count((r) => r.base === 0n),
-      baseMax: count((r) => r.base === MAX_IMR_BPS),
-      nNearU128: count((r) => r.n > U128_MAX - 1000n),
-      nStraddleLhs: count((r) => r.n >= N_LHS_LIMIT - 5n && r.n <= N_LHS_LIMIT + 5n),
-      someResults: count((r) => rustDynImrBps(r.lp, r.n, r.base, r.kink) !== null),
-      noneResults: count((r) => rustDynImrBps(r.lp, r.n, r.base, r.kink) === null),
-      aboveKinkSome: count((r) => {
-        const v = rustDynImrBps(r.lp, r.n, r.base, r.kink);
-        return v !== null && r.lp * BPS > r.kink * r.n;
-      }),
-      overflowNone: count((r) => {
-        if (!inRange(r) || r.n === 0n || r.lp > r.n) return false;
-        return rustDynImrBps(r.lp, r.n, r.base, r.kink) === null;
-      }),
+      lp0: 0, kinkExact: 0, reachesArithmetic: 0, lpEqN: 0, lpEqNPlus1: 0, kink0: 0, kink10000: 0,
+      base0: 0, baseMax: 0, nNearU128: 0, nStraddleLhs: 0, someResults: 0, noneResults: 0,
+      aboveKinkSome: 0, overflowNone: 0,
     };
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      const v = rustVals[i]; // same Rust port value diffRows computed, reused instead of recomputed
+      const ok = inRange(r);
+      if (r.lp === 0n) cov.lp0++;
+      if (r.n > 0n && r.lp * BPS === r.kink * r.n && r.lp > 0n && r.kink < BPS && ok) cov.kinkExact++;
+      if (ok && r.n > 0n && r.lp <= r.n) cov.reachesArithmetic++;
+      if (r.n > 0n && r.lp === r.n) cov.lpEqN++;
+      if (r.lp === r.n + 1n) cov.lpEqNPlus1++;
+      if (r.kink === 0n) cov.kink0++;
+      if (r.kink === BPS) cov.kink10000++;
+      if (r.base === 0n) cov.base0++;
+      if (r.base === MAX_IMR_BPS) cov.baseMax++;
+      if (r.n > U128_MAX - 1000n) cov.nNearU128++;
+      if (r.n >= N_LHS_LIMIT - 5n && r.n <= N_LHS_LIMIT + 5n) cov.nStraddleLhs++;
+      if (v !== null) {
+        cov.someResults++;
+        if (r.lp * BPS > r.kink * r.n) cov.aboveKinkSome++;
+      } else {
+        cov.noneResults++;
+        if (ok && r.n !== 0n && r.lp <= r.n) cov.overflowNone++;
+      }
+    }
     for (const [k, v] of Object.entries(cov)) expect(v, `edge class ${k}`).toBeGreaterThan(100);
 
     expect(mismatches.slice(0, 10)).toEqual([]);
