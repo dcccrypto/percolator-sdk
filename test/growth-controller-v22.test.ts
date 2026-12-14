@@ -19,8 +19,8 @@ import {
   stressCapX100, stressLevel, realAdl, tierLeverage, STRESS_NONE, STRESS_DRAW, STRESS_ADL, STRESS_HLOCK, depthPushUpdate,
   ASSET_GROWTH_FIELD_OFF, ASSET_GROWTH_DEPTH_FIELD_OFF, ASSET_GROWTH_LEN, decodeAssetGrowthRecordV19, growthLVolX100, growthCeilingView,
   ceilingInForceX100, targetCeilingX100, DEPTH_EVER, DEPTH_PREV_REAL,
-} from "../src/index.js";
-import type { DepthState, DepthWindow } from "../src/index.js";
+} from "../src/abi/growth-v19.js";
+import type { DepthState, DepthWindow } from "../src/abi/growth-v19.js";
 
 const USD = 1_000_000n;
 
@@ -72,14 +72,30 @@ describe("Rust r3_item6_vol_term", () => {
     const U128 = (1n << 128n) - 1n;
     expect(isqrtCeil(U128)).toBe(1n << 64n);
     expect([isqrtCeil(16n), isqrtCeil(17n), isqrtCeil(2n), isqrtCeil(3n), isqrtCeil(4n)]).toEqual([4n, 5n, 2n, 2n, 2n]);
-    // Incremental: ceil sqrt(x) == r exactly for x in ((r-1)^2, r^2]; walk r upward with a running bound
-    // (one compare per x, no per-x multiplications), so every x in 0..199,999 is still checked.
-    let want = 0n; // expected ceil sqrt for the current x
-    let top = 0n; // want^2: the largest x that still has ceil sqrt == want
-    for (let x = 0n; x < 200_000n; x++) {
-      if (x > top) { want++; top = want * want; }
-      const r = isqrtCeil(x);
-      if (r !== want) throw new Error(`ceil sqrt(${x}) = ${r}, want ${want}`);
+    // Default run: 0, 1, 199,999, every perfect square r^2 and its neighbours below 200,000, plus a seeded LCG sample.
+    // SDK_HEAVY=1 walks every x in 0..199,999 (running bound, one compare per x).
+    const ceilSqrtRef = (x: bigint): bigint => { let r = 0n; while (r * r < x) r++; return r; };
+    const probe = (x: bigint, want: bigint) => { const r = isqrtCeil(x); if (r !== want) throw new Error(`ceil sqrt(${x}) = ${r}, want ${want}`); };
+    probe(0n, 0n); probe(1n, 1n); probe(199_999n, 448n);
+    for (let r = 1n; r * r < 200_000n; r++) {
+      const sq = r * r;
+      probe(sq, r);
+      probe(sq + 1n, r + 1n);
+      if (sq > 1n) probe(sq - 1n, r);
+    }
+    let seed = 0x2545f491n;
+    for (let i = 0; i < 2_000; i++) {
+      seed = (seed * 6364136223846793005n + 1442695040888963407n) & ((1n << 64n) - 1n);
+      const x = (seed >> 20n) % 200_000n;
+      probe(x, ceilSqrtRef(x));
+    }
+    if (process.env.SDK_HEAVY === "1") {
+      let want = 0n;
+      let top = 0n;
+      for (let x = 0n; x < 200_000n; x++) {
+        if (x > top) { want++; top = want * want; }
+        probe(x, want);
+      }
     }
     for (const k of [(1n << 52n) - 1n, 1n << 52n, (1n << 52n) + 1n, (1n << 52n) - 7_919n, (1n << 64n) - 1n, (1n << 64n) + 1n, U128 - 1n, (1n << 127n) + 12_345n]) {
       const r = isqrtCeil(k);
