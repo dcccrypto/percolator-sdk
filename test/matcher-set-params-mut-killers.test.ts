@@ -1,13 +1,13 @@
 /**
  * Killers for hand mutants of validateMatcherSetParams / encodeMatcherSetParams /
  * encodeMatcherCallExt (src/abi/matcher-v2.ts) that survived test/matcher-v2*.test.ts
- * at feat/v22-sdk-growth 34ee809. Each case sits exactly on a bound the matcher program
+ * at feat/v22-sdk-growth 34ee809. Each case checks a bound or byte offset the matcher program
  * enforces (percolator-match ci-pin/u2-matcher-7c24b81; src/v2.rs is identical on
  * release/v22-matcher):
  *   v2.rs:656   fee_lo <= fee_cold && fee_cold <= fee_hi        (inclusive both sides)
  *   v2.rs:679   (skew_mult > 0 || thin_rebate > 0) && skew_ref == 0 -> refuse
  *   v2.rs:682   impact_k > 0 && liquidity == 0 -> refuse
- *   vamm.rs:284-286    base_spread.saturating_add(trading_fee) > max_total -> refuse
+ *   vamm.rs:285-286    base_spread.saturating_add(trading_fee) > max_total -> refuse
  *   v2.rs:248   CallExt::parse: mark_slot = full u64 at bytes 4..12
  *   vamm.rs:1770-1797  SetParams::parse field offsets (kind @0 .. skew_ref_inventory @97)
  *   vamm.rs:1764/1782  SetParams::parse: enable_v2 = d[69] (0|1 only), v2 flags = d[70]
@@ -73,6 +73,7 @@ describe("vamm.rs:1764/1782 enable_v2 @69 and v2 flags @70 are distinct bytes", 
     const b = encodeMatcherSetParams(v2With({ flags: 0 }));
     expect([b[69], b[70]]).toEqual([1, 0]);
   });
+  // SDK choice (ZERO_V2), not a program rule: the handler drops d[70] when enable_v2 == 0.
   it("enableV2 off writes [69]=0, [70]=0 even if the caller's v2.flags is 1", () => {
     const b = encodeMatcherSetParams({ ...kind2(), kind: 0, impactKBps: 0, skewSpreadMultBps: 0, enableV2: false });
     expect([b[69], b[70]]).toEqual([0, 0]);
@@ -111,7 +112,7 @@ describe("vamm.rs:1770-1797 every SetParams field at its own offset (all values 
   });
 });
 
-describe("vamm.rs:284-286 base_spread + trading_fee <= max_total (trading fee counts)", () => {
+describe("vamm.rs:285-286 base_spread + trading_fee <= max_total (trading fee counts)", () => {
   it("rejects kind 0 with base 50 + trading 151 > maxTotal 200 (base alone fits)", () => {
     const p: MatcherSetParams = { ...kind2(), kind: 0, impactKBps: 0, skewSpreadMultBps: 0, enableV2: false, tradingFeeBps: 151 };
     expect(() => validateMatcherSetParams(p)).toThrow(/baseSpreadBps \+ tradingFeeBps/);
@@ -121,6 +122,7 @@ describe("vamm.rs:284-286 base_spread + trading_fee <= max_total (trading fee co
 describe("v2.rs:248 call ext mark_slot is a full u64", () => {
   it("encodes markSlot = u64::MAX at bytes 4..12 with MARK_SLOT flag", () => {
     const b = encodeMatcherCallExt({ markSlot: (1n << 64n) - 1n, acceptsFeeRequest: false, takerReducing: false });
+    expect(b.length).toBe(24);
     expect(b[1]).toBe(2);
     expect(b.subarray(4, 12).every((x) => x === 0xff)).toBe(true);
     expect(b.subarray(12, 24).every((x) => x === 0)).toBe(true);
