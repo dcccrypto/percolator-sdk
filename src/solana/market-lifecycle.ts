@@ -139,15 +139,20 @@ export const V17_KIND_CLOSED_MARKET = 8;
  * account still has its full market layout did NOT retire it (windowed scan in progress
  * or budget re-credited) — retry with {@link planCloseSlabAttempt}.
  *
- * @param data  Raw market account bytes, or null if the account no longer exists.
- * @returns Whether the market is retired.
+ * A null read is NOT retirement: no v2.2 path deletes a market account (CloseSlab keeps the
+ * tombstone's rent), so a missing account means wrong cluster, wrong address or a lagging RPC
+ * node. It returns false; re-read (or check the address) instead of treating the market as closed.
+ * Retry loops should cap repeated null reads and report the address rather than resend forever.
+ *
+ * @param data  Raw market account bytes, or null if the account was not found.
+ * @returns Whether the market is retired (false for null).
  * @example
  * ```ts
- * if (!isClosedMarketTombstone(info?.data ?? null)) { // retry }
+ * if (!isClosedMarketTombstone(info?.data ?? null)) { // retry (null: re-read / check address) }
  * ```
  */
 export function isClosedMarketTombstone(data: Uint8Array | null): boolean {
-  if (data === null) return true;
+  if (data === null) return false;
   return data.length === V17_HEADER_LEN && data[V17_KIND_OFF] === V17_KIND_CLOSED_MARKET;
 }
 
