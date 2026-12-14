@@ -595,7 +595,7 @@ export declare const V17_CREATOR_FEE_CLAIMABLE_OFF = 568;
  *   432 -> 464  zero-move-funding accrual: `funding_mark_e6`/
  *               `funding_mark_pending_e6`/`funding_mark_pending_slot` (3×u64)
  *               + `price_move_remainder_bps_num`(u16) carved from padding +
- *               explicit `_padding1`.
+ *               explicit `_padding1` (bytes 458..464; prog#841: `exit_live_slot`).
  *   464 -> 480  `terminal_slab_scan_progress: u128` (CloseSlab windowed scan cursor).
  *   480 -> 496  TB-1a `next_portfolio_id: u64` + explicit `_padding2`.
  *   496 -> 512  TB-3 `insurance_top_up: u64` + `backing_top_up: u64` (one-shot
