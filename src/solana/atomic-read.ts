@@ -17,7 +17,9 @@
  * helpers resolve them with a small first read when the caller does not pass them, then re-check them inside the
  * one-slot read. Pass them (or the resolved keys) to make a poll exactly one RPC call.
  */
-import type { AccountInfo, Commitment, PublicKey, RpcResponseAndContext } from "@solana/web3.js";
+import { PublicKey, SystemProgram } from "@solana/web3.js";
+import type { AccountInfo, Commitment, RpcResponseAndContext } from "@solana/web3.js";
+import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "./spl-token-lite.js";
 import { decodeStakePoolV5 } from "../abi/v22-stake.js";
 import type { StakePoolV5, StakeWithdrawQuoteV5 } from "../abi/v22-stake.js";
 import { quoteStakeWithdrawNowV5 } from "../abi/v22-stake.js";
@@ -136,6 +138,23 @@ function splAmount(d: Uint8Array, what: string): bigint {
   return new DataView(d.buffer, d.byteOffset, d.byteLength).getBigUint64(64, true);
 }
 
+/**
+ * LP balance of a caller-passed token account. Missing, or a lamports-only System account (a closed account someone
+ * funded), holds no LP: 0. Anything else must be a token account (classic or Token-2022 owner, >= 165 bytes) of `mint`,
+ * or the quote would price LP the program can never burn.
+ */
+function lpTokenAmount(a: AccountInfo<Buffer | Uint8Array> | null, mint: PublicKey, what: string): bigint {
+  if (!a) return 0n;
+  if (a.data.length === 0 && a.owner.equals(SystemProgram.programId)) return 0n;
+  if (!a.owner.equals(TOKEN_PROGRAM_ID) && !a.owner.equals(TOKEN_2022_PROGRAM_ID)) {
+    throw new Error(`${what}: account owned by ${a.owner.toBase58()}, not a token program`);
+  }
+  const d = bytesOf(a)!;
+  if (d.length < 165) throw new Error(`${what}: not a token account (${d.length} bytes)`);
+  if (!mint.equals(new PublicKey(d.subarray(0, 32)))) throw new Error(`${what}: token account mint is not ${mint.toBase58()}`);
+  return splAmount(d, what);
+}
+
 // ============================================================================
 // F1: stake withdraw quote (pool + insurance units + pool vault + user LP [+ market])
 // ============================================================================
@@ -148,7 +167,10 @@ export interface StakeWithdrawAccountsV5 {
   insuranceUnits: PublicKey;
   /** `pool.vault` (SPL token account). */
   vault: PublicKey;
-  /** The staker's LP token account (a missing account reads as 0 LP). */
+  /**
+   * The staker's LP token account (a missing or lamports-only account reads as 0 LP). Must otherwise be a token account
+   * of `pool.lpMint` owned by SPL Token or Token-2022.
+   */
   userLp: PublicKey;
   /**
    * OPTIONAL market account: when passed, the exit reading is clamped to the live free insurance
@@ -181,7 +203,8 @@ export interface StakeWithdrawQuoteAtSlotV5 extends StakeWithdrawQuoteV5 {
  * @param opts        `commitment`, `minContextSlot`.
  * @returns The quote plus its `slot` and decoded inputs, or `null` where the program fails closed (see
  *          {@link quoteStakeWithdrawNowV5}).
- * @throws If the pool, units, vault or (when passed) market account is missing or fails its decoder, or `vault` is not `pool.vault`.
+ * @throws If the pool, units, vault or (when passed) market account is missing or fails its decoder, `vault` is not
+ *         `pool.vault`, or `userLp` exists but is not a token account of `pool.lpMint`.
  * @example
  * ```ts
  * const q = await fetchStakeWithdrawQuoteV5(connection, { pool, insuranceUnits, vault: poolState.vault, userLp: ata });
@@ -200,8 +223,7 @@ export async function fetchStakeWithdrawQuoteV5(
   if (!pool.vault.equals(accounts.vault)) throw new Error(`vault ${accounts.vault.toBase58()} is not pool.vault ${pool.vault.toBase58()}`);
   const insuranceUnits = decodeInsuranceUnitsV20(required(a[1]!, "insurance units", accounts.insuranceUnits));
   const vaultBalance = splAmount(required(a[2]!, "pool vault", accounts.vault), "pool vault");
-  const lpData = bytesOf(a[3]!);
-  const userLp = lpData ? splAmount(lpData, "user LP") : 0n;
+  const userLp = lpTokenAmount(a[3]!, pool.lpMint, "user LP");
   let liveInsurance: bigint | undefined;
   if (accounts.market) {
     const cap = decodeTerminalInsuranceCapacity(required(a[4]!, "market", accounts.market), accounts.assetIndex ?? 0);
