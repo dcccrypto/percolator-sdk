@@ -2,7 +2,7 @@
  * Edge paths of the stalled-RPC deadline helpers (re-land of #650): argument guards, an already-aborted
  * signal, null-body responses, and a send deadline that fires after web3.js has signed.
  */
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { Connection, Keypair, PublicKey, Transaction, TransactionInstruction } from "@solana/web3.js";
 import { createTimeoutFetch, raceSignal, RpcDeadlineError } from "../src/runtime/deadline.js";
 import { simulateOrSend } from "../src/runtime/tx.js";
@@ -23,6 +23,8 @@ const ix = () => new TransactionInstruction({ programId: PID, keys: [{ pubkey: p
 const blockhash = "GHtXQBpHnMXhoLGsryeDY7i6bGqTC2LGqS11Kf3rKmFS";
 
 describe("deadline helpers: guards and edge paths", () => {
+  afterEach(() => { vi.useRealTimers(); });
+
   it("createTimeoutFetch rejects a non-positive or non-finite timeout", () => {
     expect(() => createTimeoutFetch(0)).toThrow(/timeoutMs must be a positive finite number/);
     expect(() => createTimeoutFetch(Number.NaN)).toThrow(/positive finite/);
@@ -39,12 +41,13 @@ describe("deadline helpers: guards and edge paths", () => {
     const reason = new RpcDeadlineError("t", "timeout", 1);
     const c = new AbortController();
     c.abort(reason);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const unhandled: unknown[] = [];
     const onUnhandled = (e: unknown) => unhandled.push(e);
     process.on("unhandledRejection", onUnhandled);
     try {
       await expect(raceSignal(Promise.reject(new Error("late")), c.signal)).rejects.toBe(reason);
-      await new Promise((r) => setTimeout(r, 20));
+      await vi.advanceTimersByTimeAsync(20);
       expect(unhandled).toEqual([]);
     } finally {
       process.off("unhandledRejection", onUnhandled);
@@ -71,7 +74,14 @@ describe("deadline helpers: guards and edge paths", () => {
         return new Promise(() => {});
       }),
     } as unknown as Connection;
-    const r = await simulateOrSend({ connection: conn, ix: ix(), signers: [payer], simulate: false, timeoutMs: 50 });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let settled = false;
+    const p = simulateOrSend({ connection: conn, ix: ix(), signers: [payer], simulate: false, timeoutMs: 50 });
+    void p.then(() => { settled = true; }, () => { settled = true; });
+    await vi.advanceTimersByTimeAsync(49); // just before the deadline: still pending
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1); // at the deadline: fires
+    const r = await p;
     expect(signed?.signature).toBeTruthy();
     expect(r.signature).not.toBe("");
     expect(Buffer.from(decodeBase58(r.signature))).toEqual(Buffer.from(signed!.signature!));
