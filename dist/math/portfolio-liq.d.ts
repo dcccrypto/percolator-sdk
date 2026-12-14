@@ -85,9 +85,19 @@ export interface PortfolioLiqPrice {
      * range or if the book is liquidatable at every price in range.
      */
     liqPrice: bigint;
-    /** Lowest safe price of the solved asset; 0n if safe all the way down to 1. */
+    /**
+     * Last safe price of the solved asset before the first liquidable one
+     * below the safe band (liquidated at liqPriceDown - 1); 0n if safe all the
+     * way down to 1. For dust or near-flat exposure it can be reported early
+     * (toward the safe band, so liqPriceDown - 1 may still be safe); it is never
+     * past a liquidation point.
+     */
     liqPriceDown: bigint;
-    /** Highest safe price of the solved asset; 0n if safe all the way up to maxPrice. */
+    /**
+     * Last safe price before the first liquidable one above the safe band
+     * (liquidated at liqPriceUp + 1); 0n if safe all the way up to maxPrice.
+     * Same early-but-never-past caveat as `liqPriceDown`.
+     */
     liqPriceUp: bigint;
     /** Isolated single-leg `computeLiqPrice` of the net solved-asset position, capital-only. */
     isolatedLiqPrice: bigint;
@@ -98,8 +108,14 @@ export declare function portfolioHealthAtPrice(input: PortfolioLiqInputs, trialP
 /**
  * Portfolio liquidation prices for the solved asset.
  *
- * `liqPriceDown` is the lowest safe mark (a long is liquidated strictly below
- * it). `liqPriceUp` is the highest safe mark (a short is liquidated strictly
- * above it). 0n means no crossing on that side within `[1, maxPrice]`.
+ * Walking away from the book's safe band (anchored at its safest price),
+ * `liqPriceDown` is the last safe mark before the first liquidable one below
+ * (a long is liquidated at `liqPriceDown - 1`), and `liqPriceUp` the last safe
+ * mark before the first liquidable one above. Every price in between is safe.
+ * Integer rounding can leave isolated safe prices beyond these; they are past
+ * a liquidation point and ignored. For dust or near-flat exposure (edge
+ * search exceeds EDGE_SCAN, or no surely-safe anchor) an edge can be reported
+ * early, toward the safe band, so the price just past it may still be safe.
+ * 0n means no crossing on that side within `[1, maxPrice]`.
  */
 export declare function computePortfolioLiqPrice(input: PortfolioLiqInputs): PortfolioLiqPrice;
