@@ -147,6 +147,86 @@ describe("fetchCloseSlabAuxTailV22", () => {
   });
 });
 
+/**
+ * J-20261210 (launch #3975 pattern): an RPC failure must surface as an error, never as "payee closed". A dropped
+ * payee makes CloseSlab refuse 137 (marker count > payees passed); a mis-aligned partial batch passes the wrong PDA.
+ */
+describe("fetchCloseSlabAuxTailV22 RPC failure modes (error, null, partial, closed, open, commitment)", () => {
+  const programId = pk(), mkt = pk();
+  const cfp = (i: number) => deriveCreatorFeePayeeV22(programId, mkt, i)[0].toBase58();
+  const acct = (lamports = 9, owner = programId) => ({ data: Buffer.alloc(0), owner, lamports, executable: false });
+  /** Fake Connection: `payees(keys)` answers getMultipleAccountsInfo; records every commitment it sees. */
+  function fake(data: Uint8Array, payees: (keys: PublicKey[]) => unknown[] | Promise<unknown[]>) {
+    const seen: { call: string; commitment: unknown }[] = [];
+    return {
+      seen,
+      conn: {
+        getAccountInfo: async (_k: PublicKey, c?: unknown) => { seen.push({ call: "market", commitment: c }); return { ...acct(1), data: Buffer.from(data) }; },
+        getMultipleAccountsInfo: async (keys: PublicKey[], c?: unknown) => { seen.push({ call: "payees", commitment: c }); return payees(keys); },
+      },
+    };
+  }
+  const liveAt = (live: Set<number>, base = 0) => (keys: PublicKey[]) => keys.map((_, i) => (live.has(base + i) ? acct() : null));
+
+  it("error: getMultipleAccountsInfo throws -> the error propagates (no tail is built)", async () => {
+    const { conn } = fake(market(3, [0, 1, 0, 0, 0, 0, 0, 0]), () => Promise.reject(new Error("429 Too Many Requests")));
+    await expect(A.fetchCloseSlabAuxTailV22(conn as never, programId, mkt)).rejects.toThrow(/429/);
+  });
+  it("error: getAccountInfo (market) throws -> the error propagates", async () => {
+    const conn = { getAccountInfo: () => Promise.reject(new Error("fetch failed")), getMultipleAccountsInfo: async () => [] };
+    await expect(A.fetchCloseSlabAuxTailV22(conn as never, programId, mkt)).rejects.toThrow(/fetch failed/);
+  });
+  it("null: RPC returns null for a payee the marker records -> throws (would be a certain 137), not 'closed'", async () => {
+    // marker: 1 payee open; the lagging RPC says every payee is missing.
+    const { conn } = fake(market(3, [0, 1, 0, 0, 0, 0, 0, 0]), liveAt(new Set()));
+    await expect(A.fetchCloseSlabAuxTailV22(conn as never, programId, mkt)).rejects.toThrow(/137/);
+  });
+  it("partial (single batch): a short getMultipleAccountsInfo result -> throws, not 'the rest are closed'", async () => {
+    // payee 2 is open, but the RPC answers only 2 of 3 keys.
+    const { conn } = fake(market(3, [0, 1, 0, 0, 0, 0, 0, 0]), (keys) => liveAt(new Set([2]))(keys).slice(0, 2));
+    await expect(A.fetchCloseSlabAuxTailV22(conn as never, programId, mkt)).rejects.toThrow(/partial|returned 2/);
+  });
+  it("partial (multi batch): a short first batch must not shift the next batch onto the wrong PDAs", async () => {
+    // 150 slots -> batches of 100 + 50. Only payee 120 is open. Batch 1 comes back one short.
+    let batch = 0;
+    const { conn } = fake(market(150, [0, 1, 0, 0, 0, 0, 0, 0]), (keys) => {
+      const base = batch++ * 100;
+      const out = liveAt(new Set([120]), base)(keys);
+      return base === 0 ? out.slice(0, 99) : out;
+    });
+    // Old code: concatenates 99 + 50 entries, so payee 120's info lands at index 119 and the tail carries cfp(119)
+    // (a PDA that does not exist) while the real open payee 120 is dropped -> CloseSlab refuses 137.
+    await expect(A.fetchCloseSlabAuxTailV22(conn as never, programId, mkt)).rejects.toThrow(/partial|returned 99/);
+  });
+  it("closed: closed (null) and foreign/zero-lamport payees are skipped when the marker count is met", async () => {
+    // marker count 1: payee 0 closed (null), payee 1 drained (0 lamports), payee 2 open.
+    const { conn } = fake(market(3, [0, 1, 0, 0, 0, 0, 0, 0]), () => [null, acct(0), acct()]);
+    const t = await A.fetchCloseSlabAuxTailV22(conn as never, programId, mkt);
+    expect(t.metas.map((m) => m.pubkey.toBase58())).toEqual([cfp(2)]);
+    expect(t.missingCreatorFeePayees).toBe(0);
+  });
+  it("open: multi batch, every open payee lands on its own PDA (control for the partial case)", async () => {
+    let batch = 0;
+    const { conn } = fake(market(150, [0, 2, 0, 0, 0, 0, 0, 0]), (keys) => liveAt(new Set([5, 120]), batch++ * 100)(keys));
+    const t = await A.fetchCloseSlabAuxTailV22(conn as never, programId, mkt);
+    expect(t.metas.map((m) => m.pubkey.toBase58())).toEqual([cfp(5), cfp(120)]);
+    expect(t.missingCreatorFeePayees).toBe(0);
+  });
+  it("commitment: the same commitment reaches the market read and every payee batch", async () => {
+    let batch = 0;
+    const { conn, seen } = fake(market(150, [0, 2, 0, 0, 0, 0, 0, 0]), (keys) => liveAt(new Set([5, 120]), batch++ * 100)(keys));
+    await A.fetchCloseSlabAuxTailV22(conn as never, programId, mkt, { commitment: "finalized" });
+    expect(seen).toEqual([
+      { call: "market", commitment: "finalized" }, { call: "payees", commitment: "finalized" }, { call: "payees", commitment: "finalized" },
+    ]);
+  });
+  it("selectCloseSlabAuxTailV22 (pure) still reports the shortfall instead of throwing", () => {
+    const t = A.selectCloseSlabAuxTailV22({ programId, market: mkt, marketData: market(3, [0, 1, 0, 0, 0, 0, 0, 0]), creatorFeePayees: [null, null, null] });
+    expect(t.metas).toEqual([]);
+    expect(t.missingCreatorFeePayees).toBe(1);
+  });
+});
+
 describe("planCloseSlabAttempt appends the aux tail LAST (after the positional optionals)", () => {
   const programId = pk(), mkt = pk();
   const base = { programId, market: mkt, vaultToken: pk(), closer: pk(), closerDestToken: pk(), closeAuthorityEpoch: 7n, hasLpVault: false };

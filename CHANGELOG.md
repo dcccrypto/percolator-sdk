@@ -1,3 +1,9 @@
+## 9.0.0-candidate: fetchCloseSlabAuxTailV22 refuses RPC gaps instead of reading them as "closed" - stricter
+
+- **Fixed (stricter):** `fetchCloseSlabAuxTailV22` throws when `getMultipleAccountsInfo` answers a batch with the wrong number of entries. A short first batch on a market with more than 100 asset slots shifted every later payee onto the wrong PDA (payee 120 was sent as payee 119's address), so CloseSlab refused Custom 137.
+- **Fixed (stricter):** `fetchCloseSlabAuxTailV22` throws when fewer live CreatorFeePayee PDAs are found than the asset-0 aux-rent marker records (e.g. a lagging RPC returns null for an open payee). That tail always fails with Custom 137; the error names the shortfall. `selectCloseSlabAuxTailV22` is unchanged and still returns `missingCreatorFeePayees`.
+- **Tests:** `test/close-slab-aux-v22.test.ts` covers RPC error, null, short single and multi batch, closed, open and commitment pass-through with a fake Connection.
+
 ## 9.0.0-candidate: tag 130 CloseRecoveryLegAtMark (K3'', percolator-prog #818)
 
 - **Added:** `IX_TAG.CloseRecoveryLegAtMark = 130`, `encodeCloseRecoveryLegAtMark({ assetIndex: u16, nowSlot: u64 })` (11 B: `[130, asset_index, now_slot]`) and `ACCOUNTS_CLOSE_RECOVERY_LEG_AT_MARK` (`[cranker (s), market (w), portfolio (w)]`): the permissionless single-leg close of a Recovery asset's leg at the frozen mark after `max(force_close_delay_slots, 10)` slots. A gain is kept; a loss is paid by the holder.
