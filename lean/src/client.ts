@@ -1,0 +1,290 @@
+/**
+ * LeanClient: typed reads over a Lean deployment + instruction bundles for the user flows.
+ *
+ * Nothing here re-implements an encoder or a parser: every byte comes from the vendored percolator-cli modules. The
+ * client only (a) knows which accounts belong to the deployment, (b) reads what the upstream helpers need
+ * (leg sets, pool parameters, feeds) and (c) returns `TransactionInstruction[]` bundles in the order upstream's own
+ * tooling sends them. It never signs and never sends.
+ */
+import { Connection, PublicKey, SystemProgram, TransactionInstruction, type AccountInfo } from "@solana/web3.js";
+import type { LeanDeployment, LeanMarketRef } from "./deployment.js";
+import { decodeAccount } from "./decode.js";
+import {
+  parseDex, parseMarket, parsePortfolio, parseOracleAmmCtx, parseAdapterConfig, checkDexInvariants,
+  type Dex, type Market, type Portfolio, type OracleAmmCtx, type AdapterConfig, type Leg, type InvariantReport,
+} from "../vendor/percolator-cli/lean/parsers.js";
+import { PORTFOLIO_SIZE, SIDE, TRADE_MODE } from "../vendor/percolator-cli/lean/constants.js";
+import { discoverPortfolios, snapshotDex, type Row } from "../vendor/percolator-cli/lean/discover.js";
+import { withLegRefresh, oracleAmmTradeFresh } from "../vendor/percolator-cli/lean/refresh.js";
+import {
+  initPortfolio, depositCollateral, withdrawCollateral, refreshLeg, closeAccount, type VaultAccounts,
+} from "../vendor/percolator-cli/lean/instructions.js";
+import {
+  parsePvVault, discoverVaultReceipts, pvDeposit, pvWithdraw, pvRequestWithdraw, pvCancelWithdraw, pvLiveMarkIxs,
+  pvNav, PV_RECEIPT_SIZE, type PvVault,
+} from "../vendor/percolator-cli/lean/percolator-vault.js";
+import {
+  parseInsPool, insDeposit, insWithdraw, insRequestWithdraw, insCancelWithdraw, insCloseReceipt, insPoolView,
+  MODULE_INS_RECEIPT_SIZE, discoverModuleInsReceipts, type InsPool, type InsPoolKind,
+} from "../vendor/percolator-cli/lean/insurance-module.js";
+import { type PriceUpdateV2 } from "../vendor/percolator-cli/lean/pyth.js";
+
+export type PoolKindName = "insurance" | "buffer";
+const poolKindOf = (k: PoolKindName): InsPoolKind => (k === "buffer" ? 1 : 0);
+
+export interface MarketState { symbol: string; ref: LeanMarketRef; address: PublicKey; market: Market }
+export interface Position {
+  symbol: string; side: "long" | "short"; market: PublicKey; marketId: bigint; leg: Leg;
+  /** the leg's raw basis in POS_SCALE (1e6) units: the size to pass as `qty` when closing it (before any ADL scaling) */
+  rawBasis: bigint;
+}
+export interface OracleView {
+  symbol: string; mark: bigint; lastOracleSlot: bigint; maxStaleness: bigint; adapter: AdapterConfig;
+  /** the adapter's pinned feed as last written; null when the account is absent or not a Pyth PriceUpdateV2 */
+  feed: PriceUpdateV2 | null;
+}
+export interface VaultView { address: PublicKey; state: PvVault; portfolioAddress: PublicKey; portfolio: Portfolio; nav: bigint }
+export interface PoolView { address: PublicKey; kind: PoolKindName; pool: InsPool; market: Market; nav: bigint }
+
+const bytes = (i: AccountInfo<Buffer | Uint8Array> | null, what: string): Buffer => {
+  if (!i) throw new Error(`${what}: account not found`);
+  return Buffer.from(i.data);
+};
+
+export class LeanClient {
+  constructor(readonly conn: Connection, readonly deployment: LeanDeployment) {}
+
+  // ------------------------------------------------------------ small lookups
+  get programs() { return this.deployment.programs; }
+  private ref(symbol: string): LeanMarketRef {
+    const r = this.deployment.markets[symbol];
+    if (!r) throw new Error(`unknown market symbol "${symbol}" (this deployment has: ${Object.keys(this.deployment.markets).join(", ")})`);
+    return r;
+  }
+  /** symbol of a market account of this deployment, or null */
+  symbolOf(market: PublicKey): string | null {
+    for (const r of Object.values(this.deployment.markets)) if (r.market.equals(market)) return r.symbol;
+    return null;
+  }
+  /** accounts every token-moving Core instruction needs (dex, quote mint, dex vault token account) */
+  async vaultAccounts(): Promise<VaultAccounts> {
+    const dex = await this.getDex();
+    return { dex: this.deployment.dex, mint: dex.quoteMint, vault: dex.vault };
+  }
+
+  // ------------------------------------------------------------ reads
+  async getDex(): Promise<Dex> {
+    return parseDex(bytes(await this.conn.getAccountInfo(this.deployment.dex, "confirmed"), "dex"));
+  }
+  async getMarket(symbol: string): Promise<MarketState> {
+    const ref = this.ref(symbol);
+    return { symbol, ref, address: ref.market, market: parseMarket(bytes(await this.conn.getAccountInfo(ref.market, "confirmed"), `market ${symbol}`)) };
+  }
+  async getMarkets(): Promise<Record<string, MarketState>> {
+    const refs = Object.values(this.deployment.markets);
+    const infos = await this.conn.getMultipleAccountsInfo(refs.map((r) => r.market), "confirmed");
+    return Object.fromEntries(refs.map((ref, i) => [ref.symbol, { symbol: ref.symbol, ref, address: ref.market, market: parseMarket(bytes(infos[i], `market ${ref.symbol}`)) }]));
+  }
+  async getPortfolio(address: PublicKey): Promise<Portfolio | null> {
+    const i = await this.conn.getAccountInfo(address, "confirmed");
+    return i ? parsePortfolio(Buffer.from(i.data)) : null;
+  }
+  /** every portfolio of this deployment's Dex, optionally of one owner (getProgramAccounts with memcmp filters) */
+  findPortfolios(opts: { owner?: PublicKey } = {}): Promise<Row<Portfolio>[]> {
+    return discoverPortfolios(this.conn, this.programs.percolator, { dex: this.deployment.dex, owner: opts.owner });
+  }
+  /** open (non-flat, active) legs of a portfolio, labelled by market symbol */
+  async getPositions(portfolio: PublicKey): Promise<Position[]> {
+    const p = await this.getPortfolio(portfolio);
+    if (!p) throw new Error(`portfolio ${portfolio.toBase58()} not found`);
+    return p.legs.filter((l) => l.side !== SIDE.FLAT).map((l) => ({
+      symbol: this.symbolOf(l.market) ?? `market#${l.marketId}`, side: l.side === SIDE.LONG ? "long" as const : "short" as const,
+      market: l.market, marketId: l.marketId, leg: l, rawBasis: l.rawBasis,
+    }));
+  }
+  async getOracle(symbol: string): Promise<OracleView> {
+    const ref = this.ref(symbol);
+    const [mi, ci] = await this.conn.getMultipleAccountsInfo([ref.market, ref.adapterCfg], "confirmed");
+    const market = parseMarket(bytes(mi, `market ${symbol}`));
+    const adapter = parseAdapterConfig(bytes(ci, `adapter cfg ${symbol}`));
+    const fi = await this.conn.getAccountInfo(adapter.feed, "confirmed");
+    const d = fi ? decodeAccount(Buffer.from(fi.data)) : null;
+    return { symbol, mark: market.markPrice, lastOracleSlot: market.lastOracleSlot, maxStaleness: market.maxStaleness, adapter, feed: d?.kind === "priceUpdateV2" ? d.data : null };
+  }
+  async getOracleAmmCtx(): Promise<OracleAmmCtx> {
+    if (!this.deployment.ammCtx) throw new Error("deployment has no OracleAmm ctx");
+    return parseOracleAmmCtx(bytes(await this.conn.getAccountInfo(this.deployment.ammCtx, "confirmed"), "OracleAmm ctx"));
+  }
+  async getVault(): Promise<VaultView> {
+    const v = this.deployment.vault;
+    if (!v) throw new Error("deployment has no PercolatorVault");
+    const [vi, pi] = await this.conn.getMultipleAccountsInfo([v.state, v.portfolio], "confirmed");
+    const portfolio = parsePortfolio(bytes(pi, "vault portfolio"));
+    return { address: v.state, state: parsePvVault(bytes(vi, "vault")), portfolioAddress: v.portfolio, portfolio, nav: pvNav(portfolio) };
+  }
+  async getVaultReceipts(opts: { owner?: PublicKey } = {}) {
+    const v = this.deployment.vault;
+    if (!v) throw new Error("deployment has no PercolatorVault");
+    return discoverVaultReceipts(this.conn, this.programs.percolatorVault, { vault: v.state, owner: opts.owner });
+  }
+  /** an insurance or buffer pool of one market (the LP share pools of the InsuranceModule) */
+  async getPool(symbol: string, kind: PoolKindName): Promise<PoolView> {
+    const ref = this.ref(symbol), address = kind === "buffer" ? ref.bufPool : ref.insPool;
+    if (!address) throw new Error(`market ${symbol} has no ${kind} pool in this deployment`);
+    const [pi, mi] = await this.conn.getMultipleAccountsInfo([address, ref.market], "confirmed");
+    const pool = parseInsPool(bytes(pi, `${kind} pool ${symbol}`)), market = parseMarket(bytes(mi, `market ${symbol}`));
+    const view = insPoolView(poolKindOf(kind), market);
+    return { address, kind, pool, market, nav: view.insurance + view.insFronted };
+  }
+  async getPoolReceipts(symbol: string, kind: PoolKindName, opts: { owner?: PublicKey } = {}) {
+    const { address } = await this.getPool(symbol, kind);
+    return discoverModuleInsReceipts(this.conn, this.programs.insuranceModule, { pool: address, owner: opts.owner });
+  }
+  /** conservation + per-market + per-portfolio invariants over everything the Dex holds (needs RPC getProgramAccounts) */
+  async checkInvariants(): Promise<InvariantReport> {
+    const s = await snapshotDex(this.conn, this.programs.percolator, this.deployment.dex);
+    return checkDexInvariants(s.dex, s.vaultTokenBalance, s.markets.map((m) => m.data), s.portfolios.map((p) => p.data));
+  }
+
+  // ------------------------------------------------------------ builders: Core user flows
+  // All builders return the instructions in the order upstream's own tooling sends them (percolator-cli scripts/_ub3-devnet.ts);
+  // `signersOf(ixs)` lists every key that must sign the transaction (including a fresh account's own key).
+  private async rent(space: number, given?: number): Promise<number> {
+    return given ?? this.conn.getMinimumBalanceForRentExemption(space);
+  }
+  /** Create + initialise a trading portfolio. `portfolio` is a fresh keypair's public key: it signs the transaction. */
+  async createPortfolio(a: { owner: PublicKey; portfolio: PublicKey; payer?: PublicKey; rentLamports?: number }): Promise<TransactionInstruction[]> {
+    return [
+      SystemProgram.createAccount({ fromPubkey: a.payer ?? a.owner, newAccountPubkey: a.portfolio, lamports: await this.rent(PORTFOLIO_SIZE, a.rentLamports), space: PORTFOLIO_SIZE, programId: this.programs.percolator }),
+      initPortfolio(this.programs.percolator, { dex: this.deployment.dex, portfolio: a.portfolio, owner: a.owner }),
+    ];
+  }
+  /** Core op 6. Anyone may fund any portfolio. */
+  async deposit(a: { portfolio: PublicKey; depositor: PublicKey; sourceToken: PublicKey; amount: bigint }): Promise<TransactionInstruction[]> {
+    return [depositCollateral(this.programs.percolator, await this.vaultAccounts(), a)];
+  }
+  /** Core op 7 with every open leg refreshed in the same transaction (upstream withLegRefresh). Default amount = all capital. */
+  async withdraw(a: { portfolio: PublicKey; owner: PublicKey; destToken: PublicKey; amount?: bigint }): Promise<TransactionInstruction[]> {
+    const amount = a.amount ?? (await this.requirePortfolio(a.portfolio)).capital;
+    const ix = withdrawCollateral(this.programs.percolator, await this.vaultAccounts(), { portfolio: a.portfolio, owner: a.owner, destToken: a.destToken, amount });
+    return (await withLegRefresh(this.conn, [ix], { percolator: this.programs.percolator })).instructions;
+  }
+  /** Core op 19 on an EMPTY portfolio (capital 0, no legs): returns its rent to `rentDestination`. */
+  closePortfolio(a: { portfolio: PublicKey; owner: PublicKey; rentDestination: PublicKey }): TransactionInstruction[] {
+    return [closeAccount(this.programs.percolator, { account: a.portfolio, authority: a.owner, destination: a.rentDestination })];
+  }
+  private async requirePortfolio(k: PublicKey): Promise<Portfolio> {
+    const p = await this.getPortfolio(k);
+    if (!p) throw new Error(`portfolio ${k.toBase58()} not found`);
+    return p;
+  }
+  private async tradeAgainstAmm(a: { portfolio: PublicKey; taker: PublicKey; symbol: string; takerIsLong: boolean; qty: bigint; limitPrice?: bigint; maxSlippageBps?: bigint }) {
+    if (!this.deployment.ammCtx) throw new Error("deployment has no OracleAmm ctx");
+    const { market } = await this.getMarket(a.symbol), ref = this.ref(a.symbol);
+    const ctx = await this.getOracleAmmCtx();
+    if (!ctx.lpPfl) throw new Error("OracleAmm ctx has no LP portfolio");
+    const slip = (market.markPrice * (a.maxSlippageBps ?? 50n)) / 10_000n;
+    const limitPrice = a.limitPrice ?? (a.takerIsLong ? market.markPrice + slip : market.markPrice - slip);
+    return oracleAmmTradeFresh(this.conn, this.programs.percolator, {
+      dex: this.deployment.dex, takerPortfolio: a.portfolio, taker: a.taker, lpPortfolio: ctx.lpPfl,
+      matcherProgram: this.programs.oracleAmmMatcher, matcherCtx: this.deployment.ammCtx,
+      leg: { market: ref.market, mode: TRADE_MODE.NETTED, takerIsLong: a.takerIsLong, maxQty: a.qty, limitPrice },
+    });
+  }
+  /**
+   * ONE fill against the OracleAmm (Core op 23, NETTED): [RefreshLeg for every other open leg of taker and LP, TradeWithMatcher].
+   * The matcher clamps each fill to its maxFillQty, so a large position needs several of these (read the portfolio between them).
+   * `qty` is in POS_SCALE (1e6) units of the base asset; the limit defaults to mark +/- maxSlippageBps (default 50).
+   */
+  openPosition(a: { portfolio: PublicKey; taker: PublicKey; symbol: string; side: "long" | "short"; qty: bigint; limitPrice?: bigint; maxSlippageBps?: bigint }): Promise<TransactionInstruction[]> {
+    return this.tradeAgainstAmm({ ...a, takerIsLong: a.side === "long" });
+  }
+  /** ONE fill closing (part of) the portfolio's position on `symbol`: a NETTED trade in the opposite direction of the held side, default qty = the held raw basis. */
+  async closePosition(a: { portfolio: PublicKey; taker: PublicKey; symbol: string; qty?: bigint; limitPrice?: bigint; maxSlippageBps?: bigint }): Promise<TransactionInstruction[]> {
+    const held = (await this.getPositions(a.portfolio)).find((p) => p.symbol === a.symbol && p.rawBasis > 0n);
+    if (!held) throw new Error(`no open ${a.symbol} position in portfolio ${a.portfolio.toBase58()}`);
+    return this.tradeAgainstAmm({ portfolio: a.portfolio, taker: a.taker, symbol: a.symbol, takerIsLong: held.side === "short", qty: a.qty ?? held.rawBasis, limitPrice: a.limitPrice, maxSlippageBps: a.maxSlippageBps });
+  }
+
+  // ------------------------------------------------------------ builders: PercolatorVault (the LP vault)
+  private async vaultCtx() {
+    const v = await this.getVault(), d = this.deployment;
+    const legs = v.portfolio.legs.filter((l) => l.side !== SIDE.FLAT && l.rawBasis > 0n);
+    const refs = legs.map((l) => {
+      const sym = this.symbolOf(l.market);
+      const ref = sym ? this.ref(sym) : null;
+      if (!ref?.feed) throw new Error(`vault leg on market ${l.market.toBase58()} has no known symbol/feed in this deployment`);
+      return ref;
+    });
+    return { v, legs: legs.map((l) => l.market), refs, vaultAccounts: await this.vaultAccounts(), d };
+  }
+  private vaultMoveBase(v: VaultView, owner: PublicKey, receipt: PublicKey, openLegMarkets: PublicKey[]) {
+    return { vault: v.address, receipt, owner, vaultPortfolio: v.portfolioAddress, percolatorProgram: this.programs.percolator, openLegMarkets };
+  }
+  /** Oracle updates (adapter Crank of each leg's market) + RefreshLeg of each of the vault's legs: what the LIVE MARK rule asks before a deposit / request. */
+  private vaultPrelude(x: Awaited<ReturnType<LeanClient["vaultCtx"]>>, withCranks: boolean): TransactionInstruction[] {
+    const crank = withCranks ? pvLiveMarkIxs(this.programs.oracleAdapter, this.programs.percolator, x.refs.map((r) => ({ market: r.market, adapterCfg: r.adapterCfg, feed: r.feed! }))) : [];
+    return [...crank, ...x.legs.map((m) => refreshLeg(this.programs.percolator, { dex: this.deployment.dex, market: m, portfolio: x.v.portfolioAddress }))];
+  }
+  /** PercolatorVault DepositVault. `freshReceipt`: create the 152 B receipt account (its key must sign). The adapter's persistent feed must be fresh (a keeper pushes it). */
+  async vaultDeposit(a: { owner: PublicKey; receipt: PublicKey; freshReceipt: boolean; sourceToken: PublicKey; amount: bigint; minSharesOut?: bigint; rentLamports?: number }): Promise<TransactionInstruction[]> {
+    const x = await this.vaultCtx();
+    const pre = a.freshReceipt ? [SystemProgram.createAccount({ fromPubkey: a.owner, newAccountPubkey: a.receipt, lamports: await this.rent(PV_RECEIPT_SIZE, a.rentLamports), space: PV_RECEIPT_SIZE, programId: this.programs.percolatorVault })] : [];
+    const spotAlign = x.legs.length ? { ammCtx: this.deployment.ammCtx!, feeds: x.refs.map((r) => r.feed!) } : undefined;
+    return [
+      ...this.vaultPrelude(x, true), ...pre,
+      pvDeposit(this.programs.percolatorVault, x.vaultAccounts, { ...this.vaultMoveBase(x.v, a.owner, a.receipt, x.legs), sourceToken: a.sourceToken, amount: a.amount, receiptSigner: a.freshReceipt, minSharesOut: a.minSharesOut, spotAlign }),
+    ];
+  }
+  /** Queue `shares` for withdrawal (vaults with a withdraw delay). */
+  async vaultRequestWithdraw(a: { owner: PublicKey; receipt: PublicKey; shares: bigint }): Promise<TransactionInstruction[]> {
+    const x = await this.vaultCtx();
+    const active = (await Promise.all(x.refs.map((r) => this.getMarket(r.symbol)))).some((m) => m.market.status === 0);
+    return [...this.vaultPrelude(x, active), pvRequestWithdraw(this.programs.percolatorVault, { ...this.vaultMoveBase(x.v, a.owner, a.receipt, x.legs), shares: a.shares })];
+  }
+  /** Burn `burnShares` (a matured queued request on a vault with a delay). */
+  async vaultWithdraw(a: { owner: PublicKey; receipt: PublicKey; destToken: PublicKey; burnShares: bigint }): Promise<TransactionInstruction[]> {
+    const x = await this.vaultCtx();
+    const active = (await Promise.all(x.refs.map((r) => this.getMarket(r.symbol)))).some((m) => m.market.status === 0);
+    const spotAlign = x.legs.length ? { ammCtx: this.deployment.ammCtx!, feeds: x.refs.map((r) => r.feed!) } : undefined;
+    return [
+      ...this.vaultPrelude(x, active),
+      pvWithdraw(this.programs.percolatorVault, x.vaultAccounts, { ...this.vaultMoveBase(x.v, a.owner, a.receipt, x.legs), destToken: a.destToken, burnShares: a.burnShares, spotAlign }),
+    ];
+  }
+  vaultCancelWithdraw(a: { owner: PublicKey; receipt: PublicKey }): TransactionInstruction[] {
+    const v = this.deployment.vault;
+    if (!v) throw new Error("deployment has no PercolatorVault");
+    return [pvCancelWithdraw(this.programs.percolatorVault, { vault: v.state, receipt: a.receipt, owner: a.owner })];
+  }
+
+  // ------------------------------------------------------------ builders: InsuranceModule pools (insurance = kind 0, buffer = kind 1)
+  private async poolMove(symbol: string, kind: PoolKindName, owner: PublicKey, receipt: PublicKey) {
+    const p = await this.getPool(symbol, kind);
+    return { market: this.ref(symbol).market, receipt, owner, percolatorProgram: this.programs.percolator, poolCooldownSlots: p.pool.cooldownSlots, poolWithdrawDelaySlots: p.pool.withdrawDelaySlots, poolKind: poolKindOf(kind) };
+  }
+  /** Deposit into a market's insurance / buffer pool and receive pool shares on `receipt` (136 B; fresh => its key signs). */
+  async poolDeposit(a: { symbol: string; kind: PoolKindName; owner: PublicKey; receipt: PublicKey; freshReceipt: boolean; sourceToken: PublicKey; amount: bigint; minShares?: bigint; rentLamports?: number }): Promise<TransactionInstruction[]> {
+    const pre = a.freshReceipt ? [SystemProgram.createAccount({ fromPubkey: a.owner, newAccountPubkey: a.receipt, lamports: await this.rent(MODULE_INS_RECEIPT_SIZE, a.rentLamports), space: MODULE_INS_RECEIPT_SIZE, programId: this.programs.insuranceModule })] : [];
+    return [...pre, insDeposit(this.programs.insuranceModule, await this.vaultAccounts(), { ...(await this.poolMove(a.symbol, a.kind, a.owner, a.receipt)), sourceToken: a.sourceToken, amount: a.amount, minShares: a.minShares, receiptSigner: a.freshReceipt })];
+  }
+  async poolRequestWithdraw(a: { symbol: string; kind: PoolKindName; owner: PublicKey; receipt: PublicKey; shares: bigint }): Promise<TransactionInstruction[]> {
+    return [insRequestWithdraw(this.programs.insuranceModule, { ...(await this.poolMove(a.symbol, a.kind, a.owner, a.receipt)), shares: a.shares })];
+  }
+  async poolWithdraw(a: { symbol: string; kind: PoolKindName; owner: PublicKey; receipt: PublicKey; destToken: PublicKey; burnShares: bigint; minPayout?: bigint }): Promise<TransactionInstruction[]> {
+    return [insWithdraw(this.programs.insuranceModule, await this.vaultAccounts(), { ...(await this.poolMove(a.symbol, a.kind, a.owner, a.receipt)), destToken: a.destToken, burnShares: a.burnShares, minPayout: a.minPayout })];
+  }
+  poolCancelWithdraw(a: { owner: PublicKey; receipt: PublicKey }): TransactionInstruction[] {
+    return [insCancelWithdraw(this.programs.insuranceModule, a)];
+  }
+  poolCloseReceipt(a: { owner: PublicKey; receipt: PublicKey }): TransactionInstruction[] {
+    return [insCloseReceipt(this.programs.insuranceModule, a)];
+  }
+}
+
+/** every distinct key that must sign a transaction made of `ixs` (the fee payer is added by the caller) */
+export function signersOf(ixs: TransactionInstruction[]): PublicKey[] {
+  const out = new Map<string, PublicKey>();
+  for (const ix of ixs) for (const k of ix.keys) if (k.isSigner) out.set(k.pubkey.toBase58(), k.pubkey);
+  return [...out.values()];
+}
