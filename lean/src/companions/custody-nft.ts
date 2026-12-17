@@ -126,14 +126,14 @@ export async function resolvePositionRecord(conn: Connection, program: PublicKey
   return (await recordsOfMints(conn, program, [address]))[0] ?? null;
 }
 
-/** The token account (and its owner) that holds the NFT now. */
-export async function currentNftHolder(conn: Connection, nftMint: PublicKey): Promise<{ tok: PublicKey; owner: PublicKey } | null> {
-  const big = await conn.getTokenLargestAccounts(nftMint, "confirmed");
-  const top = big.value.find((v) => v.amount === "1");
-  if (!top) return null;
-  const info = await conn.getParsedAccountInfo(top.address, "confirmed");
-  const owner = (info.value?.data as { parsed?: { info?: { owner?: string } } } | undefined)?.parsed?.info?.owner;
-  return owner ? { tok: top.address, owner: new PublicKey(owner) } : null;
+/** Does `tok` hold the position NFT now: an SPL token account of `nftMint` owned by `owner` with amount 1, frozen (what custody makes and keeps)? One plain account read:
+ *  nothing here needs `getTokenLargestAccounts`, which an app's RPC proxy may not serve. The NFT mint has supply 1 (`verifyPosition` checks it), so the account that
+ *  holds the one token IS the holder. */
+export async function holdsPositionNft(conn: Connection, tok: PublicKey, nftMint: PublicKey, owner: PublicKey): Promise<boolean> {
+  const i = await conn.getAccountInfo(tok, "confirmed");
+  if (!i || !i.owner.equals(TOKEN_PROGRAM_ID) || i.data.length !== 165) return false;
+  const d = Buffer.from(i.data);
+  return new PublicKey(d.subarray(0, 32)).equals(nftMint) && new PublicKey(d.subarray(32, 64)).equals(owner) && u64le(d, 64) === 1n && d[108] === 2;
 }
 
 // ------------------------------------------------------------------------------------------------------------------ sale terms
@@ -238,14 +238,15 @@ export async function inspectSaleOffer(conn: Connection, program: PublicKey, tex
 
   const found = await resolvePositionRecord(conn, program, rec);
   if (!found) { problems.push("this is not a position NFT of this deployment"); return view; }
-  const holder = await currentNftHolder(conn, found.record.nftMint);
-  if (!holder || !holder.tok.equals(op7.acc[2]) || !holder.owner.equals(seller)) problems.push("the sender does not hold this NFT right now");
+  const holderTok = op7.acc[2];
+  const holds = await holdsPositionNft(conn, holderTok, found.record.nftMint, seller);
+  if (!holds) problems.push("the sender does not hold this NFT right now");
 
   let sn: Awaited<ReturnType<typeof custody.snapshotPosition>>;
   try { sn = await custody.snapshotPosition(conn, program, rec); } catch (e) { problems.push(`could not read the position: ${(e as Error).message}`); return view; }
   view.value = sn.value; view.capital = sn.capital; view.locked = sn.totalLockedMm; view.legCount = sn.activeLegs;
 
-  problems.push(...await custody.verifyPosition(conn, program, rec, { percolator: o.percolator, dex: o.dex, sellerTok: holder?.tok, seller, trustedOracleAuths: o.trustedOracleAuths }));
+  problems.push(...await custody.verifyPosition(conn, program, rec, { percolator: o.percolator, dex: o.dex, sellerTok: holderTok, seller, trustedOracleAuths: o.trustedOracleAuths }));
 
   let commit: custody.SaleCommit | null = null;
   try { commit = custody.parseTransfer(op7.data, op7.acc.slice(11)); } catch (e) { problems.push((e as Error).message); }

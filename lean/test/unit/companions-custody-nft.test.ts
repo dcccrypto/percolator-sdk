@@ -26,7 +26,9 @@ class Chain {
   async getBlockHeight() { return this.height; }
   async getLatestBlockhash() { return { blockhash: "11111111111111111111111111111111", lastValidBlockHeight: this.height + 150 }; }
   async getTokenAccountBalance(key: PublicKey) { const b = this.balances.get(key.toBase58()); if (b === undefined) throw new Error("no account"); return { value: { amount: b.toString() } }; }
-  async getTokenLargestAccounts(mint: PublicKey) {
+  /** the app's /api/rpc proxy does not serve getTokenLargestAccounts (its method allowlist): a browser client must not need it */
+  async getTokenLargestAccounts(mint: PublicKey): Promise<never> { void mint; throw new Error("Method not allowed: getTokenLargestAccounts"); }
+  async getTokenLargestAccountsReal(mint: PublicKey) {
     const out: { address: PublicKey; amount: string }[] = [];
     for (const [a, v] of this.accts) if (v.owner.equals(TOKEN_PROGRAM_ID) && v.data.length === 165 && new PublicKey(v.data.subarray(0, 32)).equals(mint) && v.data.readBigUInt64LE(64) > 0n) out.push({ address: new PublicKey(a), amount: v.data.readBigUInt64LE(64).toString() });
     return { value: out };
@@ -185,6 +187,15 @@ describe("sale offer: seller builds, buyer inspects", () => {
     const b = await buildSaleOffer(conn(w), PROGRAM, { rec: w.rec, seller: stranger.publicKey, sellerTok: w.sellerTok, buyer: w.buyer.publicKey, price: 1n, quoteMint: QUOTE, quoteDecimals: 6 });
     b.tx.partialSign(stranger);
     expect((await inspect(w, encodeSaleOffer(b.tx, b.lastValidBlockHeight))).problems.join("|")).toMatch(/does not hold this NFT/);
+  });
+  it("the buyer's inspection works through a proxy that serves no getTokenLargestAccounts: the holder is proven from the offered token account itself (owner, mint, amount 1, frozen)", async () => {
+    const w = world(); const { text } = await offer(w, 400_000_000n);
+    expect((await inspect(w, text)).problems).toEqual([]);
+    // the offered token account is a different account of the NFT mint, not frozen / empty: refused with the holder sentence
+    const tok = w.chain.accts.get(w.sellerTok.toBase58())!; tok.data[108] = 1;
+    expect((await inspect(w, text)).problems.join("|")).toMatch(/does not hold this NFT right now|not hold the NFT frozen/);
+    tok.data[108] = 2; u64(tok.data, 64, 0n);
+    expect((await inspect(w, text)).problems.join("|")).toMatch(/does not hold this NFT right now/);
   });
   it("an unsigned offer and an expired offer are refused", async () => {
     const w = world(); const { built } = await offer(w, 400_000_000n);
