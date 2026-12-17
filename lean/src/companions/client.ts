@@ -27,7 +27,7 @@ const CUSTODY_FNS = ["open", "initConfig", "withdraw", "trade", "twm", "setMatch
 const RISK_FNS = ["initRisk", "trade", "crank", "report", "setDials", "lpWithdraw", "deriveRcPda"] as const;
 const EARN_FNS = ["initTranche", "sync", "deposit", "requestExit", "completeExit", "cancelExit", "deriveTranchePda"] as const;
 // BufferTranche: initTranche / depositSenior / depositJunior / sync / requestExit / completeExit / juniorRequest / juniorComplete carry the program id inside their env argument (TrEnv), so they stay unbound.
-const BT_FNS = ["cancelExit", "juniorCancel", "closeReceipt", "initPins", "deriveTranchePda", "derivePinsPda"] as const;
+const BT_FNS = ["cancelExit", "closeReceipt", "initPins", "deriveTranchePda", "derivePinsPda"] as const;
 const LTV_FNS = ["initVault", "depositSenior", "depositJunior", "requestRedeem", "cancelRedeem", "execRedeem", "withdrawJunior", "deriveLtvPda"] as const;
 
 const magicOf = (kind: CompanionAccount["kind"]): number => COMPANION_LAYOUTS.find((l) => l.kind === kind)!.magic;

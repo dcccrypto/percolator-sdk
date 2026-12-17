@@ -3,21 +3,42 @@
  * (same formulas as the Lean `*N` model functions in Companions/RiskController.lean) used by the e2e to predict outcomes.
  * Account orders / data layouts mirror the op table in the Lean file header and `CfgOff`.
  */
-import { PublicKey, TransactionInstruction, AccountMeta } from "@solana/web3.js";
+import { PublicKey, TransactionInstruction, AccountMeta, SystemProgram } from "@solana/web3.js";
 
 const w = (pubkey: PublicKey, isSigner = false): AccountMeta => ({ pubkey, isSigner, isWritable: true });
 const r = (pubkey: PublicKey, isSigner = false): AccountMeta => ({ pubkey, isSigner, isWritable: false });
 const u64 = (b: Buffer, o: number, v: bigint) => b.writeBigUInt64LE(v, o);
 
-export const RC_CFG_SIZE = 464;
+export const RC_CFG_SIZE = 552; // v8b (one LP + two receivers + held holder top-ups, cfg version 6)
+export const RC_CFG_VERSION = 6;
 export const RC_SEED = Buffer.from("plrc");
+export const REC_SEED = Buffer.from("plrt");
+export const REC_SIZE = 80;
+/** v8 events (log64 `[tag, a, b, c, d]`) */
+export const EVT_FILL = 152; // [152, qty, px, utilFee, buys] (and [152, wa, n0, rcL', rcS'] / [152, 0, cov, rcL', rcS'] from the gate)
+export const EVT_ROUTE = 161; // [161, exit case (0/1/3/4/5, 9 = not a close-all), qty sent, LP opposite cap c, taker raw burn]
+export const EVT_RXINIT = 165; // [165, side, 0, 0, 0]
+export const EVT_SPLIT = 166; // [166, j, q, c, raw burn]
+export const EVT_DRAIN = 167; // [167, landed 0/1, qty, exit case, side]
+export const EVT_TOPUP = 168; // [168, atoms deposited by the holder into the receiver, side (1 RX_L / 2 RX_S), rxHeld of that side after, 0]
+/** v8b: σ of the LP lock's stress requirement (bps of the lock mark, PAD_MIN ..= PAD_MAX; 0 at InitRisk = PAD_DEFAULT = 20%,
+ *  PROD-016). What the lock buys, and what a SetDials raise of σ does (`setDials` `lock`): docs/risk-spec-2.11.md only. At σ 20%,
+ *  im 5%, fee 0.1% the lock caps the LP's own exposure at 3.83× its equity (CapitalV8.lev_cap; other im / fee give other caps).
+ *  Receivers' gate covers leg + RX_ATOMS. */
+export const PAD_MAX = 5000n, PAD_MIN = 2000n, PAD_DEFAULT = 2000n, RX_ATOMS = 4n;
 export const RERR = {
   progMismatch: 1020, bindMismatch: 1021, badPda: 1022, badParams: 1023, capacityFull: 1024, leverage: 1025,
-  tooYoung: 1026, limitPrice: 1027, unauthorized: 1028, oiLock: 1029, birthMismatch: 1030, lpCapacity: 1031,
+  tooYoung: 1026, limitPrice: 1027, unauthorized: 1028, oiLock: 1029, birthMismatch: 1030, lpCapacity: 1031, recMismatch: 1032,
+  rxMismatch: 1033, lpLock: 1035, rxIm: 1037, splitFirst: 1038,
 } as const;
 
 export function deriveRcPda(program: PublicKey, cfg: PublicKey): [PublicKey, number] {
   return PublicKey.findProgramAddressSync([RC_SEED, cfg.toBuffer()], program);
+}
+
+/** v2 coverage record of a taker portfolio: canonical PDA ["plrt", rcfg, takerPfl]. */
+export function deriveTakerRec(program: PublicKey, cfg: PublicKey, takerPortfolio: PublicKey): [PublicKey, number] {
+  return PublicKey.findProgramAddressSync([REC_SEED, cfg.toBuffer(), takerPortfolio.toBuffer()], program);
 }
 
 export interface Dials {
@@ -25,31 +46,155 @@ export interface Dials {
   thr: [bigint, bigint, bigint]; lev: [bigint, bigint, bigint]; epochSlots: bigint; minAgeSlots: bigint;
   reportTtl: bigint; nFloorAtoms: bigint; venueMode: number; attMaxTier: number;
   riskAuth: PublicKey; lpAuth: PublicKey; riskKey: PublicKey;
+  /** σ of the LP lock's stress requirement (bps of mark, PAD_MIN..PAD_MAX); 0 / absent = PAD_DEFAULT (2000) */
+  padBps?: bigint;
 }
 
 export function initRisk(program: PublicKey, a: {
   cfg: PublicKey; payer: PublicKey; percolator: PublicKey; dex: PublicKey; market: PublicKey; lpPortfolio: PublicKey; rcPda: PublicKey;
   bump: number; dials: Dials; cfgSigns?: boolean;
 }) {
-  const d = Buffer.alloc(224); const x = a.dials;
+  const d = Buffer.alloc(232); const x = a.dials;
   d.writeUInt8(0, 0); d.writeUInt8(a.bump, 1); d.writeUInt8(x.venueMode, 2); d.writeUInt8(x.attMaxTier, 3);
   u64(d, 8, x.lambdaBps); u64(d, 16, x.kinkBps); u64(d, 24, x.utilMaxBps); u64(d, 32, x.spreadBps); u64(d, 40, x.lLaunch);
   u64(d, 48, x.thr[0]); u64(d, 56, x.thr[1]); u64(d, 64, x.thr[2]); u64(d, 72, x.lev[0]); u64(d, 80, x.lev[1]); u64(d, 88, x.lev[2]);
   u64(d, 96, x.epochSlots); u64(d, 104, x.minAgeSlots); u64(d, 112, x.reportTtl); u64(d, 120, x.nFloorAtoms);
   x.riskAuth.toBuffer().copy(d, 128); x.lpAuth.toBuffer().copy(d, 160); x.riskKey.toBuffer().copy(d, 192);
+  u64(d, 224, x.padBps ?? 0n);
   return new TransactionInstruction({ programId: program, data: d,
     keys: [w(a.cfg, a.cfgSigns ?? true), r(a.payer, true), r(a.percolator), w(a.dex), r(a.market), w(a.lpPortfolio), r(a.rcPda)] });
 }
 
+/**
+ * Op 1 Trade (v8). Data `[1, takerBuys, 0, flags, pad4, qty @8, limitPx @16]`; flags bit 0 = reduce-only (every other bit
+ * refused, 1023): the program clamps qty to Core's close cap of the taker's leg and refuses (1023) an order that does not
+ * reduce. A reduce-only close-all (`qty >= cap`, send `2n**64n - 1n`) sends the exact size of its exit case (event 161):
+ * case 0 the whole cap (hand-off into a flat / same-side LP), 3 mode 1 of the cap, 4 mode 4 of `c + q2`; case 1 (the LP's
+ * opposite leg is Core dust) lands only after Core ClearDeadLeg of the LP; case 5 (|q − c| = 1) is refused 1038 unless Core's
+ * own netting closes the leg (Split first). A reducing order the record covers trades at exactly mark.
+ * Accounts `[cfg(W), percolator, dex(W), market(W), lp(W), rxL(W), rxS(W), rcPda, takerPfl(W), takerOwner(S,W), takerRec(W),
+ * systemProgram, +≤8 markets]`.
+ */
 export function trade(program: PublicKey, a: {
-  cfg: PublicKey; percolator: PublicKey; dex: PublicKey; market: PublicKey; lpPortfolio: PublicKey; rcPda: PublicKey;
+  cfg: PublicKey; percolator: PublicKey; dex: PublicKey; market: PublicKey; lpPortfolio: PublicKey; rxLong: PublicKey; rxShort: PublicKey; rcPda: PublicKey;
   takerPortfolio: PublicKey; takerOwner: PublicKey; takerBuys: boolean; qty: bigint; limitPx?: bigint; markets?: PublicKey[];
+  takerRec?: PublicKey; reduceOnly?: boolean; flags?: number;
 }) {
-  const d = Buffer.alloc(24); d.writeUInt8(1, 0); d.writeUInt8(a.takerBuys ? 1 : 0, 1); u64(d, 8, a.qty); u64(d, 16, a.limitPx ?? 0n);
+  const d = Buffer.alloc(24); d.writeUInt8(1, 0); d.writeUInt8(a.takerBuys ? 1 : 0, 1); d.writeUInt8(a.flags ?? (a.reduceOnly ? 1 : 0), 3);
+  u64(d, 8, a.qty); u64(d, 16, a.limitPx ?? 0n);
+  const rec = a.takerRec ?? deriveTakerRec(program, a.cfg, a.takerPortfolio)[0];
   return new TransactionInstruction({ programId: program, data: d, keys: [
-    w(a.cfg), r(a.percolator), w(a.dex), w(a.market), w(a.lpPortfolio), r(a.rcPda), w(a.takerPortfolio), r(a.takerOwner, true),
-    ...(a.markets ?? []).map((m) => w(m)),
+    w(a.cfg), r(a.percolator), w(a.dex), w(a.market), w(a.lpPortfolio), w(a.rxLong), w(a.rxShort), r(a.rcPda), w(a.takerPortfolio),
+    w(a.takerOwner, true), w(rec), r(SystemProgram.programId), ...(a.markets ?? []).map((m) => w(m)),
   ] });
+}
+
+// ---------------- v8 receivers (DESIGN.md §3-5) ----------------
+/** Op 12 InitReceiver `[cfg(W), percolator, dex(W), rx(W, fresh Core portfolio account), rcPda]`, data `[12, side (1 RX_L / 2 RX_S)]`
+ *  (anyone, once per side; create the account first: SystemProgram.createAccount(space = PORTFOLIO_SIZE, owner = Core)). */
+export function initRx(program: PublicKey, a: { cfg: PublicKey; percolator: PublicKey; dex: PublicKey; rx: PublicKey; rcPda: PublicKey; long: boolean }) {
+  return new TransactionInstruction({ programId: program, data: Buffer.from([12, a.long ? 1 : 2]), keys: [w(a.cfg), r(a.percolator), w(a.dex), w(a.rx), r(a.rcPda)] });
+}
+/** Op 13 Split `[cfg(W), percolator, dex(W), market(W), lp, rxL(W), rxS(W), rcPda, holderPfl(W), holderOwner(S), holderRec(W),
+ *  (holderTok(W), mint, vault(W), tokenProgram)?]` (the holder signs; exit case 5 only, else 1038): hands `splitJ(q, c)` ≤ 4 atoms of
+ *  a covered leg to the same-side receiver at mark. v8b: with the 4 token accounts the RC first deposits (Core DepositCollateral,
+ *  the holder's tokens) the receiver's shortfall to its Split need, settle debt included (`rxTopUp`, event 168), and books it in
+ *  `rxHeld` of that side, which lpAuth can never withdraw (1037). */
+export function split(program: PublicKey, a: { cfg: PublicKey; percolator: PublicKey; dex: PublicKey; market: PublicKey; lpPortfolio: PublicKey; rxLong: PublicKey; rxShort: PublicKey;
+  rcPda: PublicKey; holderPortfolio: PublicKey; holderOwner: PublicKey; holderRec?: PublicKey;
+  topUp?: { holderTok: PublicKey; mint: PublicKey; vault: PublicKey; tokenProgram: PublicKey } }) {
+  const rec = a.holderRec ?? deriveTakerRec(program, a.cfg, a.holderPortfolio)[0]; const t = a.topUp;
+  return new TransactionInstruction({ programId: program, data: Buffer.from([13]), keys: [w(a.cfg), r(a.percolator), w(a.dex), w(a.market), w(a.lpPortfolio),
+    w(a.rxLong), w(a.rxShort), r(a.rcPda), w(a.holderPortfolio), r(a.holderOwner, true), w(rec),
+    ...(t ? [w(t.holderTok), r(t.mint), w(t.vault), r(t.tokenProgram)] : [])] });
+}
+/** Op 14 Drain `[cfg, percolator, dex(W), market(W), lp(W), rxL(W), rxS(W), rcPda]`, data `[14, side]` (permissionless): the receiver's
+ *  leg into the LP by the exit-case split (event 167; a case that needs Core ClearDeadLeg / a Split lands as a no-op). */
+export function drain(program: PublicKey, a: { cfg: PublicKey; percolator: PublicKey; dex: PublicKey; market: PublicKey; lpPortfolio: PublicKey; rxLong: PublicKey; rxShort: PublicKey;
+  rcPda: PublicKey; long: boolean }) {
+  return new TransactionInstruction({ programId: program, data: Buffer.from([14, a.long ? 1 : 2]), keys: [r(a.cfg), r(a.percolator), w(a.dex), w(a.market), w(a.lpPortfolio),
+    w(a.rxLong), w(a.rxShort), r(a.rcPda)] });
+}
+
+// ---------------- model of the LP lock on SETTLED equity (Lean `bookReq`, `settledEq`, `freshEquity`, `lpCovers`, `rxCovers`)
+const cdivN = (a: bigint, b: bigint) => (a + b - 1n) / b;
+/** Core computeMarginReq (K:273): ⌈⌈eff·mark/1e6⌉·bps/1e4⌉. */
+export const marginReq = (eff: bigint, mark: bigint, bps: bigint) => (eff === 0n ? 0n : cdivN(cdivN(eff * mark, 1_000_000n) * bps, 10_000n));
+/** Core adlDustMargin (K:269). */
+export const adlDust = (eff: bigint, oi: bigint, raw: bigint) => (raw === 0n || oi >= raw || eff === 0n ? 0n : (eff - 1n) / 2_000_000n + 1n);
+type MktLike = { markPrice: bigint; imBps: bigint; minMm: bigint; tradeFeeBps: bigint; oiLong: bigint; oiShort: bigint; rawBasisLong: bigint; rawBasisShort: bigint; kLong: bigint; kShort: bigint };
+/** Lean `bookReq`: IM (ADL dust margin, minMm floor) + buyer fee + pad on `w` effective units of side `long`. */
+export function bookReq(m: MktLike, long: boolean, w: bigint, pad: bigint) {
+  if (w === 0n) return 0n;
+  const oi = long ? m.oiLong : m.oiShort, raw = long ? m.rawBasisLong : m.rawBasisShort;
+  let im0 = marginReq(w, m.markPrice, m.imBps) + adlDust(w, oi, raw); if (im0 < m.minMm) im0 = m.minMm;
+  return im0 + marginReq(w, m.markPrice, m.tradeFeeBps) + marginReq(w, m.markPrice, pad);
+}
+/** Lean `settledEq`. */
+export const settledEq = (eq: bigint, loss: bigint, posPnl: bigint) => { const net = loss > posPnl ? loss - posPnl : 0n; return net >= eq ? 0n : eq - net; };
+/** Lean `freshEquity`: a book's capital + totalLockedMm after Core would settle its leg on `market` (pending gains not counted). */
+export function freshState(m: MktLike, f: { capital: bigint; totalLockedMm: bigint; legs: { market: PublicKey; sideName: string; rawBasis: bigint; entryK: bigint; posPnl: bigint }[] }, market: PublicKey) {
+  const eq = f.capital + f.totalLockedMm; const l = f.legs.find((x) => x.market.equals(market) && x.sideName !== "flat" && x.rawBasis > 0n);
+  if (!l) return { eq, debt: 0n }; const k = l.sideName === "long" ? m.kLong : m.kShort; if (l.entryK <= k) return { eq, debt: 0n };
+  const loss = cdivN(l.rawBasis * (l.entryK - k), 1_000_000n * 10_000n); const net = loss > l.posPnl ? loss - l.posPnl : 0n;
+  return { eq: settledEq(eq, loss, l.posPnl), debt: net > eq ? net - eq : 0n };
+}
+export const freshEq = (m: MktLike, f: Parameters<typeof freshState>[1], market: PublicKey) => freshState(m, f, market).eq;
+
+type PflLike = Parameters<typeof freshEq>[1];
+const effLeg = (m: MktLike, f: PflLike, market: PublicKey) => { const l = f.legs.find((x) => x.market.equals(market) && x.sideName !== "flat" && x.rawBasis > 0n);
+  if (!l) return { long: false, eff: 0n, raw: 0n }; const long = l.sideName === "long"; return { long, raw: l.rawBasis, eff: effCeil(l.rawBasis, long ? m.oiLong : m.oiShort, long ? m.rawBasisLong : m.rawBasisShort) }; };
+/** Lean `rxSplitNeed` + `shortfallTo` (council r10c #3): the atoms the RC deposits from the holder into the same-side receiver
+ *  before a Split of `j` so its post-Split check (`rxCovers`, 1037) holds: IM(e + j + 1 + RX_ATOMS) + fee (the +1 covers an
+ *  ADL'd side's rounding) + the Split's own fee on `j`, plus the receiver's settle DEBT (net loss beyond its equity, which Core's
+ *  settle takes from the deposit first), minus its settled equity; 0 when it is already covered. */
+export function rxTopUp(m: MktLike, rx: PflLike, market: PublicKey, long: boolean, j: bigint) {
+  const e = effLeg(m, rx, market); const need = bookReq(m, long, e.eff + j + 1n + RX_ATOMS, 0n) + marginReq(j, m.markPrice, m.tradeFeeBps);
+  const f = freshState(m, rx, market); const tot = need + f.debt; return tot > f.eq ? tot - f.eq : 0n;
+}
+/** Lean `stressReq` (v8b, PROD-016): Core's buyer requirement on `w` at the stressed mark `pS = mark + ⌈mark·σ/1e4⌉` with the
+ *  worst-case ADL dust margin and the minMm floor, plus the buyer fee at pS, plus the loss of the loss leg `l` (L*, `lpModel`)
+ *  over a K move of `up` either way (price + funding, PROD-018 / PROD-020) `⌈l·up/1e6⌉`. */
+export function stressReq(m: MktLike, w: bigint, sigma: bigint, l: bigint = w) {
+  if (w === 0n) return 0n;
+  const up = cdivN(m.markPrice * sigma, 10_000n), pS = m.markPrice + up; const notional = cdivN(w * pS, 1_000_000n);
+  let imW = cdivN(notional * m.imBps, 10_000n) + ((w - 1n) / 2_000_000n + 1n); if (imW < m.minMm) imW = m.minMm;
+  return imW + cdivN(notional * m.tradeFeeBps, 10_000n) + cdivN(l * up, 1_000_000n);
+}
+/** v8b LP lock and receiver gate as the RC computes them (Lean `lpCovers`/`stressReq`, `rxCovers`, `rxWdOk`): records at the live (oi, raw), settled equity. */
+export function lpModel(m: MktLike, c: { rcLong: bigint; rcShort: bigint; padBps: bigint; rxHeldL?: bigint; rxHeldS?: bigint }, lp: PflLike, rxL: PflLike, rxS: PflLike, market: PublicKey) {
+  const s = effLeg(m, lp, market), a = effLeg(m, rxL, market), b = effLeg(m, rxS, market);
+  const rxLe = (a.long ? a.eff : 0n) + (b.long ? b.eff : 0n), rxSe = (a.long ? 0n : a.eff) + (b.long ? 0n : b.eff);
+  const aL = effCeil(c.rcLong, m.oiLong, m.rawBasisLong) + rxLe, aS = effCeil(c.rcShort, m.oiShort, m.rawBasisShort) + rxSe;
+  const wL = s.long ? s.eff + aL : (aL >= s.eff ? aL - s.eff : 0n), wS = s.long ? (aS >= s.eff ? aS - s.eff : 0n) : aS + s.eff;
+  // v8b: IM + fee on W = max(wL, wS), loss on L* = max(wL + aL, wS + aS) (Lean `lpCovers` → `stressReq`; ROOTCAUSE.md)
+  const f = freshState(m, lp, market); const W = wL > wS ? wL : wS; const lL = wL + aL, lS = wS + aS, L = lL > lS ? lL : lS;
+  const reqL = stressReq(m, W, c.padBps, L), reqS = reqL;
+  const rx = (f2: PflLike, long: boolean, held: bigint) => { const e = effLeg(m, f2, market); const req = bookReq(m, long, e.eff + RX_ATOMS, 0n); const eq = freshEq(m, f2, market);
+    return { eq, req, ok: req <= eq, held, wdMax: eq > req + held ? eq - req - held : 0n }; };
+  return { lp: { long: s.long, eff: s.eff, wL, wS, W, L, eq: f.eq, debt: f.debt, reqL, reqS, req0L: bookReq(m, true, wL, 0n), req0S: bookReq(m, false, wS, 0n), ok: reqL <= f.eq && reqS <= f.eq, free: lp.capital },
+    rxL: rx(rxL, true, c.rxHeldL ?? 0n), rxS: rx(rxS, false, c.rxHeldS ?? 0n) };
+}
+
+/** Op 6 SyncRec (permissionless): clamp a record to its portfolio's live position. */
+export function syncRec(program: PublicKey, a: { cfg: PublicKey; takerPortfolio: PublicKey; market: PublicKey; takerRec?: PublicKey }) {
+  const rec = a.takerRec ?? deriveTakerRec(program, a.cfg, a.takerPortfolio)[0];
+  return new TransactionInstruction({ programId: program, data: Buffer.from([6]), keys: [w(a.cfg), w(rec), r(a.takerPortfolio), r(a.market)] });
+}
+
+/** Op 7 InitRec: create a record ahead of the first fill (fresh address: one call). For an address someone pre-funded,
+ *  top it up to the rent minimum and call twice (Allocate, then Assign). */
+export function initRec(program: PublicKey, a: { cfg: PublicKey; payer: PublicKey; takerPortfolio: PublicKey; takerRec?: PublicKey }) {
+  const rec = a.takerRec ?? deriveTakerRec(program, a.cfg, a.takerPortfolio)[0];
+  return new TransactionInstruction({ programId: program, data: Buffer.from([7]), keys: [r(a.cfg), w(a.payer, true), r(a.takerPortfolio), w(rec), r(SystemProgram.programId)] });
+}
+export const REC_RENT = 1_447_680n;
+
+/** `mag` is in Core raw-basis units on v3 records (`version` 2; Leg.rawBasis), effective units on v2 records (`version` 1). */
+export interface TakerRec { bump: number; isLong: boolean; version: number; mag: bigint; cfg: PublicKey; portfolio: PublicKey }
+export function parseTakerRec(b: Buffer): TakerRec {
+  if (b.length !== REC_SIZE || b.readUInt32LE(0) !== 0x54524c50) throw new Error("not a TakerRec");
+  return { bump: b.readUInt8(4), isLong: b.readUInt8(5) === 1, version: b.readUInt8(6), mag: b.readBigUInt64LE(8), cfg: new PublicKey(b.subarray(16, 48)), portfolio: new PublicKey(b.subarray(48, 80)) };
 }
 
 export function crank(program: PublicKey, a: { cfg: PublicKey; market: PublicKey; lpPortfolio: PublicKey }) {
@@ -61,19 +206,26 @@ export function report(program: PublicKey, a: { cfg: PublicKey; riskKey: PublicK
   return new TransactionInstruction({ programId: program, data: d, keys: [w(a.cfg), r(a.riskKey, true)] });
 }
 
+/** Op 4 SetDials `[cfg(W), riskAuth(S), market]` (+ `[lp, rxL, rxS]`, read-only, for a σ raise: `lock`). Which calls need them and
+ *  why: docs/risk-spec-2.11.md ("The anchor"). */
 export function setDials(program: PublicKey, a: { cfg: PublicKey; riskAuth: PublicKey; market: PublicKey; lambdaBps: bigint; kinkBps: bigint; utilMaxBps: bigint;
-  thr: [bigint, bigint, bigint]; lev: [bigint, bigint, bigint] }) {
-  const d = Buffer.alloc(80); d.writeUInt8(4, 0);
+  thr: [bigint, bigint, bigint]; lev: [bigint, bigint, bigint]; padBps?: bigint; lock?: { lpPortfolio: PublicKey; rxLong: PublicKey; rxShort: PublicKey } }) {
+  const d = Buffer.alloc(a.padBps !== undefined ? 88 : 80); d.writeUInt8(4, 0); if (a.padBps !== undefined) u64(d, 80, a.padBps);
   u64(d, 8, a.lambdaBps); u64(d, 16, a.kinkBps); u64(d, 24, a.utilMaxBps);
   u64(d, 32, a.thr[0]); u64(d, 40, a.thr[1]); u64(d, 48, a.thr[2]); u64(d, 56, a.lev[0]); u64(d, 64, a.lev[1]); u64(d, 72, a.lev[2]);
-  return new TransactionInstruction({ programId: program, data: d, keys: [w(a.cfg), r(a.riskAuth, true), r(a.market)] });
+  return new TransactionInstruction({ programId: program, data: d, keys: [w(a.cfg), r(a.riskAuth, true), r(a.market),
+    ...(a.lock ? [r(a.lock.lpPortfolio), r(a.lock.rxLong), r(a.lock.rxShort)] : [])] });
 }
 
-export function lpWithdraw(program: PublicKey, a: { cfg: PublicKey; percolator: PublicKey; dex: PublicKey; lpPortfolio: PublicKey; rcPda: PublicKey;
-  lpAuth: PublicKey; destTok: PublicKey; mint: PublicKey; vault: PublicKey; tokenProgram: PublicKey; market: PublicKey; amount: bigint }) {
-  const d = Buffer.alloc(16); d.writeUInt8(5, 0); u64(d, 8, a.amount);
+/** Op 5 LpWithdraw `[cfg, percolator, dex(W), lp(W), rcPda, lpAuth(S), destTok(W), mint, vault(W), tokenProgram, market, rxL(W), rxS(W)]`,
+ *  data `[5, src (0 LP / 1 RX_L / 2 RX_S), pad, amount @8]` (LP authority): Core Op 7 from the LP (then W ≤ N, and the lpCovers exit check, both
+ *  RErr.oiLock = 1029: RiskController.lean ~2334/2336; the LP-lock 1035 `lpLock` is NOT returned by LpWithdraw) or from a receiver (then its gate, 1037). */
+export function lpWithdraw(program: PublicKey, a: { cfg: PublicKey; percolator: PublicKey; dex: PublicKey; lpPortfolio: PublicKey; rxLong: PublicKey; rxShort: PublicKey; rcPda: PublicKey;
+  lpAuth: PublicKey; destTok: PublicKey; mint: PublicKey; vault: PublicKey; tokenProgram: PublicKey; market: PublicKey; amount: bigint; src?: 0 | 1 | 2 }) {
+  const d = Buffer.alloc(16); d.writeUInt8(5, 0); d.writeUInt8(a.src ?? 0, 1); u64(d, 8, a.amount);
   return new TransactionInstruction({ programId: program, data: d, keys: [
     r(a.cfg), r(a.percolator), w(a.dex), w(a.lpPortfolio), r(a.rcPda), r(a.lpAuth, true), w(a.destTok), r(a.mint), w(a.vault), r(a.tokenProgram), r(a.market),
+    w(a.rxLong), w(a.rxShort),
   ] });
 }
 
@@ -83,10 +235,14 @@ export interface RiskCfg {
   marketId: bigint; lambdaBps: bigint; kinkBps: bigint; utilMaxBps: bigint; spreadBps: bigint; lLaunch: bigint; lTier: bigint;
   thr: bigint[]; lev: bigint[]; epochSlots: bigint; minAgeSlots: bigint; t0Slot: bigint; ceilX100: bigint; ceilSlot: bigint;
   badDebtSeen: bigint; badDebtSlot: bigint; repLCap: bigint; repNMult: bigint; repDepth: bigint; repSlot: bigint; reportTtl: bigint;
-  nFloorAtoms: bigint; fills: bigint; lastStress: bigint; lastTarget: bigint;
+  nFloorAtoms: bigint; rcLong: bigint; rcShort: bigint; lastTarget: bigint;
+  /** v8: the receivers (zero key until op 12) and the LP lock's stress σ; v8b: holder top-ups held in each receiver (not lpAuth's) */
+  rxLong: PublicKey; rxShort: PublicKey; padBps: bigint; rxHeldL: bigint; rxHeldS: bigint;
 }
 export function parseRiskCfg(b: Buffer): RiskCfg {
-  if (b.length !== RC_CFG_SIZE || b.readUInt32LE(0) !== 0x43524c50) throw new Error("not a RiskCfg");
+  // v8b cfg (552 B, version 6); a v8 cfg (536 B, version 5) has no held top-ups (rxHeld 0)
+  if ((b.length !== RC_CFG_SIZE && b.length !== 536) || b.readUInt32LE(0) !== 0x43524c50) throw new Error("not a RiskCfg");
+  const v6 = b.length === RC_CFG_SIZE;
   const pk = (o: number) => new PublicKey(b.subarray(o, o + 32)); const q = (o: number) => b.readBigUInt64LE(o);
   return {
     bump: b.readUInt8(4), venueMode: b.readUInt8(5), attMaxTier: b.readUInt8(6), version: b.readUInt8(7),
@@ -94,7 +250,8 @@ export function parseRiskCfg(b: Buffer): RiskCfg {
     marketId: q(232), lambdaBps: q(240), kinkBps: q(248), utilMaxBps: q(256), spreadBps: q(264), lLaunch: q(272), lTier: q(280),
     thr: [q(288), q(296), q(304)], lev: [q(312), q(320), q(328)], epochSlots: q(336), minAgeSlots: q(344), t0Slot: q(352),
     ceilX100: q(360), ceilSlot: q(368), badDebtSeen: q(376), badDebtSlot: q(384), repLCap: q(392), repNMult: q(400), repDepth: q(408),
-    repSlot: q(416), reportTtl: q(424), nFloorAtoms: q(432), fills: q(440), lastStress: q(448), lastTarget: q(456),
+    repSlot: q(416), reportTtl: q(424), nFloorAtoms: q(432), rcLong: q(440), rcShort: q(448), lastTarget: q(456),
+    rxLong: pk(464), padBps: q(496), rxShort: pk(504), rxHeldL: v6 ? q(536) : 0n, rxHeldS: v6 ? q(544) : 0n,
   };
 }
 
@@ -102,13 +259,28 @@ export function parseRiskCfg(b: Buffer): RiskCfg {
 const BPS = 10_000n;
 const cdiv = (a: bigint, b: bigint) => (a + b - 1n) / b;
 export const NCAP_MAX = 1_000_000_000_000_000_000n, NSCALE = 1_000_000_000_000_000n;
-export const nCap = (c: bigint, lam: bigint, price: bigint) => { if (price === 0n) return 0n; const v = ((c * lam) / BPS) * 1_000_000n / price; return v < NCAP_MAX ? v : NCAP_MAX; };
+/** N = min(floor(C·λ·100/P), 1e18) (v2: one floor, total over u64; Lean `nCapN`). */
+export const nCap = (c: bigint, lam: bigint, price: bigint) => { if (price === 0n || lam === 0n) return 0n; const l = lam < 100_000n ? lam : 100_000n; const v = (c * l * 100n) / price; return v < NCAP_MAX ? v : NCAP_MAX; };
 /** (min(users, n), n), both divided by s = n/1e15 + 1 when n > 1e15 (Lean `scaleU`). */
 export function scaleU(users: bigint, n: bigint): [bigint, bigint] {
   const u = users < n ? users : n; if (n <= NSCALE) return [u, n]; const s = n / NSCALE + 1n; return [u / s, n / s];
 }
-/** The RC's LP-side decision on every fill (Lean `lpGrowOk`): |LP| may grow only up to N on an ACTIVE market. */
-export const lpGrowOk = (lbMag: bigint, laMag: bigint, n: bigint, active: boolean) => laMag <= lbMag || (active && laMag <= n);
+/** Core `effQtyCeil` (K:238): effective quantity of `rawB` raw basis on a side with `(oi, raw)`. */
+export const effCeil = (rawB: bigint, oi: bigint, raw: bigint) => (raw === 0n ? 0n : oi >= raw ? rawB : (rawB * oi + raw - 1n) / raw);
+/** Core `legCloseCapU64` (K:1128): the floor close cap of a leg (what a full close sends). */
+export const closeCap = (rawB: bigint, oi: bigint, raw: bigint) => { if (raw === 0n || oi === 0n) return 0n; if (oi >= raw) return rawB < oi ? rawB : oi; const q = (rawB * oi) / raw; return q < oi ? q : oi; };
+/** v3 live W (Lean `wLive`): LP effective leg; raw record aggregates converted with each side's live (oi, raw).
+ *  `rawRecords = false` for v2 cfgs (aggregates already effective). */
+export const wLive = (m: { oiLong: bigint; oiShort: bigint; rawBasisLong: bigint; rawBasisShort: bigint }, lpLong: boolean, lpEff: bigint, rcL: bigint, rcS: bigint, rawRecords = true) =>
+  wOf(lpLong, lpEff, rawRecords ? effCeil(rcL, m.oiLong, m.rawBasisLong) : rcL, rawRecords ? effCeil(rcS, m.oiShort, m.rawBasisShort) : rcS);
+/** v3 λ tie (Lean `tieOk`): λ·(imBps + tradeFeeBps) ≤ 1e8. */
+export const tieOk = (lam: bigint, im: bigint, fee: bigint) => lam <= 100_000n && im <= BPS && fee <= BPS && lam * (im + fee) <= 100_000_000n;
+/** LP worst-case exposure W = max(s + rcL, rcS - s), s = signed LP (Lean `wOf`). */
+export const wOf = (lpLong: boolean, m: bigint, rcL: bigint, rcS: bigint) => {
+  const s = lpLong ? m : -m; const x = s + rcL, y = rcS - s; return x > y ? x : y;
+};
+/** The RC's LP-side decision on every fill that is not a pure covered exit (Lean `wGateOk`): a hand-off may not grow W. */
+export const wGateOk = (wb: bigint, wa: bigint, n: bigint, active: boolean, handoff: boolean) => wa <= wb || (!handoff && active && wa <= n);
 /** A cfg is only as trustworthy as the Core it is bound to: callers MUST check it against their Core / market. */
 export function assertCfgBound(c: RiskCfg, want: { percolator: PublicKey; dex?: PublicKey; market?: PublicKey }) {
   if (!c.percolator.equals(want.percolator)) throw new Error(`RiskCfg bound to Core ${c.percolator.toBase58()}, expected ${want.percolator.toBase58()}`);

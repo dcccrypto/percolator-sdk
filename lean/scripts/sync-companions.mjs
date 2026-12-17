@@ -25,6 +25,10 @@ export const CLIENTS = {
   earnTranche: ["earn-tranche/client/tranche.ts", "earn-tranche.ts"],
   bufferTranche: ["client/btranche.ts", "buffer-tranche.ts"],
   longTailVault: ["client/ltv.ts", "long-tail-vault.ts"],
+  longTailVaultRc3: ["client/ltv-rc3.ts", "ltv-rc3.ts"],
+  riskExit: ["client/risk-exit.ts", "risk-exit.ts"],
+  riskKeeper: ["client/risk-keeper.ts", "risk-keeper.ts"],
+  riskPlan: ["client/risk-plan.ts", "risk-plan.ts"],
   stake: ["stake-buffer/client/stake.ts", "stake.ts"],
 };
 const sha = (b) => createHash("sha256").update(b).digest("hex");
