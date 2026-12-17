@@ -12,6 +12,7 @@ export * from "./upstream-browser.js";
 export * as upstream from "./upstream-browser.js";
 export { PRICE_UPDATE_V2_DISC, parsePriceUpdateV2, pythScaleE6, pythScaleConfE6, type PriceUpdateV2 } from "./pyth-browser.js";
 export * from "./deployment.js";
+export * from "./code-pin.js";
 export * from "./decode.js";
 export * from "./client.js";
 export * from "./tx.js";
