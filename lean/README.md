@@ -166,3 +166,11 @@ PERCOLATOR_CLI_DIR=<clone> pnpm vendor:sync     # refuses a clone with local cha
 pnpm vendor:check && pnpm test
 ```
 A changed `LEAN_CODE` (new deployed build) must be re-checked against the golden fixtures: regenerate them from a stack built from that revision.
+
+## Entries, companion revision, stale fixtures (Dec 2026 re-vendor)
+
+- `@percolator/lean` is the browser-safe entry (no `node:*`, `fs`, `crypto`, `path` anywhere in its import graph, vendor included; `test/unit/browser-safety.test.ts`). It needs `buffer >= 6` in a browser bundle (the vendored clients use `Buffer.readBig*`/`writeBig*`; the guard ratchets their count).
+- `@percolator/lean/node` adds Toly's Node-only modules (Hermes/Pyth posting, pyth-keeper, spend budget, secret files).
+- Companion clients are vendored from the companions repo branch `int/lean-1217` (see `vendor/companions/UPSTREAM.json` for the commit); `pnpm vendor:sync:companions` rewrites them.
+- Golden fixtures captured against older clients are marked stale (`test/unit/companions-stale-fixtures.test.ts`) and are not replayed until they are recaptured against the real ELFs.
+- `src/code-pin.ts`: configurable expected-ELF table for a Core build other than the vendored `LEAN_REV`.
