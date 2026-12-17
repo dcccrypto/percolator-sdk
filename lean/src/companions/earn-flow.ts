@@ -1,0 +1,280 @@
+/**
+ * EarnTranche (v6) at the level an app needs: find the tranches of a deployment and check them against the pins, price the two share classes
+ * from ONE batched read, see a wallet's shares and exit tickets, and build the user's transactions (deposit, request an exit, cancel it, launch the
+ * batch, collect, close the batch).
+ *
+ * The program and its encodings are the vendored client's (`vendor/companions/earn-tranche.ts`); the PV-facing part of Deposit / LaunchBatch /
+ * CompleteExit is Toly's own builders (`pvDeposit`, `pvRequestWithdraw`, `pvWithdraw`) with the tranche PDA as depositor / owner.
+ * The class price is the program's own model (`model.ancNav`, `model.bump6`: Companions/EarnTranche.lean pure functions, mirrored in the client),
+ * not a guess: senior value = min(NAV, C), junior value = NAV - senior value, NAV = the PV shares not owned by open tickets valued at PV's live price.
+ *
+ * Limits of this layer, stated where they bite:
+ *   - a tranche whose PV vault holds OPEN LEGS needs live oracle updates + leg refreshes before every move (Percolator `LeanClient.vault*`
+ *     prelude); this layer does not build them: `TrancheView.deposit` / `.exits` say "not supported" for such a vault instead of sending a doomed transaction.
+ *   - the first PV deposit of a tranche needs the receipt account's own key (it signs its birth): the tranche creator does it; until the receipt
+ *     exists `deposit.open` is false.
+ */
+import { Connection, PublicKey, SystemProgram, type Keypair, type TransactionInstruction } from "@solana/web3.js";
+import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
+import * as earn from "../../vendor/companions/earn-tranche.js";
+import { PV_RECEIPT_SIZE, parsePvReceipt, parsePvVault, pvDeposit, pvRequestWithdraw, pvWithdraw, type PvReceipt, type PvVault } from "../../vendor/percolator-cli/lean/percolator-vault.js";
+import { deriveDexVault } from "../../vendor/percolator-cli/lean/instructions.js";
+
+const { Class, model, TRANCHE_CFG_SIZE, TICKET_SIZE, PINS_SIZE } = earn;
+export { Class as EarnClass };
+const CFG_MAGIC = 0x4e525445, PVREC_MAGIC = 0x524c5650;
+const mn = (a: bigint, b: bigint) => (a < b ? a : b);
+
+export interface EarnPins { percolator: PublicKey; pvProgram: PublicKey; dex: PublicKey }
+export interface TrancheEntry { address: PublicKey; cfg: earn.TrancheCfg; /** empty = the cfg matches this deployment's pins */ problems: string[] }
+
+/** Every tranche cfg of the earn program, checked with `verifyTranche` (Core + PV pinned by InitPins, exit / launch windows sane) and against this deployment's Dex.
+ *  A cfg that fails stays in the list with its problems: a client lists it as "not verified" and never offers a deposit to it. */
+export async function listTranches(conn: Connection, program: PublicKey, expect: EarnPins): Promise<TrancheEntry[]> {
+  const [pinsKey] = earn.derivePins(program);
+  const [rows, pinsInfo] = await Promise.all([
+    conn.getProgramAccounts(program, { commitment: "confirmed", filters: [{ dataSize: TRANCHE_CFG_SIZE }] }),
+    conn.getAccountInfo(pinsKey, "confirmed"),
+  ]);
+  const pins = pinsInfo && pinsInfo.owner.equals(program) && pinsInfo.data.length === PINS_SIZE ? earn.parsePins(Buffer.from(pinsInfo.data)) : null;
+  const out: TrancheEntry[] = [];
+  for (const r of rows) {
+    const d = Buffer.from(r.account.data);
+    if (d.readUInt32LE(0) !== CFG_MAGIC) continue;
+    let cfg: earn.TrancheCfg;
+    try { cfg = earn.parseCfg(d); } catch { continue; }
+    const problems = earn.verifyTranche(cfg, pins, expect);
+    if (!cfg.dex.equals(expect.dex)) problems.push(`cfg Dex ${cfg.dex.toBase58()} is not this deployment's Dex`);
+    out.push({ address: r.pubkey, cfg, problems });
+  }
+  return out.sort((a, b) => a.problems.length - b.problems.length || a.address.toBase58().localeCompare(b.address.toBase58()));
+}
+
+// ------------------------------------------------------------------------------------------------------------------ pricing
+
+export interface ClassPricing {
+  cls: number; mint: PublicKey;
+  /** SPL supply of the share mint */ supply: bigint;
+  /** the class share count the program prices with: supply + dead + pending (the escrowed requests are still class shares until launch) */ shares: bigint;
+  /** the class's value, quote atoms */ value: bigint;
+  /** quote atoms per share x 1e6 (1e6 = 1.000000 quote units per share) */ priceE6: bigint;
+}
+export interface Pricing { nav: bigint; claim: bigint; senior: ClassPricing; junior: ClassPricing }
+/** The class prices from the raw numbers (pure). `v`/`pf`/`rc` are the PV vault, the vault's Core portfolio totals and the tranche's PV receipt. */
+export function priceClasses(a: {
+  cfg: earn.TrancheCfg; totalShares: bigint; withdrawDelay: bigint; vaultCapital: bigint; receipt: { shares: bigint; pendingWithdrawShares: bigint; exitCapPayout: bigint } | null;
+  seniorSupply: bigint; juniorSupply: bigint;
+}): Pricing {
+  const { cfg } = a, snap = a.withdrawDelay > 0n;
+  const R = a.receipt?.shares ?? 0n, pend = a.receipt?.pendingWithdrawShares ?? 0n, exitCap = a.receipt?.exitCapPayout ?? 0n;
+  const nav = a.receipt && a.totalShares > 0n ? model.ancNav(snap, R, cfg.tktPv, a.vaultCapital, a.totalShares, pend, exitCap) : 0n;
+  const claim = cfg.seniorClaim + model.bump6(nav, cfg.hwNav, cfg.seniorClaim, cfg.seniorTargetBps, cfg.seniorShares, cfg.seniorDead);
+  const S = a.seniorSupply + cfg.seniorDead + cfg.pendS, Sj = a.juniorSupply + cfg.juniorDead + cfg.pendJ + cfg.jBack;
+  const sv = model.seniorVal(nav, claim), jv = model.juniorVal(nav, claim);
+  const price = (v: bigint, s: bigint) => (s === 0n ? 1_000_000n : (v * 1_000_000n) / s);
+  return {
+    nav, claim,
+    senior: { cls: Class.senior, mint: cfg.seniorMint, supply: a.seniorSupply, shares: S, value: sv, priceE6: price(sv, S) },
+    junior: { cls: Class.junior, mint: cfg.juniorMint, supply: a.juniorSupply, shares: Sj, value: jv, priceE6: price(jv, Sj) },
+  };
+}
+
+export interface DepositState { open: boolean; reason: string | null }
+export function depositState(a: { problems: string[]; receiptReady: boolean; vaultLegs: number; cfg: earn.TrancheCfg; lockup: bigint; slot: bigint }): DepositState {
+  if (a.problems.length) return { open: false, reason: `This tranche does not match this deployment: ${a.problems[0]}` };
+  if (!a.receiptReady) return { open: false, reason: "The tranche has not been opened yet: its first deposit is made by its creator." };
+  if (a.vaultLegs > 0) return { open: false, reason: "The vault behind this tranche holds open trades, which need live price updates before every deposit: not supported here yet." };
+  // EarnTranche: "Deposits are refused while a batch is open and slot + lockup >= U" (U = the batch's unlock slot)
+  if (a.cfg.batchActive === 1n && a.slot + a.lockup >= a.cfg.batchUnlock) return { open: false, reason: "A withdrawal batch is being paid out; deposits reopen once it is closed." };
+  return { open: true, reason: null };
+}
+/** ~400 ms slots */
+export const slotsToText = (slots: bigint): string => {
+  const s = Number(slots > 0n ? slots : 0n) * 0.4;
+  return s < 90 ? `${Math.ceil(s)} s` : s < 5400 ? `${Math.ceil(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
+};
+
+export interface TrancheView extends Pricing {
+  address: PublicKey; cfg: earn.TrancheCfg; pda: PublicKey; problems: string[]; slot: bigint;
+  vaultTotalShares: bigint; vaultCapital: bigint; vaultLegs: number; withdrawDelay: bigint; lockup: bigint;
+  receipt: PvReceipt | null; deposit: DepositState;
+  /** LaunchBatch is allowed in this slot (scheduled window, tickets waiting) / CloseBatch is allowed */
+  launch: { windowOpen: boolean; ticketsWaiting: boolean; opensInSlots: bigint };
+  closable: boolean;
+}
+
+/** One batched read (cfg, pins, vault, receipt, vault portfolio, both share mints) and the whole tranche priced. */
+export async function readTrancheView(conn: Connection, program: PublicKey, address: PublicKey, expect: EarnPins): Promise<TrancheView> {
+  const first = await conn.getAccountInfo(address, "confirmed");
+  if (!first || !first.owner.equals(program)) throw new Error("not a tranche of this deployment");
+  const cfg = earn.parseCfg(Buffer.from(first.data));
+  const [pinsKey] = earn.derivePins(program);
+  const keys = [address, pinsKey, cfg.pvVault, cfg.pvReceipt, cfg.pvPortfolio, cfg.seniorMint, cfg.juniorMint];
+  const res = await conn.getMultipleAccountsInfoAndContext(keys, "confirmed");
+  const [cI, pinsI, vI, rI, pI, sI, jI] = res.value, slot = BigInt(res.context.slot);
+  if (!cI || !vI || !pI || !sI || !jI) throw new Error("tranche accounts missing");
+  const cfgNow = earn.parseCfg(Buffer.from(cI.data));
+  const pins = pinsI && pinsI.owner.equals(program) && pinsI.data.length === PINS_SIZE ? earn.parsePins(Buffer.from(pinsI.data)) : null;
+  const problems = earn.verifyTranche(cfgNow, pins, expect);
+  if (!cfgNow.dex.equals(expect.dex)) problems.push(`cfg Dex ${cfgNow.dex.toBase58()} is not this deployment's Dex`);
+  const vault: PvVault = parsePvVault(Buffer.from(vI.data));
+  const rdata = rI ? Buffer.from(rI.data) : null;
+  const receipt = rdata && rdata.length === PV_RECEIPT_SIZE && rdata.readUInt32LE(0) === PVREC_MAGIC ? parsePvReceipt(rdata) : null;
+  const pf = Buffer.from(pI.data);
+  const capital = readU64(pf, 88) + readU64(pf, 16);
+  let legs = 0;
+  for (let i = 0; i < 8; i++) { const o = 144 + 104 * i; if (pf.length >= o + 104 && pf[o] !== 0) legs++; }
+  const supply = (b: Buffer) => readU64(b, 36);
+  const p = priceClasses({
+    cfg: cfgNow, totalShares: vault.totalShares, withdrawDelay: vault.withdrawDelaySlots, vaultCapital: capital, receipt,
+    seniorSupply: supply(Buffer.from(sI.data)), juniorSupply: supply(Buffer.from(jI.data)),
+  });
+  const every = cfgNow.launchEvery || 1n, m = slot % every;
+  const windowOpen = m < cfgNow.launchWindow;
+  return {
+    ...p, address, cfg: cfgNow, pda: earn.deriveTranchePda(program, address)[0], problems, slot,
+    vaultTotalShares: vault.totalShares, vaultCapital: capital, vaultLegs: legs, withdrawDelay: vault.withdrawDelaySlots, lockup: vault.lockupSlots, receipt,
+    deposit: depositState({ problems, receiptReady: !!receipt, vaultLegs: legs, cfg: cfgNow, lockup: vault.lockupSlots, slot }),
+    launch: { windowOpen, ticketsWaiting: cfgNow.pendS > 0n || cfgNow.pendJ > 0n, opensInSlots: windowOpen ? 0n : every - m },
+    closable: cfgNow.batchActive === 1n && (cfgNow.batchEligible === 0n || slot > cfgNow.batchUnlock + cfgNow.exitWindow),
+  };
+}
+const readU64 = (b: Uint8Array, o: number): bigint => new DataView(b.buffer, b.byteOffset, b.byteLength).getBigUint64(o, true);
+
+// ------------------------------------------------------------------------------------------------------------------ the wallet's side
+
+export type TicketStatus =
+  /** escrowed, not launched yet: can be cancelled; ridden into the next batch by LaunchBatch */
+  | { kind: "waiting" }
+  /** launched: PV pays it after the batch unlock slot */
+  | { kind: "queued"; unlockSlot: bigint; slotsLeft: bigint }
+  /** PV pays it now (CompleteExit) */
+  | { kind: "ready" }
+  /** the batch was settled by someone else (PV Op 9): the ticket is a claim on the settled cash (ClaimSettled) */
+  | { kind: "settled" };
+export interface TicketRow { address: PublicKey; ticket: earn.Ticket; launched: boolean; status: TicketStatus; /** best estimate of what it pays, quote atoms */ estimate: bigint }
+
+/** Status + estimate of one ticket from the cfg, the pricing and the PV totals (pure). */
+export function ticketRow(address: PublicKey, t: earn.Ticket, v: Pick<TrancheView, "cfg" | "slot" | "senior" | "junior" | "vaultCapital" | "vaultTotalShares" | "withdrawDelay" | "receipt">): TicketRow {
+  const c = v.cfg, launched = earn.isLaunched(c, t);
+  const cls = t.cls === Class.senior ? v.senior : v.junior;
+  if (!launched) return { address, ticket: t, launched, status: { kind: "waiting" }, estimate: cls.shares === 0n ? 0n : (t.shares * cls.value) / cls.shares };
+  const g = t.cls === Class.senior ? c.grpS : c.grpJ;
+  const pvShares = t.state === 1 ? t.pvShares : model.mat(t.shares, g.sh, g.pv);
+  const live = v.vaultTotalShares === 0n ? 0n : (pvShares * v.vaultCapital) / v.vaultTotalShares;
+  if (c.extActive !== 0n) return { address, ticket: t, launched, status: { kind: "settled" }, estimate: c.extSharesRem === 0n ? 0n : (pvShares * c.extCashRem) / c.extSharesRem };
+  // PV pays min(live, snapshot cap) for a queued request (`pvPay`, PV:894-905); with no delay, or no queue, the live price
+  const pend = v.receipt?.pendingWithdrawShares ?? 0n, exitCap = v.receipt?.exitCapPayout ?? 0n;
+  const estimate = v.withdrawDelay > 0n && pend > 0n ? mn(live, (pvShares * exitCap) / pend) : live;
+  return {
+    address, ticket: t, launched, estimate,
+    status: v.slot >= c.batchUnlock ? { kind: "ready" } : { kind: "queued", unlockSlot: c.batchUnlock, slotsLeft: c.batchUnlock - v.slot },
+  };
+}
+
+export interface UserEarn {
+  seniorShares: bigint; juniorShares: bigint; seniorValue: bigint; juniorValue: bigint; quoteBalance: bigint;
+  tickets: TicketRow[];
+}
+/** What `user` holds in this tranche: share balances (ATAs), value at the class price, open tickets (gPA: cfg @8, owner @40). */
+export async function readUserEarn(conn: Connection, program: PublicKey, v: TrancheView, user: PublicKey, quoteMint: PublicKey): Promise<UserEarn> {
+  const sAta = getAssociatedTokenAddressSync(v.cfg.seniorMint, user), jAta = getAssociatedTokenAddressSync(v.cfg.juniorMint, user), qAta = getAssociatedTokenAddressSync(quoteMint, user);
+  const [infos, rows] = await Promise.all([
+    conn.getMultipleAccountsInfo([sAta, jAta, qAta], "confirmed"),
+    conn.getProgramAccounts(program, { commitment: "confirmed", filters: [{ dataSize: TICKET_SIZE }, { memcmp: { offset: 8, bytes: v.address.toBase58() } }, { memcmp: { offset: 40, bytes: user.toBase58() } }] }),
+  ]);
+  const bal = (i: { data: Uint8Array } | null) => (i && i.data.length === 165 ? readU64(i.data, 64) : 0n);
+  const ss = bal(infos[0]), js = bal(infos[1]);
+  const tickets: TicketRow[] = [];
+  for (const r of rows) { const t = earn.parseTicket(Buffer.from(r.account.data)); if (t) tickets.push(ticketRow(r.pubkey, t, v)); }
+  tickets.sort((a, b) => Number(a.ticket.ticketNo - b.ticket.ticketNo));
+  return {
+    seniorShares: ss, juniorShares: js, quoteBalance: bal(infos[2]), tickets,
+    seniorValue: v.senior.shares === 0n ? 0n : (ss * v.senior.value) / v.senior.shares,
+    juniorValue: v.junior.shares === 0n ? 0n : (js * v.junior.value) / v.junior.shares,
+  };
+}
+
+// ------------------------------------------------------------------------------------------------------------------ plans
+
+export interface EarnPlan { instructions: TransactionInstruction[]; signers: Keypair[] }
+export interface EarnCtx {
+  program: PublicKey; percolator: PublicKey; dex: PublicKey; quoteMint: PublicKey; address: PublicKey; cfg: earn.TrancheCfg; pda: PublicKey;
+}
+export const earnCtxOf = (program: PublicKey, v: Pick<TrancheView, "address" | "cfg" | "pda">, quoteMint: PublicKey): EarnCtx =>
+  ({ program, percolator: v.cfg.percolator, dex: v.cfg.dex, quoteMint, address: v.address, cfg: v.cfg, pda: v.pda });
+const vaultAccounts = (c: EarnCtx) => ({ dex: c.dex, mint: c.quoteMint, vault: deriveDexVault(c.percolator, c.dex)[0] });
+const pvArgs = (c: EarnCtx) => ({ vault: c.cfg.pvVault, receipt: c.cfg.pvReceipt, owner: c.pda, vaultPortfolio: c.cfg.pvPortfolio, percolatorProgram: c.percolator, openLegMarkets: [] as PublicKey[] });
+const mintOf = (c: EarnCtx, cls: number) => (cls === Class.senior ? c.cfg.seniorMint : c.cfg.juniorMint);
+
+/** [create the user's share ATA if missing, Approve(quote ATA -> tranche PDA, amount), Deposit]. One signature (the user). `minSharesOut` = a floor on the shares minted (0 = none). */
+export function planEarnDeposit(c: EarnCtx, a: { user: PublicKey; cls: number; amount: bigint; minSharesOut?: bigint }): EarnPlan {
+  if (a.amount <= 0n) throw new RangeError("amount must be > 0");
+  const userTok = getAssociatedTokenAddressSync(c.quoteMint, a.user), shareTok = getAssociatedTokenAddressSync(mintOf(c, a.cls), a.user);
+  const pvIx = pvDeposit(c.cfg.pvProgram, vaultAccounts(c), { ...pvArgs(c), sourceToken: userTok, amount: a.amount, receiptSigner: false });
+  return {
+    signers: [],
+    instructions: [
+      createAssociatedTokenAccountIdempotentInstruction(a.user, shareTok, a.user, mintOf(c, a.cls)),
+      ...earn.deposit(c.program, { cfg: c.address, user: a.user, userTok, shareMint: mintOf(c, a.cls), userShareTok: shareTok, pvProgram: c.cfg.pvProgram, pvIx, pda: c.pda, cls: a.cls, amount: a.amount, minSharesOut: a.minSharesOut }),
+    ],
+  };
+}
+
+/** [create the ticket account (128 B, owned by the earn program), RequestExit]. Signers: the user + the fresh ticket key. v6: this only ESCROWS the shares; no price yet. */
+export function planRequestExit(c: EarnCtx, a: { user: PublicKey; cls: number; shares: bigint; ticket: Keypair; ticketRent: number }): EarnPlan {
+  if (a.shares <= 0n) throw new RangeError("shares must be > 0");
+  const shareTok = getAssociatedTokenAddressSync(mintOf(c, a.cls), a.user);
+  return {
+    signers: [a.ticket],
+    instructions: [
+      SystemProgram.createAccount({ fromPubkey: a.user, newAccountPubkey: a.ticket.publicKey, lamports: a.ticketRent, space: TICKET_SIZE, programId: c.program }),
+      earn.requestExit(c.program, {
+        cfg: c.address, ticket: a.ticket.publicKey, user: a.user, userShareTok: shareTok, shareMint: mintOf(c, a.cls), cls: a.cls, shares: a.shares,
+        vault: c.cfg.pvVault, receipt: c.cfg.pvReceipt, vaultPfl: c.cfg.pvPortfolio, percolator: c.percolator, markets: [],
+      }),
+    ],
+  };
+}
+export function planCancelExit(c: EarnCtx, a: { user: PublicKey; ticket: PublicKey; cls: number }): EarnPlan {
+  return { signers: [], instructions: [earn.cancelExit(c.program, { cfg: c.address, ticket: a.ticket, user: a.user, shareMint: mintOf(c, a.cls), userShareTok: getAssociatedTokenAddressSync(mintOf(c, a.cls), a.user), pda: c.pda })] };
+}
+/** permissionless: [Sync (spot-aligned, flat vault), LaunchBatch]; only inside the launch window (`TrancheView.launch.windowOpen`). */
+export function planLaunchBatch(c: EarnCtx): EarnPlan {
+  return {
+    signers: [],
+    instructions: [
+      earn.sync(c.program, { cfg: c.address, vault: c.cfg.pvVault, receipt: c.cfg.pvReceipt, vaultPfl: c.cfg.pvPortfolio, percolator: c.percolator, markets: [], seniorMint: c.cfg.seniorMint, juniorMint: c.cfg.juniorMint, spot: {} }),
+      earn.launchBatch(c.program, { cfg: c.address, pvProgram: c.cfg.pvProgram, pvIx: pvRequestWithdraw(c.cfg.pvProgram, { ...pvArgs(c), shares: 1n }), pda: c.pda, seniorMint: c.cfg.seniorMint, juniorMint: c.cfg.juniorMint }),
+    ],
+  };
+}
+/** the owner collects a launched ticket: [junior share ATA, Materialize when the ticket got only part of its group, CompleteExit (owner signs)] */
+export function planCompleteExit(c: EarnCtx, a: { owner: PublicKey; ticket: TicketRow; destTok?: PublicKey }): EarnPlan {
+  const t = a.ticket.ticket, cls = t.cls, owner = a.owner;
+  const destTok = a.destTok ?? getAssociatedTokenAddressSync(c.quoteMint, owner), jAta = getAssociatedTokenAddressSync(c.cfg.juniorMint, owner);
+  const needsMaterialize = t.state === 0 && a.ticket.launched && cls === Class.junior && t.shares > model.mat(t.shares, c.cfg.grpJ.sh, c.cfg.grpJFill);
+  const pvIx = pvWithdraw(c.cfg.pvProgram, vaultAccounts(c), { ...pvArgs(c), destToken: destTok, burnShares: 1n });
+  return {
+    signers: [],
+    instructions: [
+      ...(needsMaterialize ? [createAssociatedTokenAccountIdempotentInstruction(owner, jAta, owner, c.cfg.juniorMint),
+        earn.materialize(c.program, { cfg: c.address, ticket: a.ticket.address, ownerWallet: owner, back: { juniorMint: c.cfg.juniorMint, ownerShareTok: jAta, pda: c.pda } })] : []),
+      earn.completeExit(c.program, { cfg: c.address, ticket: a.ticket.address, ownerWallet: owner, shareMint: mintOf(c, cls), pvProgram: c.cfg.pvProgram, pvIx, pda: c.pda, ownerSigns: true }),
+    ],
+  };
+}
+/** a ticket of a batch that someone else settled: ClaimSettled pays its share of the cash into the owner's quote account */
+export function planClaimSettled(c: EarnCtx, a: { owner: PublicKey; ticket: PublicKey }): EarnPlan {
+  return { signers: [], instructions: [earn.claimSettled(c.program, { cfg: c.address, ticket: a.ticket, ownerWallet: a.owner, destTok: getAssociatedTokenAddressSync(c.quoteMint, a.owner), cashTok: c.cfg.cashTok, pda: c.pda, quoteMint: c.quoteMint })] };
+}
+export function planCloseBatch(c: EarnCtx): EarnPlan {
+  return { signers: [], instructions: [earn.closeBatch(c.program, { cfg: c.address, pvProgram: c.cfg.pvProgram, vault: c.cfg.pvVault, receipt: c.cfg.pvReceipt, pda: c.pda, vaultPfl: c.cfg.pvPortfolio })] };
+}
+
+/** Shares a deposit of `amount` should mint at today's class price, minus `slippageBps` (a floor for `minSharesOut`). An empty class mints amount (less dead shares): floor 0. */
+export function minSharesFor(p: ClassPricing, amount: bigint, slippageBps = 100n): bigint {
+  if (p.shares === 0n || p.value === 0n) return 0n;
+  const exp = (amount * p.shares) / p.value;
+  return exp - (exp * slippageBps) / 10_000n;
+}
