@@ -16,6 +16,12 @@ export const COMPANION_OPS: Readonly<Record<CompanionName, readonly OpRow[]>> = 
     { op: 2, name: "Distribute", builder: "distribute", role: "permissionless" },
     { op: 3, name: "Activate", builder: "activate", role: "permissionless" },
     { op: 4, name: "BindVault", builder: "bindVault", role: "authority" },
+    { op: 5, name: "RegisterFeed", builder: "registerFeed", role: "authority" },
+    { op: 6, name: "RetireFeed", builder: "retireFeed", role: "authority" },
+    { op: 7, name: "Unverify", builder: "unverify", role: "permissionless" },
+    { op: 8, name: "RefreshFeed", builder: "refreshFeed", role: "authority" },
+    /** op 9 has two encodings: `unverifyMark` (mark-age rule) and `unverifyMarkDeviation` (mark vs source band); both are bound on `CompanionClient.launcher` */
+    { op: 9, name: "UnverifyMark", builder: "unverifyMark", role: "permissionless" },
   ],
   betaGate: [
     { op: 0, name: "InitGate", builder: "initGate", role: "authority" },
@@ -31,6 +37,9 @@ export const COMPANION_OPS: Readonly<Record<CompanionName, readonly OpRow[]>> = 
     { op: 1, name: "Push", builder: "push", role: "permissionless" },
     { op: 2, name: "SetHalt", builder: "setHalt", role: "authority" },
     { op: 3, name: "Crank", builder: "crank", role: "keeper" },
+    { op: 4, name: "InitRoot", builder: "initRoot", role: "authority" },
+    { op: 5, name: "RegisterSource", builder: "registerSource", role: "authority" },
+    { op: 6, name: "RetireSource", builder: "retireSource", role: "authority" },
   ],
   positionCustody: [
     { op: 0, name: "Open", builder: "open", role: "user" },
@@ -49,6 +58,11 @@ export const COMPANION_OPS: Readonly<Record<CompanionName, readonly OpRow[]>> = 
     { op: 3, name: "Report", builder: "report", role: "authority" },
     { op: 4, name: "SetDials", builder: "setDials", role: "authority" },
     { op: 5, name: "LpWithdraw", builder: "lpWithdraw", role: "authority" },
+    { op: 6, name: "SyncRec", builder: "syncRec", role: "permissionless" },
+    { op: 7, name: "InitRec", builder: "initRec", role: "permissionless" },
+    { op: 12, name: "InitRx", builder: "initRx", role: "authority" },
+    { op: 13, name: "Split", builder: "split", role: "permissionless" },
+    { op: 14, name: "Drain", builder: "drain", role: "permissionless" },
   ],
   earnTranche: [
     { op: 0, name: "InitTranche", builder: "initTranche", role: "authority" },
@@ -57,6 +71,12 @@ export const COMPANION_OPS: Readonly<Record<CompanionName, readonly OpRow[]>> = 
     { op: 3, name: "RequestExit", builder: "requestExit", role: "user" },
     { op: 4, name: "CompleteExit", builder: "completeExit", role: "user" },
     { op: 5, name: "CancelExit", builder: "cancelExit", role: "user" },
+    { op: 6, name: "LaunchBatch", builder: "launchBatch", role: "permissionless" },
+    { op: 7, name: "CloseBatch", builder: "closeBatch", role: "permissionless" },
+    { op: 8, name: "InitPins", builder: "initPins", role: "authority" },
+    { op: 9, name: "ClaimSettled", builder: "claimSettled", role: "permissionless" },
+    { op: 10, name: "Sweep", builder: "sweep", role: "permissionless" },
+    { op: 11, name: "Materialize", builder: "materialize", role: "permissionless" },
   ],
   bufferTranche: [
     { op: 0, name: "Init", builder: "initTranche", role: "creator" },
@@ -66,9 +86,8 @@ export const COMPANION_OPS: Readonly<Record<CompanionName, readonly OpRow[]>> = 
     { op: 4, name: "RequestExit", builder: "requestExit", role: "user" },
     { op: 5, name: "CompleteExit", builder: "completeExit", role: "user" },
     { op: 6, name: "CancelExit", builder: "cancelExit", role: "user" },
-    { op: 7, name: "JuniorRequest", builder: "juniorRequest", role: "creator" },
-    { op: 8, name: "JuniorComplete", builder: "juniorComplete", role: "creator" },
-    { op: 9, name: "JuniorCancel", builder: "juniorCancel", role: "creator" },
+    { op: 7, name: "JuniorWithdraw", builder: "juniorWithdraw", role: "creator" },
+    { op: 8, name: "JuniorNotice", builder: "juniorNotice", role: "creator" },
     { op: 10, name: "CloseReceipt", builder: "closeReceipt", role: "user" },
     { op: 11, name: "InitPins", builder: "initPins", role: "authority" },
   ],
@@ -80,6 +99,7 @@ export const COMPANION_OPS: Readonly<Record<CompanionName, readonly OpRow[]>> = 
     { op: 4, name: "CancelRedeem", builder: "cancelRedeem", role: "user" },
     { op: 5, name: "ExecRedeem", builder: "execRedeem", role: "user" },
     { op: 6, name: "WithdrawJunior", builder: "withdrawJunior", role: "creator" },
+    { op: 7, name: "InitRoot", builder: "initRoot", role: "authority" },
   ],
 };
 
