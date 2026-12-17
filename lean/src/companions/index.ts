@@ -18,3 +18,4 @@ export * from "./deployment.js";
 export * from "./bind.js";
 export * from "./client.js";
 export * from "./coverage.js";
+export * from "./risk-canonical.js";
