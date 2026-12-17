@@ -88,24 +88,29 @@ export function companionForProgram(deployment: CompanionDeployment, programId: 
   return null;
 }
 
-/** The program id of the instruction that failed with a custom error, from "Program <id> failed: custom program error: 0x.." in a thrown error's logs / message. */
-export function failingProgramOf(e: unknown): string | null {
+/**
+ * The program that raised a custom error, from "Program <id> failed: custom program error: 0x.." in a thrown error's logs / message.
+ * An error inside a CPI is logged by the inner program first and then by every caller that passes it on with the same code, so the
+ * origin is the FIRST failure line that carries the transaction's code (`code`, default: `customErrorCode(e)`); when no line carries
+ * it (a caller returned a code of its own) the last failure line is used.
+ */
+export function failingProgramOf(e: unknown, code: number | null = customErrorCode(e)): string | null {
   const parts: string[] = [];
   if (e && typeof e === "object") {
     const o = e as { message?: unknown; logs?: unknown };
     if (Array.isArray(o.logs)) parts.push(...o.logs.map(String));
     if (typeof o.message === "string") parts.push(o.message);
   } else if (e !== undefined && e !== null) parts.push(String(e));
-  let found: string | null = null;
-  for (const m of parts.join("\n").matchAll(/Program (\w{32,44}) failed: custom program error: 0x[0-9a-f]+/gi)) found = m[1];
-  return found;
+  const fails = [...parts.join("\n").matchAll(/Program (\w{32,44}) failed: custom program error: 0x([0-9a-f]+)/gi)].map((m) => ({ id: m[1], code: parseInt(m[2], 16) }));
+  if (fails.length === 0) return null;
+  return (code === null ? undefined : fails.find((f) => f.code === code))?.id ?? fails[fails.length - 1].id;
 }
 
 /** Name the custom error carried by a failed transaction, dispatching on the failing program when the deployment knows it. Null when the error carries no custom code. */
 export function describeTxFailure(e: unknown, deployment?: CompanionDeployment): string | null {
   const code = customErrorCode(e);
   if (code === null) return null;
-  const pid = failingProgramOf(e);
+  const pid = failingProgramOf(e, code);
   const companion = deployment && pid ? companionForProgram(deployment, pid) : null;
   return describeError(code, companion ?? undefined);
 }

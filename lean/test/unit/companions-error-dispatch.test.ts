@@ -88,3 +88,48 @@ describe("program id -> companion", () => {
     expect(describeTxFailure(new Error("boom"), dep)).toBeNull();
   });
 });
+
+describe("the shipped (re-vendored) name tables", () => {
+  it("feedRelay+980 -> notUpgradeAuth, feedRelay+981 -> notPinnable, custody+980 -> progMismatch, custody+981 -> dexMismatch; a bare code stays ambiguous", () => {
+    expect(describeCompanionError(980, "feedRelay")).toEqual({ companion: "feedRelay", code: 980, name: "notUpgradeAuth" });
+    expect(describeCompanionError(981, "feedRelay")).toEqual({ companion: "feedRelay", code: 981, name: "notPinnable" });
+    expect(describeCompanionError(980, "positionCustody")).toEqual({ companion: "positionCustody", code: 980, name: "progMismatch" });
+    expect(describeCompanionError(981, "positionCustody")).toEqual({ companion: "positionCustody", code: 981, name: "dexMismatch" });
+    for (const code of [980, 981]) {
+      const bare = describeCompanionError(code)!;
+      expect(bare.companion).toBeNull();
+      expect(bare.candidates?.map((c) => c.companion)).toEqual(["feedRelay", "positionCustody"]);
+      expect(bare.name).not.toMatch(/unnamed/);
+    }
+    expect(describeError(980, "feedRelay")).toBe("feedRelay.notUpgradeAuth");
+    expect(describeError(981, "positionCustody")).toBe("positionCustody.dexMismatch");
+  });
+});
+
+describe("which program failed: the origin of the error, not a caller that passed it on", () => {
+  const k = (n: number) => new PublicKey(new Uint8Array(32).fill(n));
+  const dep: CompanionDeployment = { programs: { feedRelay: k(1), positionCustody: k(2), launcher: k(3) }, launcherCfgs: [], gateCfg: null };
+  const id = (n: number) => k(n).toBase58();
+  it("a CPI chain logs the inner program's failure first and the caller's after it with the same code: 980 belongs to the inner program", () => {
+    // PositionCustody (outer) invoked FeedRelay (inner) that refused with 980; the runtime then fails the outer instruction with the same code
+    const logs = [
+      `Program ${id(2)} invoke [1]`, `Program ${id(1)} invoke [2]`,
+      `Program ${id(1)} failed: custom program error: 0x3d4`, `Program ${id(2)} failed: custom program error: 0x3d4`,
+    ];
+    expect(failingProgramOf({ logs })).toBe(id(1));
+    expect(describeTxFailure({ logs }, dep)).toBe("feedRelay.notUpgradeAuth");
+  });
+  it("an outer program that turns an inner failure into its own code is named for the code it returned", () => {
+    // Launcher called a program that failed with 0x6b (107); the launcher swallowed it and returned its own 900 (0x384)
+    const logs = [
+      `Program ${id(3)} invoke [1]`, `Program ${id(9)} invoke [2]`,
+      `Program ${id(9)} failed: custom program error: 0x6b`, `Program ${id(3)} failed: custom program error: 0x384`,
+    ];
+    const e = { message: "Transaction simulation failed: Error processing Instruction 0: custom program error: 0x384", logs };
+    expect(failingProgramOf(e)).toBe(id(3));
+    expect(describeTxFailure(e, dep)).toBe("launcher.progMismatch");
+  });
+  it("a single failing program is unchanged", () => {
+    expect(failingProgramOf({ logs: [`Program ${id(2)} failed: custom program error: 0x3d4`] })).toBe(id(2));
+  });
+});
