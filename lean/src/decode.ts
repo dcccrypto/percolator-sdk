@@ -12,7 +12,7 @@ import {
   type InsPool, type ModuleInsReceipt,
 } from "../vendor/percolator-cli/lean/insurance-module.js";
 import { parsePvVault, parsePvReceipt, PV_VAULT_SIZE, PV_RECEIPT_SIZE, MAGIC_PVAULT, MAGIC_PVREC, type PvVault, type PvReceipt } from "../vendor/percolator-cli/lean/percolator-vault.js";
-import { parsePriceUpdateV2, PRICE_UPDATE_V2_DISC, type PriceUpdateV2 } from "../vendor/percolator-cli/lean/pyth.js";
+import { parsePriceUpdateV2, PRICE_UPDATE_V2_DISC, type PriceUpdateV2 } from "./pyth-browser.js";
 
 export type DecodedAccount =
   | { kind: "dex"; data: Dex }

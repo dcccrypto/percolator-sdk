@@ -27,7 +27,7 @@ import {
   parseInsPool, insDeposit, insWithdraw, insRequestWithdraw, insCancelWithdraw, insCloseReceipt, insPoolView,
   MODULE_INS_RECEIPT_SIZE, discoverModuleInsReceipts, type InsPool, type InsPoolKind,
 } from "../vendor/percolator-cli/lean/insurance-module.js";
-import { type PriceUpdateV2 } from "../vendor/percolator-cli/lean/pyth.js";
+import { type PriceUpdateV2 } from "./pyth-browser.js";
 
 export type PoolKindName = "insurance" | "buffer";
 const poolKindOf = (k: PoolKindName): InsPoolKind => (k === "buffer" ? 1 : 0);

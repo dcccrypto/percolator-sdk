@@ -142,7 +142,8 @@ export class CompanionClient {
         const infos = await this.conn.getMultipleAccountsInfo(keys, "confirmed");
         if (infos.every((i) => i !== null)) feedAccounts = infos.map((i, n) => ({ key: keys[n], owner: i!.owner, data: i!.data }));
       }
-      const clock = clockInfo && clockInfo.data.length >= 40 ? { slot: clockInfo.data.readBigUInt64LE(0), ts: clockInfo.data.readBigInt64LE(32) } : null;
+      const dv = clockInfo && clockInfo.data.length >= 40 ? new DataView(clockInfo.data.buffer, clockInfo.data.byteOffset, clockInfo.data.byteLength) : null;   // Clock: slot u64 @0, unix_timestamp i64 @32
+      const clock = dv ? { slot: dv.getBigUint64(0, true), ts: dv.getBigInt64(32, true) } : null;
       out.push({
         address: h.pubkey, record,
         verdict: launcher.isOurMarket({
