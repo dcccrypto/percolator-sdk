@@ -1,7 +1,9 @@
 /**
  * Custom-error bands of the companion programs (specs/README.md: launcher 900-919, beta-gate 920-939, stake-buffer 940-959
  * (no on-chain code), feed-relay 960-979, nft-custody 980-999, earn-tranche 1000-1019, risk-controller 1020-1039,
- * long-tail-vault 1040-1059, buffer-tranche 1060-1079). Names come from each vendored client's error table; Toly's own
+ * long-tail-vault 1040-1059, buffer-tranche 1060-1079). Later rounds added non-contiguous ranges (launcher 1090-1099 and
+ * 1130-1135, earn-tranche 1100-1115, long-tail-vault 1120-1127, buffer-tranche 1080-1089), and FeedRelay uses 980-981, which
+ * PositionCustody also uses: a code alone is therefore ambiguous there and must be resolved by the failing program. Names come from each vendored client's error table; Toly's own
  * codes (Core 100-131, 200-820) are described by `describeLeanError`.
  */
 import { LERR as LAUNCHER } from "../../vendor/companions/launcher.js";
@@ -12,35 +14,98 @@ import { TERR } from "../../vendor/companions/earn-tranche.js";
 import { RERR as RISK } from "../../vendor/companions/risk.js";
 import { LERR as LTV } from "../../vendor/companions/long-tail-vault.js";
 import { BERR } from "../../vendor/companions/buffer-tranche.js";
-import { describeLeanError } from "../tx.js";
+import { customErrorCode, describeLeanError } from "../tx.js";
 import type { CompanionName } from "./ops.js";
+import type { CompanionDeployment } from "./deployment.js";
 
-export const COMPANION_ERROR_BANDS: Readonly<Record<CompanionName, { lo: number; hi: number; names: Readonly<Record<string, number>> }>> = {
-  launcher: { lo: 900, hi: 919, names: LAUNCHER },
-  betaGate: { lo: 920, hi: 939, names: GERR },
-  feedRelay: { lo: 960, hi: 979, names: RELAY },
-  positionCustody: { lo: 980, hi: 999, names: CERR },
-  earnTranche: { lo: 1000, hi: 1019, names: TERR },
-  riskController: { lo: 1020, hi: 1039, names: RISK },
-  longTailVault: { lo: 1040, hi: 1059, names: LTV },
-  /** spec band is 1060-1079; BufferTranche v2 (675a8df) also uses 1080-1083, so the band is read as 1060-1089 here (flagged to the companions owner) */
-  bufferTranche: { lo: 1060, hi: 1089, names: BERR },
+export type CompanionErrorBand = { ranges: readonly (readonly [number, number])[]; names: Readonly<Record<string, number>> };
+export type CompanionErrorBands = Readonly<Record<CompanionName, CompanionErrorBand>>;
+
+/** Data-driven: re-vendoring only changes the imported name tables; the ranges are the spec bands plus later non-contiguous additions. */
+export const COMPANION_ERROR_BANDS: CompanionErrorBands = {
+  launcher: { ranges: [[900, 919], [1090, 1099], [1130, 1135]], names: LAUNCHER },
+  betaGate: { ranges: [[920, 939]], names: GERR },
+  /** spec band 960-979; the relay's source-identity rounds also use 980 notUpgradeAuth and 981 notPinnable (shared with PositionCustody) */
+  feedRelay: { ranges: [[960, 979], [980, 981]], names: RELAY },
+  positionCustody: { ranges: [[980, 999]], names: CERR },
+  earnTranche: { ranges: [[1000, 1019], [1100, 1115]], names: TERR },
+  riskController: { ranges: [[1020, 1039]], names: RISK },
+  longTailVault: { ranges: [[1040, 1059], [1120, 1127]], names: LTV },
+  /** spec band is 1060-1079; BufferTranche v2 (675a8df) also uses 1080-1083, so the band is read as 1060-1089 here */
+  bufferTranche: { ranges: [[1060, 1089]], names: BERR },
 };
 
-export interface CompanionError { companion: CompanionName; code: number; name: string }
+export interface CompanionError {
+  /** null only for an ambiguous result (see `candidates`) */
+  companion: CompanionName | null;
+  code: number;
+  name: string;
+  /** present only when more than one companion defines the code and no companion was given */
+  candidates?: CompanionError[];
+}
 
-/** The companion error for a custom code, or null when the code is outside every companion band. Aliases (two names, one code) join with " | ". */
-export function describeCompanionError(code: number): CompanionError | null {
-  for (const [companion, b] of Object.entries(COMPANION_ERROR_BANDS) as [CompanionName, (typeof COMPANION_ERROR_BANDS)[CompanionName]][]) {
-    if (code < b.lo || code > b.hi) continue;
-    const names = Object.entries(b.names).filter(([, v]) => v === code).map(([k]) => k);
-    return { companion, code, name: names.length ? names.join(" | ") : `unnamed(${code})` };
+const inRanges = (b: CompanionErrorBand, code: number): boolean => b.ranges.some(([lo, hi]) => code >= lo && code <= hi);
+const nameIn = (b: CompanionErrorBand, code: number): string => {
+  const names = Object.entries(b.names).filter(([, v]) => v === code).map(([k]) => k);
+  return names.length ? names.join(" | ") : `unnamed(${code})`;
+};
+
+/**
+ * Resolve a custom code against a band table. With `companion`, ONLY that companion's own ranges and names are consulted.
+ * Without it, a code claimed by exactly one companion resolves to it; a code claimed by several (980/981: FeedRelay and
+ * PositionCustody) returns `{ companion: null, name: "ambiguous: a.x | b.y", candidates }`.
+ */
+export function resolveCompanionError(bands: CompanionErrorBands, code: number, companion?: CompanionName): CompanionError | null {
+  if (companion !== undefined) {
+    const b = bands[companion];
+    return b && inRanges(b, code) ? { companion, code, name: nameIn(b, code) } : null;
+  }
+  const hits = (Object.entries(bands) as [CompanionName, CompanionErrorBand][])
+    .filter(([, b]) => inRanges(b, code)).map(([c, b]): CompanionError => ({ companion: c, code, name: nameIn(b, code) }));
+  if (hits.length === 0) return null;
+  if (hits.length === 1) return hits[0];
+  return { companion: null, code, name: `ambiguous: ${hits.map((h) => `${h.companion}.${h.name}`).join(" | ")}`, candidates: hits };
+}
+
+/** The companion error for a custom code, or null outside every companion range. Aliases (two names, one code) join with " | ". Pass `companion` (see companionForProgram) whenever the failing program is known. */
+export function describeCompanionError(code: number, companion?: CompanionName): CompanionError | null {
+  return resolveCompanionError(COMPANION_ERROR_BANDS, code, companion);
+}
+
+/** Any Lean-stack error code: a companion first (the given one only, if any), then Toly's tables ("custom:<n>" when unknown). */
+export function describeError(code: number, companion?: CompanionName): string {
+  const c = describeCompanionError(code, companion);
+  if (c) return c.companion ? `${c.companion}.${c.name}` : c.name;
+  return describeLeanError(code);
+}
+
+/** Which companion a program id belongs to in this deployment, or null (Toly's programs, unknown ids). */
+export function companionForProgram(deployment: CompanionDeployment, programId: { toBase58(): string } | string): CompanionName | null {
+  const id = typeof programId === "string" ? programId : programId.toBase58();
+  for (const [name, pk] of Object.entries(deployment.programs) as [CompanionName, { toBase58(): string } | undefined][]) {
+    if (pk && pk.toBase58() === id) return name;
   }
   return null;
 }
 
-/** Any Lean-stack error code: a companion band first, then Toly's tables ("custom:<n>" when unknown). */
-export function describeError(code: number): string {
-  const c = describeCompanionError(code);
-  return c ? `${c.companion}.${c.name}` : describeLeanError(code);
+/** The program id of the instruction that failed with a custom error, from "Program <id> failed: custom program error: 0x.." in a thrown error's logs / message. */
+export function failingProgramOf(e: unknown): string | null {
+  const parts: string[] = [];
+  if (e && typeof e === "object") {
+    const o = e as { message?: unknown; logs?: unknown };
+    if (Array.isArray(o.logs)) parts.push(...o.logs.map(String));
+    if (typeof o.message === "string") parts.push(o.message);
+  } else if (e !== undefined && e !== null) parts.push(String(e));
+  let found: string | null = null;
+  for (const m of parts.join("\n").matchAll(/Program (\w{32,44}) failed: custom program error: 0x[0-9a-f]+/gi)) found = m[1];
+  return found;
+}
+
+/** Name the custom error carried by a failed transaction, dispatching on the failing program when the deployment knows it. Null when the error carries no custom code. */
+export function describeTxFailure(e: unknown, deployment?: CompanionDeployment): string | null {
+  const code = customErrorCode(e);
+  if (code === null) return null;
+  const pid = failingProgramOf(e);
+  const companion = deployment && pid ? companionForProgram(deployment, pid) : null;
+  return describeError(code, companion ?? undefined);
 }

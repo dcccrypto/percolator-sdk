@@ -3,13 +3,19 @@ import { describeCompanionError, describeError, describeLeanError, COMPANION_ERR
 import { FIXTURE_NAMES, loadCompanionFixture } from "../helpers/companions.js";
 
 describe("companion error bands", () => {
-  it("bands are disjoint, inside 900-1089, and every named code lies in its own band", () => {
-    const bands = Object.entries(COMPANION_ERROR_BANDS).sort((a, b) => a[1].lo - b[1].lo);
-    for (let i = 1; i < bands.length; i++) expect(bands[i][1].lo).toBeGreaterThan(bands[i - 1][1].hi);
+  it("each companion's ranges are well-formed, inside 900-1135, and every named code lies in one of its own ranges; only FeedRelay/PositionCustody overlap (980-981)", () => {
+    const bands = Object.entries(COMPANION_ERROR_BANDS);
     for (const [c, b] of bands) {
-      expect(b.lo).toBeGreaterThanOrEqual(900); expect(b.hi).toBeLessThanOrEqual(1089);
-      for (const [n, v] of Object.entries(b.names)) expect(v >= b.lo && v <= b.hi, `${c}.${n}=${v}`).toBe(true);
+      for (const [lo, hi] of b.ranges) { expect(lo).toBeGreaterThanOrEqual(900); expect(hi).toBeLessThanOrEqual(1135); expect(lo).toBeLessThanOrEqual(hi); }
+      for (const [n, v] of Object.entries(b.names)) expect(b.ranges.some(([lo, hi]) => v >= lo && v <= hi), `${c}.${n}=${v}`).toBe(true);
     }
+    const overlaps = new Set<string>();
+    for (let i = 0; i < bands.length; i++) for (let j = i + 1; j < bands.length; j++) {
+      for (const [a, b] of bands[i][1].ranges) for (const [x, y] of bands[j][1].ranges) {
+        if (a <= y && x <= b) overlaps.add(`${[bands[i][0], bands[j][0]].sort().join("+")}:${Math.max(a, x)}-${Math.min(b, y)}`);
+      }
+    }
+    expect([...overlaps]).toEqual(["feedRelay+positionCustody:980-981"]);
   });
   it("covers every companion of COMPANION_OPS", () => {
     expect(Object.keys(COMPANION_ERROR_BANDS).sort()).toEqual(Object.keys(COMPANION_OPS).sort());
