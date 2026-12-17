@@ -1,0 +1,184 @@
+import { describe, it, expect } from "vitest";
+import { Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
+import {
+  LeanClient, IX, TRADE_MODE, PORTFOLIO_SIZE, PV_RECEIPT_SIZE, MODULE_INS_RECEIPT_SIZE, PV_IX, INS_MODULE_IX, ADAPTER_IX,
+  deriveInsPool, deriveVaultAuthority, signersOf,
+} from "../../src/index.js";
+import { FixtureConnection, loadFixture } from "../helpers/fixture-connection.js";
+import { localDeployment } from "../helpers/deployment.js";
+
+const setup = (name = "opened") => {
+  const fx = loadFixture(name), d = localDeployment();
+  return { fx, d, c: new LeanClient(new FixtureConnection(fx).asConnection(), d) };
+};
+const rnd = () => Keypair.generate().publicKey;
+/** the (owner, portfolio) of the trader holding a LONG ETH leg in the snapshot */
+async function ethLong(c: LeanClient) {
+  const all = await c.findPortfolios();
+  const r = all.find((x) => x.data.legs.some((l) => l.sideName === "long" && l.rawBasis > 0n && c.symbolOf(l.market) === "ETH"))!;
+  return { owner: r.data.owner, portfolio: r.address };
+}
+const op = (ix: { data: Buffer }) => ix.data[0];
+
+describe("LeanClient builders: Core user flows", () => {
+  it("createPortfolio = SystemProgram.createAccount(976 B, owned by Core) + InitPortfolio signed by the owner", async () => {
+    const { c, d } = setup();
+    const owner = rnd(), pfl = Keypair.generate().publicKey;
+    const ixs = await c.createPortfolio({ owner, portfolio: pfl, rentLamports: 7_000_000 });
+    expect(ixs).toHaveLength(2);
+    expect(ixs[0].programId.equals(SystemProgram.programId)).toBe(true);
+    const create = SystemProgram.createAccount({ fromPubkey: owner, newAccountPubkey: pfl, lamports: 7_000_000, space: PORTFOLIO_SIZE, programId: d.programs.percolator });
+    expect(ixs[0].data.equals(create.data)).toBe(true);
+    expect(ixs[1].programId.equals(d.programs.percolator)).toBe(true);
+    expect(op(ixs[1])).toBe(IX.InitPortfolio);
+    expect(ixs[1].keys.map((k) => k.pubkey.toBase58())).toEqual([d.dex.toBase58(), pfl.toBase58(), owner.toBase58()]);
+    expect(signersOf(ixs).map((k) => k.toBase58()).sort()).toEqual([owner.toBase58(), pfl.toBase58()].sort());
+  });
+  it("deposit takes mint / vault token account from the Dex account, not from the caller", async () => {
+    const { c, d, fx } = setup();
+    const { owner, portfolio } = await ethLong(c);
+    const src = rnd(), dex = await c.getDex();
+    const [ix] = await c.deposit({ portfolio, depositor: owner, sourceToken: src, amount: 5_000_000n });
+    expect(op(ix)).toBe(IX.DepositCollateral);
+    expect(ix.data.readBigUInt64LE(1)).toBe(5_000_000n);
+    expect(ix.keys.map((k) => k.pubkey.toBase58())).toEqual([d.dex, portfolio, owner, src, dex.quoteMint, dex.vault, "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"].map(String));
+    expect(dex.quoteMint.toBase58()).toBe(fx.usdcMint);
+  });
+  it("withdraw of a portfolio with an open leg = RefreshLeg for that leg, then WithdrawCollateral carrying the leg's Market as a trailing account", async () => {
+    const { c, d } = setup();
+    const { owner, portfolio } = await ethLong(c);
+    const ixs = await c.withdraw({ portfolio, owner, destToken: rnd(), amount: 1_000_000n });
+    expect(ixs.map(op)).toEqual([IX.RefreshLeg, IX.WithdrawCollateral]);
+    expect(ixs[0].keys[1].pubkey.equals(d.markets.ETH.market)).toBe(true);
+    expect(ixs[1].keys.at(-1)!.pubkey.equals(d.markets.ETH.market)).toBe(true);
+  });
+  it("withdraw without amount takes the whole capital", async () => {
+    const { c } = setup();
+    const { owner, portfolio } = await ethLong(c);
+    const cap = (await c.getPortfolio(portfolio))!.capital;
+    const ixs = await c.withdraw({ portfolio, owner, destToken: rnd() });
+    expect(ixs.at(-1)!.data.readBigUInt64LE(1)).toBe(cap);
+  });
+  it("openPosition = TradeWithMatcher (NETTED) against the deployment's OracleAmm ctx/LP, oracle feed forwarded, limit price from the mark", async () => {
+    const { c, d } = setup();
+    const { owner, portfolio } = await ethLong(c);
+    const ixs = await c.openPosition({ portfolio, taker: owner, symbol: "BTC", side: "short", qty: 1_000n });
+    const t = ixs.at(-1)!, ctx = await c.getOracleAmmCtx(), mark = (await c.getMarket("BTC")).market.markPrice;
+    expect(op(t)).toBe(IX.TradeWithMatcher);
+    expect(t.data[1]).toBe(1);                       // one leg
+    expect(t.data[2]).toBe(TRADE_MODE.NETTED);
+    expect(t.data[3]).toBe(0);                       // taker sells
+    expect(t.data.readBigUInt64LE(4)).toBe(1_000n);
+    expect(t.data.readBigUInt64LE(12)).toBe(mark - (mark * 50n) / 10_000n); // default slippage 50 bps, floor for a sell
+    const keys = t.keys.map((k) => k.pubkey.toBase58());
+    expect(keys.slice(0, 6)).toEqual([d.dex, portfolio, owner, ctx.lpPfl!, d.programs.oracleAmmMatcher, d.ammCtx!].map(String));
+    expect(keys).toContain(d.markets.BTC.market.toBase58());
+    expect(keys).toContain(ctx.slots.find((s) => s.marketId === 1n)!.feedAccount.toBase58());
+    // the taker already holds an ETH leg: it must be refreshed first (122 otherwise)
+    expect(ixs.slice(0, -1).every((i) => op(i) === IX.RefreshLeg)).toBe(true);
+    expect(ixs.length).toBeGreaterThan(1);
+  });
+  it("closePosition of a LONG ETH leg = NETTED sell of the held size, limit below the mark", async () => {
+    const { c } = setup();
+    const { owner, portfolio } = await ethLong(c);
+    const held = (await c.getPositions(portfolio)).find((p) => p.symbol === "ETH")!;
+    const t = (await c.closePosition({ portfolio, taker: owner, symbol: "ETH" })).at(-1)!;
+    const mark = (await c.getMarket("ETH")).market.markPrice;
+    expect(op(t)).toBe(IX.TradeWithMatcher);
+    expect(t.data[2]).toBe(TRADE_MODE.NETTED);
+    expect(t.data[3]).toBe(0);
+    expect(t.data.readBigUInt64LE(4)).toBe(held.rawBasis);
+    expect(t.data.readBigUInt64LE(12)).toBeLessThan(mark);
+  });
+  it("closePosition with no open leg on that market is an error, not a silent no-op", async () => {
+    const { c } = setup();
+    const { owner, portfolio } = await ethLong(c);
+    await expect(c.closePosition({ portfolio, taker: owner, symbol: "BTC" })).rejects.toThrow(/no open BTC position/);
+  });
+  it("closeAccount = Core op 19 with rent going to the destination", async () => {
+    const { c } = setup(), owner = rnd(), pfl = rnd();
+    const [ix] = c.closePortfolio({ portfolio: pfl, owner, rentDestination: owner });
+    expect(op(ix)).toBe(IX.CloseAccount);
+    expect(ix.keys.map((k) => [k.pubkey.toBase58(), k.isSigner, k.isWritable])).toEqual([[pfl.toBase58(), false, true], [owner.toBase58(), true, false], [owner.toBase58(), false, true]]);
+  });
+});
+
+describe("LeanClient builders: vault LP, insurance and buffer pools", () => {
+  it("vaultDeposit onto a FRESH receipt: live-mark adapter cranks, LP-leg refreshes, createAccount, DepositVault with spotAlign (ctx + one feed per leg)", async () => {
+    const { c, d } = setup();
+    const owner = rnd(), receipt = Keypair.generate().publicKey, src = rnd();
+    const ixs = await c.vaultDeposit({ owner, receipt, freshReceipt: true, sourceToken: src, amount: 25_000_000n, minSharesOut: 1n });
+    const lpLegs = (await c.getVault()).portfolio.legs.filter((l) => l.sideName !== "flat" && l.rawBasis > 0n);
+    expect(lpLegs.length).toBeGreaterThan(0);
+    const k = new Set(lpLegs.map((l) => l.market.toBase58())).size;
+    const cranks = ixs.filter((i) => i.programId.equals(d.programs.oracleAdapter));
+    expect(cranks).toHaveLength(k);
+    expect(cranks.every((i) => i.data[0] === ADAPTER_IX.Crank)).toBe(true);
+    expect(ixs.filter((i) => i.programId.equals(d.programs.percolator) && op(i) === IX.RefreshLeg)).toHaveLength(lpLegs.length);
+    const create = ixs.find((i) => i.programId.equals(SystemProgram.programId))!;
+    expect(create.data.readBigUInt64LE(12)).toBe(BigInt(PV_RECEIPT_SIZE));
+    const dep = ixs.at(-1)!;
+    expect(dep.programId.equals(d.programs.percolatorVault)).toBe(true);
+    expect(op(dep)).toBe(PV_IX.DepositVault);
+    expect(dep.data.readBigUInt64LE(1)).toBe(25_000_000n);
+    expect(dep.data.readBigUInt64LE(9)).toBe(1n);
+    expect(dep.keys).toHaveLength(10 + lpLegs.length + 1 + lpLegs.length);   // 10 fixed + markets + ctx + feeds
+    expect(dep.keys[1]).toMatchObject({ isSigner: true, isWritable: true }); // fresh receipt signs
+    expect(signersOf(ixs).map((x) => x.toBase58()).sort()).toEqual([owner.toBase58(), receipt.toBase58()].sort());
+  });
+  it("vaultDeposit onto an existing receipt: no createAccount, receipt not a signer", async () => {
+    const { c } = setup();
+    const [r] = await c.getVaultReceipts();
+    const ixs = await c.vaultDeposit({ owner: r.data.owner, receipt: r.address, freshReceipt: false, sourceToken: rnd(), amount: 2_000_000n });
+    expect(ixs.some((i) => i.programId.equals(SystemProgram.programId))).toBe(false);
+    expect(ixs.at(-1)!.keys[1].isSigner).toBe(false);
+  });
+  it("vaultRequestWithdraw / vaultWithdraw / vaultCancelWithdraw carry the vault's open-leg markets and the right opcodes", async () => {
+    const { c, d } = setup();
+    const [r] = await c.getVaultReceipts();
+    const o = r.data.owner;
+    const req = (await c.vaultRequestWithdraw({ owner: o, receipt: r.address, shares: 1_000_000n })).at(-1)!;
+    expect(op(req)).toBe(PV_IX.RequestWithdrawVault);
+    expect(req.data.readBigUInt64LE(1)).toBe(1_000_000n);
+    const wd = (await c.vaultWithdraw({ owner: o, receipt: r.address, destToken: rnd(), burnShares: 1_000_000n })).at(-1)!;
+    expect(op(wd)).toBe(PV_IX.WithdrawVault);
+    const [auth] = deriveVaultAuthority(d.programs.percolatorVault, d.vault!.state);
+    expect(wd.keys[6].pubkey.equals(auth)).toBe(true);
+    const cancel = c.vaultCancelWithdraw({ owner: o, receipt: r.address });
+    expect(op(cancel[0])).toBe(PV_IX.CancelWithdrawVault);
+  });
+  it("vaultDeposit into a FLAT vault (no open legs): no cranks, no refreshes, no spotAlign accounts (exactly the 10 fixed accounts)", async () => {
+    const fx = loadFixture("opened");
+    const lp = fx.accounts.find((a) => a.address === fx.vault!.portfolio)!;
+    const b = Buffer.from(lp.b64, "base64");
+    b.fill(0, 144);                                  // PflOff.headerSize: zero every leg slot => no active leg
+    lp.b64 = b.toString("base64");
+    const c = new LeanClient(new FixtureConnection(fx).asConnection(), localDeployment());
+    expect((await c.getVault()).portfolio.legs).toHaveLength(0);
+    const ixs = await c.vaultDeposit({ owner: rnd(), receipt: rnd(), freshReceipt: false, sourceToken: rnd(), amount: 1_000_000n });
+    expect(ixs).toHaveLength(1);
+    expect(op(ixs[0])).toBe(PV_IX.DepositVault);
+    expect(ixs[0].keys).toHaveLength(10);
+  });
+  it("poolDeposit (buffer, fresh receipt): InsuranceModule Deposit into the market's buffer pool PDA with the pool's own cooldown/delay seeds", async () => {
+    const { c, d } = setup();
+    const owner = rnd(), receipt = Keypair.generate().publicKey;
+    const ixs = await c.poolDeposit({ symbol: "ETH", kind: "buffer", owner, receipt, freshReceipt: true, sourceToken: rnd(), amount: 3_000_000n, minShares: 1n });
+    const m = d.markets.ETH;
+    const [pool] = deriveInsPool(d.programs.insuranceModule, m.market, m.bufCooldownSlots, m.bufWithdrawDelaySlots, 1);
+    expect(pool.equals(m.bufPool!)).toBe(true);
+    const dep = ixs.at(-1)!;
+    expect(op(dep)).toBe(INS_MODULE_IX.Deposit);
+    expect(dep.keys[0].pubkey.equals(pool)).toBe(true);
+    expect(dep.keys[1].isSigner).toBe(true);
+    expect(ixs[0].data.readBigUInt64LE(12)).toBe(BigInt(MODULE_INS_RECEIPT_SIZE));
+  });
+  it("poolRequestWithdraw / poolWithdraw / poolCancelWithdraw / poolCloseReceipt use opcodes 4 / 2 / 5 / 3", async () => {
+    const { c } = setup();
+    const owner = rnd(), receipt = rnd();
+    expect(op((await c.poolRequestWithdraw({ symbol: "BTC", kind: "insurance", owner, receipt, shares: 5n }))[0])).toBe(INS_MODULE_IX.RequestWithdraw);
+    expect(op((await c.poolWithdraw({ symbol: "BTC", kind: "insurance", owner, receipt, destToken: rnd(), burnShares: 5n }))[0])).toBe(INS_MODULE_IX.Withdraw);
+    expect(op(c.poolCancelWithdraw({ owner, receipt })[0])).toBe(INS_MODULE_IX.CancelWithdraw);
+    expect(op(c.poolCloseReceipt({ owner, receipt })[0])).toBe(INS_MODULE_IX.CloseReceipt);
+  });
+});

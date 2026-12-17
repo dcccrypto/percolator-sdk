@@ -1,0 +1,64 @@
+{
+ "abi": "v2",
+ "commit": "d8dee78",
+ "cluster": "mainnet",
+ "percolator": "7t4H98R4ZMhYdrPBirSvLSuAw8Qvteyc7P9L7WzZNJPa",
+ "oracleAdapter": "B1j8qHSocXuSEwb2aqwD8BPZxS1G9CHhZEZESgwEqJvp",
+ "rewardModule": "5F48yNxioF5pt8MeHPT9nm574fqZSKUJdm4fvsSnQjuA",
+ "insuranceModule": "2FqF2pE2j2fTWUUHP7Ph19T5jw5EjC7azabmXpYcZnVH",
+ "oracleAmmMatcher": "3KpS4utgpuPeWWimruDF8j3u7RovREZ4AcvVrUK37STR",
+ "percolatorVault": "6VdRdu2qeCi9iH7z2w3L9YfGKLq16G7b1jKES4dY6R8Q",
+ "usdc": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+ "dex": "3XMvh1xaDqJMdfuzV4fmR4XMYcMau1YQAns8YJtBQMLT",
+ "markets": {
+  "BTC": {
+   "market": "9nLXEZZR6iZhvBANo93AqvSvxQZEAuGxKgJ3i36wyyFg",
+   "adapterCfg": "Aw4oxx1x4ZzrJBmMxSaELQ5mwB44nDCTKR3X15yZsgZQ",
+   "marketId": "1",
+   "insPool": "ETLgNFxNm52Qa54dhbBqSGR4PHS9eBTk7bhNNicAcbwK",
+   "insCooldownSlots": "0",
+   "insWithdrawDelaySlots": "2800",
+   "bufPool": "9AwL5ZKv34pE4GyRymyqtuD9uSHbN3RRh4EmkcaWSgfw",
+   "bufCooldownSlots": "0",
+   "bufWithdrawDelaySlots": "2800",
+   "rewardCfg": "HwjnvJYxdrjhz9v5wny3uiW6txdAzJoHoJHT9RTLZSCR"
+  },
+  "ETH": {
+   "market": "HLX1WHoyPq1zchNfWfMMVg5HxZqAEg8edrrQXtxzMFMh",
+   "adapterCfg": "5mwCUh3REHcuRbbyU19Rz7eeE8RmnECWBggQMz3xEfzP",
+   "marketId": "2",
+   "insPool": "2rvSVWnmXgft4z4pJ5yswprUUt5z5KWMd2gAPCWdM7cC",
+   "insCooldownSlots": "0",
+   "insWithdrawDelaySlots": "2800",
+   "bufPool": "CHMwUe6MVV8cnL2e3sCfNxNJ8B7psdK3zo7ZYx6PmBq4",
+   "bufCooldownSlots": "0",
+   "bufWithdrawDelaySlots": "2800",
+   "rewardCfg": "8Yi8nTzqzso9Kcnd5QMoEXQthc7Rwk8cXitFMEmkbwXh"
+  }
+ },
+ "pythOracle": {
+  "markets": {
+   "BTC": {
+    "priceFeedAccount": "GJ2bfPSgXcEBWMfuFXicboWqWf75Xy4dESX36ojBciNV",
+    "adapterCfg": "Aw4oxx1x4ZzrJBmMxSaELQ5mwB44nDCTKR3X15yZsgZQ"
+   },
+   "ETH": {
+    "priceFeedAccount": "6YhCw6hZwkQQ22MtYeXn7zLwGRKqM1AUCTLkSiMpuuA9",
+    "adapterCfg": "5mwCUh3REHcuRbbyU19Rz7eeE8RmnECWBggQMz3xEfzP"
+   }
+  }
+ },
+ "ammVault": {
+  "ctx": "9AJg8HWEoiR5p4e3WfckxVGd7tp8jzWc5XtRJVRiVUwN",
+  "lpPortfolio": "2sgnfbQhXQ1EViHPkNeJZFBFmWSqP7qMFo2sUgsHQWUb",
+  "vault": {
+   "program": "6VdRdu2qeCi9iH7z2w3L9YfGKLq16G7b1jKES4dY6R8Q",
+   "state": "5PFDXc5ML7LioKZjjy6EaxavAGVrdw2yGrqKhGkoHpmw",
+   "authority": "FwyR4WQz1Dm2iuLALtyyjeCsgTgHWa2RvsNKKsYv3Wz8",
+   "portfolio": "2sgnfbQhXQ1EViHPkNeJZFBFmWSqP7qMFo2sUgsHQWUb",
+   "feeTok": "5WA9hmM4RiS1mE2tpRR2UXARgS1kQsfS73MVhVM3zuGq",
+   "lockupSlots": "2800",
+   "withdrawDelaySlots": "2800"
+  }
+ }
+}

@@ -58,6 +58,29 @@ jobs:
       - run: pnpm build
       - run: pnpm test
 
+  lean-sdk:
+    # @percolator/lean (./lean): thin typed API over a byte-pinned vendor of aeyakovenko/percolator-cli src/lean.
+    # Unit tests only; the live-validator integration test needs the local surfpool stack (lean/README.md).
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: lean
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+          cache-dependency-path: lean/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm vendor:check
+      - run: pnpm lint
+      - run: pnpm build
+      - run: pnpm test
+
   publish:
     needs: [secret-scan, build-and-test]
     if: github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release:')
