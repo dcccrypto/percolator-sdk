@@ -30,7 +30,11 @@ export const RERR = {
   progMismatch: 1020, bindMismatch: 1021, badPda: 1022, badParams: 1023, capacityFull: 1024, leverage: 1025,
   tooYoung: 1026, limitPrice: 1027, unauthorized: 1028, oiLock: 1029, birthMismatch: 1030, lpCapacity: 1031, recMismatch: 1032,
   rxMismatch: 1033, lpLock: 1035, rxIm: 1037, splitFirst: 1038,
+  /** InitRisk (op 0) payer does not control the market's immutable rewardRecipient (directly, or through a Launcher MarketRecord that names it creator) */
+  notAuthority: 1039,
 } as const;
+/** Launcher MarketRecord layout the RC reads for InitRisk authority (Companions/Launcher.lean RecOff; ci/check-rc-launcher-layout.sh keeps them equal). */
+export const MREC = { size: 272, magic: 0x524d4c50, splitBump: 4, market: 40, creator: 72, splitSeed: Buffer.from("lspl") } as const;
 
 export function deriveRcPda(program: PublicKey, cfg: PublicKey): [PublicKey, number] {
   return PublicKey.findProgramAddressSync([RC_SEED, cfg.toBuffer()], program);
@@ -50,9 +54,16 @@ export interface Dials {
   padBps?: bigint;
 }
 
+/**
+ * Op 0 InitRisk (v8c). Accounts `[cfg(W,S), payer(S), percolator, dex(W), market, lpPortfolio(W), rcPda, launcherRecord?]`.
+ * Authority (RErr.notAuthority 1039 otherwise): `payer` must control the market's immutable `rewardRecipient`: either it IS the
+ * recipient (wallet-fee markets), or `launcherRecord` (the Launcher MarketRecord of a launched market, read-only, 8th account) is
+ * bound to the market and names `payer` as its creator. The record is owned by whatever program created the market, bound by the PDA
+ * ["lspl", record, record.splitBump] == market.rewardRecipient; the RC pins no Launcher id.
+ */
 export function initRisk(program: PublicKey, a: {
   cfg: PublicKey; payer: PublicKey; percolator: PublicKey; dex: PublicKey; market: PublicKey; lpPortfolio: PublicKey; rcPda: PublicKey;
-  bump: number; dials: Dials; cfgSigns?: boolean;
+  bump: number; dials: Dials; cfgSigns?: boolean; launcherRecord?: PublicKey;
 }) {
   const d = Buffer.alloc(232); const x = a.dials;
   d.writeUInt8(0, 0); d.writeUInt8(a.bump, 1); d.writeUInt8(x.venueMode, 2); d.writeUInt8(x.attMaxTier, 3);
@@ -62,7 +73,8 @@ export function initRisk(program: PublicKey, a: {
   x.riskAuth.toBuffer().copy(d, 128); x.lpAuth.toBuffer().copy(d, 160); x.riskKey.toBuffer().copy(d, 192);
   u64(d, 224, x.padBps ?? 0n);
   return new TransactionInstruction({ programId: program, data: d,
-    keys: [w(a.cfg, a.cfgSigns ?? true), r(a.payer, true), r(a.percolator), w(a.dex), r(a.market), w(a.lpPortfolio), r(a.rcPda)] });
+    keys: [w(a.cfg, a.cfgSigns ?? true), r(a.payer, true), r(a.percolator), w(a.dex), r(a.market), w(a.lpPortfolio), r(a.rcPda),
+      ...(a.launcherRecord ? [r(a.launcherRecord)] : [])] });
 }
 
 /**
@@ -286,6 +298,26 @@ export function assertCfgBound(c: RiskCfg, want: { percolator: PublicKey; dex?: 
   if (!c.percolator.equals(want.percolator)) throw new Error(`RiskCfg bound to Core ${c.percolator.toBase58()}, expected ${want.percolator.toBase58()}`);
   if (want.dex && !c.dex.equals(want.dex)) throw new Error(`RiskCfg bound to dex ${c.dex.toBase58()}`);
   if (want.market && !c.market.equals(want.market)) throw new Error(`RiskCfg bound to market ${c.market.toBase58()}`);
+}
+/**
+ * The canonical cfg of a market (M4b): among `cands` (every account of the pinned RC program whose cfg.market is `want.market`; e.g.
+ * getProgramAccounts memcmp @72) exactly one must be owned by `want.rcProgram` and bound to the pinned Core / dex / market. The RC
+ * refuses InitRisk by anyone but the market's creator (RErr.notAuthority), so every cfg of the NEW program was made by the creator;
+ * a cfg under any other program id (the retired RC ids accept strangers) is never canonical. More than one cfg = the creator made
+ * several: ambiguous, refuse to trade (the RC does not enforce one cfg per market).
+ */
+export function pickCanonicalCfg(cands: { key: PublicKey; owner: PublicKey; data: Buffer }[],
+  want: { rcProgram: PublicKey; percolator: PublicKey; dex?: PublicKey; market: PublicKey }): { key: PublicKey; cfg: RiskCfg } {
+  const ok: { key: PublicKey; cfg: RiskCfg }[] = [];
+  for (const c of cands) {
+    if (!c.owner.equals(want.rcProgram)) continue;
+    let cfg: RiskCfg; try { cfg = parseRiskCfg(c.data); } catch { continue; }
+    try { assertCfgBound(cfg, want); } catch { continue; }
+    ok.push({ key: c.key, cfg });
+  }
+  if (ok.length === 0) throw new Error(`no RiskCfg owned by the pinned RC ${want.rcProgram.toBase58()} for market ${want.market.toBase58()}`);
+  if (ok.length > 1) throw new Error(`ambiguous: ${ok.length} RiskCfgs of the pinned RC for market ${want.market.toBase58()} (${ok.map((x) => x.key.toBase58()).join(", ")}); the creator made more than one`);
+  return ok[0];
 }
 export const baseImr = (engineImr: bigint, l: bigint) => { const x = cdiv(1_000_000n, l); return x < engineImr ? engineImr : x; };
 export function dynImr(users0: bigint, n0: bigint, base: bigint, kink: bigint) {

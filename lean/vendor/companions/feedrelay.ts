@@ -87,7 +87,7 @@ export function pricePlan(oldP: bigint, dist: bigint, maxAllowed: bigint, pCap: 
 /** Where a market sits for funding (fix rounds 3, 5 and 6; Lean `pCap_zero_below_G`, `pCap_unfundable`, `held_landing_grow`), in units, with
  *  `G = fundingGapSlots` (Core pays a whole unit only on an update at least G slots after the previous one, whoever sends it):
  *  "pays"       - G = 1: Core's cap pays a unit every slot; the relay sends everything Core allows (reserve in the price step); units a landing
- *                 can leave unpaid: `held_landing_grow` (spec §Theorems R2);
+ *                 can leave unpaid: see `held_landing_grow` (premises and scope: spec §Theorems R2);
  *  "held"       - 1 < G <= holdSlots: the relay holds a crank until Core can pay its new units, but only while the source stays within one
  *                 reserved clamp step. A source that leaves that band in fewer than G slots lands at a gap Core pays 0 for: that funding is not
  *                 collected. This is the RELAY's choice (price priority), not Core-inherent: a patient keeper updating every G slots would collect
@@ -120,11 +120,7 @@ export const fundingTrendLimitBps = (maxMoveBps: bigint, g: bigint): number => (
 export const fundingTrackingPriority = (oldP: bigint, maxFundE6: bigint, maxMoveBps: bigint): boolean => {
   const g = fundingGapSlots(oldP, maxFundE6); return g > 1n && fundingTrendLimitBps(maxMoveBps, g) < 1;
 };
-/** The units the relay may leave unpaid over a run of landed cranks: this returns `lossyLandings + startCarryUnits`. The theorems behind it are
- *  `fundRunB_gap_le` and `held_landing_grow` (spec §Theorems R-GAP, R2). A lossy landing is one that was exempt from the hold:
- *  tracking, heartbeat, fit, >= 256 units, capHold = 0 or pCap = 0. Heartbeat landings are at most `fundingHeartbeatLandings`. */
-export const fundingGapBound = (lossyLandings: bigint, startCarryUnits = 0n): bigint => lossyLandings + startCarryUnits;
-/** At most `floor(slots / holdSlots)` landings over `slots` slots follow a gap of at least `holdSlots` (`holdover_count_le`). */
+/** Heartbeat landings over `slots` slots: `floor(slots / holdSlots)` (theorem `holdover_count_le`; premises and scope: spec §Theorems). */
 export const fundingHeartbeatLandings = (slots: bigint, maxStaleness: bigint): bigint => { const h = holdSlots(maxStaleness); return h === 0n ? 0n : slots / h; };
 /** Funding carry denominator: `POS_SCALE * SLOTS_PER_8H` (Core units). `fundCarry / FUND_CARRY_DEN` = carried whole units
  *  (at most Core's cap over the hold window), `fundCarry % FUND_CARRY_DEN` = the fraction. */

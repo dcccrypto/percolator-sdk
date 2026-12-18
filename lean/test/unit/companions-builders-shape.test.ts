@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { Keypair, PublicKey, SystemProgram, TransactionInstruction } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
-import { CompanionClient, companionDeploymentFromJson, COMPANION_OPS, COMPANION_BOUND_FNS, classifyCompanionInstruction, companions } from "../../src/index.js";
+import { CompanionClient, companionDeploymentFromJson, COMPANION_OPS, COMPANION_BOUND_FNS, classifyCompanionInstruction, companions, describeCompanionError } from "../../src/index.js";
 
 /**
  * Instruction shapes of the re-vendored builders (account count, opcode byte, data length, signer/writable flags of the accounts the
@@ -97,6 +97,18 @@ describe("RiskController (v8e)", () => {
     const lw = client.riskController.lpWithdraw({ cfg: t.cfg, percolator: t.percolator, dex: t.dex, lpPortfolio: t.lpPortfolio, rxLong: t.rxLong, rxShort: t.rxShort, rcPda: t.rcPda,
       lpAuth: k(), destTok: k(), mint: k(), vault: k(), tokenProgram: TOKEN_PROGRAM_ID, market: t.market, amount: 9n, src: 2 });
     expect(shape(lw)).toMatchObject({ n: 13, len: 16, op: 5 }); expect(lw.data[1]).toBe(2);
+  });
+  it("initRisk v8c: 7 accounts without a record, 8 with the Launcher MarketRecord as a READ-ONLY 8th account; the payer slot is a signer; 1039 decodes as notAuthority", () => {
+    const dials = { lambdaBps: 1n, kinkBps: 2n, utilMaxBps: 3n, spreadBps: 4n, lLaunch: 5n, thr: [1n, 2n, 3n] as [bigint, bigint, bigint], lev: [1n, 2n, 3n] as [bigint, bigint, bigint],
+      epochSlots: 1n, minAgeSlots: 0n, reportTtl: 1n, nFloorAtoms: 1n, venueMode: 0, attMaxTier: 1, riskAuth: k(), lpAuth: k(), riskKey: k() };
+    const a = { cfg: t.cfg, payer: k(), percolator: t.percolator, dex: t.dex, market: t.market, lpPortfolio: t.lpPortfolio, rcPda: t.rcPda, bump: 254, dials };
+    const plain = client.riskController.initRisk(a), rec = k(), withRec = client.riskController.initRisk({ ...a, launcherRecord: rec });
+    expect(shape(plain)).toEqual({ n: 7, len: 232, op: 0, program: P.risk });
+    expect(shape(withRec)).toEqual({ n: 8, len: 232, op: 0, program: P.risk });
+    expect(flags(plain)).toEqual(["SW", "S-", "--", "-W", "--", "-W", "--"]);
+    expect(flags(withRec)).toEqual([...flags(plain), "--"]); expect(withRec.keys[7].pubkey.equals(rec)).toBe(true);
+    expect(companions.riskController.RERR.notAuthority).toBe(1039);
+    expect(describeCompanionError(1039, "riskController")?.name).toBe("notAuthority");
   });
   it("setDials is 80 B, 88 B with padBps (@80); initRisk is 232 B (padBps@224)", () => {
     const d = { cfg: t.cfg, riskAuth: k(), market: t.market, lambdaBps: 1n, kinkBps: 2n, utilMaxBps: 3n, thr: [1n, 2n, 3n] as [bigint, bigint, bigint], lev: [1n, 2n, 3n] as [bigint, bigint, bigint] };
