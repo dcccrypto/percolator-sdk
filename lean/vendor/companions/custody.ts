@@ -314,7 +314,7 @@ export const LAMPORTS_PER_SIGNATURE = 5000n;
  *  without the Instructions sysvar or the committed leg markets, or with data that differs from the buyer's `commit`; a payment other
  *  than the agreed `payment`; an ATA instruction naming the buyer other than the buyer's own NFT ATA create; another instruction
  *  that references the buyer's key, the buyer's payment source token account or `destTok`, an unknown program. Rows by topic: spec:
- *  Client sale check.
+ *  Client sale check. It reads no market, so it checks no oracle, insurance or buffer authority (run `verifyPosition`, spec: R-4, R-7).
  *  (On chain: Op 7 last and top-level, else 995.) */
 export function checkSaleTransaction(tx: SaleTx, expect: { program: PublicKey; rec: PublicKey; buyer: PublicKey; destTok: PublicKey; commit: SaleCommit;
     payment?: { kind: "spl"; source: PublicKey; dest: PublicKey; amount: bigint } | { kind: "sol"; to: PublicKey; lamports: bigint };
