@@ -7,7 +7,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, writeFileSync } from "node:fs";
 import { COMPANION_OPS, STAKE_OPS, type CompanionName } from "../../src/index.js";
-import { FIXTURE_NAMES, FIXTURE_OF, COMPANION_OF, MODULES, fixtureIsStale, loadCompanionFixture, revive, ixShape, type Call, type IxJson } from "../helpers/companions.js";
+import { FIXTURE_NAMES, FIXTURE_OF, COMPANION_OF, MODULES, fixtureIsStale, loadCompanionFixture, revive, ixShape, ReplayConnection, type Call, type IxJson } from "../helpers/companions.js";
 
 const fixtures = Object.fromEntries(FIXTURE_NAMES.map((n) => [n, loadCompanionFixture(n)]));
 /** captured builder name -> COMPANION_OPS builder: the e2es send Transfer through the async transferPinnedNow (it reads the position, then builds `transfer`) and DepositSenior through stakerDeposit(quote).ix */
@@ -28,7 +28,10 @@ describe.each(FIXTURE_NAMES)("golden: %s", (name) => {
       const f = MODULES[c.mod][c.fn];
       expect(typeof f, `${c.mod}.${c.fn} is exported by the vendored client`).toBe("function");
       // async builders get a connection that serves the RPC reads recorded during the capture; builders returning `{ ix, ... }` are compared on `ix`
-      let got = await (f as (...a: unknown[]) => unknown)(...c.args.map(revive));
+      const args = c.args.map(revive);
+      let got = await (f as (...a: unknown[]) => unknown)(...args);
+      // an async builder must have made exactly the RPC reads recorded at capture (a builder that silently reads less would otherwise still replay)
+      for (const a of args) if (a instanceof ReplayConnection) expect(a.left, `${c.mod}.${c.fn} #${n}: recorded reads not consumed`).toBe(0);
       if (got && typeof got === "object" && !Array.isArray(got) && "ix" in got) got = (got as { ix: unknown }).ix;
       const gotList = (Array.isArray(got) ? got : [got]).map((i) => ixShape(i as never));
       expect(gotList, `${c.mod}.${c.fn} #${n}`).toEqual(asList(c.result));
@@ -116,7 +119,7 @@ describe("coverage table", () => {
  *    (risk-v8-e2e.ts "exits", risk-main-v8.ts "main") do not send it.
  *  - earnTranche.ClaimSettled / Sweep: called through flat6.ts claimIx / sweepIx by tranche-r5 / r6x / selfattack / selfattack2-e2e.ts; none was run. The earn property suite that was packed (earn2: tranche-prop-e2e.ts, 38/0 at ELF 1798d50e) covers
  *    Materialize but sends neither.
- *  - longTailVault.CancelRedeem: called only by e2e/ltv-e2e.ts (main suite), which is RED at this pin (a run here ended 16 ok / 4 failed, fatal, with no cancelRedeem call recorded; ci/ltv-evidence.txt lists 4 pre-existing failures). The packed suite is ltv-findings4-e2e.ts.
+ *  - longTailVault.CancelRedeem: called only by e2e/ltv-e2e.ts (main suite), which is RED at this pin (ci/ltv-evidence.txt M6 lists 4 pre-existing failures of that suite; a default-setup run here also ended red, 16 ok / 4 failed, fatal, with no cancelRedeem call). The packed suite is ltv-findings4-e2e.ts.
  *  Rows built through a differently named builder are mapped by BUILDER_ALIAS (async transferPinnedNow / transferNow, stakerDeposit(...).ix). */
 const KNOWN_UNBUILT: string[] = ["launcher.UnverifyMark", "riskController.InitRec", "earnTranche.ClaimSettled", "earnTranche.Sweep", "longTailVault.CancelRedeem"];
 /** rows built but never accepted by the validator in any captured e2e: RecordLaunch is a launcher-only CPI (the e2e sends it directly only to show the forged-caller refusals) */
