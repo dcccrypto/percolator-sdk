@@ -33,9 +33,12 @@ export interface MintNftAccounts { rec: Keypair; portfolio: Keypair; nftMint: Ke
 export const freshMintNftAccounts = (): MintNftAccounts => ({ rec: Keypair.generate(), portfolio: Keypair.generate(), nftMint: Keypair.generate(), tok: Keypair.generate() });
 export interface TxPlan { instructions: TransactionInstruction[]; signers: Keypair[] }
 export interface MintNftPlan {
-  /** transaction 1: create the record, the position's Core trading account (976 B, owned by Core), the NFT mint (authority + freeze authority = custody PDA) and the holder's NFT token account */
+  /** transaction 1: create the record, the NFT mint (authority + freeze authority = custody PDA) and the holder's NFT token account. The position's Core account is NOT created here. */
   prepare: TxPlan;
-  /** transaction 2: custody Open (birth: the portfolio is initialised with the custody PDA as owner, the NFT is minted, supply fixed at 1, and frozen) */
+  /** transaction 2: create the position's Core trading account (976 B, owned by Core) and custody Open in ONE transaction (birth: the portfolio is initialised with the custody PDA as owner,
+   *  the NFT is minted, supply fixed at 1, and frozen). Creating the portfolio here, not in transaction 1, leaves no Core-owned blank account that a third party could InitPortfolio under
+   *  its own owner between the two transactions (Core's InitPortfolio does not need the account's signature). The only remaining grief is pre-funding the not-yet-published portfolio address,
+   *  which fails transaction 2 atomically (nothing is locked): rebuild it with `replanOpen` and a new portfolio keypair; rec, mint and token account are reused. */
   open: TxPlan;
   rec: PublicKey; portfolio: PublicKey; nftMint: PublicKey; holderTok: PublicKey; custodyPda: PublicKey; bump: number;
 }
@@ -49,10 +52,9 @@ export function planMintNft(a: {
   return {
     rec: k(x.rec), portfolio: k(x.portfolio), nftMint: k(x.nftMint), holderTok: k(x.tok), custodyPda: pda, bump,
     prepare: {
-      signers: [x.rec, x.portfolio, x.nftMint, x.tok],
+      signers: [x.rec, x.nftMint, x.tok],
       instructions: [
         SystemProgram.createAccount({ fromPubkey: a.owner, newAccountPubkey: k(x.rec), lamports: a.rent.rec, space: CUSTODY_REC_SIZE, programId: a.program }),
-        SystemProgram.createAccount({ fromPubkey: a.owner, newAccountPubkey: k(x.portfolio), lamports: a.rent.portfolio, space: PORTFOLIO_BYTES, programId: a.core }),
         SystemProgram.createAccount({ fromPubkey: a.owner, newAccountPubkey: k(x.nftMint), lamports: a.rent.mint, space: MINT_SIZE, programId: TOKEN_PROGRAM_ID }),
         createInitializeMint2Instruction(k(x.nftMint), 0, pda, pda, TOKEN_PROGRAM_ID),
         SystemProgram.createAccount({ fromPubkey: a.owner, newAccountPubkey: k(x.tok), lamports: a.rent.token, space: ACCOUNT_SIZE, programId: TOKEN_PROGRAM_ID }),
@@ -60,13 +62,28 @@ export function planMintNft(a: {
       ],
     },
     open: {
-      signers: [x.rec],
-      instructions: [custody.open(a.program, {
-        rec: k(x.rec), opener: a.owner, percolator: a.core, custodyPda: pda, dex: a.dex, portfolio: k(x.portfolio), nftMint: k(x.nftMint), openerTok: k(x.tok),
-        tokenProgram: TOKEN_PROGRAM_ID, bump, cfg: custody.deriveCfgPda(a.program)[0],
-      })],
+      signers: [x.rec, x.portfolio],
+      instructions: [
+        SystemProgram.createAccount({ fromPubkey: a.owner, newAccountPubkey: k(x.portfolio), lamports: a.rent.portfolio, space: PORTFOLIO_BYTES, programId: a.core }),
+        custody.open(a.program, {
+          rec: k(x.rec), opener: a.owner, percolator: a.core, custodyPda: pda, dex: a.dex, portfolio: k(x.portfolio), nftMint: k(x.nftMint), openerTok: k(x.tok),
+          tokenProgram: TOKEN_PROGRAM_ID, bump, cfg: custody.deriveCfgPda(a.program)[0],
+        }),
+      ],
     },
   };
+}
+
+/** Transaction 2 again with a NEW portfolio keypair, after the first attempt failed (see `MintNftPlan.open`). Transaction 1 stays as it is: it did not touch the portfolio. */
+export function replanOpen(plan: MintNftPlan, a: Parameters<typeof planMintNft>[0], portfolio: Keypair): MintNftPlan {
+  if (portfolio.publicKey.equals(plan.portfolio)) throw new Error("replanOpen: use a new portfolio keypair");
+  const next = planMintNft({ ...a, accounts: { ...a.accounts, portfolio } });
+  // transaction 1 is reused, so everything it created or bound must be what `a` describes: record (via the custody PDA), mint, token account, and the token account's owner
+  const same = next.nftMint.equals(plan.nftMint) && next.holderTok.equals(plan.holderTok) && next.custodyPda.equals(plan.custodyPda) && next.bump === plan.bump; // custodyPda + bump are derived from the record
+  const initTok = plan.prepare.instructions.find((i) => i.programId.equals(TOKEN_PROGRAM_ID) && i.data[0] === 18); // InitializeAccount3: [18, owner(32)]
+  if (!same || !initTok || !new PublicKey(initTok.data.subarray(1, 33)).equals(a.owner))
+    throw new Error("replanOpen: the accounts, owner or program are not the ones this plan was made from");
+  return { ...next, prepare: plan.prepare };
 }
 
 // ------------------------------------------------------------------------------------------------------------------ redeem / withdraw

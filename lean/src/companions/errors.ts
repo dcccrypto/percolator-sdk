@@ -18,8 +18,16 @@ import { customErrorCode, describeLeanError } from "../tx.js";
 import type { CompanionName } from "./ops.js";
 import type { CompanionDeployment } from "./deployment.js";
 
-export type CompanionErrorBand = { ranges: readonly (readonly [number, number])[]; names: Readonly<Record<string, number>> };
+export type CompanionErrorBand = {
+  ranges: readonly (readonly [number, number])[]; names: Readonly<Record<string, number>>;
+  /** Codes of ANOTHER companion this program raises under its own program id (an inlined call, not a CPI). Consulted only when the failing program is given. */
+  alsoRaises?: { from: CompanionName; names: Readonly<Record<string, number>> };
+};
 export type CompanionErrorBands = Readonly<Record<CompanionName, CompanionErrorBand>>;
+
+/** the named entries of a vendored error table; a name the table does not have is an error (a re-vendor that renames one must not silently drop it) */
+const pick = (t: Readonly<Record<string, number>>, keys: readonly string[]): Readonly<Record<string, number>> =>
+  Object.fromEntries(keys.map((k) => { if (!(k in t)) throw new Error(`error table has no "${k}"`); return [k, t[k]]; }));
 
 /** Data-driven: re-vendoring only changes the imported name tables; the ranges are the spec bands plus later non-contiguous additions. */
 export const COMPANION_ERROR_BANDS: CompanionErrorBands = {
@@ -33,7 +41,12 @@ export const COMPANION_ERROR_BANDS: CompanionErrorBands = {
   longTailVault: { ranges: [[1040, 1059], [1120, 1127]], names: LTV },
   /** spec band is 1060-1079; BufferTranche v6 also uses 1080-1086 and 1088-1089 (BERR), so the band is read as 1060-1089 here.
    *  v7 adds priceGuard 1090, which the Launcher also uses (oracleTerms): a refusal of 1090 is ambiguous unless the failing program is given. */
-  bufferTranche: { ranges: [[1060, 1090]], names: BERR },
+  bufferTranche: {
+    ranges: [[1060, 1090]], names: BERR,
+    /** InitTranche inlines Launcher.verifiedNow (Launcher.lean verifiedNow -> checkCfg, oracleReadNowInto -> legReadInto), so it can fail with these Launcher
+     *  codes under the BufferTranche program id: cfgMismatch 904, badAdapter/badRelay 913, badVersion 1092, notPinnable 1131. Named only when the program is known. */
+    alsoRaises: { from: "launcher", names: pick(LAUNCHER, ["cfgMismatch", "badAdapter", "badRelay", "badVersion", "notPinnable"]) },
+  },
 };
 
 export interface CompanionError {
@@ -59,7 +72,11 @@ const nameIn = (b: CompanionErrorBand, code: number): string => {
 export function resolveCompanionError(bands: CompanionErrorBands, code: number, companion?: CompanionName): CompanionError | null {
   if (companion !== undefined) {
     const b = bands[companion];
-    return b && inRanges(b, code) ? { companion, code, name: nameIn(b, code) } : null;
+    if (!b) return null;
+    if (inRanges(b, code)) return { companion, code, name: nameIn(b, code) };
+    const r = b.alsoRaises;
+    const via = r ? Object.entries(r.names).filter(([, v]) => v === code).map(([k]) => `${r.from}.${k}`) : [];
+    return via.length ? { companion, code, name: via.join(" | ") } : null;
   }
   const hits = (Object.entries(bands) as [CompanionName, CompanionErrorBand][])
     .filter(([, b]) => inRanges(b, code)).map(([c, b]): CompanionError => ({ companion: c, code, name: nameIn(b, code) }));

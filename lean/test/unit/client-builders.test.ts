@@ -147,6 +147,42 @@ describe("LeanClient builders: vault LP, insurance and buffer pools", () => {
     const cancel = c.vaultCancelWithdraw({ owner: o, receipt: r.address });
     expect(op(cancel[0])).toBe(PV_IX.CancelWithdrawVault);
   });
+  it("vaultRequestWithdraw / vaultWithdraw crank the adapter only while at least one of the vault's markets is ACTIVE; deposits always crank", async () => {
+    const withStatuses = (status: (sym: string) => number) => {
+      const fx = loadFixture("opened");
+      for (const [sym, m] of Object.entries(fx.markets)) {
+        const a = fx.accounts.find((y) => y.address === m.market)!;
+        const b = Buffer.from(a.b64, "base64"); b[4] = status(sym); a.b64 = b.toString("base64");   // MktOff.status
+      }
+      return new LeanClient(new FixtureConnection(fx).asConnection(), localDeployment());
+    };
+    const cranks = (c: LeanClient, ixs: { programId: PublicKey; data: Buffer }[]) => ixs.filter((i) => i.programId.equals(c.programs.oracleAdapter) && i.data[0] === ADAPTER_IX.Crank).length;
+    const legCount = async (c: LeanClient) => new Set((await c.getVault()).portfolio.legs.filter((l) => l.sideName !== "flat" && l.rawBasis > 0n).map((l) => l.market.toBase58())).size;
+    const run = async (c: LeanClient) => {
+      const [r] = await c.getVaultReceipts();
+      return {
+        req: await c.vaultRequestWithdraw({ owner: r.data.owner, receipt: r.address, shares: 1n }),
+        wd: await c.vaultWithdraw({ owner: r.data.owner, receipt: r.address, destToken: rnd(), burnShares: 1n }),
+        dep: await c.vaultDeposit({ owner: r.data.owner, receipt: r.address, freshReceipt: false, sourceToken: rnd(), amount: 1n }),
+      };
+    };
+    const active = withStatuses(() => 0), n = await legCount(active);
+    expect(n).toBeGreaterThan(0);
+    const a = await run(active);
+    expect([cranks(active, a.req), cranks(active, a.wd), cranks(active, a.dep)]).toEqual([n, n, n]);
+    // every market wound down: nothing to crank for a request / withdraw, the legs are still refreshed; a deposit still cranks
+    const wound = withStatuses(() => 1);
+    const w = await run(wound);
+    expect([cranks(wound, w.req), cranks(wound, w.wd), cranks(wound, w.dep)]).toEqual([0, 0, n]);
+    expect(w.req.filter((i) => i.programId.equals(wound.programs.percolator) && op(i) === IX.RefreshLeg)).toHaveLength(n);
+    expect(w.wd.filter((i) => i.programId.equals(wound.programs.percolator) && op(i) === IX.RefreshLeg)).toHaveLength(n);
+    // RESOLVED / TOMBSTONED markets do not crank either (only status 0 does)
+    for (const st of [2, 3]) { const dead = withStatuses(() => st); const d = await run(dead); expect([cranks(dead, d.req), cranks(dead, d.wd)], `status ${st}`).toEqual([0, 0]); }
+    // one market still ACTIVE is enough to crank (the live-mark rule asks for every leg)
+    const mixed = withStatuses((s) => (s === "ETH" ? 0 : 1));
+    const m = await run(mixed);
+    expect([cranks(mixed, m.req), cranks(mixed, m.wd)]).toEqual([n, n]);
+  });
   it("vaultDeposit into a FLAT vault (no open legs): no cranks, no refreshes, no spotAlign accounts (exactly the 10 fixed accounts)", async () => {
     const fx = loadFixture("opened");
     const lp = fx.accounts.find((a) => a.address === fx.vault!.portfolio)!;
