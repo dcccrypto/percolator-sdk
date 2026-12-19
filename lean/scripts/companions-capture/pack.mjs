@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// usage: pack.mjs <captures root> <out dir> <companions commit> <companions repo>
+// usage: pack.mjs <captures root> <out dir> <companions commit> <companions repo> [subdir]
 // Turns raw capture output (calls.jsonl, txs.jsonl, accounts.json, e2e.log per companion) into the committed fixtures:
 //   <out>/<name>.json  { source, e2e: {summary}, programs: {module: programId}, calls: [{mod, fn, args, result, chain}], accounts: {addr: {owner, data(b64)}} }
 // `chain` = what the local validator did with the transaction carrying that exact instruction: {ok:true} | {ok:false, code}.
@@ -10,9 +10,9 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 const CLIENT_PATH = { launcher: "client/launcher.ts", betagate: "client/betagate.ts", feedrelay: "client/feedrelay.ts", custody: "client/custody.ts", risk: "client/risk.ts", ltv: "client/ltv.ts", btranche: "client/btranche.ts", tranche: "earn-tranche/client/tranche.ts", stake: "stake-buffer/client/stake.ts" };
 // sha256 of the (uninstrumented) client file as committed: ties a fixture to the exact client source it exercised
-const clientSha = (mod) => createHash("sha256").update(execFileSync("git", ["-C", repo, "show", `${commit}:${CLIENT_PATH[mod]}`])).digest("hex");
-const [root, out, commit, repo] = process.argv.slice(2);
-if (!root || !out || !commit || !repo) { console.error("usage: pack.mjs <captures root> <out dir> <companions commit> <companions repo>"); process.exit(2); }
+const clientSha = (mod) => createHash("sha256").update(execFileSync("git", ["-C", repo, "show", `${commit}:${subdir ? subdir + "/" : ""}${CLIENT_PATH[mod]}`])).digest("hex");
+const [root, out, commit, repo, subdir = ""] = process.argv.slice(2);   // subdir: where companions/ sits in the repo (percolator-lean: "companions")
+if (!root || !out || !commit || !repo) { console.error("usage: pack.mjs <captures root> <out dir> <companions commit> <companions repo> [subdir]"); process.exit(2); }
 fs.mkdirSync(out, { recursive: true });
 const lines = (f) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 // signer/writable flags are NOT part of the key: a transaction merges them per account across its instructions
@@ -43,7 +43,9 @@ for (const name of fs.readdirSync(root).filter((n) => fs.existsSync(path.join(ro
   const accounts = Object.fromEntries(Object.entries(acc).filter(([, a]) => owners.has(a.owner)).map(([k, a]) => [k, { owner: a.owner, data: a.data }]));
   const log = fs.existsSync(path.join(d, "e2e.log")) ? fs.readFileSync(path.join(d, "e2e.log"), "utf8") : "";
   const m = [...log.matchAll(/(\d+) ok(?: \/|,) (\d+) failed/g)].pop();
-  const fx = { source: { companionsCommit: commit, clients: Object.fromEntries(Object.keys(programs).map((m) => [CLIENT_PATH[m], clientSha(m)])), harness: "scripts/companions-capture (committed e2e script of the companions repo, unchanged apart from port/quic/capture preload)" },
+  // env.json (written by run-capture.sh): the suite-selecting environment of the run (TEST, BT_ABI, ...) and sha256 prefixes of the ELF overrides, no paths
+  const env = fs.existsSync(path.join(d, "env.json")) ? JSON.parse(fs.readFileSync(path.join(d, "env.json"), "utf8")) : undefined;
+  const fx = { source: { companionsCommit: commit, clients: Object.fromEntries(Object.keys(programs).map((m) => [CLIENT_PATH[m], clientSha(m)])), harness: "scripts/companions-capture (committed e2e script of the companions repo, unchanged apart from port/quic/capture preload)", ...(env ? { env } : {}) },
     e2e: { ok: m ? Number(m[1]) : null, failed: m ? Number(m[2]) : null }, programs, calls: outCalls, accounts };
   fs.writeFileSync(path.join(out, `${name}.json`), JSON.stringify(fx));
   summary[name] = { calls: outCalls.length, ofWhichAccepted: outCalls.filter((c) => c.chain.ok).length, refused: outCalls.filter((c) => c.chain.ok === false).length, accounts: Object.keys(accounts).length, e2e: fx.e2e };

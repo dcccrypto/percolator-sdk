@@ -17,7 +17,7 @@ describe("CompanionClient reads (fixture-backed Connection, accounts captured fr
     const ours = await mk([parsed.cfg.toBase58()]).findMarketRecord(parsed.market);
     expect(ours).toHaveLength(1);
     expect(ours[0].address.toBase58()).toBe(rec.addr);
-    // v10 isOurMarket also needs the registry, the oracle cfg and the live legs; the fixture holds only companion-owned accounts (no registry), so the verdict fails closed with that reason
+    // v10 isOurMarket also needs the market, the oracle cfg, the live legs and the Clock. The fixture holds only companion-owned accounts: the launcher's FeedRegistry is in it, but the market, the oracle cfg (Toly's accounts) and the Clock sysvar are not, so the verdict fails closed with that reason
     // (the full matrix, with every input present, is companions-find-market.test.ts)
     expect(ours[0].verdict).toMatchObject({ launchedByUs: true, verified: true, ours: false, listable: false });
     expect(ours[0].verdict.why).toMatch(/registry or oracle cfg not supplied/);

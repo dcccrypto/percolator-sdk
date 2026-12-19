@@ -10,6 +10,8 @@ import { COMPANION_OPS, STAKE_OPS, type CompanionName } from "../../src/index.js
 import { FIXTURE_NAMES, FIXTURE_OF, COMPANION_OF, MODULES, fixtureIsStale, loadCompanionFixture, revive, ixShape, type Call, type IxJson } from "../helpers/companions.js";
 
 const fixtures = Object.fromEntries(FIXTURE_NAMES.map((n) => [n, loadCompanionFixture(n)]));
+/** captured builder name -> COMPANION_OPS builder: the e2es send Transfer through the async transferPinnedNow (it reads the position, then builds `transfer`) and DepositSenior through stakerDeposit(quote).ix */
+const BUILDER_ALIAS: Record<string, string> = { transferPinnedNow: "transfer", transferNow: "transfer", stakerDeposit: "depositSenior" };
 const asList = (r: IxJson | IxJson[]) => (Array.isArray(r) ? r : [r]);
 
 describe.each(FIXTURE_NAMES)("golden: %s", (name) => {
@@ -20,12 +22,14 @@ describe.each(FIXTURE_NAMES)("golden: %s", (name) => {
     expect(fx.calls.length).toBeGreaterThan(10);
   });
   // stale fixtures (captured against an older client revision) are listed by companions-stale-fixtures.test.ts and recaptured by the journey lane
-  it.skipIf(fixtureIsStale(name))("every recorded builder call is reproduced byte-identical by the vendored client", () => {
+  it.skipIf(fixtureIsStale(name))("every recorded builder call is reproduced byte-identical by the vendored client", async () => {
     let n = 0;
     for (const c of fx.calls) {
       const f = MODULES[c.mod][c.fn];
       expect(typeof f, `${c.mod}.${c.fn} is exported by the vendored client`).toBe("function");
-      const got = (f as (...a: unknown[]) => unknown)(...c.args.map(revive));
+      // async builders get a connection that serves the RPC reads recorded during the capture; builders returning `{ ix, ... }` are compared on `ix`
+      let got = await (f as (...a: unknown[]) => unknown)(...c.args.map(revive));
+      if (got && typeof got === "object" && !Array.isArray(got) && "ix" in got) got = (got as { ix: unknown }).ix;
       const gotList = (Array.isArray(got) ? got : [got]).map((i) => ixShape(i as never));
       expect(gotList, `${c.mod}.${c.fn} #${n}`).toEqual(asList(c.result));
       n++;
@@ -46,7 +50,7 @@ for (const name of FIXTURE_NAMES) {
     const companion = COMPANION_OF[c.mod];
     if (!companion) continue;
     const id = fixtures[name].programs[c.mod];
-    const row = COMPANION_OPS[companion].find((r) => r.builder === c.fn);
+    const row = COMPANION_OPS[companion].find((r) => r.builder === (BUILDER_ALIAS[c.fn] ?? c.fn));
     if (!row) continue;
     for (const ix of asList(c.result).filter((i) => i.programId === id)) {
       const p = (proof[`${companion}.${row.name}`] ??= { built: 0, accepted: 0, refused: 0, opByte: new Set() });
@@ -105,13 +109,17 @@ describe("coverage table", () => {
   });
 });
 
-/** rows no fixture built. Each fixture is ONE e2e suite of the companions repo (one program id per module), captured at 6d01bec8 (lane lean-ship-r2): custody.Transfer is
- *  not in the custody main suite; risk Report / SetDials / InitRec are in other RC suites (risk8-main 74/0 etc.), not in the one packed (risk-v8 main, 199/0); earn ClaimSettled / Sweep / Materialize
- *  and LTV CancelRedeem are in no committed suite that runs green at this pin; launcher.UnverifyMark is not exercised by the launcher suite. */
-const KNOWN_UNBUILT: string[] = ["launcher.UnverifyMark", "positionCustody.Transfer", "riskController.Report", "riskController.SetDials", "riskController.InitRec", "earnTranche.ClaimSettled",
-  "earnTranche.Sweep", "earnTranche.Materialize", "longTailVault.CancelRedeem"];
-/** rows built but never accepted by the validator in any captured e2e: RecordLaunch is a launcher-only CPI (the e2e sends it directly only to show the forged-caller refusals); BufferTranche.DepositSenior
- *  and RiskController.Crank are built only in refusal rows of the packed suites */
-const KNOWN_NEVER_ACCEPTED: string[] = ["betaGate.RecordLaunch", "bufferTranche.DepositSenior", "riskController.Crank"];
+/** rows no fixture built. Each fixture is ONE e2e suite of the companions repo (one program id per module), captured at 6d01bec8 (lane lean-ship-r2). None of these five instructions is sent on chain in any packed run
+ *  (checked against each run's txs.jsonl, every companion op byte), so the capture is not what hides them:
+ *  - launcher.UnverifyMark: called only by btranche-findings6/7/8-e2e.ts (and legacy clients); none of those was run.
+ *  - riskController.InitRec: called only by the legacy e2e/risk-exits-e2e.ts; that default suite is RED at this pin (FATAL "rc.initBook is not a function": it predates the v8 client) and was not packed; the packed v8 suites
+ *    (risk-v8-e2e.ts "exits", risk-main-v8.ts "main") do not send it.
+ *  - earnTranche.ClaimSettled / Sweep: called through flat6.ts claimIx / sweepIx by tranche-r5 / r6x / selfattack / selfattack2-e2e.ts; none was run. The earn property suite that was packed (earn2: tranche-prop-e2e.ts, 38/0 at ELF 1798d50e) covers
+ *    Materialize but sends neither.
+ *  - longTailVault.CancelRedeem: called only by e2e/ltv-e2e.ts (main suite), which is RED at this pin (a run here ended 16 ok / 4 failed, fatal, with no cancelRedeem call recorded; ci/ltv-evidence.txt lists 4 pre-existing failures). The packed suite is ltv-findings4-e2e.ts.
+ *  Rows built through a differently named builder are mapped by BUILDER_ALIAS (async transferPinnedNow / transferNow, stakerDeposit(...).ix). */
+const KNOWN_UNBUILT: string[] = ["launcher.UnverifyMark", "riskController.InitRec", "earnTranche.ClaimSettled", "earnTranche.Sweep", "longTailVault.CancelRedeem"];
+/** rows built but never accepted by the validator in any captured e2e: RecordLaunch is a launcher-only CPI (the e2e sends it directly only to show the forged-caller refusals) */
+const KNOWN_NEVER_ACCEPTED: string[] = ["betaGate.RecordLaunch"];
 /** InsuranceModule ops the stake e2e does not exercise (the live test test/integration/companions-live.test.ts does) */
 const STAKE_NOT_IN_E2E = ["cancelUnstake"];

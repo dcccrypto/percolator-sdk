@@ -86,5 +86,5 @@ describe("decode: layouts", () => {
     expect((v3!.data as { heldLp: bigint }).heldLp).toBe(0n);
   });
 });
-/** kinds no fixture holds: the FeedRegistry and the relay root (FeedRelay mode 1 roots / the launcher's feed registry ops are in no packed suite). The synthetic-buffer decode of every kind is in companions-layouts.test.ts. */
-const KNOWN_UNCAPTURED: string[] = ["feedRegistry", "relayRoot"];
+/** kinds no fixture holds: none. The FeedRegistry (11,328 B, launcher fixture) and the relay root (10,048 B, feedrelay / ltv fixtures) are captured since the capture tool kept accounts above 8,192 B. The synthetic-buffer decode of every kind is in companions-layouts.test.ts. */
+const KNOWN_UNCAPTURED: string[] = [];

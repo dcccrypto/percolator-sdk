@@ -9,4 +9,4 @@ useDefault = true
 [[allowlists]]
 description = "public keys in captured companion fixtures"
 targetRules = ["generic-api-key"]
-paths = ['''lean/test/fixtures/companions/[a-z0-9-]+\.json$''']
+paths = ['''(^|/)lean/test/fixtures/companions/[a-z0-9-]+\.json$''']

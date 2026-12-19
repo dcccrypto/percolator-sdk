@@ -26,5 +26,6 @@ perl -pe '
 chmod +x "$GEN/$NAME.sh"
 grep -q "REAL_TSX_BIN" "$GEN/$NAME.sh" || { echo "could not inject the tsx wrapper into $SCRIPT"; exit 3; }
 grep -n 'leanmig/companions' "$GEN/$NAME.sh" | grep -v "$SNAP" | head -5 | sed 's/^/WARN hardcoded shared path: /'
+node "$(dirname "$0")/capture-env.mjs" "$CAP/$NAME/env.json" "$SNAP"   # suite-selecting env of this run -> fixture source.env (pack.mjs)
 cd "$SNAP" && C=$SNAP RPC_PORT=$PORT bash "$GEN/$NAME.sh" "sdkcap-$NAME" > "$CAP/$NAME/e2e.log" 2>&1
 rc=$?; echo "$NAME exit $rc: $(tail -2 "$CAP/$NAME/e2e.log" | tr '\n' ' ' | cut -c1-200)"; exit $rc

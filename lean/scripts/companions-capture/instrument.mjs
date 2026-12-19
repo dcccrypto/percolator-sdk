@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // usage: instrument.mjs <snapshot dir>   Rewrites the companion client files of a THROWAWAY snapshot of the companions repo so every exported
-// synchronous builder reports its call (see capture-preload.mjs). Behaviour is unchanged: `export function f` becomes `function f` plus
+// builder (sync or async) reports its call (see capture-preload.mjs). Behaviour is unchanged: `export function f` becomes `function f` plus
 // `export { wrapped as f }` (a pass-through wrapper). Never run on the shared working tree.
 import fs from "node:fs";
 import path from "node:path";
@@ -11,7 +11,7 @@ for (const rel of files) {
   if (!fs.existsSync(p)) { console.error(`skip (absent): ${rel}`); continue; }
   const names = [];
   let s = fs.readFileSync(p, "utf8");
-  s = s.replace(/^export function (\w+)/gm, (m, n) => { names.push(n); return `function ${n}`; });
+  s = s.replace(/^export (async )?function (\w+)/gm, (m, a, n) => { names.push(n); return `${a ?? ""}function ${n}`; });   // async builders too (custody.transferPinnedNow / transferNow)
   s = s.replace(/^export const (\w+)(\s*:[^=\n]+)?\s*=\s*(?=\(|[A-Za-z_]\w*\s*=>)/gm, (m, n) => { names.push(n); return m.replace("export const", "const"); });
   const mod = rel.replace(/^.*\//, "").replace(/\.ts$/, "");
   s += `\n// ---- capture instrumentation (scripts/companions-capture/instrument.mjs) ----\nconst __w: any = (globalThis as any).__cap_wrap ?? ((_m: string, _n: string, f: any) => f);\n`;
