@@ -10,7 +10,7 @@ rm -rf "$SNAP"; mkdir -p "$SNAP"
 if [ -n "${SUBDIR:-}" ]; then git -C "$REPO" archive "$REV" "$SUBDIR" | tar -x --strip-components="$(echo "$SUBDIR" | awk -F/ '{print NF}')" -C "$SNAP"; else git -C "$REPO" archive "$REV" | tar -x -C "$SNAP"; fi
 LANE=$(dirname "$SNAP")
 [ -e "$LANE/work" ] || ln -s "$HOME/leanmig/work" "$LANE/work"          # ../../work/percolator-cli-local/... imports of the client + e2e files
-ln -s "${NODE_MODULES:-$REPO/node_modules}" "$SNAP/node_modules"
+ln -s "${NODE_MODULES:-$REPO/${SUBDIR:-.}/node_modules}" "$SNAP/node_modules"
 mkdir -p "$SNAP/build" "$SNAP/earn-tranche/build" "$SNAP/.capture"
 cp "$HERE/capture-preload.mjs" "$SNAP/.capture/"
 node "$HERE/instrument.mjs" "$SNAP"
