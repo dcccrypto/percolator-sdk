@@ -35,6 +35,7 @@ describe("companion error bands", () => {
     expect(describeCompanionError(904, "riskController")).toBeNull();
     // the borrowed set is exactly what verifiedNow can raise (Launcher.lean verifiedNow -> checkCfg, oracleReadNowInto -> legReadInto): no more, no fewer names
     expect(Object.keys(COMPANION_ERROR_BANDS.bufferTranche.alsoRaises!.names).sort()).toEqual(["badAdapter", "badRelay", "badVersion", "cfgMismatch", "notPinnable"]);
+    expect(Object.values(COMPANION_ERROR_BANDS.bufferTranche.alsoRaises!.names).every((v) => Number.isInteger(v))).toBe(true);
     expect(describeCompanionError(900, "bufferTranche")).toBeNull();   // progMismatch: not on that path
     expect(describeCompanionError(913, "bufferTranche")?.name).toBe("launcher.badAdapter | launcher.badRelay");
     // without the failing program a bare code is still the Launcher's
