@@ -20,7 +20,7 @@ export interface CompanionFixture {
   source: { companionsCommit: string; clients: Record<string, string>; harness: string; env?: Record<string, string> }; e2e: { ok: number | null; failed: number | null };
   programs: Record<string, string>; calls: Call[]; accounts: Record<string, { owner: string; data: string }>;
 }
-// risk2 / earn2: a second e2e suite of the same companion (one program id per module per fixture): risk-main-v8 (Report, SetDials, Crank) and the earn property suite (Materialize, ClaimSettled, Sweep)
+// risk2 / earn2: a second e2e suite of the same companion (one program id per module per fixture): risk-main-v8 (Report, SetDials, Crank) and the earn property suite (tranche-prop-e2e: Materialize and the other tranche ops it sends; not ClaimSettled / Sweep, see KNOWN_UNBUILT)
 export const FIXTURE_NAMES = ["launcher", "betagate", "feedrelay", "custody", "risk", "risk2", "earn", "earn2", "btranche", "ltv", "stake"] as const;
 export type FixtureName = (typeof FIXTURE_NAMES)[number];
 export const loadCompanionFixture = (n: FixtureName): CompanionFixture =>
