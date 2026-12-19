@@ -31,8 +31,9 @@ export const COMPANION_ERROR_BANDS: CompanionErrorBands = {
   earnTranche: { ranges: [[1000, 1019], [1100, 1115]], names: TERR },
   riskController: { ranges: [[1020, 1039]], names: RISK },
   longTailVault: { ranges: [[1040, 1059], [1120, 1127]], names: LTV },
-  /** spec band is 1060-1079; BufferTranche v6 also uses 1080-1086 and 1088-1089 (BERR), so the band is read as 1060-1089 here */
-  bufferTranche: { ranges: [[1060, 1089]], names: BERR },
+  /** spec band is 1060-1079; BufferTranche v6 also uses 1080-1086 and 1088-1089 (BERR), so the band is read as 1060-1089 here.
+   *  v7 adds priceGuard 1090, which the Launcher also uses (oracleTerms): a refusal of 1090 is ambiguous unless the failing program is given. */
+  bufferTranche: { ranges: [[1060, 1090]], names: BERR },
 };
 
 export interface CompanionError {
