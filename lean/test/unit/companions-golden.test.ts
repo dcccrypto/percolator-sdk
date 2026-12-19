@@ -105,11 +105,13 @@ describe("coverage table", () => {
   });
 });
 
-/** rows no fixture built: the ops added by the re-vendor (companions int/lean-1217); the journey lane's recapture builds them and empties this list */
-const KNOWN_UNBUILT: string[] = ["launcher.RegisterFeed", "launcher.RetireFeed", "launcher.Unverify", "launcher.RefreshFeed", "launcher.UnverifyMark", "feedRelay.InitRoot", "feedRelay.RegisterSource",
-  "feedRelay.RetireSource", "riskController.SyncRec", "riskController.InitRec", "riskController.InitRx", "riskController.Split", "riskController.Drain", "earnTranche.LaunchBatch", "earnTranche.CloseBatch",
-  "earnTranche.InitPins", "earnTranche.ClaimSettled", "earnTranche.Sweep", "earnTranche.Materialize", "bufferTranche.JuniorWithdraw", "bufferTranche.JuniorNotice", "longTailVault.InitRoot"];
-/** rows built but never accepted by the validator in any captured e2e: RecordLaunch is a launcher-only CPI (the e2e sends it directly only to show the forged-caller refusals) */
-const KNOWN_NEVER_ACCEPTED: string[] = ["betaGate.RecordLaunch"];
+/** rows no fixture built. Each fixture is ONE e2e suite of the companions repo (one program id per module), captured at 6d01bec8 (lane lean-ship-r2): custody.Transfer is
+ *  not in the custody main suite; risk Report / SetDials / InitRec are in other RC suites (risk8-main 74/0 etc.), not in the one packed (risk-v8 main, 199/0); earn ClaimSettled / Sweep / Materialize
+ *  and LTV CancelRedeem are in no committed suite that runs green at this pin; launcher.UnverifyMark is not exercised by the launcher suite. */
+const KNOWN_UNBUILT: string[] = ["launcher.UnverifyMark", "positionCustody.Transfer", "riskController.Report", "riskController.SetDials", "riskController.InitRec", "earnTranche.ClaimSettled",
+  "earnTranche.Sweep", "earnTranche.Materialize", "longTailVault.CancelRedeem"];
+/** rows built but never accepted by the validator in any captured e2e: RecordLaunch is a launcher-only CPI (the e2e sends it directly only to show the forged-caller refusals); BufferTranche.DepositSenior
+ *  and RiskController.Crank are built only in refusal rows of the packed suites */
+const KNOWN_NEVER_ACCEPTED: string[] = ["betaGate.RecordLaunch", "bufferTranche.DepositSenior", "riskController.Crank"];
 /** InsuranceModule ops the stake e2e does not exercise (the live test test/integration/companions-live.test.ts does) */
 const STAKE_NOT_IN_E2E = ["cancelUnstake"];
