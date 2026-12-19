@@ -125,12 +125,12 @@ exposes **typed builders and decoders for each of them**, by vendoring the compa
 | EarnTranche (senior/junior over PercolatorVault) | `companions.earnTranche` | yes | 1000-1019 |
 | RiskController (v2.2 growth controller) | `companions.riskController` | yes | 1020-1039 |
 | LongTailVault (creator-junior waterfall) | `companions.longTailVault` | yes | 1040-1059 |
-| BufferTranche (creator first loss inside the buffer) | `companions.bufferTranche` | yes | 1060-1083 (spec band 1060-1079) |
+| BufferTranche (creator first loss inside the buffer) | `companions.bufferTranche` | yes | 1060-1090 (spec band 1060-1079; v7 `priceGuard` is 1090, shared with Launcher `oracleTerms`: name it with the program given) |
 | Stake (first-loss staking) | `companions.stake` | **no**: Toly's InsuranceModule kind-1 buffer pool | (his codes) |
 
 * `vendor/companions/*.ts`: the clients of `~/leanmig/companions` at the commit in `vendor/companions/UPSTREAM.json`, read from **git objects** (never a
   working tree). The only transformation is the import path of percolator-cli (`../../work/percolator-cli-local/src/lean/` -> `../percolator-cli/lean/`);
-  the sha256 of every source and every vendored file is recorded and `pnpm vendor:check` fails on any edit. Re-pin: `COMPANIONS_DIR=<repo> COMPANIONS_REV=<sha> pnpm vendor:sync:companions`
+  the sha256 of every source and every vendored file is recorded and `pnpm vendor:check` fails on any edit. Re-pin: `COMPANIONS_DIR=<repo> COMPANIONS_REV=<sha> pnpm vendor:sync:companions` (for dcccrypto/percolator-lean, where the tree lives in `companions/`, add `COMPANIONS_SUBDIR=companions/`; current pin = percolator-lean int/lean-1217 `6d01bec8`)
   (then regenerate the fixtures, below).
 * `src/companions/`: `CompanionClient` (program ids bound into the builders, reads: `findMarketRecord` with the `isOurMarket` verdict, `getLauncherCfg`, `getGateCfg`, `getPermit`,
   `findCustodyRecords`, `getRiskCfg`, `getLtvCfg`, `getEarnTrancheCfg`, `getBufferTrancheCfg`, `readBufferTranche`, `readStake`), `decodeCompanionAccount` (magic + exact size, optional owner check),

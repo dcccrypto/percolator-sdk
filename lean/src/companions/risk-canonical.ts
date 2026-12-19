@@ -140,7 +140,12 @@ export async function readMarketCreator(conn: Connection, launcherProgram: Publi
   return null;
 }
 
-/** list + creator record + classify. Without `launcherProgram` the creator is unknown (status "unverified" / "ambiguous"). */
+/**
+ * list + creator record + classify. Without `launcherProgram` the creator is unknown (status "unverified" / "ambiguous").
+ * `riskProgram` MUST be the deployment's pinned RiskController (`programs.risk_controller`, never `risk_controller_legacy`): the retired RC ids accept
+ * InitRisk from a stranger, and this survey does not check the program id, so a stranger's cfg whose lpAuth is the creator would classify as canonical there.
+ * (`pickCanonicalCfg` in the vendored risk.ts takes the pinned id as `rcProgram` and enforces it.)
+ */
 export async function surveyRiskCfgs(conn: Connection, a: {
   riskProgram: PublicKey; market: PublicKey; percolator?: PublicKey; dex?: PublicKey; launcherProgram?: PublicKey; launcherCfgs?: readonly PublicKey[];
 }): Promise<RiskCfgSurvey> {

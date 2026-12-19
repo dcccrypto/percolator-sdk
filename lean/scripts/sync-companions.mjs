@@ -54,7 +54,9 @@ if (args[0] === "--check") {
 } else if (args[0] === "--from" && args[1]) {
   const repo = resolve(args[1]);
   const ri = args.indexOf("--rev"); const rev = ri > 0 ? args[ri + 1] : "HEAD";
-  const si = args.indexOf("--subdir"); const sub = si > 0 ? args[si + 1].replace(/\/?$/, "/") : "";
+  const si = args.indexOf("--subdir");
+  if (si > 0 && !args[si + 1]) { console.error("--subdir needs a path"); process.exit(2); }
+  const sub = si > 0 ? args[si + 1].replace(/\/?$/, "/") : "";
   const git = (...a) => execFileSync("git", ["-C", repo, ...a], { encoding: "buffer", maxBuffer: 1 << 26 });
   const commit = git("rev-parse", rev).toString().trim();
   rmSync(V, { recursive: true, force: true }); mkdirSync(V, { recursive: true });
