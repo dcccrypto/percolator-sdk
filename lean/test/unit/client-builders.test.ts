@@ -176,6 +176,8 @@ describe("LeanClient builders: vault LP, insurance and buffer pools", () => {
     expect([cranks(wound, w.req), cranks(wound, w.wd), cranks(wound, w.dep)]).toEqual([0, 0, n]);
     expect(w.req.filter((i) => i.programId.equals(wound.programs.percolator) && op(i) === IX.RefreshLeg)).toHaveLength(n);
     expect(w.wd.filter((i) => i.programId.equals(wound.programs.percolator) && op(i) === IX.RefreshLeg)).toHaveLength(n);
+    // RESOLVED / TOMBSTONED markets do not crank either (only status 0 does)
+    for (const st of [2, 3]) { const dead = withStatuses(() => st); const d = await run(dead); expect([cranks(dead, d.req), cranks(dead, d.wd)], `status ${st}`).toEqual([0, 0]); }
     // one market still ACTIVE is enough to crank (the live-mark rule asks for every leg)
     const mixed = withStatuses((s) => (s === "ETH" ? 0 : 1));
     const m = await run(mixed);

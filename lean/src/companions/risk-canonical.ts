@@ -144,7 +144,7 @@ export async function readMarketCreator(conn: Connection, launcherProgram: Publi
 
 /**
  * list + creator record + classify, for the RiskController, Launcher and canonical launcher cfgs of ONE deployment (the manifest is the trust root).
- * The RiskController is `deployment.programs.riskController` and nothing else can be passed: a retired RC id accepts InitRisk from a stranger, so a
+ * The RiskController is `deployment.programs.riskController`; there is no separate id argument, so build `deployment` from the manifest (companionDeploymentFromJson), never from a hand-written id: a retired RC id accepts InitRisk from a stranger, so a
  * stranger's cfg whose lpAuth is the creator would classify as canonical under it. (`pickCanonicalCfg` in the vendored risk.ts enforces the same pin
  * as `rcProgram`.) Throws when the deployment has no riskController, and when it has a launcher but no canonical launcher cfg (a record could never be
  * attested, so the survey would silently treat every market as a non-launcher one). Without `deployment.programs.launcher` the creator is unknown

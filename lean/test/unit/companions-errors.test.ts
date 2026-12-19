@@ -33,7 +33,7 @@ describe("companion error bands", () => {
     // a Launcher code that verifiedNow cannot raise stays unnamed for BufferTranche; other companions get no borrowed names
     expect(describeCompanionError(905, "bufferTranche")).toBeNull();
     expect(describeCompanionError(904, "riskController")).toBeNull();
-    // the borrowed set is exactly what verifiedNow can raise (Launcher.lean verifiedNow -> checkCfg, oracleReadNowInto -> legReadInto): no more, no fewer names
+    // the borrowed set is exactly the Launcher-defined codes verifiedNow can raise (Launcher.lean verifiedNow -> checkCfg, oracleReadNowInto -> legReadInto): no more, no fewer names (its OracleAdapter codes 302/304/305 are named by the fallback table)
     expect(Object.keys(COMPANION_ERROR_BANDS.bufferTranche.alsoRaises!.names).sort()).toEqual(["badAdapter", "badRelay", "badVersion", "cfgMismatch", "notPinnable"]);
     expect(Object.values(COMPANION_ERROR_BANDS.bufferTranche.alsoRaises!.names).every((v) => Number.isInteger(v))).toBe(true);
     expect(describeCompanionError(900, "bufferTranche")).toBeNull();   // progMismatch: not on that path

@@ -4,7 +4,7 @@ import * as sdk from "../../src/index.js";
 const fr = sdk.companions.feedRelay as Record<string, unknown>;
 
 describe("feedRelay client API after the r16 re-vendor", () => {
-  it("fundingGapBound is intentionally absent (deleted upstream, r16); no alias carries the deleted claim", () => {
+  it("fundingGapBound is intentionally absent (removed upstream in companions 934478cc); no alias carries the deleted claim", () => {
     expect("fundingGapBound" in fr).toBe(false);
   });
   it("fundingHeartbeatLandings is the related surviving function: floor(slots / holdSlots), 0 when holdSlots is 0", () => {
