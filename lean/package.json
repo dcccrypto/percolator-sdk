@@ -28,7 +28,7 @@
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "vendor:check": "node scripts/sync-upstream.mjs --check && node scripts/sync-companions.mjs --check",
     "vendor:sync": "node scripts/sync-upstream.mjs --from \"$PERCOLATOR_CLI_DIR\"",
-    "vendor:sync:companions": "node scripts/sync-companions.mjs --from \"$COMPANIONS_DIR\" --rev \"${COMPANIONS_REV:-HEAD}\""
+    "vendor:sync:companions": "node scripts/sync-companions.mjs --from \"$COMPANIONS_DIR\" --rev \"${COMPANIONS_REV:-HEAD}\" ${COMPANIONS_SUBDIR:+--subdir \"$COMPANIONS_SUBDIR\"}"
   },
   "dependencies": {
     "@noble/hashes": "1.8.0",

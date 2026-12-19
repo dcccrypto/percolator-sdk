@@ -3,7 +3,10 @@
 // Source = the companions repo (local git, ~/leanmig/companions; dcccrypto/percolator-lean#2). Only COMMITTED content is read
 // (`git show <rev>:<path>`), never the working tree, so another lane's uncommitted edits cannot leak in.
 //   node scripts/sync-companions.mjs --check                     verify vendor/companions == UPSTREAM.json (sha256 per file)
-//   node scripts/sync-companions.mjs --from <repo> [--rev REV]   copy the client files at REV (default HEAD), record the commit
+//   node scripts/sync-companions.mjs --from <repo> [--rev REV] [--subdir companions/]
+//                                                                copy the client files at REV (default HEAD), record the commit.
+//                                                                --subdir: the companions tree lives under that path of the repo
+//                                                                (dcccrypto/percolator-lean int/lean-1217 keeps it in companions/).
 // The ONLY transformation is the import path of Toly's percolator-cli helpers (the companions' repo reaches them through
 // ../../work/percolator-cli-local/src/lean/*.js; here they sit in ../percolator-cli/lean/*.js). Both hashes are recorded.
 import { createHash } from "node:crypto";
@@ -51,22 +54,23 @@ if (args[0] === "--check") {
 } else if (args[0] === "--from" && args[1]) {
   const repo = resolve(args[1]);
   const ri = args.indexOf("--rev"); const rev = ri > 0 ? args[ri + 1] : "HEAD";
+  const si = args.indexOf("--subdir"); const sub = si > 0 ? args[si + 1].replace(/\/?$/, "/") : "";
   const git = (...a) => execFileSync("git", ["-C", repo, ...a], { encoding: "buffer", maxBuffer: 1 << 26 });
   const commit = git("rev-parse", rev).toString().trim();
   rmSync(V, { recursive: true, force: true }); mkdirSync(V, { recursive: true });
   const files = [], sources = [];
   for (const [name, [src, out]] of Object.entries(CLIENTS)) {
-    const raw = git("show", `${commit}:${src}`);
+    const raw = git("show", `${commit}:${sub}${src}`);
     const text = transform(raw.toString("utf8"));
     writeFileSync(join(V, out), text);
     files.push(`${sha(Buffer.from(text))}  ${out}`); sources.push(`${sha(raw)}  ${src}`);
     void name;
   }
   writeFileSync(MANIFEST, JSON.stringify({
-    repo: "companions (local git ~/leanmig/companions; PR dcccrypto/percolator-lean#2)", commit,
+    repo: sub ? `dcccrypto/percolator-lean (path ${sub})` : "companions (local git ~/leanmig/companions; PR dcccrypto/percolator-lean#2)", commit,
     transform: "import path ../(../)work/percolator-cli-local/src/lean/ -> ../percolator-cli/lean/ (nothing else)",
     filesFormat: "sha256sum lines: '<sha256>  <path relative to vendor/companions>' (files = vendored output, sources = bytes at commit in the companions repo)",
     files, sources,
   }, null, 2) + "\n");
   console.log(`vendored ${files.length} companion clients from ${commit.slice(0, 8)}`);
-} else { console.error("usage: --check | --from <companions repo> [--rev REV]"); process.exit(2); }
+} else { console.error("usage: --check | --from <companions repo> [--rev REV] [--subdir companions/]"); process.exit(2); }

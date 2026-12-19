@@ -56,7 +56,7 @@ describe("companion error dispatch by program", () => {
     expect(r("launcher")).toEqual([[900, 919], [1090, 1099], [1130, 1135]]);
     expect(r("earnTranche")).toEqual([[1000, 1019], [1100, 1115]]);
     expect(r("longTailVault")).toEqual([[1040, 1059], [1120, 1127]]);
-    expect(r("bufferTranche")).toEqual([[1060, 1089]]);
+    expect(r("bufferTranche")).toEqual([[1060, 1090]]);
     expect(describeCompanionError(980, "positionCustody")?.name).toBe("progMismatch");
     expect(describeCompanionError(980, "feedRelay")?.companion).toBe("feedRelay");
     expect(describeCompanionError(980)?.name).toMatch(/^ambiguous: /);

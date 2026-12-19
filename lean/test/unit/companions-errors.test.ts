@@ -3,7 +3,7 @@ import { describeCompanionError, describeError, describeLeanError, COMPANION_ERR
 import { FIXTURE_NAMES, loadCompanionFixture } from "../helpers/companions.js";
 
 describe("companion error bands", () => {
-  it("each companion's ranges are well-formed, inside 900-1135, and every named code lies in one of its own ranges; only FeedRelay/PositionCustody overlap (980-981)", () => {
+  it("each companion's ranges are well-formed, inside 900-1135, and every named code lies in one of its own ranges; only FeedRelay/PositionCustody (980-981) and Launcher/BufferTranche (1090) overlap", () => {
     const bands = Object.entries(COMPANION_ERROR_BANDS);
     for (const [c, b] of bands) {
       for (const [lo, hi] of b.ranges) { expect(lo).toBeGreaterThanOrEqual(900); expect(hi).toBeLessThanOrEqual(1135); expect(lo).toBeLessThanOrEqual(hi); }
@@ -15,7 +15,14 @@ describe("companion error bands", () => {
         if (a <= y && x <= b) overlaps.add(`${[bands[i][0], bands[j][0]].sort().join("+")}:${Math.max(a, x)}-${Math.min(b, y)}`);
       }
     }
-    expect([...overlaps]).toEqual(["feedRelay+positionCustody:980-981"]);
+    expect([...overlaps].sort()).toEqual(["bufferTranche+launcher:1090-1090", "feedRelay+positionCustody:980-981"]);
+  });
+  it("1090 is Launcher.oracleTerms and BufferTranche.priceGuard: ambiguous without the program, exact with it", () => {
+    const amb = describeCompanionError(1090);
+    expect(amb?.companion).toBeNull();
+    expect(amb?.candidates?.map((c) => `${c.companion}.${c.name}`).sort()).toEqual(["bufferTranche.priceGuard", "launcher.oracleTerms"]);
+    expect(describeCompanionError(1090, "bufferTranche")).toEqual({ companion: "bufferTranche", code: 1090, name: "priceGuard" });
+    expect(describeCompanionError(1090, "launcher")).toEqual({ companion: "launcher", code: 1090, name: "oracleTerms" });
   });
   it("covers every companion of COMPANION_OPS", () => {
     expect(Object.keys(COMPANION_ERROR_BANDS).sort()).toEqual(Object.keys(COMPANION_OPS).sort());
