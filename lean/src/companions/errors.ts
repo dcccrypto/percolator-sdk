@@ -25,8 +25,9 @@ export type CompanionErrorBand = {
 };
 export type CompanionErrorBands = Readonly<Record<CompanionName, CompanionErrorBand>>;
 
+/** the named entries of a vendored error table; a name the table does not have is an error (a re-vendor that renames one must not silently drop it) */
 const pick = (t: Readonly<Record<string, number>>, keys: readonly string[]): Readonly<Record<string, number>> =>
-  Object.fromEntries(keys.filter((k) => k in t).map((k) => [k, t[k]]));
+  Object.fromEntries(keys.map((k) => { if (!(k in t)) throw new Error(`error table has no "${k}"`); return [k, t[k]]; }));
 
 /** Data-driven: re-vendoring only changes the imported name tables; the ranges are the spec bands plus later non-contiguous additions. */
 export const COMPANION_ERROR_BANDS: CompanionErrorBands = {

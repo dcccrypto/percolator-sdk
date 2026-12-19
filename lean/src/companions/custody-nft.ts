@@ -76,9 +76,13 @@ export function planMintNft(a: {
 
 /** Transaction 2 again with a NEW portfolio keypair, after the first attempt failed (see `MintNftPlan.open`). Transaction 1 stays as it is: it did not touch the portfolio. */
 export function replanOpen(plan: MintNftPlan, a: Parameters<typeof planMintNft>[0], portfolio: Keypair): MintNftPlan {
-  if (!a.accounts.rec.publicKey.equals(plan.rec)) throw new Error("replanOpen: the accounts are not the ones this plan was made from");
   if (portfolio.publicKey.equals(plan.portfolio)) throw new Error("replanOpen: use a new portfolio keypair");
   const next = planMintNft({ ...a, accounts: { ...a.accounts, portfolio } });
+  // transaction 1 is reused, so everything it created or bound must be what `a` describes: record, mint, token account, custody PDA, and the token account's owner
+  const same = next.rec.equals(plan.rec) && next.nftMint.equals(plan.nftMint) && next.holderTok.equals(plan.holderTok) && next.custodyPda.equals(plan.custodyPda) && next.bump === plan.bump;
+  const initTok = plan.prepare.instructions.find((i) => i.programId.equals(TOKEN_PROGRAM_ID) && i.data[0] === 18); // InitializeAccount3: [18, owner(32)]
+  if (!same || !initTok || !new PublicKey(initTok.data.subarray(1, 33)).equals(a.owner) || !initTok.keys[0].pubkey.equals(plan.holderTok))
+    throw new Error("replanOpen: the accounts, owner or program are not the ones this plan was made from");
   return { ...next, prepare: plan.prepare };
 }
 

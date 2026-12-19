@@ -124,7 +124,17 @@ describe("planMintNft", () => {
     expect(p2.portfolio.equals(again.portfolio.publicKey) && !p2.portfolio.equals(plan.portfolio)).toBe(true);
     expect(p2.open.signers.map((s) => s.publicKey.toBase58()).sort()).toEqual([accounts.rec, again.portfolio].map((s) => s.publicKey.toBase58()).sort());
     expect(() => replanOpen(plan, { program: PROGRAM, core: CORE, dex: DEX, owner, accounts, rent: { rec: 1, portfolio: 2, mint: 3, token: 4 } }, accounts.portfolio)).toThrow(/new portfolio/);
-    expect(() => replanOpen(plan, { program: PROGRAM, core: CORE, dex: DEX, owner, accounts: freshMintNftAccounts(), rent: { rec: 1, portfolio: 2, mint: 3, token: 4 } }, again.portfolio)).toThrow(/not the ones/);
+    const base = { program: PROGRAM, core: CORE, dex: DEX, owner, accounts, rent: { rec: 1, portfolio: 2, mint: 3, token: 4 } };
+    // transaction 1 is reused, so anything that would make it not match the new transaction 2 is refused here, not on chain
+    for (const [what, bad] of [
+      ["another record", { ...base, accounts: { ...accounts, rec: Keypair.generate() } }],
+      ["another mint", { ...base, accounts: { ...accounts, nftMint: Keypair.generate() } }],
+      ["another token account", { ...base, accounts: { ...accounts, tok: Keypair.generate() } }],
+      ["another owner", { ...base, owner: k() }],
+      ["another custody program", { ...base, program: k() }],
+    ] as const) expect(() => replanOpen(plan, bad, again.portfolio), what).toThrow(/not the ones/);
+    // core / dex / rent only shape transaction 2, which is rebuilt: allowed
+    expect(replanOpen(plan, { ...base, rent: { ...base.rent, portfolio: 9 } }, again.portfolio).open.instructions[0].data.readBigUInt64LE(4)).toBe(9n);
   });
 });
 

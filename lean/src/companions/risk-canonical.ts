@@ -146,16 +146,18 @@ export async function readMarketCreator(conn: Connection, launcherProgram: Publi
  * list + creator record + classify, for the RiskController, Launcher and canonical launcher cfgs of ONE deployment (the manifest is the trust root).
  * The RiskController is `deployment.programs.riskController` and nothing else can be passed: a retired RC id accepts InitRisk from a stranger, so a
  * stranger's cfg whose lpAuth is the creator would classify as canonical under it. (`pickCanonicalCfg` in the vendored risk.ts enforces the same pin
- * as `rcProgram`.) Throws when the deployment has no riskController. Without `deployment.programs.launcher` the creator is unknown (status
- * "unverified" / "ambiguous"); a deployment with no canonical launcher cfg accepts no record (fails closed).
+ * as `rcProgram`.) Throws when the deployment has no riskController, and when it has a launcher but no canonical launcher cfg (a record could never be
+ * attested, so the survey would silently treat every market as a non-launcher one). Without `deployment.programs.launcher` the creator is unknown
+ * (status "unverified" / "ambiguous").
  */
 export async function surveyRiskCfgs(conn: Connection, a: {
   deployment: Pick<CompanionDeployment, "programs" | "launcherCfgs">; market: PublicKey; percolator?: PublicKey; dex?: PublicKey;
 }): Promise<RiskCfgSurvey> {
   const rc = a.deployment.programs.riskController;
   if (!rc) throw new Error("surveyRiskCfgs: the deployment has no riskController program id");
-  const cfgs = await listRiskCfgs(conn, rc, a.market, a.percolator ? { percolator: a.percolator, dex: a.dex } : undefined);
   const lp = a.deployment.programs.launcher;
+  if (lp && a.deployment.launcherCfgs.length === 0) throw new Error("surveyRiskCfgs: the deployment has a launcher but no canonical launcher cfg (launcherCfgs is empty)");
+  const cfgs = await listRiskCfgs(conn, rc, a.market, a.percolator ? { percolator: a.percolator, dex: a.dex } : undefined);
   const record = lp ? await readMarketCreator(conn, lp, a.market, a.deployment.launcherCfgs) : null;
   return classifyRiskCfgs({ market: a.market, cfgs, record });
 }

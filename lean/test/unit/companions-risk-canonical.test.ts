@@ -151,10 +151,10 @@ describe("listRiskCfgs / surveyRiskCfgs over a connection", () => {
   it("without a launcher program the survey cannot know the creator", async () => {
     const r = await surveyRiskCfgs(conn(accts()), { deployment: { programs: { riskController: W.riskProg }, launcherCfgs: [] }, market: W.market });
     expect(r.launcherMarket).toBe(false);
+    expect(r.creator).toBeNull();
   });
-  it("a deployment with no canonical launcher cfg accepts no record (fails closed)", async () => {
-    const r = await surveyRiskCfgs(conn(accts()), { ...args, deployment: { ...deployment, launcherCfgs: [] } });
-    expect(r.launcherMarket).toBe(false);
+  it("a deployment with a launcher but no canonical launcher cfg is refused (it could never attest a record); without a launcher program the creator is simply unknown", async () => {
+    await expect(surveyRiskCfgs(conn(accts()), { ...args, deployment: { ...deployment, launcherCfgs: [] } })).rejects.toThrow(/no canonical launcher cfg/);
   });
   it("a deployment without a riskController program id is refused", async () => {
     await expect(surveyRiskCfgs(conn(accts()), { ...args, deployment: { programs: { launcher: W.launcherProg }, launcherCfgs: [W.launcherCfg] } })).rejects.toThrow(/no riskController/);
