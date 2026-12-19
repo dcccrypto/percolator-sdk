@@ -1,0 +1,155 @@
+/**
+ * Which RiskController cfg of a market may a client trade on?
+ *
+ * InitRisk needs only a fresh cfg account and a payer: any wallet can create a second cfg for the same market, with its own lpAuth and its own LP
+ * book (RiskController.lean handleInit). The cfg's program / dex / market binding (`assertCfgBound`) does not say WHO set it up. For a market launched
+ * through the Launcher the answer is on chain: the MarketRecord keeps the creator (RecOff.creator, Launcher.lean:201). The canonical cfg of that market is
+ * the one whose lpAuth is that creator; every other cfg is `nonCanonical`, with a reason. A client lists them all, shows a warning when there is more
+ * than one (or none canonical), and trades only on `selected`.
+ *
+ * Client-side only: the chain still accepts any cfg. A market that is not in the Launcher has no creator record, so nothing can be attested for it:
+ * one cfg is used as before (status "unverified"), several select nothing (status "ambiguous").
+ */
+import { Connection, PublicKey } from "@solana/web3.js";
+import bs58 from "bs58";
+import { parseRiskCfg, assertCfgBound, RC_CFG_SIZE, type RiskCfg } from "../../vendor/companions/risk.js";
+import { parseMarketRecord, MARKET_RECORD_SIZE, MARKET_RECORD_SIZE_V5, MARKET_RECORD_SIZE_V3 } from "../../vendor/companions/launcher.js";
+
+/** v8 cfg without held top-ups (`parseRiskCfg` accepts it next to `RC_CFG_SIZE`) */
+const RISK_CFG_SIZE_V8 = 536;
+const RC_MAGIC = 0x43524c50, RECORD_MAGIC = 0x524d4c50;
+const CFG_MARKET_OFFSET = 72, RECORD_MARKET_OFFSET = 40;
+
+export interface RiskCfgEntry { address: PublicKey; cfg: RiskCfg }
+export interface ClassifiedRiskCfg extends RiskCfgEntry {
+  /** true for at most one cfg of a market: the creator's */
+  canonical: boolean;
+  /** plain words: why this cfg is (not) canonical */
+  reason: string;
+}
+export type RiskCfgStatus =
+  /** no cfg bound to the market */
+  | "none"
+  /** exactly one cfg, and it is the creator's */
+  | "canonical"
+  /** the creator's cfg and at least one other */
+  | "canonical-with-others"
+  /** launcher market, cfgs exist, none is the creator's */
+  | "no-canonical"
+  /** not a launcher market, one cfg: used as before, nothing to check it against */
+  | "unverified"
+  /** not a launcher market, several cfgs: no way to tell which is meant */
+  | "ambiguous";
+export interface RiskCfgSurvey {
+  market: PublicKey;
+  /** the creator in the Launcher MarketRecord, null when the market has no (trusted) record */
+  creator: PublicKey | null;
+  launcherMarket: boolean;
+  /** every cfg bound to the market; the canonical one first, then by t0Slot, then address */
+  cfgs: ClassifiedRiskCfg[];
+  canonical: ClassifiedRiskCfg | null;
+  nonCanonical: ClassifiedRiskCfg[];
+  /** the only cfg a client may trade on, or null */
+  selected: ClassifiedRiskCfg | null;
+  status: RiskCfgStatus;
+  /** a plain sentence for the UI, null when there is nothing to warn about */
+  warning: string | null;
+}
+
+export const RISK_CFG_WARNING = {
+  others: "Another party also created a risk controller for this market. Trading on the creator's one.",
+  duplicates: "The creator set up more than one risk controller for this market. Trading on the earliest one.",
+  noCanonical: "A risk controller exists for this market, but not the creator's one, so it will not be used.",
+  ambiguous: "More than one risk controller exists for this market and its creator is not known, so none will be used.",
+} as const;
+
+const byAge = (a: RiskCfgEntry, b: RiskCfgEntry) => (a.cfg.t0Slot < b.cfg.t0Slot ? -1 : a.cfg.t0Slot > b.cfg.t0Slot ? 1 : a.address.toBase58() < b.address.toBase58() ? -1 : 1);
+
+/**
+ * Pure. `cfgs`: candidate cfgs (cfgs of other markets are ignored). `record`: the Launcher MarketRecord of `market` (creator + market), or null.
+ * A record that names another market counts as no record.
+ */
+export function classifyRiskCfgs(a: { market: PublicKey; cfgs: readonly RiskCfgEntry[]; record: { creator: PublicKey; market: PublicKey } | null }): RiskCfgSurvey {
+  const cfgs = a.cfgs.filter((c) => c.cfg.market.equals(a.market)).sort(byAge);
+  const rec = a.record && a.record.market.equals(a.market) ? a.record : null;
+  const base = { market: a.market, creator: rec ? rec.creator : null, launcherMarket: rec !== null };
+  const done = (all: ClassifiedRiskCfg[], status: RiskCfgStatus, selected: ClassifiedRiskCfg | null, warning: string | null): RiskCfgSurvey => {
+    const canonical = all.find((c) => c.canonical) ?? null;
+    const ordered = canonical ? [canonical, ...all.filter((c) => c !== canonical)] : all;
+    return { ...base, cfgs: ordered, canonical, nonCanonical: all.filter((c) => !c.canonical), selected, status, warning };
+  };
+  if (cfgs.length === 0) return done([], "none", null, null);
+  if (!rec) {
+    const all = cfgs.map((c): ClassifiedRiskCfg => ({ ...c, canonical: false, reason: "this market has no launcher record, so its creator is not known and the cfg cannot be checked" }));
+    return all.length === 1 ? done(all, "unverified", all[0], null) : done(all, "ambiguous", null, RISK_CFG_WARNING.ambiguous);
+  }
+  const mine = cfgs.filter((c) => c.cfg.lpAuth.equals(rec.creator));
+  const first = mine[0] ?? null;
+  const all = cfgs.map((c): ClassifiedRiskCfg => {
+    if (c === first) return { ...c, canonical: true, reason: "its LP authority is the market creator recorded by the launcher" };
+    if (c.cfg.lpAuth.equals(rec.creator)) return { ...c, canonical: false, reason: "duplicate: the market creator set up an earlier risk controller for this market" };
+    return { ...c, canonical: false, reason: `its LP authority ${c.cfg.lpAuth.toBase58()} is not the market creator ${rec.creator.toBase58()}` };
+  });
+  const canonical = all.find((c) => c.canonical) ?? null;
+  if (!canonical) return done(all, "no-canonical", null, RISK_CFG_WARNING.noCanonical);
+  const others = all.filter((c) => !c.canonical);
+  if (others.length === 0) return done(all, "canonical", canonical, null);
+  const onlyCreators = others.every((c) => c.cfg.lpAuth.equals(rec.creator));
+  return done(all, "canonical-with-others", canonical, onlyCreators ? RISK_CFG_WARNING.duplicates : RISK_CFG_WARNING.others);
+}
+
+/**
+ * Every RiskController cfg bound to `market` (getProgramAccounts: cfg size + magic + market at offset 72, for the 552 B and the 536 B cfg). When `bind`
+ * is given a cfg bound to another Core / dex is dropped (`assertCfgBound`).
+ */
+export async function listRiskCfgs(conn: Connection, riskProgram: PublicKey, market: PublicKey, bind?: { percolator: PublicKey; dex?: PublicKey }): Promise<RiskCfgEntry[]> {
+  const magic = Buffer.alloc(4); magic.writeUInt32LE(RC_MAGIC);
+  const out: RiskCfgEntry[] = [];
+  for (const size of [RC_CFG_SIZE, RISK_CFG_SIZE_V8]) {
+    const rows = await conn.getProgramAccounts(riskProgram, { commitment: "confirmed", filters: [
+      { dataSize: size }, { memcmp: { offset: 0, bytes: bs58.encode(magic) } }, { memcmp: { offset: CFG_MARKET_OFFSET, bytes: market.toBase58() } },
+    ] });
+    for (const r of rows) {
+      let cfg: RiskCfg;
+      try { cfg = parseRiskCfg(Buffer.from(r.account.data)); } catch { continue; }
+      if (!cfg.market.equals(market)) continue;
+      if (bind) { try { assertCfgBound(cfg, { percolator: bind.percolator, dex: bind.dex, market }); } catch { continue; } }
+      out.push({ address: r.pubkey, cfg });
+    }
+  }
+  return out;
+}
+
+/** The launcher MarketRecord of `market`: owned by `launcherProgram`, naming this market, and (when `canonicalCfgs` is given) under one of those launcher cfgs. Null when there is none. */
+export async function readMarketCreator(conn: Connection, launcherProgram: PublicKey, market: PublicKey, canonicalCfgs?: readonly PublicKey[]): Promise<{ creator: PublicKey; market: PublicKey; record: PublicKey } | null> {
+  const magic = Buffer.alloc(4); magic.writeUInt32LE(RECORD_MAGIC);
+  for (const size of [MARKET_RECORD_SIZE, MARKET_RECORD_SIZE_V5, MARKET_RECORD_SIZE_V3]) {
+    const rows = await conn.getProgramAccounts(launcherProgram, { commitment: "confirmed", filters: [
+      { dataSize: size }, { memcmp: { offset: 0, bytes: bs58.encode(magic) } }, { memcmp: { offset: RECORD_MARKET_OFFSET, bytes: market.toBase58() } },
+    ] });
+    for (const r of rows) {
+      if (!r.account.owner.equals(launcherProgram)) continue;
+      try {
+        const rec = parseMarketRecord(Buffer.from(r.account.data));
+        if (!rec.market.equals(market)) continue;
+        if (canonicalCfgs && !canonicalCfgs.some((c) => c.equals(rec.cfg))) continue;
+        return { creator: rec.creator, market: rec.market, record: r.pubkey };
+      } catch { /* not a record */ }
+    }
+  }
+  return null;
+}
+
+/**
+ * list + creator record + classify. Without `launcherProgram` the creator is unknown (status "unverified" / "ambiguous").
+ * `riskProgram` MUST be the deployment's pinned RiskController (`programs.risk_controller`, never `risk_controller_legacy`): the retired RC ids accept
+ * InitRisk from a stranger, and this survey does not check the program id, so a stranger's cfg whose lpAuth is the creator would classify as canonical there.
+ * (`pickCanonicalCfg` in the vendored risk.ts takes the pinned id as `rcProgram` and enforces it.)
+ */
+export async function surveyRiskCfgs(conn: Connection, a: {
+  riskProgram: PublicKey; market: PublicKey; percolator?: PublicKey; dex?: PublicKey; launcherProgram?: PublicKey; launcherCfgs?: readonly PublicKey[];
+}): Promise<RiskCfgSurvey> {
+  const cfgs = await listRiskCfgs(conn, a.riskProgram, a.market, a.percolator ? { percolator: a.percolator, dex: a.dex } : undefined);
+  const record = a.launcherProgram ? await readMarketCreator(conn, a.launcherProgram, a.market, a.launcherCfgs) : null;
+  return classifyRiskCfgs({ market: a.market, cfgs, record });
+}

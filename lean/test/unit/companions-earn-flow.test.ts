@@ -1,0 +1,262 @@
+import { describe, it, expect } from "vitest";
+import { Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
+import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
+import {
+  companions, priceClasses, depositState, listTranches, readTrancheView, readUserEarn, ticketRow, earnCtxOf, planEarnDeposit, planRequestExit, planCancelExit, planLaunchBatch,
+  planCompleteExit, planCloseBatch, planClaimSettled, minSharesFor, slotsToText, EarnClass,
+} from "../../src/index.js";
+import { PvOff, PvRecOff } from "../../vendor/percolator-cli/lean/percolator-vault.js";
+
+/** EarnTranche v6 at app level, on exact byte layouts (cfg 768 B, ticket 128 B, pins 72 B, PV vault 304 B, receipt 152 B). Expected numbers are worked by hand in the comments. */
+const { earnTranche: earn } = companions;
+const k = () => Keypair.generate().publicKey;
+const PROGRAM = k(), CORE = k(), DEX = k(), PV = k(), QUOTE = k();
+const [PINS] = earn.derivePins(PROGRAM);
+const u64 = (b: Buffer, o: number, v: bigint) => b.writeBigUInt64LE(v, o);
+
+interface CfgOpts { pv?: PublicKey; core?: PublicKey; dex?: PublicKey; seniorShares?: bigint; seniorDead?: bigint; juniorDead?: bigint; seniorClaim?: bigint; hw?: bigint; bps?: bigint;
+  batchActive?: bigint; batchUnlock?: bigint; batchEligible?: bigint; exitWindow?: bigint; every?: bigint; window?: bigint; pendS?: bigint; pendJ?: bigint; grpSeqS?: bigint; grpSeqJ?: bigint;
+  grpS?: { sh: bigint; pv: bigint; val: bigint }; batchPv?: bigint; extActive?: bigint; vault?: PublicKey; receipt?: PublicKey; pfl?: PublicKey; sMint?: PublicKey; jMint?: PublicKey }
+function cfgBytes(o: CfgOpts = {}): Buffer {
+  const b = Buffer.alloc(768); b.writeUInt32LE(0x4e525445, 0); b[4] = 6;
+  (o.core ?? CORE).toBuffer().copy(b, 8); (o.dex ?? DEX).toBuffer().copy(b, 40); QUOTE.toBuffer().copy(b, 72); (o.pv ?? PV).toBuffer().copy(b, 104);
+  (o.vault ?? VAULT).toBuffer().copy(b, 136); (o.receipt ?? RECEIPT).toBuffer().copy(b, 168); (o.pfl ?? PFL).toBuffer().copy(b, 200); (o.sMint ?? SMINT).toBuffer().copy(b, 232); (o.jMint ?? JMINT).toBuffer().copy(b, 264);
+  u64(b, 296, o.bps ?? 3000n); u64(b, 304, 1000n); u64(b, 312, 6n); u64(b, 320, o.seniorShares ?? 600_000n); u64(b, 336, o.seniorDead ?? 1000n); u64(b, 344, o.juniorDead ?? 1000n);
+  u64(b, 352, o.seniorClaim ?? 600_000n); u64(b, 360, o.hw ?? 2_000_000n);
+  u64(b, 384, o.batchActive ?? 0n); u64(b, 400, o.batchUnlock ?? 0n); u64(b, 408, o.batchEligible ?? 0n); u64(b, 416, o.exitWindow ?? 6n); u64(b, 440, o.batchPv ?? 0n);
+  u64(b, 480, o.every ?? 16n); u64(b, 488, o.window ?? 8n);
+  u64(b, 496, o.pendS ?? 0n); u64(b, 504, o.pendJ ?? 0n); u64(b, 528, o.grpSeqS ?? 0n); u64(b, 536, o.grpSeqJ ?? 0n);
+  if (o.grpS) { u64(b, 544, o.grpS.sh); u64(b, 552, o.grpS.pv); u64(b, 560, o.grpS.val); }
+  u64(b, 624, o.extActive ?? 0n);
+  return b;
+}
+const VAULT = k(), RECEIPT = k(), PFL = k(), SMINT = k(), JMINT = k();
+const pinsBytes = (pv = PV, core = CORE) => { const b = Buffer.alloc(72); b.writeUInt32LE(0x4e505445, 0); core.toBuffer().copy(b, 8); pv.toBuffer().copy(b, 40); return b; };
+function vaultBytes(o: { total: bigint; delay?: bigint; lockup?: bigint }): Buffer {
+  const b = Buffer.alloc(304); b.writeUInt32LE(0x544c5650, 0); b[5] = 1; u64(b, PvOff.totalShares, o.total); u64(b, PvOff.withdrawDelaySlots, o.delay ?? 6n); u64(b, PvOff.lockupSlots, o.lockup ?? 0n); u64(b, PvOff.minDeposit, 1_000_000n);
+  return b;
+}
+function receiptBytes(o: { shares: bigint; pend?: bigint; cap?: bigint }): Buffer {
+  const b = Buffer.alloc(152); b.writeUInt32LE(0x524c5650, 0); u64(b, PvRecOff.shares, o.shares); u64(b, PvRecOff.pendingWithdrawShares, o.pend ?? 0n); u64(b, PvRecOff.exitCapPayout, o.cap ?? 0n);
+  return b;
+}
+function pflBytes(capital: bigint, locked = 0n, legs = 0): Buffer { const b = Buffer.alloc(976); u64(b, 88, capital); u64(b, 16, locked); for (let i = 0; i < legs; i++) b[144 + 104 * i] = 1; return b; }
+const mintBytes = (supply: bigint) => { const b = Buffer.alloc(82); u64(b, 36, supply); return b; };
+function ticketBytes(o: { cls: number; state?: number; cfg: PublicKey; owner: PublicKey; shares: bigint; no: bigint; pv?: bigint; back?: bigint }): Buffer {
+  const b = Buffer.alloc(128); b.writeUInt32LE(0x544b5445, 0); b[4] = o.cls; b[5] = o.state ?? 0; o.cfg.toBuffer().copy(b, 8); o.owner.toBuffer().copy(b, 40); u64(b, 72, o.shares); u64(b, 104, o.pv ?? 0n); u64(b, 112, o.no); u64(b, 120, o.back ?? 0n);
+  return b;
+}
+
+class Chain {
+  accts = new Map<string, { owner: PublicKey; data: Buffer }>(); slot = 1000n;
+  put(key: PublicKey, owner: PublicKey, data: Buffer) { this.accts.set(key.toBase58(), { owner, data }); }
+  private info(k: PublicKey) { const a = this.accts.get(k.toBase58()); return a ? { owner: a.owner, data: Buffer.from(a.data), lamports: 1, executable: false } : null; }
+  async getAccountInfo(k: PublicKey) { return this.info(k); }
+  async getMultipleAccountsInfo(ks: PublicKey[]) { return ks.map((x) => this.info(x)); }
+  async getMultipleAccountsInfoAndContext(ks: PublicKey[]) { return { context: { slot: Number(this.slot) }, value: ks.map((x) => this.info(x)) }; }
+  async getProgramAccounts(program: PublicKey, cfg: { filters?: any[] }) {
+    return [...this.accts].filter(([, v]) => v.owner.equals(program)).filter(([, v]) => (cfg.filters ?? []).every((f) => f.dataSize !== undefined ? v.data.length === f.dataSize
+      : new PublicKey(v.data.subarray(f.memcmp.offset, f.memcmp.offset + 32)).toBase58() === f.memcmp.bytes)).map(([a, v]) => ({ pubkey: new PublicKey(a), account: { owner: v.owner, data: v.data } }));
+  }
+}
+const CFG = k();
+function chain(o: { cfg?: CfgOpts; total?: bigint; delay?: bigint; capital?: bigint; legs?: number; receipt?: Parameters<typeof receiptBytes>[0] | null; pins?: boolean } = {}) {
+  const c = new Chain();
+  c.put(CFG, PROGRAM, cfgBytes(o.cfg));
+  if (o.pins !== false) c.put(PINS, PROGRAM, pinsBytes());
+  c.put(VAULT, PV, vaultBytes({ total: o.total ?? 2_000n, delay: o.delay }));
+  if (o.receipt !== null) c.put(RECEIPT, PV, receiptBytes(o.receipt ?? { shares: o.total ?? 2_000n }));
+  c.put(PFL, CORE, pflBytes(o.capital ?? 2_000_000n, 0n, o.legs ?? 0));
+  c.put(SMINT, TOKEN_PROGRAM_ID, mintBytes(599_000n)); c.put(JMINT, TOKEN_PROGRAM_ID, mintBytes(1_399_000n));
+  return c;
+}
+const expectPins = { percolator: CORE, pvProgram: PV, dex: DEX };
+
+describe("priceClasses (the program's own model)", () => {
+  // PV vault: 2000 PV shares, capital 2,000,000 atoms (1000 atoms per PV share); the tranche owns all 2000 (receipt). NAV = 2,000,000.
+  // senior claim C = 600,000 -> senior value min(NAV, C) = 600,000 over S = supply 599,000 + dead 1,000 = 600,000 shares: price 1.000000.
+  // junior value NAV - C = 1,400,000 over Sj = 1,399,000 + 1,000 = 1,400,000: price 1.000000.
+  const base = { cfg: earn.parseCfg(cfgBytes()), totalShares: 2_000n, withdrawDelay: 6n, vaultCapital: 2_000_000n, receipt: { shares: 2_000n, pendingWithdrawShares: 0n, exitCapPayout: 0n }, seniorSupply: 599_000n, juniorSupply: 1_399_000n };
+  it("at the high-water mark both classes are at 1.000000", () => {
+    const p = priceClasses(base);
+    expect([p.nav, p.claim, p.senior.value, p.senior.shares, p.senior.priceE6, p.junior.value, p.junior.shares, p.junior.priceE6]).toEqual([2_000_000n, 600_000n, 600_000n, 600_000n, 1_000_000n, 1_400_000n, 1_400_000n, 1_000_000n]);
+  });
+  it("a gain of 10 % (capital 2,200,000): senior claim is bumped by 3000 bps of its pro-rata part of the gain, junior takes the rest", () => {
+    // gain 200,000; senior's pro-rata part 200,000 * 600,000 / 2,000,000 = 60,000; bump 60,000 * 3000 / 10,000 = 18,000 -> C 618,000
+    // senior 618,000 / 600,000 = 1.030000; junior (2,200,000 - 618,000) / 1,400,000 = 1,582,000 / 1,400,000 = 1.130000
+    const p = priceClasses({ ...base, vaultCapital: 2_200_000n });
+    expect([p.claim, p.senior.value, p.senior.priceE6, p.junior.value, p.junior.priceE6]).toEqual([618_000n, 618_000n, 1_030_000n, 1_582_000n, 1_130_000n]);
+  });
+  it("a loss hits the junior first: capital 1,500,000 -> NAV 1,500,000, senior still whole at 600,000, junior 900,000 (0.642857)", () => {
+    const p = priceClasses({ ...base, vaultCapital: 1_500_000n });
+    expect([p.senior.value, p.senior.priceE6, p.junior.value, p.junior.priceE6]).toEqual([600_000n, 1_000_000n, 900_000n, 642_857n]);
+  });
+  it("no receipt (tranche not opened): NAV 0, prices at the empty-class default 1.000000 only when the class has no shares", () => {
+    const p = priceClasses({ ...base, receipt: null, seniorSupply: 0n, juniorSupply: 0n, cfg: earn.parseCfg(cfgBytes({ seniorDead: 0n, juniorDead: 0n })) });
+    expect([p.nav, p.senior.priceE6, p.junior.priceE6]).toEqual([0n, 1_000_000n, 1_000_000n]);
+  });
+  it("shares escrowed by open exit requests still count in the class share total (pendS)", () => {
+    const p = priceClasses({ ...base, cfg: earn.parseCfg(cfgBytes({ pendS: 100_000n })) });
+    expect(p.senior.shares).toBe(700_000n);
+    expect(p.senior.priceE6).toBe(857_142n); // 600,000 / 700,000: the escrowed shares are part of the class until the launch
+  });
+});
+
+describe("depositState", () => {
+  const cfg = earn.parseCfg(cfgBytes());
+  const ok = { problems: [], receiptReady: true, vaultLegs: 0, cfg, lockup: 0n, slot: 1000n };
+  it("open for a verified tranche with a receipt and a flat vault", () => expect(depositState(ok)).toEqual({ open: true, reason: null }));
+  it("each refusal names its reason", () => {
+    expect(depositState({ ...ok, problems: ["pinned PV x != expected"] }).reason).toMatch(/does not match this deployment/);
+    expect(depositState({ ...ok, receiptReady: false }).reason).toMatch(/creator/);
+    expect(depositState({ ...ok, vaultLegs: 2 }).reason).toMatch(/open trades/);
+    const busy = earn.parseCfg(cfgBytes({ batchActive: 1n, batchUnlock: 1100n }));
+    expect(depositState({ ...ok, cfg: busy }).open).toBe(true);                        // slot 1000 + lockup 0 < unlock 1100: still allowed
+    const s = depositState({ ...ok, cfg: busy, slot: 1100n });
+    expect([s.open, s.reason]).toEqual([false, "A withdrawal batch is being paid out; deposits reopen once it is closed."]);
+    expect(depositState({ ...ok, cfg: busy, slot: 1050n, lockup: 50n }).open).toBe(false); // slot + lockup >= unlock
+  });
+  it("slotsToText", () => expect([slotsToText(100n), slotsToText(1000n), slotsToText(20000n), slotsToText(-5n)]).toEqual(["40 s", "7 min", "2.2 h", "0 s"]));
+});
+
+describe("listTranches / readTrancheView", () => {
+  it("lists the cfg that matches the pins first and keeps a foreign one with its problem", async () => {
+    const c = chain(); const foreign = k(); c.put(foreign, PROGRAM, cfgBytes({ pv: k() }));
+    const rows = await listTranches(c as never, PROGRAM, expectPins);
+    expect(rows.map((r) => r.address.toBase58())).toEqual([CFG.toBase58(), foreign.toBase58()]);
+    expect(rows[0].problems).toEqual([]);
+    expect(rows[1].problems.join("|")).toMatch(/PV/);
+  });
+  it("without the pins singleton nothing verifies", async () => {
+    const rows = await listTranches(chain({ pins: false }) as never, PROGRAM, expectPins);
+    expect(rows[0].problems.join("|")).toMatch(/no InitPins/);
+  });
+  it("a cfg of another Dex is a problem", async () => {
+    const c = chain(); const other = k(); c.put(other, PROGRAM, cfgBytes({ dex: k() }));
+    expect((await listTranches(c as never, PROGRAM, expectPins)).find((r) => r.address.equals(other))!.problems.join("|")).toMatch(/not this deployment's Dex/);
+  });
+  it("readTrancheView: one batched read prices both classes, deposit open, launch window from the slot", async () => {
+    const v = await readTrancheView(chain() as never, PROGRAM, CFG, expectPins);
+    expect([v.problems, v.deposit.open, v.nav, v.senior.priceE6, v.junior.priceE6, v.vaultLegs, v.vaultCapital]).toEqual([[], true, 2_000_000n, 1_000_000n, 1_000_000n, 0, 2_000_000n]);
+    // slot 1000 % 16 = 8: window is slots 0..7 -> closed, opens in 8 slots
+    expect([v.launch.windowOpen, v.launch.opensInSlots]).toEqual([false, 8n]);
+    expect(v.pda.equals(earn.deriveTranchePda(PROGRAM, CFG)[0])).toBe(true);
+  });
+  it("a vault with an open leg closes deposits with the reason; a missing receipt too", async () => {
+    expect((await readTrancheView(chain({ legs: 1 }) as never, PROGRAM, CFG, expectPins)).deposit.reason).toMatch(/open trades/);
+    const v = await readTrancheView(chain({ receipt: null }) as never, PROGRAM, CFG, expectPins);
+    expect([v.deposit.open, v.nav]).toEqual([false, 0n]);
+  });
+  it("closable: only when a batch is active and every launched ticket is done, or the exit window after the unlock has passed", async () => {
+    const at = async (cfg: CfgOpts) => (await readTrancheView(chain({ cfg }) as never, PROGRAM, CFG, expectPins)).closable;
+    expect(await at({ batchActive: 0n })).toBe(false);
+    expect(await at({ batchActive: 1n, batchEligible: 2n, batchUnlock: 1000n })).toBe(false); // tickets still open, window (6 slots after the unlock) not over
+    expect(await at({ batchActive: 1n, batchEligible: 0n, batchUnlock: 1000n })).toBe(true);  // every launched ticket is done
+    expect(await at({ batchActive: 1n, batchEligible: 2n, batchUnlock: 990n })).toBe(true);   // slot 1000 > 990 + exitWindow 6
+  });
+  it("not a tranche of this deployment: refused", async () => { await expect(readTrancheView(chain() as never, PROGRAM, k(), expectPins)).rejects.toThrow(/not a tranche/); });
+});
+
+describe("tickets", () => {
+  const user = k();
+  const view = async (cfg: CfgOpts, extra?: (c: Chain) => void) => { const c = chain({ cfg }); extra?.(c); return { c, v: await readTrancheView(c as never, PROGRAM, CFG, expectPins) }; };
+  it("waiting -> queued (launched, PV delay running) -> ready (slot >= unlock), values from the class price / PV price", async () => {
+    // senior ticket of 60,000 shares at price 1.0 is worth 60,000 while waiting
+    let { v } = await view({});
+    const t = earn.parseTicket(ticketBytes({ cls: 0, cfg: CFG, owner: user, shares: 60_000n, no: 1n }))!;
+    let r = ticketRow(k(), t, v);
+    expect([r.status.kind, r.launched, r.estimate]).toEqual(["waiting", false, 60_000n]);
+    // launched: group (60,000 sh, 120 pv shares, value 60,000), batch unlocks at slot 1010, queued 120 PV shares, receipt exit cap 120,000; PV live 120 * 1000 = 120,000 -> pays min(live, cap)
+    const cfg = { batchActive: 1n, batchUnlock: 1010n, grpSeqS: 1n, grpS: { sh: 60_000n, pv: 120n, val: 60_000n }, batchPv: 120n };
+    ({ v } = await view(cfg, (c) => c.put(RECEIPT, PV, receiptBytes({ shares: 2_000n, pend: 120n, cap: 100_000n }))));
+    r = ticketRow(k(), t, v);
+    expect([r.status.kind, r.launched, (r.status as { slotsLeft?: bigint }).slotsLeft, r.estimate]).toEqual(["queued", true, 10n, 100_000n]);
+    ({ v } = await view({ ...cfg, batchUnlock: 990n }, (c) => c.put(RECEIPT, PV, receiptBytes({ shares: 2_000n, pend: 120n, cap: 100_000n }))));
+    expect(ticketRow(k(), t, v).status.kind).toBe("ready");
+  });
+  it("a batch settled by others is a claim on the settled cash", async () => {
+    const { v } = await view({ grpSeqS: 1n, grpS: { sh: 60_000n, pv: 120n, val: 60_000n }, extActive: 1n });
+    expect(ticketRow(k(), earn.parseTicket(ticketBytes({ cls: 0, cfg: CFG, owner: user, shares: 60_000n, no: 1n }))!, v).status.kind).toBe("settled");
+  });
+  it("readUserEarn: share balances from the ATAs, value at the class price, only this wallet's tickets of this tranche", async () => {
+    const { c, v } = await view({});
+    const sAta = getAssociatedTokenAddressSync(SMINT, user), jAta = getAssociatedTokenAddressSync(JMINT, user), qAta = getAssociatedTokenAddressSync(QUOTE, user);
+    const tok = (mint: PublicKey, amt: bigint) => { const b = Buffer.alloc(165); mint.toBuffer().copy(b, 0); u64(b, 64, amt); return b; };
+    c.put(sAta, TOKEN_PROGRAM_ID, tok(SMINT, 120_000n)); c.put(jAta, TOKEN_PROGRAM_ID, tok(JMINT, 700_000n)); c.put(qAta, TOKEN_PROGRAM_ID, tok(QUOTE, 5_000_000n));
+    c.put(k(), PROGRAM, ticketBytes({ cls: 0, cfg: CFG, owner: user, shares: 1_000n, no: 1n }));
+    c.put(k(), PROGRAM, ticketBytes({ cls: 1, cfg: CFG, owner: k(), shares: 1_000n, no: 2n })); // someone else's
+    c.put(k(), PROGRAM, ticketBytes({ cls: 1, cfg: k(), owner: user, shares: 1_000n, no: 3n })); // another tranche's
+    const u = await readUserEarn(c as never, PROGRAM, v, user, QUOTE);
+    expect([u.seniorShares, u.juniorShares, u.seniorValue, u.juniorValue, u.quoteBalance, u.tickets.length, u.tickets[0].ticket.ticketNo]).toEqual([120_000n, 700_000n, 120_000n, 700_000n, 5_000_000n, 1, 1n]);
+  });
+});
+
+describe("plans", () => {
+  const user = k(), CTX = earnCtxOf(PROGRAM, { address: CFG, cfg: earn.parseCfg(cfgBytes()), pda: earn.deriveTranchePda(PROGRAM, CFG)[0] }, QUOTE);
+  it("deposit = [share ATA (idempotent), Approve(quote ATA -> tranche PDA, amount), Deposit with PV's DepositVault tail]; one signer (the user)", () => {
+    const p = planEarnDeposit(CTX, { user, cls: EarnClass.junior, amount: 5_000_000n, minSharesOut: 4_900_000n });
+    expect(p.signers).toEqual([]);
+    expect(p.instructions).toHaveLength(3);
+    const [ata, approve, dep] = p.instructions;
+    expect(ata.keys[1].pubkey.equals(getAssociatedTokenAddressSync(JMINT, user))).toBe(true);
+    expect([approve.programId.equals(TOKEN_PROGRAM_ID), approve.data[0], approve.data.readBigUInt64LE(1), approve.keys[1].pubkey.equals(CTX.pda)]).toEqual([true, 4, 5_000_000n, true]);
+    expect(dep.programId.equals(PROGRAM)).toBe(true);
+    expect([dep.data[0], dep.data[1], dep.data.readBigUInt64LE(8), dep.data.readBigUInt64LE(16)]).toEqual([1, 1, 5_000_000n, 4_900_000n]);
+    expect(dep.keys.filter((x) => x.isSigner).map((x) => x.pubkey.toBase58())).toEqual([user.toBase58()]); // the tranche PDA does not sign the outer tx
+    expect(() => planEarnDeposit(CTX, { user, cls: 0, amount: 0n })).toThrow();
+  });
+  it("request exit: senior has no PV accounts, junior carries them; the ticket key signs and is created 128 B under the earn program", () => {
+    const tk = Keypair.generate();
+    const s = planRequestExit(CTX, { user, cls: EarnClass.senior, shares: 1_000n, ticket: tk, ticketRent: 7 }), j = planRequestExit(CTX, { user, cls: EarnClass.junior, shares: 1_000n, ticket: tk, ticketRent: 7 });
+    expect(s.signers).toEqual([tk]);
+    const cr = s.instructions[0];
+    expect([cr.programId.equals(SystemProgram.programId), cr.data.readBigUInt64LE(12), new PublicKey(cr.data.subarray(20, 52)).equals(PROGRAM)]).toEqual([true, 128n, true]);
+    expect(s.instructions[1].keys).toHaveLength(6);
+    expect(j.instructions[1].keys.length).toBe(6 + 4);
+    expect(() => planRequestExit(CTX, { user, cls: 0, shares: 0n, ticket: tk, ticketRent: 1 })).toThrow();
+  });
+  it("cancel, launch (Sync spot + LaunchBatch, nobody signs), close batch", () => {
+    const tk = k();
+    expect(planCancelExit(CTX, { user, ticket: tk, cls: 0 }).instructions[0].data[0]).toBe(5);
+    const l = planLaunchBatch(CTX);
+    expect(l.instructions.map((i) => i.data[0])).toEqual([2, 6]);
+    expect([...l.instructions[0].data]).toEqual([2, 1]);
+    expect(l.instructions.flatMap((i) => i.keys).filter((x) => x.isSigner)).toEqual([]);
+    expect(planCloseBatch(CTX).instructions[0].data[0]).toBe(7);
+  });
+  it("collect: a senior ticket = CompleteExit with the owner signing; a junior ticket that launched only part of its group first gets Materialize (+ junior ATA)", async () => {
+    const cfgOf = (o: CfgOpts) => earn.parseCfg(cfgBytes(o));
+    const v = async (o: CfgOpts) => readTrancheView(chain({ cfg: o }) as never, PROGRAM, CFG, expectPins);
+    const row = async (o: CfgOpts, t: Parameters<typeof ticketBytes>[0]) => ticketRow(k(), earn.parseTicket(ticketBytes(t))!, await v(o));
+    const so = { batchActive: 1n, grpSeqS: 1n, grpS: { sh: 1_000n, pv: 2n, val: 1_000n } };
+    const sRow = await row(so, { cls: 0, cfg: CFG, owner: user, shares: 1_000n, no: 1n });
+    const sp = planCompleteExit({ ...CTX, cfg: cfgOf(so) }, { owner: user, ticket: sRow });
+    expect(sp.instructions.map((i) => i.data[0])).toEqual([4]);
+    expect(sp.instructions[0].keys.find((x) => x.pubkey.equals(user))!.isSigner).toBe(true);
+    // junior group of 1,000 shares of which only 600 launched (grpJFill 600): the ticket owns back 400
+    const jcfg = Buffer.from(cfgBytes({ batchActive: 1n, grpSeqJ: 1n })); u64(jcfg, 568, 1_000n); u64(jcfg, 576, 2n); u64(jcfg, 584, 1_000n); u64(jcfg, 728, 600n);
+    const parsed = earn.parseCfg(jcfg);
+    const c = chain(); c.put(CFG, PROGRAM, jcfg);
+    const jv = await readTrancheView(c as never, PROGRAM, CFG, expectPins);
+    const jRow = ticketRow(k(), earn.parseTicket(ticketBytes({ cls: 1, cfg: CFG, owner: user, shares: 1_000n, no: 1n }))!, jv);
+    const jp = planCompleteExit({ ...CTX, cfg: parsed }, { owner: user, ticket: jRow });
+    expect(jp.instructions).toHaveLength(3); // ATA create, Materialize (11), CompleteExit (4)
+    expect([jp.instructions[1].data[0], jp.instructions[2].data[0]]).toEqual([11, 4]);
+    // the whole group launched (fill == group shares): nothing owed back, no Materialize
+    const full = Buffer.from(jcfg); u64(full, 728, 1_000n);
+    c.put(CFG, PROGRAM, full);
+    const fv = await readTrancheView(c as never, PROGRAM, CFG, expectPins);
+    const fRow = ticketRow(k(), earn.parseTicket(ticketBytes({ cls: 1, cfg: CFG, owner: user, shares: 1_000n, no: 1n }))!, fv);
+    expect(planCompleteExit({ ...CTX, cfg: earn.parseCfg(full) }, { owner: user, ticket: fRow }).instructions.map((i) => i.data[0])).toEqual([4]);
+  });
+  it("claim settled pays into the owner's quote ATA", () => {
+    const ix = planClaimSettled(CTX, { owner: user, ticket: k() }).instructions[0];
+    expect([ix.data[0], ix.keys[3].pubkey.equals(getAssociatedTokenAddressSync(QUOTE, user))]).toEqual([9, true]);
+  });
+  it("minSharesFor: today's price minus the slippage (1 % default), 0 for an empty class", () => {
+    const p = priceClasses({ cfg: earn.parseCfg(cfgBytes({ seniorClaim: 600_000n })), totalShares: 2_000n, withdrawDelay: 6n, vaultCapital: 2_200_000n, receipt: { shares: 2_000n, pendingWithdrawShares: 0n, exitCapPayout: 0n }, seniorSupply: 599_000n, juniorSupply: 1_399_000n });
+    // senior price 1.03: 1,030,000 atoms buy 1,000,000 shares, minus 1 % = 990,000
+    expect(minSharesFor(p.senior, 1_030_000n)).toBe(990_000n);
+    expect(minSharesFor({ ...p.senior, shares: 0n }, 5n)).toBe(0n);
+  });
+});
