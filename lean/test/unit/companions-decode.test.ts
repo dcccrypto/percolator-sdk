@@ -1,8 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { PublicKey } from "@solana/web3.js";
-import { decodeCompanionAccount, decodeAccount, COMPANION_LAYOUTS, companionLayoutOf, type CompanionAccountKind, type CompanionPrograms } from "../../src/index.js";
+import { decodeCompanionAccount, decodeAccount, companions, COMPANION_LAYOUTS, companionLayoutOf, type CompanionAccountKind, type CompanionPrograms } from "../../src/index.js";
 import { FIXTURE_NAMES, COMPANION_OF, fixtureIsStale, loadCompanionFixture, programsOf } from "../helpers/companions.js";
 
+const L = companions.launcher;
 const seen = new Map<CompanionAccountKind, number>();
 
 describe.each(FIXTURE_NAMES)("decode: accounts captured from the %s e2e", (name) => {
@@ -10,7 +11,7 @@ describe.each(FIXTURE_NAMES)("decode: accounts captured from the %s e2e", (name)
   const programs = programsOf(fx);
   const modOf = (owner: string) => Object.entries(fx.programs).find(([, id]) => id === owner)?.[0];
   const rows = Object.entries(fx.accounts).map(([addr, a]) => ({ addr, a, b: Buffer.from(a.data, "base64"), mod: modOf(a.owner) }));
-  // a stale fixture holds accounts in the previous layouts (e.g. RiskCfg 464 B): not decodable by design, recaptured by the journey lane
+  // a stale fixture (none at present, see companions-stale-fixtures.test.ts) holds accounts in older layouts: not decodable by design
   it.skipIf(fixtureIsStale(name))("every initialized account a companion program owns decodes (owner-checked) to a layout of that companion", () => {
     let decoded = 0;
     for (const r of rows) {
@@ -49,11 +50,12 @@ describe("decode: layouts", () => {
   });
   it("magic and size must both match: truncation, extension and a zeroed (closed) account are null", () => {
     const fx = loadCompanionFixture("launcher");
-    const cfg = Object.values(fx.accounts).map((a) => Buffer.from(a.data, "base64")).find((b) => b.length === 480)!;
+    const cfg = Object.values(fx.accounts).map((a) => Buffer.from(a.data, "base64")).find((b) => b.length === L.LAUNCHER_CFG_SIZE_V7)!;
+    expect(cfg, "a v7 launcher cfg in the fixture").toBeDefined();
     expect(decodeCompanionAccount(cfg)?.kind).toBe("launcherCfg");
-    expect(decodeCompanionAccount(cfg.subarray(0, 479))).toBeNull();
+    expect(decodeCompanionAccount(cfg.subarray(0, cfg.length - 1))).toBeNull();
     expect(decodeCompanionAccount(Buffer.concat([cfg, Buffer.alloc(1)]))).toBeNull();
-    expect(decodeCompanionAccount(Buffer.alloc(480))).toBeNull();
+    expect(decodeCompanionAccount(Buffer.alloc(cfg.length))).toBeNull();
     expect(decodeCompanionAccount(Buffer.alloc(2))).toBeNull();
     expect(companionLayoutOf(cfg)?.kind).toBe("launcherCfg");
   });
@@ -77,13 +79,12 @@ describe("decode: layouts", () => {
   });
   it("a v3 (256 B) market record still decodes; heldLp defaults to 0", () => {
     const fx = loadCompanionFixture("launcher");
-    const rec = Object.values(fx.accounts).map((a) => Buffer.from(a.data, "base64")).find((b) => b.length === 264)!;
+    const rec = Object.values(fx.accounts).map((a) => Buffer.from(a.data, "base64")).find((b) => b.length === L.MARKET_RECORD_SIZE && b.readUInt32LE(0) !== 0)!;
+    expect(rec, "a current-size marketRecord in the fixture").toBeDefined();
     const v3 = decodeCompanionAccount(rec.subarray(0, 256));
     expect(v3?.kind).toBe("marketRecord");
     expect((v3!.data as { heldLp: bigint }).heldLp).toBe(0n);
   });
 });
-/** kinds no FRESH fixture holds: every kind of a stale fixture (captured against older clients, see companions-stale-fixtures.test.ts) plus the five new layouts.
- *  The synthetic-buffer decode of every kind is in companions-layouts.test.ts. Shrinks when the journey lane recaptures. */
-const KNOWN_UNCAPTURED: string[] = ["launcherCfg", "marketRecord", "feedRegistry", "relayCfg", "relayRoot", "custodyCfg", "custodyRecord", "riskCfg", "takerRec", "ltvCfg", "ltvShare", "ltvRoot",
-  "bufferTrancheCfg", "bufferTrancheReceipt", "bufferTranchePins", "earnTrancheCfg", "earnTrancheTicket", "earnTranchePins"];
+/** kinds no fixture holds: none. The FeedRegistry (11,328 B, launcher fixture) and the relay root (10,048 B, feedrelay / ltv fixtures) are captured since the capture tool kept accounts above 8,192 B. The synthetic-buffer decode of every kind is in companions-layouts.test.ts. */
+const KNOWN_UNCAPTURED: string[] = [];

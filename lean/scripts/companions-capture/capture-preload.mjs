@@ -29,20 +29,41 @@ function ser(v) {
   return { __opaque: v.constructor?.name ?? "object" };
 }
 let seq = 0;
+// A builder result is recorded when it is an instruction, an array of instructions, or an object carrying one in `.ix` (e.g. stakerDeposit(...).ix).
+const ixResult = (r) => (isIx(r) ? ixOut(r) : Array.isArray(r) && r.length && r.every(isIx) ? r.map(ixOut) : r && typeof r === "object" && !Array.isArray(r) && isIx(r.ix) ? ixOut(r.ix) : null);
+const isConn = (v) => v && typeof v === "object" && v.constructor?.name === "Connection" && typeof v.getAccountInfo === "function";
+// Async builders (custody.transferPinnedNow / transferNow) read the chain. Their Connection argument is replaced by a recording proxy and stored as
+// { __conn: [ { m, a, r } ... ] }: every RPC call the builder made, in order, with its arguments and result. The golden test replays the builder
+// against a connection that serves exactly these reads.
+const recordingConn = (conn, reads) => new Proxy(conn, { get(t, p) {
+  const v = Reflect.get(t, p, t);
+  if (typeof v !== "function" || typeof p !== "string" || !/^get/.test(p)) return typeof v === "function" ? v.bind(t) : v;
+  return async (...a) => { const r = await v.apply(t, a); reads.push({ m: p, a: a.map(ser), r: ser(r) }); return r; };
+} });
+const record = (mod, name, args, r, reads, conns) => {
+  try {
+    const res = ixResult(r);
+    if (!res) return;
+    const sargs = args.map((a, i) => (conns.has(i) ? { __conn: reads } : ser(a)));
+    fs.appendFileSync(callsFile, JSON.stringify({ seq: seq++, mod, fn: name, args: sargs, result: res }) + "\n");
+  } catch (e) { fs.appendFileSync(callsFile, JSON.stringify({ seq: seq++, mod, fn: name, recordError: String(e) }) + "\n"); }
+};
 globalThis.__cap_wrap = (mod, name, f) => {
   if (typeof f !== "function") return f;
   return function (...args) {
-    const r = f.apply(this, args);
-    try {
-      if (isIx(r) || (Array.isArray(r) && r.length && r.every(isIx))) {
-        fs.appendFileSync(callsFile, JSON.stringify({ seq: seq++, mod, fn: name, args: args.map(ser), result: Array.isArray(r) ? r.map(ixOut) : ixOut(r) }) + "\n");
-      }
-    } catch (e) { fs.appendFileSync(callsFile, JSON.stringify({ seq: seq++, mod, fn: name, recordError: String(e) }) + "\n"); }
+    const reads = [], conns = new Set();
+    const isAsync = f.constructor?.name === "AsyncFunction";
+    const used = args.map((a, i) => (isAsync && isConn(a) ? (conns.add(i), recordingConn(a, reads)) : a));
+    const r = f.apply(this, used);
+    if (r && typeof r.then === "function") return r.then((v) => { record(mod, name, args, v, reads, conns); return v; });
+    record(mod, name, args, r, reads, conns);
     return r;
   };
 };
 
 const SKIP_OWNERS = new Set(["11111111111111111111111111111111", "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "BPFLoaderUpgradeab1e11111111111111111111111", "ComputeBudget111111111111111111111111111111"]);
+// Accounts of any size are kept (RelayRoot 10,048 B, FeedRegistry 11,328 B); the cap only guards against a runaway account.
+const MAX_ACCOUNT_BYTES = Number(process.env.CAPTURE_MAX_ACCOUNT_BYTES ?? 1_048_576);
 const acc = {};
 const flush = () => fs.writeFileSync(accFile, JSON.stringify(acc, null, 1));
 const errCode = (e) => {
@@ -54,7 +75,7 @@ async function snapshot(conn, ixs, n) {
   const keys = [...new Set(ixs.flatMap((i) => i.keys.filter((k) => k.isWritable || !(k.pubkey in acc)).map((k) => k.pubkey)))];
   const infos = await conn.getMultipleAccountsInfo(keys.map((k) => new PK(k)), "confirmed").catch(() => []);
   infos.forEach((info, i) => {
-    if (!info || SKIP_OWNERS.has(info.owner.toBase58()) || info.data.length === 0 || info.data.length > 8192) return;
+    if (!info || SKIP_OWNERS.has(info.owner.toBase58()) || info.data.length === 0 || info.data.length > MAX_ACCOUNT_BYTES) return;
     acc[keys[i]] = { owner: info.owner.toBase58(), lamports: info.lamports, afterTx: n, data: Buffer.from(info.data).toString("base64") };
   });
   flush();

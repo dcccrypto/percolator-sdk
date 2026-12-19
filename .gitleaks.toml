@@ -1,0 +1,12 @@
+# The default rules plus one narrow allowlist: the captured golden fixtures hold public keys only (program ids, account addresses, account bytes,
+# instruction data from local-validator e2e runs). Their JSON field "pubkey" followed by a random base58 key sometimes trips the generic-api-key
+# rule (entropy, no stopword inside the key). Scoped to that rule and to that directory; every other rule and path stays scanned.
+title = "percolator-sdk gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "public keys in captured companion fixtures"
+targetRules = ["generic-api-key"]
+paths = ['''(^|/)lean/test/fixtures/companions/[a-z0-9-]+\.json$''']
