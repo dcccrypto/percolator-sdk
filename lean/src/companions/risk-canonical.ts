@@ -13,6 +13,7 @@
 import { Connection, PublicKey } from "@solana/web3.js";
 import bs58 from "bs58";
 import { parseRiskCfg, assertCfgBound, RC_CFG_SIZE, type RiskCfg } from "../../vendor/companions/risk.js";
+import type { CompanionDeployment } from "./deployment.js";
 import { parseMarketRecord, MARKET_RECORD_SIZE, MARKET_RECORD_SIZE_V5, MARKET_RECORD_SIZE_V3 } from "../../vendor/companions/launcher.js";
 
 /** v8 cfg without held top-ups (`parseRiskCfg` accepts it next to `RC_CFG_SIZE`) */
@@ -110,6 +111,7 @@ export async function listRiskCfgs(conn: Connection, riskProgram: PublicKey, mar
       { dataSize: size }, { memcmp: { offset: 0, bytes: bs58.encode(magic) } }, { memcmp: { offset: CFG_MARKET_OFFSET, bytes: market.toBase58() } },
     ] });
     for (const r of rows) {
+      if (!r.account.owner.equals(riskProgram)) continue; // do not trust the RPC's owner filter: a cfg under another program id is never listed
       let cfg: RiskCfg;
       try { cfg = parseRiskCfg(Buffer.from(r.account.data)); } catch { continue; }
       if (!cfg.market.equals(market)) continue;
@@ -141,15 +143,19 @@ export async function readMarketCreator(conn: Connection, launcherProgram: Publi
 }
 
 /**
- * list + creator record + classify. Without `launcherProgram` the creator is unknown (status "unverified" / "ambiguous").
- * `riskProgram` MUST be the deployment's pinned RiskController (`programs.risk_controller`, never `risk_controller_legacy`): the retired RC ids accept
- * InitRisk from a stranger, and this survey does not check the program id, so a stranger's cfg whose lpAuth is the creator would classify as canonical there.
- * (`pickCanonicalCfg` in the vendored risk.ts takes the pinned id as `rcProgram` and enforces it.)
+ * list + creator record + classify, for the RiskController, Launcher and canonical launcher cfgs of ONE deployment (the manifest is the trust root).
+ * The RiskController is `deployment.programs.riskController` and nothing else can be passed: a retired RC id accepts InitRisk from a stranger, so a
+ * stranger's cfg whose lpAuth is the creator would classify as canonical under it. (`pickCanonicalCfg` in the vendored risk.ts enforces the same pin
+ * as `rcProgram`.) Throws when the deployment has no riskController. Without `deployment.programs.launcher` the creator is unknown (status
+ * "unverified" / "ambiguous"); a deployment with no canonical launcher cfg accepts no record (fails closed).
  */
 export async function surveyRiskCfgs(conn: Connection, a: {
-  riskProgram: PublicKey; market: PublicKey; percolator?: PublicKey; dex?: PublicKey; launcherProgram?: PublicKey; launcherCfgs?: readonly PublicKey[];
+  deployment: Pick<CompanionDeployment, "programs" | "launcherCfgs">; market: PublicKey; percolator?: PublicKey; dex?: PublicKey;
 }): Promise<RiskCfgSurvey> {
-  const cfgs = await listRiskCfgs(conn, a.riskProgram, a.market, a.percolator ? { percolator: a.percolator, dex: a.dex } : undefined);
-  const record = a.launcherProgram ? await readMarketCreator(conn, a.launcherProgram, a.market, a.launcherCfgs) : null;
+  const rc = a.deployment.programs.riskController;
+  if (!rc) throw new Error("surveyRiskCfgs: the deployment has no riskController program id");
+  const cfgs = await listRiskCfgs(conn, rc, a.market, a.percolator ? { percolator: a.percolator, dex: a.dex } : undefined);
+  const lp = a.deployment.programs.launcher;
+  const record = lp ? await readMarketCreator(conn, lp, a.market, a.deployment.launcherCfgs) : null;
   return classifyRiskCfgs({ market: a.market, cfgs, record });
 }

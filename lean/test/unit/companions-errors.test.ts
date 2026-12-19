@@ -24,6 +24,18 @@ describe("companion error bands", () => {
     expect(describeCompanionError(1090, "bufferTranche")).toEqual({ companion: "bufferTranche", code: 1090, name: "priceGuard" });
     expect(describeCompanionError(1090, "launcher")).toEqual({ companion: "launcher", code: 1090, name: "oracleTerms" });
   });
+  it("BufferTranche InitTranche inlines Launcher.verifiedNow: its Launcher codes are named when the program is BufferTranche, and only then", () => {
+    expect(describeCompanionError(904, "bufferTranche")).toEqual({ companion: "bufferTranche", code: 904, name: "launcher.cfgMismatch" });
+    expect(describeCompanionError(1092, "bufferTranche")).toEqual({ companion: "bufferTranche", code: 1092, name: "launcher.badVersion" });
+    expect(describeCompanionError(1131, "bufferTranche")).toEqual({ companion: "bufferTranche", code: 1131, name: "launcher.notPinnable" });
+    expect(describeCompanionError(913, "bufferTranche")?.name).toMatch(/^launcher\.(badAdapter|badRelay)( \| launcher\.(badAdapter|badRelay))?$/);
+    expect(describeError(904, "bufferTranche")).toBe("bufferTranche.launcher.cfgMismatch");
+    // a Launcher code that verifiedNow cannot raise stays unnamed for BufferTranche; other companions get no borrowed names
+    expect(describeCompanionError(905, "bufferTranche")).toBeNull();
+    expect(describeCompanionError(904, "riskController")).toBeNull();
+    // without the failing program a bare code is still the Launcher's
+    expect(describeCompanionError(904)).toEqual({ companion: "launcher", code: 904, name: "cfgMismatch" });
+  });
   it("covers every companion of COMPANION_OPS", () => {
     expect(Object.keys(COMPANION_ERROR_BANDS).sort()).toEqual(Object.keys(COMPANION_OPS).sort());
   });

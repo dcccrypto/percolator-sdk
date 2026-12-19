@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
+import { ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, createTransferCheckedInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import {
-  companions, planMintNft, freshMintNftAccounts, wrapCoreWithdraw, saleBounds, buildSaleOffer, encodeSaleOffer, decodeSaleOffer, inspectSaleOffer,
+  companions, planMintNft, replanOpen, freshMintNftAccounts, wrapCoreWithdraw, saleBounds, buildSaleOffer, encodeSaleOffer, decodeSaleOffer, inspectSaleOffer,
   listHeldPositions, resolvePositionRecord, DEFAULT_SALE_SLIPPAGE_BPS,
 } from "../../src/index.js";
 
@@ -79,26 +79,52 @@ const inspect = (w: World, text: string, o: Partial<Parameters<typeof inspectSal
 describe("planMintNft", () => {
   const owner = k(), accounts = freshMintNftAccounts();
   const plan = planMintNft({ program: PROGRAM, core: CORE, dex: DEX, owner, accounts, rent: { rec: 1, portfolio: 2, mint: 3, token: 4 } });
-  it("transaction 1 creates record (custody), portfolio (Core, 976 B), NFT mint (82 B) and holder token account (165 B), mint authority + freeze authority = custody PDA", () => {
+  it("transaction 1 creates record (custody), NFT mint (82 B) and holder token account (165 B), mint authority + freeze authority = custody PDA; it creates NO Core-owned account", () => {
     const creates = plan.prepare.instructions.filter((i) => i.programId.equals(SystemProgram.programId));
     expect(creates.map((i) => [i.data.readBigUInt64LE(12), new PublicKey(i.data.subarray(20, 52)).toBase58()])).toEqual([
-      [144n, PROGRAM.toBase58()], [976n, CORE.toBase58()], [82n, TOKEN_PROGRAM_ID.toBase58()], [165n, TOKEN_PROGRAM_ID.toBase58()],
+      [144n, PROGRAM.toBase58()], [82n, TOKEN_PROGRAM_ID.toBase58()], [165n, TOKEN_PROGRAM_ID.toBase58()],
     ]);
+    expect(plan.prepare.instructions.some((i) => i.keys.some((x) => x.pubkey.equals(accounts.portfolio.publicKey)))).toBe(false);
     const init = plan.prepare.instructions.find((i) => i.programId.equals(TOKEN_PROGRAM_ID) && i.data[0] === 20)!; // InitializeMint2: [20, decimals, authority(32), freezeOption, freeze(32)]
     expect(init.data[1]).toBe(0);
     expect(new PublicKey(init.data.subarray(2, 34)).equals(plan.custodyPda)).toBe(true);
     expect(init.data[34]).toBe(1);
     expect(new PublicKey(init.data.subarray(35, 67)).equals(plan.custodyPda)).toBe(true);
-    expect(plan.prepare.signers.map((s) => s.publicKey.toBase58()).sort()).toEqual(Object.values(accounts).map((s) => s.publicKey.toBase58()).sort());
+    expect(plan.prepare.signers.map((s) => s.publicKey.toBase58()).sort()).toEqual([accounts.rec, accounts.nftMint, accounts.tok].map((s) => s.publicKey.toBase58()).sort());
   });
-  it("transaction 2 is custody Open with the config PDA, signed by the owner and the record", () => {
-    const [ix] = plan.open.instructions;
+  it("transaction 2 creates the portfolio (Core, 976 B) and runs custody Open in the same transaction, signed by the owner, the record and the portfolio", () => {
+    expect(plan.open.instructions).toHaveLength(2);
+    const [mk, ix] = plan.open.instructions;
+    expect(mk.programId.equals(SystemProgram.programId)).toBe(true);
+    expect([mk.data.readBigUInt64LE(12), new PublicKey(mk.data.subarray(20, 52)).toBase58()]).toEqual([976n, CORE.toBase58()]);
+    expect(mk.keys[1].pubkey.equals(accounts.portfolio.publicKey) && mk.keys[1].isSigner).toBe(true);
     expect(ix.programId.equals(PROGRAM)).toBe(true);
     expect([...ix.data]).toEqual([0, plan.bump]);
     expect(ix.keys).toHaveLength(10);
     expect(ix.keys[9].pubkey.equals(CFG)).toBe(true);
     expect(ix.keys[1].pubkey.equals(owner) && ix.keys[1].isSigner).toBe(true);
-    expect(plan.open.signers.map((s) => s.publicKey.toBase58())).toEqual([accounts.rec.publicKey.toBase58()]);
+    expect(plan.open.signers.map((s) => s.publicKey.toBase58()).sort()).toEqual([accounts.rec, accounts.portfolio].map((s) => s.publicKey.toBase58()).sort());
+  });
+  it("grief window: between the two transactions no Core-owned blank account exists that a third party could InitPortfolio (every key of transaction 1 is owned by custody / the token program)", () => {
+    const owners = new Set(plan.prepare.instructions.filter((i) => i.programId.equals(SystemProgram.programId)).map((i) => new PublicKey(i.data.subarray(20, 52)).toBase58()));
+    expect(owners.has(CORE.toBase58())).toBe(false);
+  });
+  it("transaction 2 fits one transaction with a compute budget and a deposit-sized Core instruction", () => {
+    const dep = new TransactionInstruction({ programId: CORE, data: Buffer.alloc(9), keys: Array.from({ length: 9 }, () => ({ pubkey: k(), isSigner: false, isWritable: true })) });
+    const tx = new Transaction({ feePayer: owner, recentBlockhash: PublicKey.default.toBase58() });
+    tx.add(ComputeBudgetProgram.setComputeUnitLimit({ units: 400_000 }), ...plan.open.instructions, dep);
+    tx.partialSign(...plan.open.signers);
+    expect(tx.serialize({ requireAllSignatures: false, verifySignatures: false }).length).toBeLessThanOrEqual(1232);
+  });
+  it("replanOpen: a new portfolio keypair replaces only transaction 2; transaction 1 (record, mint, token) is reused unchanged", () => {
+    const again = freshMintNftAccounts();
+    const p2 = replanOpen(plan, { program: PROGRAM, core: CORE, dex: DEX, owner, accounts, rent: { rec: 1, portfolio: 2, mint: 3, token: 4 } }, again.portfolio);
+    expect(p2.prepare).toBe(plan.prepare);
+    expect(p2.rec.equals(plan.rec) && p2.nftMint.equals(plan.nftMint) && p2.holderTok.equals(plan.holderTok)).toBe(true);
+    expect(p2.portfolio.equals(again.portfolio.publicKey) && !p2.portfolio.equals(plan.portfolio)).toBe(true);
+    expect(p2.open.signers.map((s) => s.publicKey.toBase58()).sort()).toEqual([accounts.rec, again.portfolio].map((s) => s.publicKey.toBase58()).sort());
+    expect(() => replanOpen(plan, { program: PROGRAM, core: CORE, dex: DEX, owner, accounts, rent: { rec: 1, portfolio: 2, mint: 3, token: 4 } }, accounts.portfolio)).toThrow(/new portfolio/);
+    expect(() => replanOpen(plan, { program: PROGRAM, core: CORE, dex: DEX, owner, accounts: freshMintNftAccounts(), rent: { rec: 1, portfolio: 2, mint: 3, token: 4 } }, again.portfolio)).toThrow(/not the ones/);
   });
 });
 
@@ -170,6 +196,15 @@ describe("sale offer: seller builds, buyer inspects", () => {
     const w = world();
     const { text } = await offer(w, 400_000_000n, (tx) => { const pay = tx.instructions[2]; pay.keys[2] = { ...pay.keys[2], pubkey: k() }; });
     expect((await inspect(w, text)).problems.join("|")).toMatch(/seller's token account/);
+  });
+  it("the payment is in another token (wrong mint) or the right mint with other decimals: refused with the quote-token sentence", async () => {
+    const w = world();
+    const wrongMint = await offer(w, 400_000_000n, (tx) => { const pay = tx.instructions[2]; pay.keys[1] = { ...pay.keys[1], pubkey: k() }; });
+    expect((await inspect(w, wrongMint.text)).problems.join("|")).toMatch(/not in this deployment's quote token/);
+    const wrongDec = await offer(w, 400_000_000n, (tx) => { const pay = tx.instructions[2]; pay.data[9] = 9; });
+    expect((await inspect(w, wrongDec.text)).problems.join("|")).toMatch(/not in this deployment's quote token/);
+    const ok = await offer(w, 400_000_000n);
+    expect((await inspect(w, ok.text)).problems.join("|")).not.toMatch(/quote token/);
   });
   it("the payment is larger than the price in the commitment is not possible to hide: a second transfer out of the buyer is refused", async () => {
     const w = world();

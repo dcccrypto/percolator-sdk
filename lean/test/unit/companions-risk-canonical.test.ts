@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { Keypair, PublicKey } from "@solana/web3.js";
-import { classifyRiskCfgs, listRiskCfgs, surveyRiskCfgs, companions } from "../../src/index.js";
+import { Keypair, PublicKey, type Connection } from "@solana/web3.js";
+import { classifyRiskCfgs, listRiskCfgs, surveyRiskCfgs, readMarketCreator, companions } from "../../src/index.js";
 import { CompanionFixtureConnection } from "../helpers/companions.js";
 
 /**
@@ -109,7 +109,8 @@ describe("listRiskCfgs / surveyRiskCfgs over a connection", () => {
     { addr: A.elsewhere, owner: W.riskProg, data: cfgBytes({ lpAuth: W.creator, t0Slot: 4n, market: k() }) },
     { addr: A.rec, owner: W.launcherProg, data: recBytes({ market: W.market, creator: W.creator, cfg: W.launcherCfg }) },
   ];
-  const args = { riskProgram: W.riskProg, market: W.market, percolator: W.percolator, dex: W.dex, launcherProgram: W.launcherProg, launcherCfgs: [W.launcherCfg] };
+  const deployment = { programs: { riskController: W.riskProg, launcher: W.launcherProg }, launcherCfgs: [W.launcherCfg] };
+  const args = { deployment, market: W.market, percolator: W.percolator, dex: W.dex };
   it("listRiskCfgs finds every cfg bound to the market (both sizes) and nothing else", async () => {
     const got = await listRiskCfgs(conn(accts()), W.riskProg, W.market);
     expect(got.map((g) => g.address.toBase58()).sort()).toEqual([A.bad, A.good, A.badOld].map((x) => x.toBase58()).sort());
@@ -128,7 +129,7 @@ describe("listRiskCfgs / surveyRiskCfgs over a connection", () => {
     expect(r.status).toBe("canonical-with-others");
   });
   it("a record that does not belong to a canonical launcher cfg is ignored (the market then counts as having no creator record)", async () => {
-    const r = await surveyRiskCfgs(conn(accts()), { ...args, launcherCfgs: [k()] });
+    const r = await surveyRiskCfgs(conn(accts()), { ...args, deployment: { ...deployment, launcherCfgs: [k()] } });
     expect(r.launcherMarket).toBe(false);
     expect(r.selected).toBeNull(); // three cfgs, no creator record: ambiguous
     expect(r.status).toBe("ambiguous");
@@ -138,8 +139,38 @@ describe("listRiskCfgs / surveyRiskCfgs over a connection", () => {
     const r = await surveyRiskCfgs(conn(list), args);
     expect(r.launcherMarket).toBe(false);
   });
+  it("a hostile RPC that returns a record owned by another program under the launcher query is not trusted (the owner is checked, not only the RPC filter)", async () => {
+    const real = accts().find((a) => a.addr === A.rec)!;
+    const liar = { getProgramAccounts: async (p: PublicKey) => p.equals(W.launcherProg)
+      ? [{ pubkey: real.addr, account: { data: real.data, owner: k(), lamports: 1, executable: false, rentEpoch: 0 } }] : [] } as unknown as Connection;
+    expect(await readMarketCreator(liar, W.launcherProg, W.market, [W.launcherCfg])).toBeNull();
+    const honest = { getProgramAccounts: async (p: PublicKey) => p.equals(W.launcherProg)
+      ? [{ pubkey: real.addr, account: { data: real.data, owner: W.launcherProg, lamports: 1, executable: false, rentEpoch: 0 } }] : [] } as unknown as Connection;
+    expect((await readMarketCreator(honest, W.launcherProg, W.market, [W.launcherCfg]))?.creator.equals(W.creator)).toBe(true);
+  });
   it("without a launcher program the survey cannot know the creator", async () => {
-    const r = await surveyRiskCfgs(conn(accts()), { riskProgram: W.riskProg, market: W.market });
+    const r = await surveyRiskCfgs(conn(accts()), { deployment: { programs: { riskController: W.riskProg }, launcherCfgs: [] }, market: W.market });
     expect(r.launcherMarket).toBe(false);
+  });
+  it("a deployment with no canonical launcher cfg accepts no record (fails closed)", async () => {
+    const r = await surveyRiskCfgs(conn(accts()), { ...args, deployment: { ...deployment, launcherCfgs: [] } });
+    expect(r.launcherMarket).toBe(false);
+  });
+  it("a deployment without a riskController program id is refused", async () => {
+    await expect(surveyRiskCfgs(conn(accts()), { ...args, deployment: { programs: { launcher: W.launcherProg }, launcherCfgs: [W.launcherCfg] } })).rejects.toThrow(/no riskController/);
+  });
+  it("N1: cfgs under a retired / stranger RC id are never listed or classified canonical, even with lpAuth = creator", async () => {
+    const retired = k();
+    const strangerCfg = { addr: k(), owner: retired, data: cfgBytes({ lpAuth: W.creator, t0Slot: 0n }) };
+    // the survey of the pinned RC does not see it ...
+    const r = await surveyRiskCfgs(conn([...accts(), strangerCfg]), args);
+    expect(r.cfgs.map((c) => c.address.toBase58())).not.toContain(strangerCfg.addr.toBase58());
+    expect(r.selected?.address.toBase58()).toBe(A.good.toBase58());
+    // ... and a hostile RPC that returns it under the pinned query anyway is filtered by its owner
+    const liar = { getProgramAccounts: async (_p: PublicKey, _c?: unknown) => [{ pubkey: strangerCfg.addr, account: { data: strangerCfg.data, owner: retired, lamports: 1, executable: false, rentEpoch: 0 } }] } as unknown as Connection;
+    expect(await listRiskCfgs(liar, W.riskProg, W.market)).toEqual([]);
+    // a deployment that (wrongly) pinned the retired id would be the only way to see it: the id comes from the manifest, not from the call
+    const r2 = await surveyRiskCfgs(conn([...accts(), strangerCfg]), { ...args, deployment: { ...deployment, programs: { ...deployment.programs, riskController: retired } } });
+    expect(r2.cfgs.map((c) => c.address.toBase58())).toEqual([strangerCfg.addr.toBase58()]);
   });
 });
