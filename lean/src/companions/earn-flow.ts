@@ -214,7 +214,7 @@ const mintOf = (c: EarnCtx, cls: number) => (cls === Class.senior ? c.cfg.senior
  *  `minSharesOut` = a floor on the shares minted. Left out, it is quoted from the class price the ctx was built from (`minSharesFor`, `slippageBps` default 100 = 1 %),
  *  so if the share price rises after the read by more than `slippageBps` (a donation or a burn moves it), the deposit reverts instead of minting a few shares at the new price.
  *  The floor guards against moves after the read, not before it.
- *  A ctx with no prices and no `minSharesOut` throws: pass a floor, or `0n` to say "no floor" on purpose. (A class with no shares yet is quoted from the program's first-deposit mint, `amount - DEAD`.) */
+ *  A ctx with no prices and no `minSharesOut` throws: pass a floor, or `0n` to say "no floor" on purpose. (A class with no shares yet is quoted from the program's first-deposit mint, about `amount - DEAD`: see `minSharesFor`.) */
 export function planEarnDeposit(c: EarnCtx, a: { user: PublicKey; cls: number; amount: bigint; minSharesOut?: bigint; slippageBps?: bigint }): EarnPlan {
   if (a.amount <= 0n) throw new RangeError("amount must be > 0");
   if (a.slippageBps !== undefined && (a.slippageBps < 0n || a.slippageBps > 10_000n)) throw new RangeError("slippageBps must be 0..10000");
@@ -286,9 +286,12 @@ export function planCloseBatch(c: EarnCtx): EarnPlan {
 }
 
 /** Shares a deposit of `amount` should mint at today's class price, minus `slippageBps` (a floor for `minSharesOut`).
- *  A class with no shares yet mints its first deposit exactly `amount - DEAD` (1000 dead shares stay in the class; the program refuses `amount <= DEAD`), so the floor is that less the
- *  slippage: it makes a deposit that someone else's first deposit + donation has made expensive revert. A class that has shares but no value cannot take a deposit: floor 0. */
+ *  A class with no shares yet mints its first deposit `min(aEff, amount) - DEAD` (aEff = the NAV the deposit adds, at most `amount`, a few atoms less after PV's share rounding; 1000 dead
+ *  shares stay in the class; the program refuses a first deposit with `min(aEff, amount) <= DEAD`). The floor is `amount - DEAD` less the slippage: it makes a deposit that someone
+ *  else's first deposit + donation has made expensive revert. A dust first deposit (about 0.1 USDC or less when it is also the PV vault's own first deposit) can fall under it through that
+ *  rounding and revert with nothing lost; pass a lower `slippageBps` or `minSharesOut`. A class that has shares but no value cannot take a deposit: floor 0. */
 export function minSharesFor(p: ClassPricing, amount: bigint, slippageBps = 100n): bigint {
+  if (slippageBps < 0n || slippageBps > 10_000n) throw new RangeError("slippageBps must be 0..10000");
   if (p.shares === 0n) { const m = amount > earn.DEAD ? amount - earn.DEAD : 0n; return m - (m * slippageBps) / 10_000n; }
   if (p.value === 0n) return 0n;
   const exp = (amount * p.shares) / p.value;

@@ -292,10 +292,11 @@ describe("plans", () => {
       expect(minOf(bare, { cls: 0, amount: 1_000_000n, minSharesOut: 0n })).toBe(0n);
     });
   });
-  it("minSharesFor: today's price minus the slippage (1 % default), 0 for an empty class", () => {
+  it("minSharesFor: today's price minus the slippage (1 % default); an empty class is quoted from amount - DEAD (0 when amount <= DEAD); slippage out of range throws", () => {
     const p = priceClasses({ cfg: earn.parseCfg(cfgBytes({ seniorClaim: 600_000n })), totalShares: 2_000n, withdrawDelay: 6n, vaultCapital: 2_200_000n, receipt: { shares: 2_000n, pendingWithdrawShares: 0n, exitCapPayout: 0n }, seniorSupply: 599_000n, juniorSupply: 1_399_000n });
     // senior price 1.03: 1,030,000 atoms buy 1,000,000 shares, minus 1 % = 990,000
     expect(minSharesFor(p.senior, 1_030_000n)).toBe(990_000n);
     expect(minSharesFor({ ...p.senior, shares: 0n }, 5n)).toBe(0n); // empty class, amount <= DEAD: the program refuses it
+    expect(() => minSharesFor(p.senior, 1n, 10_001n)).toThrow(RangeError);
   });
 });
