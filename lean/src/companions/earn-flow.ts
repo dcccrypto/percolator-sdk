@@ -200,23 +200,35 @@ export async function readUserEarn(conn: Connection, program: PublicKey, v: Tran
 export interface EarnPlan { instructions: TransactionInstruction[]; signers: Keypair[] }
 export interface EarnCtx {
   program: PublicKey; percolator: PublicKey; dex: PublicKey; quoteMint: PublicKey; address: PublicKey; cfg: earn.TrancheCfg; pda: PublicKey;
+  /** the two class prices of the read this ctx came from; `planEarnDeposit` quotes its default `minSharesOut` from them. Absent = no quote. */
+  prices?: { senior: ClassPricing; junior: ClassPricing };
 }
-export const earnCtxOf = (program: PublicKey, v: Pick<TrancheView, "address" | "cfg" | "pda">, quoteMint: PublicKey): EarnCtx =>
-  ({ program, percolator: v.cfg.percolator, dex: v.cfg.dex, quoteMint, address: v.address, cfg: v.cfg, pda: v.pda });
+/** `v` is a `TrancheView` (its class prices become the deposit quote) or the bare {address, cfg, pda} (no quote: `planEarnDeposit` then needs an explicit `minSharesOut`). */
+export const earnCtxOf = (program: PublicKey, v: Pick<TrancheView, "address" | "cfg" | "pda"> & Partial<Pick<TrancheView, "senior" | "junior">>, quoteMint: PublicKey): EarnCtx =>
+  ({ program, percolator: v.cfg.percolator, dex: v.cfg.dex, quoteMint, address: v.address, cfg: v.cfg, pda: v.pda, ...(v.senior && v.junior ? { prices: { senior: v.senior, junior: v.junior } } : {}) });
 const vaultAccounts = (c: EarnCtx) => ({ dex: c.dex, mint: c.quoteMint, vault: deriveDexVault(c.percolator, c.dex)[0] });
 const pvArgs = (c: EarnCtx) => ({ vault: c.cfg.pvVault, receipt: c.cfg.pvReceipt, owner: c.pda, vaultPortfolio: c.cfg.pvPortfolio, percolatorProgram: c.percolator, openLegMarkets: [] as PublicKey[] });
 const mintOf = (c: EarnCtx, cls: number) => (cls === Class.senior ? c.cfg.seniorMint : c.cfg.juniorMint);
 
-/** [create the user's share ATA if missing, Approve(quote ATA -> tranche PDA, amount), Deposit]. One signature (the user). `minSharesOut` = a floor on the shares minted (0 = none). */
-export function planEarnDeposit(c: EarnCtx, a: { user: PublicKey; cls: number; amount: bigint; minSharesOut?: bigint }): EarnPlan {
+/** [create the user's share ATA if missing, Approve(quote ATA -> tranche PDA, amount), Deposit]. One signature (the user).
+ *  `minSharesOut` = a floor on the shares minted. Left out, it is quoted from the class price the ctx was built from (`minSharesFor`, `slippageBps` default 100 = 1 %),
+ *  so if the share price rises after the read (a donation or a burn moves it), the deposit reverts instead of minting a few shares at the new price.
+ *  A ctx with no prices and no `minSharesOut` throws: pass a floor, or `0n` to say "no floor" on purpose. (A deposit into a class with no shares yet has no price: its quoted floor is 0.) */
+export function planEarnDeposit(c: EarnCtx, a: { user: PublicKey; cls: number; amount: bigint; minSharesOut?: bigint; slippageBps?: bigint }): EarnPlan {
   if (a.amount <= 0n) throw new RangeError("amount must be > 0");
+  if (a.slippageBps !== undefined && (a.slippageBps < 0n || a.slippageBps > 10_000n)) throw new RangeError("slippageBps must be 0..10000");
+  let minSharesOut = a.minSharesOut;
+  if (minSharesOut === undefined) {
+    if (!c.prices) throw new Error("planEarnDeposit: no minSharesOut and no class prices in the ctx; build the ctx from readTrancheView(), or pass minSharesOut (0n = no floor)");
+    minSharesOut = minSharesFor(a.cls === Class.senior ? c.prices.senior : c.prices.junior, a.amount, a.slippageBps);
+  }
   const userTok = getAssociatedTokenAddressSync(c.quoteMint, a.user), shareTok = getAssociatedTokenAddressSync(mintOf(c, a.cls), a.user);
   const pvIx = pvDeposit(c.cfg.pvProgram, vaultAccounts(c), { ...pvArgs(c), sourceToken: userTok, amount: a.amount, receiptSigner: false });
   return {
     signers: [],
     instructions: [
       createAssociatedTokenAccountIdempotentInstruction(a.user, shareTok, a.user, mintOf(c, a.cls)),
-      ...earn.deposit(c.program, { cfg: c.address, user: a.user, userTok, shareMint: mintOf(c, a.cls), userShareTok: shareTok, pvProgram: c.cfg.pvProgram, pvIx, pda: c.pda, cls: a.cls, amount: a.amount, minSharesOut: a.minSharesOut }),
+      ...earn.deposit(c.program, { cfg: c.address, user: a.user, userTok, shareMint: mintOf(c, a.cls), userShareTok: shareTok, pvProgram: c.cfg.pvProgram, pvIx, pda: c.pda, cls: a.cls, amount: a.amount, minSharesOut }),
     ],
   };
 }

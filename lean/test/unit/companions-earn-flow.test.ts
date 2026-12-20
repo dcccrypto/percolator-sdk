@@ -253,6 +253,35 @@ describe("plans", () => {
     const ix = planClaimSettled(CTX, { owner: user, ticket: k() }).instructions[0];
     expect([ix.data[0], ix.keys[3].pubkey.equals(getAssociatedTokenAddressSync(QUOTE, user))]).toEqual([9, true]);
   });
+  describe("deposit floor quoted from the read (share-inflation griefing: a donation or burn raises the share price, floor rounding then mints ~1 share for a deposit)", () => {
+    const user = k();
+    // senior price 1.03 (see minSharesFor below), junior price 0.9 x 1e6 / 1e6
+    const pr = priceClasses({ cfg: earn.parseCfg(cfgBytes({ seniorClaim: 600_000n })), totalShares: 2_000n, withdrawDelay: 6n, vaultCapital: 2_200_000n, receipt: { shares: 2_000n, pendingWithdrawShares: 0n, exitCapPayout: 0n }, seniorSupply: 599_000n, juniorSupply: 1_399_000n });
+    const cfgOnly = { address: CFG, cfg: earn.parseCfg(cfgBytes({ seniorClaim: 600_000n })), pda: earn.deriveTranchePda(PROGRAM, CFG)[0] };
+    const quoted = earnCtxOf(PROGRAM, { ...cfgOnly, senior: pr.senior, junior: pr.junior }, QUOTE);
+    const minOf = (ctx: typeof quoted, o: { cls: number; amount: bigint; minSharesOut?: bigint; slippageBps?: bigint }) => planEarnDeposit(ctx, { user, ...o }).instructions[2].data.readBigUInt64LE(16);
+    it("no minSharesOut: the floor is minSharesFor(the ctx's class price) for the class deposited into, never 0", () => {
+      expect(pr.senior.priceE6).toBeGreaterThan(1_000_000n);
+      expect(minOf(quoted, { cls: EarnClass.senior, amount: 1_030_000n })).toBe(minSharesFor(pr.senior, 1_030_000n));
+      expect(minOf(quoted, { cls: EarnClass.senior, amount: 1_030_000n })).toBe(990_000n);
+      expect(minOf(quoted, { cls: EarnClass.junior, amount: 5_000_000n })).toBe(minSharesFor(pr.junior, 5_000_000n));
+      expect(minOf(quoted, { cls: EarnClass.junior, amount: 5_000_000n })).toBeGreaterThan(0n);
+    });
+    it("slippageBps tunes the quoted floor; out-of-range is refused", () => {
+      expect(minOf(quoted, { cls: EarnClass.senior, amount: 1_030_000n, slippageBps: 0n })).toBe(1_000_000n);
+      expect(minOf(quoted, { cls: EarnClass.senior, amount: 1_030_000n, slippageBps: 500n })).toBe(950_000n);
+      expect(() => planEarnDeposit(quoted, { user, cls: 0, amount: 1n, slippageBps: 10_001n })).toThrow(RangeError);
+    });
+    it("an explicit minSharesOut wins, including 0n (a deliberate 'no floor')", () => {
+      expect(minOf(quoted, { cls: EarnClass.senior, amount: 1_030_000n, minSharesOut: 7n })).toBe(7n);
+      expect(minOf(quoted, { cls: EarnClass.senior, amount: 1_030_000n, minSharesOut: 0n })).toBe(0n);
+    });
+    it("a ctx with no prices and no minSharesOut throws instead of silently sending 0", () => {
+      const bare = earnCtxOf(PROGRAM, cfgOnly, QUOTE);
+      expect(() => planEarnDeposit(bare, { user, cls: 0, amount: 1_000_000n })).toThrow(/minSharesOut/);
+      expect(minOf(bare, { cls: 0, amount: 1_000_000n, minSharesOut: 0n })).toBe(0n);
+    });
+  });
   it("minSharesFor: today's price minus the slippage (1 % default), 0 for an empty class", () => {
     const p = priceClasses({ cfg: earn.parseCfg(cfgBytes({ seniorClaim: 600_000n })), totalShares: 2_000n, withdrawDelay: 6n, vaultCapital: 2_200_000n, receipt: { shares: 2_000n, pendingWithdrawShares: 0n, exitCapPayout: 0n }, seniorSupply: 599_000n, juniorSupply: 1_399_000n });
     // senior price 1.03: 1,030,000 atoms buy 1,000,000 shares, minus 1 % = 990,000
