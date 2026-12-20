@@ -212,7 +212,7 @@ const mintOf = (c: EarnCtx, cls: number) => (cls === Class.senior ? c.cfg.senior
 
 /** [create the user's share ATA if missing, Approve(quote ATA -> tranche PDA, amount), Deposit]. One signature (the user).
  *  `minSharesOut` = a floor on the shares minted. Left out, it is quoted from the class price the ctx was built from (`minSharesFor`, `slippageBps` default 100 = 1 %),
- *  so if the share price rises after the read by more than `slippageBps` (a donation or a burn moves it), the deposit reverts instead of minting a few shares at the new price.
+ *  so if the share price rises after the read (a donation or a burn moves it) so that the deposit would mint more than about `slippageBps` fewer shares than quoted, the deposit reverts instead of minting them.
  *  The floor guards against moves after the read, not before it.
  *  A ctx with no prices and no `minSharesOut` throws: pass a floor, or `0n` to say "no floor" on purpose. (A class with no shares yet is quoted from the program's first-deposit mint, about `amount - DEAD`: see `minSharesFor`.) */
 export function planEarnDeposit(c: EarnCtx, a: { user: PublicKey; cls: number; amount: bigint; minSharesOut?: bigint; slippageBps?: bigint }): EarnPlan {
@@ -288,8 +288,9 @@ export function planCloseBatch(c: EarnCtx): EarnPlan {
 /** Shares a deposit of `amount` should mint at today's class price, minus `slippageBps` (a floor for `minSharesOut`).
  *  A class with no shares yet mints its first deposit `min(aEff, amount) - DEAD` (aEff = the NAV the deposit adds; the program refuses it when `min(aEff, amount) <= DEAD`; at least DEAD = 1000
  *  shares stay in the class as dead shares). The floor is `amount - DEAD` less the slippage: it makes a deposit that someone else's first deposit + donation has made expensive revert.
- *  aEff can fall below `amount` through PV's share rounding, so a dust first deposit (about 0.1 USDC or less when it is also the PV vault's own first deposit) can fall under the floor and
- *  revert with nothing lost; for that, raise `slippageBps` or lower `minSharesOut`. A class that has shares but no value cannot take a deposit: floor 0. */
+ *  aEff can fall below `amount`: by PV's share rounding, and by 1000 more when the deposit is also the PV vault's own first (PV's dead shares). A first deposit then reverts with nothing lost
+ *  when the slippage is smaller than that shortfall, and `slippageBps` 0 can revert a deposit of any size; for that, raise `slippageBps` or lower `minSharesOut`.
+ *  A class that has shares but no value cannot take a deposit: floor 0. */
 export function minSharesFor(p: ClassPricing, amount: bigint, slippageBps = 100n): bigint {
   if (slippageBps < 0n || slippageBps > 10_000n) throw new RangeError("slippageBps must be 0..10000");
   if (p.shares === 0n) { const m = amount > earn.DEAD ? amount - earn.DEAD : 0n; return m - (m * slippageBps) / 10_000n; }
