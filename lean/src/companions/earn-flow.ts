@@ -286,10 +286,10 @@ export function planCloseBatch(c: EarnCtx): EarnPlan {
 }
 
 /** Shares a deposit of `amount` should mint at today's class price, minus `slippageBps` (a floor for `minSharesOut`).
- *  A class with no shares yet mints its first deposit `min(aEff, amount) - DEAD` (aEff = the NAV the deposit adds, at most `amount`, a few atoms less after PV's share rounding; 1000 dead
- *  shares stay in the class; the program refuses a first deposit with `min(aEff, amount) <= DEAD`). The floor is `amount - DEAD` less the slippage: it makes a deposit that someone
- *  else's first deposit + donation has made expensive revert. A dust first deposit (about 0.1 USDC or less when it is also the PV vault's own first deposit) can fall under it through that
- *  rounding and revert with nothing lost; pass a lower `slippageBps` or `minSharesOut`. A class that has shares but no value cannot take a deposit: floor 0. */
+ *  A class with no shares yet mints its first deposit `min(aEff, amount) - DEAD` (aEff = the NAV the deposit adds; the program refuses it when `min(aEff, amount) <= DEAD`; at least DEAD = 1000
+ *  shares stay in the class as dead shares). The floor is `amount - DEAD` less the slippage: it makes a deposit that someone else's first deposit + donation has made expensive revert.
+ *  aEff can fall below `amount` through PV's share rounding, so a dust first deposit (about 0.1 USDC or less when it is also the PV vault's own first deposit) can fall under the floor and
+ *  revert with nothing lost; for that, raise `slippageBps` or lower `minSharesOut`. A class that has shares but no value cannot take a deposit: floor 0. */
 export function minSharesFor(p: ClassPricing, amount: bigint, slippageBps = 100n): bigint {
   if (slippageBps < 0n || slippageBps > 10_000n) throw new RangeError("slippageBps must be 0..10000");
   if (p.shares === 0n) { const m = amount > earn.DEAD ? amount - earn.DEAD : 0n; return m - (m * slippageBps) / 10_000n; }

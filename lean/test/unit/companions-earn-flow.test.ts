@@ -298,5 +298,6 @@ describe("plans", () => {
     expect(minSharesFor(p.senior, 1_030_000n)).toBe(990_000n);
     expect(minSharesFor({ ...p.senior, shares: 0n }, 5n)).toBe(0n); // empty class, amount <= DEAD: the program refuses it
     expect(() => minSharesFor(p.senior, 1n, 10_001n)).toThrow(RangeError);
+    expect(() => minSharesFor(p.senior, 1n, -1n)).toThrow(RangeError);
   });
 });
