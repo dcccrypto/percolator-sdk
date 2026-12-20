@@ -276,6 +276,16 @@ describe("plans", () => {
       expect(minOf(quoted, { cls: EarnClass.senior, amount: 1_030_000n, minSharesOut: 7n })).toBe(7n);
       expect(minOf(quoted, { cls: EarnClass.senior, amount: 1_030_000n, minSharesOut: 0n })).toBe(0n);
     });
+    it("an empty class (no shares yet) is quoted from the genesis mint amount - DEAD, so a front-runner's first deposit + donation cannot leave the user ~1 share", () => {
+      const empty = { ...pr.senior, shares: 0n, value: 0n };
+      // the program's first deposit into a class mints exactly aPay - 1000 (EarnTranche.lean applyDeposit, ss == 0 / sj == 0)
+      expect(minSharesFor(empty, 1_030_000n)).toBe(1_018_710n); // (1,030,000 - 1,000) less 1 %
+      expect(minSharesFor(empty, 1_030_000n, 0n)).toBe(1_029_000n);
+      expect(minSharesFor(empty, 1_000n)).toBe(0n); // the program refuses aPay <= DEAD anyway (sharesZero)
+      const q = earnCtxOf(PROGRAM, { ...cfgOnly, senior: empty, junior: { ...pr.junior, shares: 0n, value: 0n } }, QUOTE);
+      expect(minOf(q, { cls: EarnClass.senior, amount: 1_030_000n })).toBe(1_018_710n);
+      expect(minOf(q, { cls: EarnClass.junior, amount: 1_030_000n })).toBe(1_018_710n);
+    });
     it("a ctx with no prices and no minSharesOut throws instead of silently sending 0", () => {
       const bare = earnCtxOf(PROGRAM, cfgOnly, QUOTE);
       expect(() => planEarnDeposit(bare, { user, cls: 0, amount: 1_000_000n })).toThrow(/minSharesOut/);
@@ -286,6 +296,6 @@ describe("plans", () => {
     const p = priceClasses({ cfg: earn.parseCfg(cfgBytes({ seniorClaim: 600_000n })), totalShares: 2_000n, withdrawDelay: 6n, vaultCapital: 2_200_000n, receipt: { shares: 2_000n, pendingWithdrawShares: 0n, exitCapPayout: 0n }, seniorSupply: 599_000n, juniorSupply: 1_399_000n });
     // senior price 1.03: 1,030,000 atoms buy 1,000,000 shares, minus 1 % = 990,000
     expect(minSharesFor(p.senior, 1_030_000n)).toBe(990_000n);
-    expect(minSharesFor({ ...p.senior, shares: 0n }, 5n)).toBe(0n);
+    expect(minSharesFor({ ...p.senior, shares: 0n }, 5n)).toBe(0n); // empty class, amount <= DEAD: the program refuses it
   });
 });
