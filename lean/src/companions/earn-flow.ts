@@ -200,23 +200,36 @@ export async function readUserEarn(conn: Connection, program: PublicKey, v: Tran
 export interface EarnPlan { instructions: TransactionInstruction[]; signers: Keypair[] }
 export interface EarnCtx {
   program: PublicKey; percolator: PublicKey; dex: PublicKey; quoteMint: PublicKey; address: PublicKey; cfg: earn.TrancheCfg; pda: PublicKey;
+  /** the two class prices of the read this ctx came from; `planEarnDeposit` quotes its default `minSharesOut` from them. Absent = no quote. */
+  prices?: { senior: ClassPricing; junior: ClassPricing };
 }
-export const earnCtxOf = (program: PublicKey, v: Pick<TrancheView, "address" | "cfg" | "pda">, quoteMint: PublicKey): EarnCtx =>
-  ({ program, percolator: v.cfg.percolator, dex: v.cfg.dex, quoteMint, address: v.address, cfg: v.cfg, pda: v.pda });
+/** `v` is a `TrancheView` (its class prices become the deposit quote) or the bare {address, cfg, pda} (no quote: `planEarnDeposit` then needs an explicit `minSharesOut`). */
+export const earnCtxOf = (program: PublicKey, v: Pick<TrancheView, "address" | "cfg" | "pda"> & Partial<Pick<TrancheView, "senior" | "junior">>, quoteMint: PublicKey): EarnCtx =>
+  ({ program, percolator: v.cfg.percolator, dex: v.cfg.dex, quoteMint, address: v.address, cfg: v.cfg, pda: v.pda, ...(v.senior && v.junior ? { prices: { senior: v.senior, junior: v.junior } } : {}) });
 const vaultAccounts = (c: EarnCtx) => ({ dex: c.dex, mint: c.quoteMint, vault: deriveDexVault(c.percolator, c.dex)[0] });
 const pvArgs = (c: EarnCtx) => ({ vault: c.cfg.pvVault, receipt: c.cfg.pvReceipt, owner: c.pda, vaultPortfolio: c.cfg.pvPortfolio, percolatorProgram: c.percolator, openLegMarkets: [] as PublicKey[] });
 const mintOf = (c: EarnCtx, cls: number) => (cls === Class.senior ? c.cfg.seniorMint : c.cfg.juniorMint);
 
-/** [create the user's share ATA if missing, Approve(quote ATA -> tranche PDA, amount), Deposit]. One signature (the user). `minSharesOut` = a floor on the shares minted (0 = none). */
-export function planEarnDeposit(c: EarnCtx, a: { user: PublicKey; cls: number; amount: bigint; minSharesOut?: bigint }): EarnPlan {
+/** [create the user's share ATA if missing, Approve(quote ATA -> tranche PDA, amount), Deposit]. One signature (the user).
+ *  `minSharesOut` = a floor on the shares minted. Left out, it is quoted from the class price the ctx was built from (`minSharesFor`, `slippageBps` default 100 = 1 %),
+ *  so if the share price rises after the read (a donation or a burn moves it) so that the deposit would mint more than about `slippageBps` fewer shares than quoted, the deposit reverts instead of minting them.
+ *  The floor guards against moves after the read, not before it.
+ *  A ctx with no prices and no `minSharesOut` throws: pass a floor, or `0n` to say "no floor" on purpose. (A class with no shares yet is quoted from the program's first-deposit mint, about `amount - DEAD`: see `minSharesFor`.) */
+export function planEarnDeposit(c: EarnCtx, a: { user: PublicKey; cls: number; amount: bigint; minSharesOut?: bigint; slippageBps?: bigint }): EarnPlan {
   if (a.amount <= 0n) throw new RangeError("amount must be > 0");
+  if (a.slippageBps !== undefined && (a.slippageBps < 0n || a.slippageBps > 10_000n)) throw new RangeError("slippageBps must be 0..10000");
+  let minSharesOut = a.minSharesOut;
+  if (minSharesOut === undefined) {
+    if (!c.prices) throw new Error("planEarnDeposit: no minSharesOut and no class prices in the ctx; build the ctx from readTrancheView(), or pass minSharesOut (0n = no floor)");
+    minSharesOut = minSharesFor(a.cls === Class.senior ? c.prices.senior : c.prices.junior, a.amount, a.slippageBps);
+  }
   const userTok = getAssociatedTokenAddressSync(c.quoteMint, a.user), shareTok = getAssociatedTokenAddressSync(mintOf(c, a.cls), a.user);
   const pvIx = pvDeposit(c.cfg.pvProgram, vaultAccounts(c), { ...pvArgs(c), sourceToken: userTok, amount: a.amount, receiptSigner: false });
   return {
     signers: [],
     instructions: [
       createAssociatedTokenAccountIdempotentInstruction(a.user, shareTok, a.user, mintOf(c, a.cls)),
-      ...earn.deposit(c.program, { cfg: c.address, user: a.user, userTok, shareMint: mintOf(c, a.cls), userShareTok: shareTok, pvProgram: c.cfg.pvProgram, pvIx, pda: c.pda, cls: a.cls, amount: a.amount, minSharesOut: a.minSharesOut }),
+      ...earn.deposit(c.program, { cfg: c.address, user: a.user, userTok, shareMint: mintOf(c, a.cls), userShareTok: shareTok, pvProgram: c.cfg.pvProgram, pvIx, pda: c.pda, cls: a.cls, amount: a.amount, minSharesOut }),
     ],
   };
 }
@@ -272,9 +285,16 @@ export function planCloseBatch(c: EarnCtx): EarnPlan {
   return { signers: [], instructions: [earn.closeBatch(c.program, { cfg: c.address, pvProgram: c.cfg.pvProgram, vault: c.cfg.pvVault, receipt: c.cfg.pvReceipt, pda: c.pda, vaultPfl: c.cfg.pvPortfolio })] };
 }
 
-/** Shares a deposit of `amount` should mint at today's class price, minus `slippageBps` (a floor for `minSharesOut`). An empty class mints amount (less dead shares): floor 0. */
+/** Shares a deposit of `amount` should mint at today's class price, minus `slippageBps` (a floor for `minSharesOut`).
+ *  A class with no shares yet mints its first deposit `min(aEff, amount) - DEAD` (aEff = the NAV the deposit adds; the program refuses it when `min(aEff, amount) <= DEAD`; at least DEAD = 1000
+ *  shares stay in the class as dead shares). The floor is `amount - DEAD` less the slippage: it makes a deposit that someone else's first deposit + donation has made expensive revert.
+ *  aEff can fall below `amount`: by PV's share rounding, and by 1000 more when the deposit is also the PV vault's own first (PV's dead shares). A first deposit then reverts with nothing lost
+ *  when the slippage is smaller than that shortfall, and `slippageBps` 0 can revert a deposit of any size; for that, raise `slippageBps` or lower `minSharesOut`.
+ *  A class that has shares but no value cannot take a deposit: floor 0. */
 export function minSharesFor(p: ClassPricing, amount: bigint, slippageBps = 100n): bigint {
-  if (p.shares === 0n || p.value === 0n) return 0n;
+  if (slippageBps < 0n || slippageBps > 10_000n) throw new RangeError("slippageBps must be 0..10000");
+  if (p.shares === 0n) { const m = amount > earn.DEAD ? amount - earn.DEAD : 0n; return m - (m * slippageBps) / 10_000n; }
+  if (p.value === 0n) return 0n;
   const exp = (amount * p.shares) / p.value;
   return exp - (exp * slippageBps) / 10_000n;
 }
