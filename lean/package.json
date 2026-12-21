@@ -1,12 +1,27 @@
 {
   "name": "@percolator/lean",
-  "version": "0.1.0-alpha.0",
+  "version": "0.1.0-beta.0",
   "description": "TypeScript SDK for the Percolator Lean core + companion programs. Vendors aeyakovenko/percolator-cli src/lean (pinned, byte-verified) and adds a thin typed client.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dcccrypto/percolator-sdk.git",
+    "directory": "lean"
+  },
+  "bugs": {
+    "url": "https://github.com/dcccrypto/percolator-sdk/issues"
+  },
+  "homepage": "https://github.com/dcccrypto/percolator-sdk/tree/main/lean#readme",
+  "keywords": [
+    "percolator",
+    "solana",
+    "lean",
+    "sdk"
+  ],
   "type": "module",
-  "private": true,
+  "sideEffects": false,
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=20.19.0"
   },
   "main": "./dist/src/index.js",
   "types": "./dist/src/index.d.ts",
@@ -22,6 +37,10 @@
   },
   "files": [
     "dist",
+    "LICENSE",
+    "NOTICE",
+    "CHANGELOG.md",
+    "vendor/percolator-cli/LICENSE",
     "vendor/percolator-cli/UPSTREAM.json",
     "vendor/companions/UPSTREAM.json"
   ],
@@ -32,7 +51,10 @@
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "vendor:check": "node scripts/sync-upstream.mjs --check && node scripts/sync-companions.mjs --check",
     "vendor:sync": "node scripts/sync-upstream.mjs --from \"$PERCOLATOR_CLI_DIR\"",
-    "vendor:sync:companions": "node scripts/sync-companions.mjs --from \"$COMPANIONS_DIR\" --rev \"${COMPANIONS_REV:-HEAD}\" ${COMPANIONS_SUBDIR:+--subdir \"$COMPANIONS_SUBDIR\"}"
+    "vendor:sync:companions": "node scripts/sync-companions.mjs --from \"$COMPANIONS_DIR\" --rev \"${COMPANIONS_REV:-HEAD}\" ${COMPANIONS_SUBDIR:+--subdir \"$COMPANIONS_SUBDIR\"}",
+    "release:dryrun": "node scripts/publish-dryrun.mjs",
+    "docs:api": "typedoc",
+    "prepublishOnly": "node scripts/prepublish-guard.mjs"
   },
   "dependencies": {
     "@noble/hashes": "1.8.0",
@@ -42,7 +64,13 @@
   },
   "devDependencies": {
     "@types/node": "^20.17.10",
+    "typedoc": "^0.28.20",
     "typescript": "^5.7.2",
     "vitest": "^4.0.18"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true,
+    "tag": "beta"
   }
 }
