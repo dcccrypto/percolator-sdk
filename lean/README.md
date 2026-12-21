@@ -77,6 +77,11 @@ Behaviour you must know (all from upstream's own docs, verified by the integrati
 * `openPosition` / `closePosition` build **one fill** (NETTED, `Core op 23`) against the OracleAmm; the matcher clamps each fill to its
   `maxFillQty`, so a large position needs a loop. A close can leave a flat leg with PnL: use upstream `realizeFlatLegs`.
   `closePosition` sends the leg's **effective close cap** (Core `legCloseCapU64`, = the raw basis on an unreduced side), never the raw basis, so a close cannot open a position the other way after ADL. While ADL is active and the AMM's own leg is the opposite one, the OracleAmm refuses a NETTED fill (600), so the close goes as `TRADE_MODE.CLOSE` with qty = min(your cap, the AMM leg's cap). A leg with cap 0 (ADL dust) cannot be traded off; Core `ClearDeadLeg` (op 13) removes it.
+* **Slippage floors are on by default.** `vaultDeposit` (`minSharesOut`), `poolDeposit` (`minShares`) and `poolWithdraw` (`minPayout`) derive a floor from the
+  vault / pool state they read (the program's own share formula, less `maxSlippageBps`, default 100 = 1%; helpers `defaultMinSharesOut`, `defaultPoolMinShares`,
+  `defaultPoolMinPayout`) instead of sending 0. A vault / pool that holds shares but no value makes the builder throw. Pass `minSharesOut: 0n` / `minShares: 0n` /
+  `minPayout: 0n` for no floor; an explicit floor is sent unchanged. A pool withdraw on a pool with a withdraw delay reads the receipt (its queued request caps the payout)
+  and throws without a pending request. Flows with no floor in the ABI (`WithdrawVault`, `CompleteExit`, `ExecRedeem`) are not covered: show a simulated payout.
 * The oracle must be fresh (`maxStaleness`). Vault deposits/requests also put the adapter `Crank` of every open leg into the transaction (LIVE MARK rule),
   so the adapter's persistent feed account must be fresh; `126 oracleSameSlot` / `106 oracleStale` / `122 stalePortfolioLeg` are transient: rebuild and resend (the integration test shows the pattern).
 * A **fresh receipt** (vault, pool) is a fresh account whose key must sign (`signersOf`).
