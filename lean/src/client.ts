@@ -111,7 +111,10 @@ export function defaultPoolMinPayout(a: {
     if (a.burnShares > a.receipt.pendingWithdrawShares) throw new Error(`pool withdraw: burnShares ${a.burnShares} exceeds the requested ${a.receipt.pendingWithdrawShares} (the module would refuse with 512); the withdrawal was not built. ${fix}`);
     receipt = a.receipt;
   }
-  return lessBps(insQueuedWithdrawPayout(a.pool, receipt, a.burnShares, a.view.insurance).payout, bps);
+  const payout = insQueuedWithdrawPayout(a.pool, receipt, a.burnShares, a.view.insurance).payout;
+  // a quote of 0 would put a zero floor on the wire by default (and burn shares for nothing): refuse like the deposits do
+  if (payout === 0n) throw new Error(`pool withdraw: burning ${a.burnShares} shares pays 0 at the current pool, so no floor can be derived; the withdrawal was not built. ${fix}`);
+  return lessBps(payout, bps);
 }
 
 export class LeanClient {

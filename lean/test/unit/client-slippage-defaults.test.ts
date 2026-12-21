@@ -228,11 +228,20 @@ describe("A-2 poolWithdraw: default payout floor", () => {
   });
   it("defaultPoolMinPayout agrees with the vendored insQueuedWithdrawPayout and never exceeds it", () => {
     const pool = { withdrawDelaySlots: 300n, totalShares: 1_000_003n }, receipt = { pendingWithdrawShares: 777n, exitCapPayout: 500n };
-    for (const burn of [1n, 100n, 777n]) {
+    for (const burn of [2n, 100n, 777n]) {
       const exact = insQueuedWithdrawPayout(pool, receipt, burn, 999_000n).payout;
       expect(defaultPoolMinPayout({ pool, view: { insurance: 999_000n, insFronted: 0n }, receipt, burnShares: burn, maxSlippageBps: 0n })).toBe(exact);
       expect(defaultPoolMinPayout({ pool, view: { insurance: 999_000n, insFronted: 0n }, receipt, burnShares: burn })).toBeLessThanOrEqual(exact);
     }
     expect(() => defaultPoolMinPayout({ pool, view: { insurance: 999_000n, insFronted: 0n }, receipt, burnShares: 778n })).toThrow(/exceeds/);
+  });
+  it("a burn that pays 0 at the current pool throws instead of defaulting the floor to 0 (review N1)", () => {
+    const pool = { withdrawDelaySlots: 300n, totalShares: 1_000_003n }, receipt = { pendingWithdrawShares: 777n, exitCapPayout: 500n };
+    // burn 1 share: exit cap 1*500/777 = 0 -> payout 0
+    expect(insQueuedWithdrawPayout(pool, receipt, 1n, 999_000n).payout).toBe(0n);
+    expect(() => defaultPoolMinPayout({ pool, view: { insurance: 999_000n, insFronted: 0n }, receipt, burnShares: 1n })).toThrow(/pays 0/);
+    // no delay: dust burn of 1 share of a huge pool
+    const nd = { withdrawDelaySlots: 0n, totalShares: 10_000_000n };
+    expect(() => defaultPoolMinPayout({ pool: nd, view: { insurance: 5n, insFronted: 0n }, receipt: null, burnShares: 1n })).toThrow(/pays 0/);
   });
 });
