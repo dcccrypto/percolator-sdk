@@ -91,7 +91,15 @@ describe("classifyRiskCfgs (pure)", () => {
     expect([twoListed.status, twoListed.selected]).toEqual(["ambiguous", null]);
     expect(twoListed.warning).toMatch(/more than one risk controller/i);
     const oneOfTwo = classifyRiskCfgs({ market: W.market, cfgs: [a, b], record: null, trusted: [b.address] });
-    expect([oneOfTwo.status, oneOfTwo.selected?.address.toBase58()]).toEqual(["unverified", b.address.toBase58()]);
+    expect([oneOfTwo.status, oneOfTwo.selected?.address.toBase58(), oneOfTwo.warning]).toEqual(["unverified", b.address.toBase58(), RISK_CFG_WARNING.others]);
+  });
+  it("B-1: `trusted` is ignored on a launcher market: the creator's record decides (a listed cfg of another LP authority is still not canonical)", () => {
+    const mallory = entry({ lpAuth: W.mallory, t0Slot: 1n });
+    const r = classifyRiskCfgs({ market: W.market, cfgs: [mallory], record, trusted: [mallory.address] });
+    expect([r.status, r.selected, r.launcherMarket]).toEqual(["no-canonical", null, true]);
+    const good = entry({ lpAuth: W.creator, t0Slot: 2n });
+    const r2 = classifyRiskCfgs({ market: W.market, cfgs: [mallory, good], record, trusted: [] });
+    expect([r2.status, r2.selected?.address.toBase58()]).toEqual(["canonical-with-others", good.address.toBase58()]);
   });
   it("a record of another market is not a record of this one", () => {
     const a = entry({ lpAuth: W.mallory, t0Slot: 1n });

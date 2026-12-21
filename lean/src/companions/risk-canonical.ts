@@ -92,7 +92,7 @@ export function classifyRiskCfgs(a: { market: PublicKey; cfgs: readonly RiskCfgE
       ? "this market has no launcher record, so its creator is not known; the deployment lists this cfg"
       : "this market has no launcher record, so its creator is not known, and the deployment does not list this cfg" }));
     const ok = all.filter((c) => listed(c));
-    if (ok.length === 1) return done(all, "unverified", ok[0], null);
+    if (ok.length === 1) return done(all, "unverified", ok[0], all.length > 1 ? RISK_CFG_WARNING.others : null); // the unlisted ones are never selected, but the user is told they exist
     if (ok.length > 1) return done(all, "ambiguous", null, RISK_CFG_WARNING.ambiguous);
     return done(all, "untrusted", null, RISK_CFG_WARNING.untrusted);
   }
@@ -159,8 +159,8 @@ export async function readMarketCreator(conn: Connection, launcherProgram: Publi
  * The RiskController is `deployment.programs.riskController`; there is no separate id argument, so build `deployment` from the manifest (companionDeploymentFromJson), never from a hand-written id: a retired RC id accepts InitRisk from a stranger, so a
  * stranger's cfg whose lpAuth is the creator would classify as canonical under it. (`pickCanonicalCfg` in the vendored risk.ts enforces the same pin
  * as `rcProgram`.) Throws when the deployment has no riskController, and when it has a launcher but no canonical launcher cfg (a record could never be
- * attested, so the survey would silently treat every market as a non-launcher one). Without `deployment.programs.launcher` the creator is unknown
- * (status "unverified" / "ambiguous").
+ * attested, so the survey would silently treat every market as a non-launcher one). Without `deployment.programs.launcher` the creator is unknown: a cfg is
+ * then selectable only when `trusted` (the manifest's `risk.cfgs`) lists it (status "unverified" / "ambiguous" / "untrusted").
  */
 export async function surveyRiskCfgs(conn: Connection, a: {
   deployment: Pick<CompanionDeployment, "programs" | "launcherCfgs">; market: PublicKey; percolator?: PublicKey; dex?: PublicKey;
