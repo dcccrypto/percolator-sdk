@@ -90,6 +90,43 @@ describe("LeanClient builders: Core user flows", () => {
     expect(t.data.readBigUInt64LE(4)).toBe(held.rawBasis);
     expect(t.data.readBigUInt64LE(12)).toBeLessThan(mark);
   });
+  describe("closePosition after ADL (audit A-1)", () => {
+    // Core's NETTED trade works in EFFECTIVE units: it closes min(qty, floor(raw*oi/rawSide)) and opens the surplus as a fresh opposite position.
+    const adlSetup = (oiNum: bigint, oiDen: bigint) => {
+      const { c, fx, d } = setup();
+      const mkt = d.markets.ETH.market.toBase58();
+      const acct = fx.accounts.find((x) => x.address === mkt)!;
+      const buf = Buffer.from(acct.b64, "base64");
+      const rawSide = buf.readBigUInt64LE(224), oi = (rawSide * oiNum) / oiDen; // MarketOff.rawBasisLong 224, oiLong 208
+      buf.writeBigUInt64LE(oi, 208);
+      acct.b64 = buf.toString("base64");
+      return { c, rawSide, oi };
+    };
+    it("default qty is the effective close cap, not the raw basis", async () => {
+      const { c, rawSide, oi } = adlSetup(3n, 5n);
+      const { owner, portfolio } = await ethLong(c);
+      const held = (await c.getPositions(portfolio)).find((p) => p.symbol === "ETH")!;
+      const want = (held.rawBasis * oi) / rawSide;
+      expect(want).toBeLessThan(held.rawBasis);
+      const t = (await c.closePosition({ portfolio, taker: owner, symbol: "ETH" })).at(-1)!;
+      expect(t.data.readBigUInt64LE(4)).toBe(want);
+    });
+    it("an explicit qty above the cap is clamped (a close never opens a position); below it is kept", async () => {
+      const { c, rawSide, oi } = adlSetup(3n, 5n);
+      const { owner, portfolio } = await ethLong(c);
+      const held = (await c.getPositions(portfolio)).find((p) => p.symbol === "ETH")!;
+      const cap = (held.rawBasis * oi) / rawSide;
+      const big = (await c.closePosition({ portfolio, taker: owner, symbol: "ETH", qty: held.rawBasis })).at(-1)!;
+      expect(big.data.readBigUInt64LE(4)).toBe(cap);
+      const small = (await c.closePosition({ portfolio, taker: owner, symbol: "ETH", qty: 7n })).at(-1)!;
+      expect(small.data.readBigUInt64LE(4)).toBe(7n);
+    });
+    it("a leg whose cap is 0 cannot be reduced by a trade: error, not a zero-qty trade", async () => {
+      const { c } = adlSetup(0n, 1n);
+      const { owner, portfolio } = await ethLong(c);
+      await expect(c.closePosition({ portfolio, taker: owner, symbol: "ETH" })).rejects.toThrow(/cannot be reduced/);
+    });
+  });
   it("closePosition with no open leg on that market is an error, not a silent no-op", async () => {
     const { c } = setup();
     const { owner, portfolio } = await ethLong(c);

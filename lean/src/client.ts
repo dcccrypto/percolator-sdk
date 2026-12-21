@@ -13,6 +13,7 @@ import {
   parseDex, parseMarket, parsePortfolio, parseOracleAmmCtx, parseAdapterConfig, checkDexInvariants,
   type Dex, type Market, type Portfolio, type OracleAmmCtx, type AdapterConfig, type Leg, type InvariantReport,
 } from "../vendor/percolator-cli/lean/parsers.js";
+import { legCloseCapU64 } from "./close-cap.js";
 import { PORTFOLIO_SIZE, SIDE, TRADE_MODE } from "../vendor/percolator-cli/lean/constants.js";
 import { discoverPortfolios, snapshotDex, type Row } from "../vendor/percolator-cli/lean/discover.js";
 import { withLegRefresh, oracleAmmTradeFresh } from "../vendor/percolator-cli/lean/refresh.js";
@@ -35,7 +36,7 @@ const poolKindOf = (k: PoolKindName): InsPoolKind => (k === "buffer" ? 1 : 0);
 export interface MarketState { symbol: string; ref: LeanMarketRef; address: PublicKey; market: Market }
 export interface Position {
   symbol: string; side: "long" | "short"; market: PublicKey; marketId: bigint; leg: Leg;
-  /** the leg's raw basis in POS_SCALE (1e6) units: the size to pass as `qty` when closing it (before any ADL scaling) */
+  /** the leg's raw basis in POS_SCALE (1e6) units (before ADL scaling). NOT the close quantity on an ADL-reduced side: `closePosition` converts it to the effective close cap */
   rawBasis: bigint;
 }
 export interface OracleView {
@@ -199,11 +200,22 @@ export class LeanClient {
   openPosition(a: { portfolio: PublicKey; taker: PublicKey; symbol: string; side: "long" | "short"; qty: bigint; limitPrice?: bigint; maxSlippageBps?: bigint }): Promise<TransactionInstruction[]> {
     return this.tradeAgainstAmm({ ...a, takerIsLong: a.side === "long" });
   }
-  /** ONE fill closing (part of) the portfolio's position on `symbol`: a NETTED trade in the opposite direction of the held side, default qty = the held raw basis. */
+  /**
+   * ONE fill closing (part of) the portfolio's position on `symbol`: a NETTED trade in the opposite direction of the held side.
+   * Core's NETTED trade works in EFFECTIVE (ADL-scaled) units: it closes min(qty, legCloseCap) and opens any surplus as a fresh
+   * position the other way. So the default qty is the leg's effective close cap (= the raw basis on an unreduced side), and an
+   * explicit `qty` is clamped to it: this never opens a position. A leg whose cap is 0 (an ADL dust remainder) cannot be reduced by a trade.
+   */
   async closePosition(a: { portfolio: PublicKey; taker: PublicKey; symbol: string; qty?: bigint; limitPrice?: bigint; maxSlippageBps?: bigint }): Promise<TransactionInstruction[]> {
     const held = (await this.getPositions(a.portfolio)).find((p) => p.symbol === a.symbol && p.rawBasis > 0n);
     if (!held) throw new Error(`no open ${a.symbol} position in portfolio ${a.portfolio.toBase58()}`);
-    return this.tradeAgainstAmm({ portfolio: a.portfolio, taker: a.taker, symbol: a.symbol, takerIsLong: held.side === "short", qty: a.qty ?? held.rawBasis, limitPrice: a.limitPrice, maxSlippageBps: a.maxSlippageBps });
+    const { market } = await this.getMarket(a.symbol);
+    const long = held.side === "long";
+    const cap = legCloseCapU64(held.rawBasis, long ? market.oiLong : market.oiShort, long ? market.rawBasisLong : market.rawBasisShort);
+    if (cap === 0n) throw new Error(`the ${a.symbol} position cannot be reduced by a trade (its ADL-scaled size is 0)`);
+    if (a.qty !== undefined && a.qty <= 0n) throw new Error("qty must be > 0");
+    const qty = a.qty === undefined || a.qty > cap ? cap : a.qty;
+    return this.tradeAgainstAmm({ portfolio: a.portfolio, taker: a.taker, symbol: a.symbol, takerIsLong: held.side === "short", qty, limitPrice: a.limitPrice, maxSlippageBps: a.maxSlippageBps });
   }
 
   // ------------------------------------------------------------ builders: PercolatorVault (the LP vault)

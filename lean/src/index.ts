@@ -15,6 +15,7 @@ export * from "./deployment.js";
 export * from "./code-pin.js";
 export * from "./decode.js";
 export * from "./client.js";
+export { legCloseCapU64 } from "./close-cap.js";
 export * from "./tx.js";
 export * from "./coverage.js";
 export * from "./companions/index.js";
