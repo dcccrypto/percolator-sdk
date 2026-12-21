@@ -22,7 +22,7 @@ npm install @percolator/lean@beta @solana/web3.js
 
 ESM-only package (`"type": "module"`). Node >= 20.19 (`require()` of the package works on those versions; older Node 20 needs `import`). TypeScript: `moduleResolution` `node16`/`nodenext`/`bundler` (not `node10`). Entries: `@percolator/lean` is browser-safe;
 `@percolator/lean/node` adds the Node-only upstream modules (Hermes/Pyth posting, keeper, spend budget, secret files). Deep imports are not exported.
-Peer-style requirements: `@solana/web3.js` ^1.95 and, in a browser bundle, a `buffer` polyfill. API docs: `pnpm docs:api` (typedoc, output `docs/api`, not committed).
+Runtime requirements: `@solana/web3.js` ^1.95 (a regular dependency, installed with the package) and, in a browser bundle, a `buffer` polyfill. API docs: `pnpm docs:api` (typedoc, output `docs/api`, not committed).
 
 ## Compatibility pin (what this client matches)
 

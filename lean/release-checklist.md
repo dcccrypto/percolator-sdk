@@ -14,6 +14,7 @@ Never publish from a laptop and never with a long-lived token. Nothing below is 
 - [ ] `pnpm release:dryrun` is green (all checks PASS; it publishes nothing).
 - [ ] Bump `lean/package.json` version (`0.1.0-beta.N`); update the README pin section if the vendor moved. PR, CI green, merge.
 - [ ] Tag the merge commit `lean-v<version>` (annotated, signed if possible) and push the tag.
+- [ ] Export `PERCOLATOR_LEAN_RELEASE=<version>` (only for an approved release; `scripts/prepublish-guard.mjs` refuses any other `npm publish`; dry runs are not blocked). Per the ops rule, releases go through the /deploy flow (unused semver check, dist + full vitest, git tag, lockstep repin of consumers, entry in ledger/releases.md).
 - [ ] Publish from CI (trusted publishing, provenance) with the beta tag: `npm publish --tag beta --provenance --access public` inside `lean/`. The `publishConfig.tag` is `beta`, but still pass `--tag beta`. Never `latest`.
 - [ ] Do not move the `latest` dist-tag for a beta. (The first publish of a package may make npm point `latest` at it if no other version exists; if so, after publishing run `npm dist-tag rm @percolator/lean latest` or decide it explicitly.)
 

@@ -21,7 +21,7 @@ const MAX_PACKED = 1_000_000;    // bytes, tarball
 const MAX_UNPACKED = 4_000_000;  // bytes, unpacked
 // every file in the tarball must match one of these (exact string or RegExp); anything else fails the run
 const ALLOW = [
-  "package.json", "README.md", "LICENSE", "NOTICE",
+  "package.json", "README.md", "LICENSE", "NOTICE", "CHANGELOG.md",
   "vendor/percolator-cli/LICENSE", "vendor/percolator-cli/UPSTREAM.json", "vendor/companions/UPSTREAM.json",
   /^dist\/(src|vendor)\/.+\.(js|d\.ts)$/,
 ];
@@ -56,6 +56,8 @@ const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
 const tmp = mkdtempSync(join(tmpdir(), "lean-dryrun-"));
 console.log(`@percolator/lean ${pkg.version}  tmp=${tmp}`);
 let toolVersions = {};
+// Pinned so a new release of a tool cannot break CI unannounced. Bump on purpose (review note, PR 946).
+const PIN = { typescript: "5.9.3", esbuild: "0.28.2", publint: "0.3.25", attw: "0.18.6" };
 
 try {
   // 0. package.json sanity (things that make the first publish fail or land on `latest`)
@@ -118,7 +120,7 @@ try {
   writeFileSync(join(proj, "package.json"), JSON.stringify({ name: "consumer", private: true, type: "module" }));
   const inst = run("npm", ["install", "--no-audit", "--no-fund", "--ignore-scripts", tgz], { cwd: proj });
   if (!check("npm install <tarball> into fresh project", inst.code === 0, inst.code ? tail(inst.out) : "")) throw new Error("install failed");
-  const dev = run("npm", ["install", "--no-audit", "--no-fund", "--ignore-scripts", "-D", "typescript@5", "@types/node@20", "esbuild"], { cwd: proj });
+  const dev = run("npm", ["install", "--no-audit", "--no-fund", "--ignore-scripts", "-D", `typescript@${PIN.typescript}`, "@types/node@20", `esbuild@${PIN.esbuild}`], { cwd: proj });
   if (!check("npm install dev tools (typescript, esbuild) into consumer", dev.code === 0, dev.code ? tail(dev.out) : "")) throw new Error("dev install failed");
   toolVersions.typescript = JSON.parse(readFileSync(join(proj, "node_modules/typescript/package.json"), "utf8")).version;
   toolVersions.esbuild = JSON.parse(readFileSync(join(proj, "node_modules/esbuild/package.json"), "utf8")).version;
@@ -158,8 +160,7 @@ try {
   // 6. publint + attw (npx, not added to repo deps)
   if (NO_NPX) console.log("SKIP  publint / attw (--no-npx)");
   else {
-    const ver = (n) => run("npm", ["view", n, "version"]).out.trim().split("\n").pop();
-    toolVersions.publint = ver("publint"); toolVersions.attw = ver("@arethetypeswrong/cli");
+    toolVersions.publint = PIN.publint; toolVersions.attw = PIN.attw;
     const pl = run("npx", ["--yes", `publint@${toolVersions.publint}`, "--strict", tgz], { cwd: tmp });
     check(`publint ${toolVersions.publint} --strict`, pl.code === 0, tail(pl.out, 15));
     // ESM-only package: the esm-only profile ignores the CJS resolution rows that require(esm) legitimately satisfies on node >= 20.19

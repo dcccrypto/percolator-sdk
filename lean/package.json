@@ -39,6 +39,7 @@
     "dist",
     "LICENSE",
     "NOTICE",
+    "CHANGELOG.md",
     "vendor/percolator-cli/LICENSE",
     "vendor/percolator-cli/UPSTREAM.json",
     "vendor/companions/UPSTREAM.json"
@@ -52,7 +53,8 @@
     "vendor:sync": "node scripts/sync-upstream.mjs --from \"$PERCOLATOR_CLI_DIR\"",
     "vendor:sync:companions": "node scripts/sync-companions.mjs --from \"$COMPANIONS_DIR\" --rev \"${COMPANIONS_REV:-HEAD}\" ${COMPANIONS_SUBDIR:+--subdir \"$COMPANIONS_SUBDIR\"}",
     "release:dryrun": "node scripts/publish-dryrun.mjs",
-    "docs:api": "typedoc"
+    "docs:api": "typedoc",
+    "prepublishOnly": "node scripts/prepublish-guard.mjs"
   },
   "dependencies": {
     "@noble/hashes": "1.8.0",
