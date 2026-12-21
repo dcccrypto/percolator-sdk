@@ -13,7 +13,7 @@ import {
   parseDex, parseMarket, parsePortfolio, parseOracleAmmCtx, parseAdapterConfig, checkDexInvariants,
   type Dex, type Market, type Portfolio, type OracleAmmCtx, type AdapterConfig, type Leg, type InvariantReport,
 } from "../vendor/percolator-cli/lean/parsers.js";
-import { legCloseCapU64 } from "./close-cap.js";
+import { legCloseCapU64, closeModeQtyAccepted, largestAcceptedCloseQty, type CloseLeg } from "./close-cap.js";
 import { ADL_ONE, PORTFOLIO_SIZE, SIDE, TRADE_MODE } from "../vendor/percolator-cli/lean/constants.js";
 import { discoverPortfolios, snapshotDex, type Row } from "../vendor/percolator-cli/lean/discover.js";
 import { withLegRefresh, oracleAmmTradeFresh } from "../vendor/percolator-cli/lean/refresh.js";
@@ -219,18 +219,29 @@ export class LeanClient {
     const long = held.side === "long";
     const sideCap = (leg: { rawBasis: bigint }, isLong: boolean) => legCloseCapU64(leg.rawBasis, isLong ? market.oiLong : market.oiShort, isLong ? market.rawBasisLong : market.rawBasisShort);
     let cap = sideCap(held, long), mode: number = TRADE_MODE.NETTED;
+    let takerLeg: CloseLeg | undefined, ammLeg: CloseLeg | undefined;
     if (cap > 0n && (market.adlLong < ADL_ONE || market.adlShort < ADL_ONE)) {
       // ADL active (the matcher's flag bit 1): is the AMM's own leg on this market the opposite of the taker's, i.e. is this fill a REDUCTION of the AMM's inventory?
       const ctx = await this.getOracleAmmCtx();
       const lp = ctx.lpPfl ? await this.getPortfolio(ctx.lpPfl) : null;
       const lpLeg = lp?.legs.find((l) => l.market.equals(held.market) && l.side !== SIDE.FLAT && l.rawBasis > 0n);
       if (lpLeg && (lpLeg.side === SIDE.LONG) !== long) {
-        cap = cap < sideCap(lpLeg, !long) ? cap : sideCap(lpLeg, !long);
+        const ammCap = sideCap(lpLeg, !long);
+        if (ammCap === 0n) throw new Error(`the ${a.symbol} position cannot be closed against the AMM right now: the AMM's opposite ${a.symbol} leg is an ADL dust remainder (ADL-scaled size 0). Clear it first with ClearDeadLeg (Core op 13) on the AMM's LP portfolio ${ctx.lpPfl!.toBase58()} (a keeper can do this), then retry`);
+        cap = cap < ammCap ? cap : ammCap;
         mode = TRADE_MODE.CLOSE;
+        takerLeg = { rawBasis: held.rawBasis, oiSide: long ? market.oiLong : market.oiShort, rawSide: long ? market.rawBasisLong : market.rawBasisShort };
+        ammLeg = { rawBasis: lpLeg.rawBasis, oiSide: long ? market.oiShort : market.oiLong, rawSide: long ? market.rawBasisShort : market.rawBasisLong };
       }
     }
     if (cap === 0n) throw new Error(`the ${a.symbol} position cannot be reduced by a trade right now (its ADL-scaled size, or the AMM's, is 0)`);
-    const qty = a.qty === undefined || a.qty > cap ? cap : a.qty;
+    let qty = a.qty === undefined || a.qty > cap ? cap : a.qty;
+    if (takerLeg && ammLeg && !closeModeQtyAccepted(qty, takerLeg, ammLeg)) {
+      // Core's mode 1 also rejects a trade that leaves a non-empty leg with a close cap of 0 (the two caps differ by one unit): look for a smaller qty it accepts
+      const ok = largestAcceptedCloseQty(qty, takerLeg, ammLeg);
+      if (ok === 0n) throw new Error(`the ${a.symbol} position cannot be closed against the AMM right now: every close size would leave an untradeable ADL remainder on one side. Retry after the AMM's ${a.symbol} inventory changes, or after ADL ends`);
+      qty = ok;
+    }
     // NETTED: takerIsLong = the taker BUYS (closing a short). CLOSE: takerIsLong = the taker HOLDS the long. Either way the price limit is on the economic direction: closing a long sells.
     return this.tradeAgainstAmm({ portfolio: a.portfolio, taker: a.taker, symbol: a.symbol, takerIsLong: mode === TRADE_MODE.CLOSE ? long : !long, buying: !long, qty, limitPrice: a.limitPrice, maxSlippageBps: a.maxSlippageBps, mode });
   }
