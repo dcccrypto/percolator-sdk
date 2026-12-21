@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
 import {
   LeanClient, IX, TRADE_MODE, PORTFOLIO_SIZE, PV_RECEIPT_SIZE, MODULE_INS_RECEIPT_SIZE, PV_IX, INS_MODULE_IX, ADAPTER_IX,
-  deriveInsPool, deriveVaultAuthority, signersOf,
+  deriveInsPool, deriveVaultAuthority, signersOf, legCloseCapU64, closeModeQtyAccepted, largestAcceptedCloseQty,
 } from "../../src/index.js";
 import { FixtureConnection, loadFixture } from "../helpers/fixture-connection.js";
 import { localDeployment } from "../helpers/deployment.js";
@@ -89,6 +89,170 @@ describe("LeanClient builders: Core user flows", () => {
     expect(t.data[3]).toBe(0);
     expect(t.data.readBigUInt64LE(4)).toBe(held.rawBasis);
     expect(t.data.readBigUInt64LE(12)).toBeLessThan(mark);
+  });
+  describe("closePosition after ADL (audit A-1)", () => {
+    // Core's NETTED trade works in EFFECTIVE units: it closes min(qty, floor(raw*oi/rawSide)) and opens the surplus as a fresh opposite position.
+    const adlSetup = (oiNum: bigint, oiDen: bigint) => {
+      const { c, fx, d } = setup();
+      const mkt = d.markets.ETH.market.toBase58();
+      const acct = fx.accounts.find((x) => x.address === mkt)!;
+      const buf = Buffer.from(acct.b64, "base64");
+      const rawSide = buf.readBigUInt64LE(224), oi = (rawSide * oiNum) / oiDen; // MarketOff.rawBasisLong 224, oiLong 208
+      buf.writeBigUInt64LE(oi, 208);
+      acct.b64 = buf.toString("base64");
+      return { c, rawSide, oi };
+    };
+    it("default qty is the effective close cap, not the raw basis", async () => {
+      const { c, rawSide, oi } = adlSetup(3n, 5n);
+      const { owner, portfolio } = await ethLong(c);
+      const held = (await c.getPositions(portfolio)).find((p) => p.symbol === "ETH")!;
+      const want = (held.rawBasis * oi) / rawSide;
+      expect(want).toBeLessThan(held.rawBasis);
+      const t = (await c.closePosition({ portfolio, taker: owner, symbol: "ETH" })).at(-1)!;
+      expect(t.data.readBigUInt64LE(4)).toBe(want);
+    });
+    it("an explicit qty above the cap is clamped (a close never opens a position); below it is kept", async () => {
+      const { c, rawSide, oi } = adlSetup(3n, 5n);
+      const { owner, portfolio } = await ethLong(c);
+      const held = (await c.getPositions(portfolio)).find((p) => p.symbol === "ETH")!;
+      const cap = (held.rawBasis * oi) / rawSide;
+      const big = (await c.closePosition({ portfolio, taker: owner, symbol: "ETH", qty: held.rawBasis })).at(-1)!;
+      expect(big.data.readBigUInt64LE(4)).toBe(cap);
+      const small = (await c.closePosition({ portfolio, taker: owner, symbol: "ETH", qty: 7n })).at(-1)!;
+      expect(small.data.readBigUInt64LE(4)).toBe(7n);
+    });
+    it("a leg whose cap is 0 cannot be reduced by a trade: error, not a zero-qty trade", async () => {
+      const { c } = adlSetup(0n, 1n);
+      const { owner, portfolio } = await ethLong(c);
+      await expect(c.closePosition({ portfolio, taker: owner, symbol: "ETH" })).rejects.toThrow(/cannot be reduced/);
+    });
+  });
+  describe("closePosition while ADL is active: the AMM refuses a NETTED fill that reduces its inventory (600), so the close is TRADE_MODE.CLOSE", () => {
+    // fixture "opened": the AMM LP holds ETH LONG; some trader holds ETH long, another ETH short (MarketOff: oiLong 208, oiShort 216, rawBasisLong 224, rawBasisShort 232, adlLong 240, adlShort 248)
+    const ONE = 1_000_000_000n;
+    const adlSetup = (longNum: bigint, shortNum: bigint, den: bigint) => {
+      const { c, fx, d } = setup();
+      const acct = fx.accounts.find((x) => x.address === d.markets.ETH.market.toBase58())!;
+      const buf = Buffer.from(acct.b64, "base64");
+      const rawL = buf.readBigUInt64LE(224), rawS = buf.readBigUInt64LE(232);
+      const oiL = (rawL * longNum) / den, oiS = (rawS * shortNum) / den;
+      buf.writeBigUInt64LE(oiL, 208); buf.writeBigUInt64LE(oiS, 216);
+      buf.writeBigUInt64LE(oiL >= rawL ? ONE : (ONE * oiL) / rawL, 240); buf.writeBigUInt64LE(oiS >= rawS ? ONE : (ONE * oiS) / rawS, 248);
+      acct.b64 = buf.toString("base64");
+      return { c, rawL, rawS, oiL, oiS };
+    };
+    const holder = async (c: LeanClient, side: "long" | "short") => {
+      const r = (await c.findPortfolios()).find((x) => x.data.legs.some((l) => l.sideName === side && l.rawBasis > 0n && c.symbolOf(l.market) === "ETH"))!;
+      return { owner: r.data.owner, portfolio: r.address, raw: r.data.legs.find((l) => l.sideName === side && c.symbolOf(l.market) === "ETH")!.rawBasis };
+    };
+    it("taker SHORT, AMM LONG (opposite): CLOSE mode, takerIsLong byte = the taker holds the LONG = 0, qty = min(taker cap, AMM cap), limit ABOVE the mark (closing a short buys)", async () => {
+      const { c, rawL, rawS, oiL, oiS } = adlSetup(3n, 4n, 5n);
+      const { owner, portfolio, raw } = await holder(c, "short");
+      const lpRaw = 166_667n; // the AMM's ETH long in the fixture
+      const takerCap = (raw * oiS) / rawS, lpCap = (lpRaw * oiL) / rawL;
+      expect(takerCap).toBeGreaterThan(0n); expect(lpCap).toBeGreaterThan(0n);
+      const t = (await c.closePosition({ portfolio, taker: owner, symbol: "ETH" })).at(-1)!;
+      const mark = (await c.getMarket("ETH")).market.markPrice;
+      expect(t.data[2]).toBe(TRADE_MODE.CLOSE);
+      expect(t.data[3]).toBe(0);                                   // mode 1: takerIsLong = the taker holds the long: this taker holds the short
+      expect(t.data.readBigUInt64LE(4)).toBe(takerCap < lpCap ? takerCap : lpCap);
+      expect(t.data.readBigUInt64LE(12)).toBeGreaterThan(mark);    // buying back a short: the limit is a ceiling above the mark
+    });
+    it("taker LONG, AMM SHORT (opposite): CLOSE mode, takerIsLong byte = 1, qty = min of the caps, limit BELOW the mark", async () => {
+      const { c, d, fx } = setup();
+      // flip the AMM's ETH leg to SHORT (Leg @144+104i: side +1, market +16): move it to the short side by swapping the market raw totals' roles is not needed; only the leg side matters to the SDK
+      const lpAddr = (await c.getOracleAmmCtx()).lpPfl!.toBase58();
+      const lpAcct = fx.accounts.find((x) => x.address === lpAddr)!;
+      const lb = Buffer.from(lpAcct.b64, "base64");
+      const ethMkt = d.markets.ETH.market.toBytes();
+      let flipped = false;
+      for (let i = 0; i < 16; i++) { const o = 144 + 104 * i; if (Buffer.from(ethMkt).equals(lb.subarray(o + 16, o + 48))) { lb[o + 1] = 2; flipped = true; } }
+      expect(flipped).toBe(true);
+      lpAcct.b64 = lb.toString("base64");
+      const ma = fx.accounts.find((x) => x.address === d.markets.ETH.market.toBase58())!;
+      const mb = Buffer.from(ma.b64, "base64");
+      const rawL = mb.readBigUInt64LE(224), rawS = mb.readBigUInt64LE(232);
+      const oiL = (rawL * 3n) / 5n, oiS = (rawS * 4n) / 5n;
+      mb.writeBigUInt64LE(oiL, 208); mb.writeBigUInt64LE(oiS, 216);
+      mb.writeBigUInt64LE((ONE * oiL) / rawL, 240); mb.writeBigUInt64LE((ONE * oiS) / rawS, 248);
+      ma.b64 = mb.toString("base64");
+      const { owner, portfolio, raw } = await holder(c, "long");
+      const lp = (await c.getPositions((await c.getOracleAmmCtx()).lpPfl!)).find((p) => p.symbol === "ETH")!;
+      expect(lp.side).toBe("short");
+      const takerCap = (raw * oiL) / rawL, lpCap = (lp.rawBasis * oiS) / rawS;
+      const t = (await c.closePosition({ portfolio, taker: owner, symbol: "ETH" })).at(-1)!;
+      const mark = (await c.getMarket("ETH")).market.markPrice;
+      expect(t.data[2]).toBe(TRADE_MODE.CLOSE);
+      expect(t.data[3]).toBe(1);
+      const want = takerCap < lpCap ? takerCap : lpCap;
+      expect(t.data.readBigUInt64LE(4)).toBeLessThanOrEqual(want);
+      expect(t.data.readBigUInt64LE(4)).toBeGreaterThan(want - 3n);
+      expect(t.data.readBigUInt64LE(12)).toBeLessThan(mark);
+    });
+    it("AMM cap 0: the error says how to clear the AMM's leftover leg", async () => {
+      const { c, fx, d } = setup();
+      const ma = fx.accounts.find((x) => x.address === d.markets.ETH.market.toBase58())!;
+      const mb = Buffer.from(ma.b64, "base64");
+      const rawL = mb.readBigUInt64LE(224), rawS = mb.readBigUInt64LE(232);
+      // long side ADL-reduced so far that the AMM's long leg (166667 of rawL) has cap 0; the short taker keeps a positive cap
+      mb.writeBigUInt64LE(rawL / 1_000_000n, 208); mb.writeBigUInt64LE((rawS * 4n) / 5n, 216);
+      mb.writeBigUInt64LE(ONE / 2n, 240); mb.writeBigUInt64LE((ONE * 4n) / 5n, 248);
+      ma.b64 = mb.toString("base64");
+      const { owner, portfolio } = await holder(c, "short");
+      await expect(c.closePosition({ portfolio, taker: owner, symbol: "ETH" })).rejects.toThrow(/ClearDeadLeg/);
+    });
+    it("R2-1: when min(caps) would leave a 0-cap remainder (caps differ by 1), the qty is stepped down to one Core accepts, or a plain error", () => {
+      // oi=244, rawL=377, taker long raw 82 (cap 53); AMM short raw 138 on rawS=640 (cap 52): qty 52 leaves the taker raw 1 with cap 0 (reviewer's example)
+      const taker = { rawBasis: 82n, oiSide: 244n, rawSide: 377n }, amm = { rawBasis: 138n, oiSide: 244n, rawSide: 640n };
+      expect(legCloseCapU64(82n, 244n, 377n)).toBe(53n);
+      expect(legCloseCapU64(138n, 244n, 640n)).toBe(52n);
+      expect(closeModeQtyAccepted(52n, taker, amm)).toBe(false);
+      const q = largestAcceptedCloseQty(52n, taker, amm);
+      if (q > 0n) { expect(q).toBeLessThan(52n); expect(closeModeQtyAccepted(q, taker, amm)).toBe(true); }
+    });
+    it("R2-1 through the client: a state where min(caps) is rejected by Core's remainder gate never yields that qty", async () => {
+      let found = 0;
+      for (let k = 1n; k < 400n && found < 3; k++) for (let dj = -3n; dj <= 3n && found < 3; dj++) {
+        const { c, fx, d } = setup();
+        const ma = fx.accounts.find((x) => x.address === d.markets.ETH.market.toBase58())!;
+        const mb = Buffer.from(ma.b64, "base64");
+        const rawL = mb.readBigUInt64LE(224), rawS = mb.readBigUInt64LE(232);
+        const oiL = rawL - 40_000n - k * 7n;
+        const ammCap = legCloseCapU64(166_667n, oiL, rawL), tkRaw = (await holder(c, "short")).raw;
+        const oiS = ((ammCap + 1n) * rawS) / tkRaw + dj; // aim the short taker's cap at the AMM's cap +-1
+        mb.writeBigUInt64LE(oiL, 208); mb.writeBigUInt64LE(oiS, 216);
+        mb.writeBigUInt64LE((ONE * oiL) / rawL, 240); mb.writeBigUInt64LE((ONE * oiS) / rawS, 248);
+        ma.b64 = mb.toString("base64");
+        const { owner, portfolio, raw } = await holder(c, "short");
+        const tk = { rawBasis: raw, oiSide: oiS, rawSide: rawS }, am = { rawBasis: 166_667n, oiSide: oiL, rawSide: rawL };
+        const m = legCloseCapU64(raw, oiS, rawS) < legCloseCapU64(166_667n, oiL, rawL) ? legCloseCapU64(raw, oiS, rawS) : legCloseCapU64(166_667n, oiL, rawL);
+        if (closeModeQtyAccepted(m, tk, am)) continue;
+        found++;
+        const best = largestAcceptedCloseQty(m, tk, am);
+        if (best === 0n) { await expect(c.closePosition({ portfolio, taker: owner, symbol: "ETH" })).rejects.toThrow(/untradeable ADL remainder/); continue; }
+        const q = (await c.closePosition({ portfolio, taker: owner, symbol: "ETH" })).at(-1)!.data.readBigUInt64LE(4);
+        expect(q).toBe(best); expect(q).toBeLessThan(m); expect(closeModeQtyAccepted(q, tk, am)).toBe(true);
+      }
+      expect(found).toBeGreaterThan(0);
+    });
+    it("taker LONG, AMM LONG (same side, the AMM's inventory does not shrink): stays NETTED with the taker cap even while ADL is active", async () => {
+      const { c, rawL, oiL } = adlSetup(3n, 4n, 5n);
+      const { owner, portfolio, raw } = await holder(c, "long");
+      const t = (await c.closePosition({ portfolio, taker: owner, symbol: "ETH" })).at(-1)!;
+      const mark = (await c.getMarket("ETH")).market.markPrice;
+      expect(t.data[2]).toBe(TRADE_MODE.NETTED);
+      expect(t.data[3]).toBe(0);                                   // NETTED: takerIsLong = the taker BUYS: closing a long sells
+      expect(t.data.readBigUInt64LE(4)).toBe((raw * oiL) / rawL);
+      expect(t.data.readBigUInt64LE(12)).toBeLessThan(mark);
+    });
+    it("no ADL: a close against the AMM's opposite leg stays NETTED with the raw basis (nothing changes for an unreduced market)", async () => {
+      const { c } = setup();
+      const { owner, portfolio, raw } = await holder(c, "short");
+      const t = (await c.closePosition({ portfolio, taker: owner, symbol: "ETH" })).at(-1)!;
+      expect(t.data[2]).toBe(TRADE_MODE.NETTED);
+      expect(t.data[3]).toBe(1);                                   // NETTED: the taker buys back its short
+      expect(t.data.readBigUInt64LE(4)).toBe(raw);
+    });
   });
   it("closePosition with no open leg on that market is an error, not a silent no-op", async () => {
     const { c } = setup();
