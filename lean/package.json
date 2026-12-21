@@ -33,8 +33,7 @@
     "./node": {
       "types": "./dist/src/node.d.ts",
       "default": "./dist/src/node.js"
-    },
-    "./package.json": "./package.json"
+    }
   },
   "files": [
     "dist",

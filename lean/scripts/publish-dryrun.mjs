@@ -129,8 +129,6 @@ try {
   check("ESM import: root and ./node", esm.code === 0, esm.code ? tail(esm.out) : esm.out.trim());
   const cjs = run("node", ["-e", `const m = require("@percolator/lean"); const n = require("@percolator/lean/node"); if (typeof m.LeanClient !== "function" || typeof n.LeanClient !== "function") process.exit(3); console.log(Object.keys(m).length);`], { cwd: proj, env: { ...process.env, NODE_OPTIONS: "--no-warnings" } });
   check(`CJS require (require(esm), node ${process.version}; engines ${tpkg.engines?.node})`, cjs.code === 0, cjs.code ? tail(cjs.out) : cjs.out.trim());
-  const pj = run("node", ["-e", `console.log(require("@percolator/lean/package.json").version)`], { cwd: proj });
-  check("subpath ./package.json", pj.code === 0 && pj.out.trim() === pkg.version, pj.out.trim());
   const blocked = run("node", ["--input-type=module", "-e", `try { await import("@percolator/lean/dist/src/client.js"); process.exit(3); } catch (e) { if (e.code !== "ERR_PACKAGE_PATH_NOT_EXPORTED") { console.log(e.code); process.exit(4); } }`], { cwd: proj });
   check("deep imports not exported (ERR_PACKAGE_PATH_NOT_EXPORTED)", blocked.code === 0, blocked.out.trim());
 
