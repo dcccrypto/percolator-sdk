@@ -7,8 +7,10 @@
  * the one whose lpAuth is that creator; every other cfg is `nonCanonical`, with a reason. A client lists them all, shows a warning when there is more
  * than one (or none canonical), and trades only on `selected`.
  *
- * Client-side only: the chain still accepts any cfg. A market that is not in the Launcher has no creator record, so nothing can be attested for it:
- * one cfg is used as before (status "unverified"), several select nothing (status "ambiguous").
+ * Client-side only: the chain still accepts any cfg. A market that is not in the Launcher has no creator record, so nothing can be attested for it from
+ * chain: only a cfg the DEPLOYMENT lists (`trusted`, the manifest's `risk.cfgs`) may be selected (status "unverified": one listed cfg; "ambiguous": several
+ * listed; "untrusted": cfgs exist but none is listed). On an RC build without the InitRisk creator gate (retired v8) any wallet can create a cfg for such a
+ * market, so an unlisted cfg is never traded on (audit B-1).
  */
 import { Connection, PublicKey } from "@solana/web3.js";
 import bs58 from "bs58";
@@ -37,10 +39,12 @@ export type RiskCfgStatus =
   | "canonical-with-others"
   /** launcher market, cfgs exist, none is the creator's */
   | "no-canonical"
-  /** not a launcher market, one cfg: used as before, nothing to check it against */
+  /** not a launcher market, exactly one cfg listed by the deployment: selected, but nothing on chain attests who made it */
   | "unverified"
-  /** not a launcher market, several cfgs: no way to tell which is meant */
-  | "ambiguous";
+  /** not a launcher market, several cfgs listed by the deployment (or several candidates and no way to tell): no way to tell which is meant */
+  | "ambiguous"
+  /** not a launcher market, cfgs exist but the deployment lists none of them: none is selected */
+  | "untrusted";
 export interface RiskCfgSurvey {
   market: PublicKey;
   /** the creator in the Launcher MarketRecord, null when the market has no (trusted) record */
@@ -62,6 +66,7 @@ export const RISK_CFG_WARNING = {
   duplicates: "The creator set up more than one risk controller for this market. Trading on the earliest one.",
   noCanonical: "A risk controller exists for this market, but not the creator's one, so it will not be used.",
   ambiguous: "More than one risk controller exists for this market and its creator is not known, so none will be used.",
+  untrusted: "A risk controller exists for this market, but nothing shows who set it up (no launcher record, and this deployment does not list it), so it will not be used.",
 } as const;
 
 const byAge = (a: RiskCfgEntry, b: RiskCfgEntry) => (a.cfg.t0Slot < b.cfg.t0Slot ? -1 : a.cfg.t0Slot > b.cfg.t0Slot ? 1 : a.address.toBase58() < b.address.toBase58() ? -1 : 1);
@@ -70,7 +75,7 @@ const byAge = (a: RiskCfgEntry, b: RiskCfgEntry) => (a.cfg.t0Slot < b.cfg.t0Slot
  * Pure. `cfgs`: candidate cfgs (cfgs of other markets are ignored). `record`: the Launcher MarketRecord of `market` (creator + market), or null.
  * A record that names another market counts as no record.
  */
-export function classifyRiskCfgs(a: { market: PublicKey; cfgs: readonly RiskCfgEntry[]; record: { creator: PublicKey; market: PublicKey } | null }): RiskCfgSurvey {
+export function classifyRiskCfgs(a: { market: PublicKey; cfgs: readonly RiskCfgEntry[]; record: { creator: PublicKey; market: PublicKey } | null; trusted?: readonly PublicKey[] }): RiskCfgSurvey {
   const cfgs = a.cfgs.filter((c) => c.cfg.market.equals(a.market)).sort(byAge);
   const rec = a.record && a.record.market.equals(a.market) ? a.record : null;
   const base = { market: a.market, creator: rec ? rec.creator : null, launcherMarket: rec !== null };
@@ -81,8 +86,15 @@ export function classifyRiskCfgs(a: { market: PublicKey; cfgs: readonly RiskCfgE
   };
   if (cfgs.length === 0) return done([], "none", null, null);
   if (!rec) {
-    const all = cfgs.map((c): ClassifiedRiskCfg => ({ ...c, canonical: false, reason: "this market has no launcher record, so its creator is not known and the cfg cannot be checked" }));
-    return all.length === 1 ? done(all, "unverified", all[0], null) : done(all, "ambiguous", null, RISK_CFG_WARNING.ambiguous);
+    // no creator on chain to compare with: a cfg is selectable only when the deployment itself lists it (manifest `risk.cfgs`)
+    const listed = (c: RiskCfgEntry) => (a.trusted ?? []).some((t) => t.equals(c.address));
+    const all = cfgs.map((c): ClassifiedRiskCfg => ({ ...c, canonical: false, reason: listed(c)
+      ? "this market has no launcher record, so its creator is not known; the deployment lists this cfg"
+      : "this market has no launcher record, so its creator is not known, and the deployment does not list this cfg" }));
+    const ok = all.filter((c) => listed(c));
+    if (ok.length === 1) return done(all, "unverified", ok[0], all.length > 1 ? RISK_CFG_WARNING.others : null); // the unlisted ones are never selected, but the user is told they exist
+    if (ok.length > 1) return done(all, "ambiguous", null, RISK_CFG_WARNING.ambiguous);
+    return done(all, "untrusted", null, RISK_CFG_WARNING.untrusted);
   }
   const mine = cfgs.filter((c) => c.cfg.lpAuth.equals(rec.creator));
   const first = mine[0] ?? null;
@@ -147,11 +159,13 @@ export async function readMarketCreator(conn: Connection, launcherProgram: Publi
  * The RiskController is `deployment.programs.riskController`; there is no separate id argument, so build `deployment` from the manifest (companionDeploymentFromJson), never from a hand-written id: a retired RC id accepts InitRisk from a stranger, so a
  * stranger's cfg whose lpAuth is the creator would classify as canonical under it. (`pickCanonicalCfg` in the vendored risk.ts enforces the same pin
  * as `rcProgram`.) Throws when the deployment has no riskController, and when it has a launcher but no canonical launcher cfg (a record could never be
- * attested, so the survey would silently treat every market as a non-launcher one). Without `deployment.programs.launcher` the creator is unknown
- * (status "unverified" / "ambiguous").
+ * attested, so the survey would silently treat every market as a non-launcher one). Without `deployment.programs.launcher` the creator is unknown: a cfg is
+ * then selectable only when `trusted` (the manifest's `risk.cfgs`) lists it (status "unverified" / "ambiguous" / "untrusted").
  */
 export async function surveyRiskCfgs(conn: Connection, a: {
   deployment: Pick<CompanionDeployment, "programs" | "launcherCfgs">; market: PublicKey; percolator?: PublicKey; dex?: PublicKey;
+  /** the deployment's own list of cfgs (manifest `risk.cfgs`): the only ones selectable on a market with no launcher record */
+  trusted?: readonly PublicKey[];
 }): Promise<RiskCfgSurvey> {
   const rc = a.deployment.programs.riskController;
   if (!rc) throw new Error("surveyRiskCfgs: the deployment has no riskController program id");
@@ -159,5 +173,5 @@ export async function surveyRiskCfgs(conn: Connection, a: {
   if (lp && a.deployment.launcherCfgs.length === 0) throw new Error("surveyRiskCfgs: the deployment has a launcher but no canonical launcher cfg (launcherCfgs is empty)");
   const cfgs = await listRiskCfgs(conn, rc, a.market, a.percolator ? { percolator: a.percolator, dex: a.dex } : undefined);
   const record = lp ? await readMarketCreator(conn, lp, a.market, a.deployment.launcherCfgs) : null;
-  return classifyRiskCfgs({ market: a.market, cfgs, record });
+  return classifyRiskCfgs({ market: a.market, cfgs, record, trusted: a.trusted });
 }

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { Keypair, PublicKey, type Connection } from "@solana/web3.js";
-import { classifyRiskCfgs, listRiskCfgs, surveyRiskCfgs, readMarketCreator, companions } from "../../src/index.js";
+import { classifyRiskCfgs, listRiskCfgs, surveyRiskCfgs, readMarketCreator, RISK_CFG_WARNING, companions } from "../../src/index.js";
 import { CompanionFixtureConnection } from "../helpers/companions.js";
 
 /**
@@ -78,13 +78,28 @@ describe("classifyRiskCfgs (pure)", () => {
     expect(r.cfgs).toEqual([]);
     expect(r.status).toBe("none");
   });
-  it("a market with no launcher record: one cfg is used as before but flagged unverified; two cfgs select nothing", () => {
+  it("B-1: a market with no launcher record: a cfg is selected only when the deployment lists it; an unlisted one (any wallet can create one on an RC build without the creator gate) is never selected", () => {
     const a = entry({ lpAuth: W.mallory, t0Slot: 1n }), b = entry({ lpAuth: W.creator, t0Slot: 2n });
-    const one = classify([a], null);
-    expect([one.status, one.launcherMarket, one.selected?.address.toBase58(), one.warning]).toEqual(["unverified", false, a.address.toBase58(), null]);
-    const two = classify([a, b], null);
-    expect([two.status, two.selected]).toEqual(["ambiguous", null]);
-    expect(two.warning).toMatch(/more than one risk controller/i);
+    const unlisted = classifyRiskCfgs({ market: W.market, cfgs: [a], record: null });
+    expect([unlisted.status, unlisted.launcherMarket, unlisted.selected, unlisted.warning]).toEqual(["untrusted", false, null, RISK_CFG_WARNING.untrusted]);
+    expect(unlisted.cfgs[0].reason).toMatch(/does not list/);
+    // even a cfg whose lpAuth is the real creator is not selectable without a record or a listing (lpAuth is free instruction data on the retired RC)
+    expect(classifyRiskCfgs({ market: W.market, cfgs: [b], record: null }).selected).toBeNull();
+    const one = classifyRiskCfgs({ market: W.market, cfgs: [a], record: null, trusted: [a.address] });
+    expect([one.status, one.selected?.address.toBase58(), one.warning]).toEqual(["unverified", a.address.toBase58(), null]);
+    const twoListed = classifyRiskCfgs({ market: W.market, cfgs: [a, b], record: null, trusted: [a.address, b.address] });
+    expect([twoListed.status, twoListed.selected]).toEqual(["ambiguous", null]);
+    expect(twoListed.warning).toMatch(/more than one risk controller/i);
+    const oneOfTwo = classifyRiskCfgs({ market: W.market, cfgs: [a, b], record: null, trusted: [b.address] });
+    expect([oneOfTwo.status, oneOfTwo.selected?.address.toBase58(), oneOfTwo.warning]).toEqual(["unverified", b.address.toBase58(), RISK_CFG_WARNING.others]);
+  });
+  it("B-1: `trusted` is ignored on a launcher market: the creator's record decides (a listed cfg of another LP authority is still not canonical)", () => {
+    const mallory = entry({ lpAuth: W.mallory, t0Slot: 1n });
+    const r = classifyRiskCfgs({ market: W.market, cfgs: [mallory], record, trusted: [mallory.address] });
+    expect([r.status, r.selected, r.launcherMarket]).toEqual(["no-canonical", null, true]);
+    const good = entry({ lpAuth: W.creator, t0Slot: 2n });
+    const r2 = classifyRiskCfgs({ market: W.market, cfgs: [mallory, good], record, trusted: [] });
+    expect([r2.status, r2.selected?.address.toBase58()]).toEqual(["canonical-with-others", good.address.toBase58()]);
   });
   it("a record of another market is not a record of this one", () => {
     const a = entry({ lpAuth: W.mallory, t0Slot: 1n });
@@ -131,8 +146,8 @@ describe("listRiskCfgs / surveyRiskCfgs over a connection", () => {
   it("a record that does not belong to a canonical launcher cfg is ignored (the market then counts as having no creator record)", async () => {
     const r = await surveyRiskCfgs(conn(accts()), { ...args, deployment: { ...deployment, launcherCfgs: [k()] } });
     expect(r.launcherMarket).toBe(false);
-    expect(r.selected).toBeNull(); // three cfgs, no creator record: ambiguous
-    expect(r.status).toBe("ambiguous");
+    expect(r.selected).toBeNull(); // three cfgs, no creator record, none listed by the deployment: untrusted (B-1; was "ambiguous")
+    expect(r.status).toBe("untrusted");
   });
   it("a record account owned by some other program is not a launcher record", async () => {
     const list = accts().map((a) => (a.addr === A.rec ? { ...a, owner: k() } : a));
@@ -148,10 +163,14 @@ describe("listRiskCfgs / surveyRiskCfgs over a connection", () => {
       ? [{ pubkey: real.addr, account: { data: real.data, owner: W.launcherProg, lamports: 1, executable: false, rentEpoch: 0 } }] : [] } as unknown as Connection;
     expect((await readMarketCreator(honest, W.launcherProg, W.market, [W.launcherCfg]))?.creator.equals(W.creator)).toBe(true);
   });
-  it("without a launcher program the survey cannot know the creator", async () => {
-    const r = await surveyRiskCfgs(conn(accts()), { deployment: { programs: { riskController: W.riskProg }, launcherCfgs: [] }, market: W.market });
+  it("without a launcher program the survey cannot know the creator; only the deployment's listed cfgs are selectable (B-1)", async () => {
+    const dep = { programs: { riskController: W.riskProg }, launcherCfgs: [] };
+    const r = await surveyRiskCfgs(conn(accts()), { deployment: dep, market: W.market });
     expect(r.launcherMarket).toBe(false);
     expect(r.creator).toBeNull();
+    expect(r.selected).toBeNull();
+    const listed = await surveyRiskCfgs(conn(accts()), { deployment: dep, market: W.market, trusted: [A.good] });
+    expect(listed.selected?.address.toBase58()).toBe(A.good.toBase58());
   });
   it("a deployment with a launcher but no canonical launcher cfg is refused (it could never attest a record); without a launcher program the creator is simply unknown", async () => {
     await expect(surveyRiskCfgs(conn(accts()), { ...args, deployment: { ...deployment, launcherCfgs: [] } })).rejects.toThrow(/no canonical launcher cfg/);
