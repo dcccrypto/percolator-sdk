@@ -76,6 +76,7 @@ await sendIxs(conn, user, await c.openPosition({ portfolio: pfl.publicKey, taker
 Behaviour you must know (all from upstream's own docs, verified by the integration test):
 * `openPosition` / `closePosition` build **one fill** (NETTED, `Core op 23`) against the OracleAmm; the matcher clamps each fill to its
   `maxFillQty`, so a large position needs a loop. A close can leave a flat leg with PnL: use upstream `realizeFlatLegs`.
+  `closePosition` sends the leg's **effective close cap** (Core `legCloseCapU64`, = the raw basis on an unreduced side), never the raw basis, so a close cannot open a position the other way after ADL. While ADL is active and the AMM's own leg is the opposite one, the OracleAmm refuses a NETTED fill (600), so the close goes as `TRADE_MODE.CLOSE` with qty = min(your cap, the AMM leg's cap). A leg with cap 0 (ADL dust) cannot be traded off; Core `ClearDeadLeg` (op 13) removes it.
 * The oracle must be fresh (`maxStaleness`). Vault deposits/requests also put the adapter `Crank` of every open leg into the transaction (LIVE MARK rule),
   so the adapter's persistent feed account must be fresh; `126 oracleSameSlot` / `106 oracleStale` / `122 stalePortfolioLeg` are transient: rebuild and resend (the integration test shows the pattern).
 * A **fresh receipt** (vault, pool) is a fresh account whose key must sign (`signersOf`).

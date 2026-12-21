@@ -14,7 +14,7 @@ import {
   type Dex, type Market, type Portfolio, type OracleAmmCtx, type AdapterConfig, type Leg, type InvariantReport,
 } from "../vendor/percolator-cli/lean/parsers.js";
 import { legCloseCapU64 } from "./close-cap.js";
-import { PORTFOLIO_SIZE, SIDE, TRADE_MODE } from "../vendor/percolator-cli/lean/constants.js";
+import { ADL_ONE, PORTFOLIO_SIZE, SIDE, TRADE_MODE } from "../vendor/percolator-cli/lean/constants.js";
 import { discoverPortfolios, snapshotDex, type Row } from "../vendor/percolator-cli/lean/discover.js";
 import { withLegRefresh, oracleAmmTradeFresh } from "../vendor/percolator-cli/lean/refresh.js";
 import {
@@ -179,17 +179,19 @@ export class LeanClient {
     if (!p) throw new Error(`portfolio ${k.toBase58()} not found`);
     return p;
   }
-  private async tradeAgainstAmm(a: { portfolio: PublicKey; taker: PublicKey; symbol: string; takerIsLong: boolean; qty: bigint; limitPrice?: bigint; maxSlippageBps?: bigint }) {
+  /** `mode`: NETTED (default) = buy/sell `qty`; CLOSE = both sides reduce (wire `takerIsLong` then means "the taker HOLDS the long", Core TradeAndLiqOps takerIsBuying); `buying` = the taker's economic direction (limit price side) */
+  private async tradeAgainstAmm(a: { portfolio: PublicKey; taker: PublicKey; symbol: string; takerIsLong: boolean; qty: bigint; limitPrice?: bigint; maxSlippageBps?: bigint; mode?: number; buying?: boolean }) {
     if (!this.deployment.ammCtx) throw new Error("deployment has no OracleAmm ctx");
     const { market } = await this.getMarket(a.symbol), ref = this.ref(a.symbol);
     const ctx = await this.getOracleAmmCtx();
     if (!ctx.lpPfl) throw new Error("OracleAmm ctx has no LP portfolio");
     const slip = (market.markPrice * (a.maxSlippageBps ?? 50n)) / 10_000n;
-    const limitPrice = a.limitPrice ?? (a.takerIsLong ? market.markPrice + slip : market.markPrice - slip);
+    const buying = a.buying ?? a.takerIsLong;
+    const limitPrice = a.limitPrice ?? (buying ? market.markPrice + slip : market.markPrice - slip);
     return oracleAmmTradeFresh(this.conn, this.programs.percolator, {
       dex: this.deployment.dex, takerPortfolio: a.portfolio, taker: a.taker, lpPortfolio: ctx.lpPfl,
       matcherProgram: this.programs.oracleAmmMatcher, matcherCtx: this.deployment.ammCtx,
-      leg: { market: ref.market, mode: TRADE_MODE.NETTED, takerIsLong: a.takerIsLong, maxQty: a.qty, limitPrice },
+      leg: { market: ref.market, mode: a.mode ?? TRADE_MODE.NETTED, takerIsLong: a.takerIsLong, maxQty: a.qty, limitPrice },
     });
   }
   /**
@@ -201,21 +203,36 @@ export class LeanClient {
     return this.tradeAgainstAmm({ ...a, takerIsLong: a.side === "long" });
   }
   /**
-   * ONE fill closing (part of) the portfolio's position on `symbol`: a NETTED trade in the opposite direction of the held side.
-   * Core's NETTED trade works in EFFECTIVE (ADL-scaled) units: it closes min(qty, legCloseCap) and opens any surplus as a fresh
-   * position the other way. So the default qty is the leg's effective close cap (= the raw basis on an unreduced side), and an
-   * explicit `qty` is clamped to it: this never opens a position. A leg whose cap is 0 (an ADL dust remainder) cannot be reduced by a trade.
+   * ONE fill closing (part of) the portfolio's position on `symbol`. A close never opens a position:
+   *  - Core's NETTED trade works in EFFECTIVE (ADL-scaled) units: it closes min(qty, legCloseCapU64) and opens any surplus as a fresh position the other way,
+   *    so the default qty is the leg's close cap (= the raw basis on an unreduced side) and an explicit `qty` is clamped to it.
+   *  - While ADL is active on the market, the OracleAmm refuses (600) a NETTED fill that reduces ITS inventory, which is what closing against its opposite leg does.
+   *    Then the close is sent as TRADE_MODE.CLOSE (both legs reduce), whose qty must not exceed EITHER side's close cap: qty = min(taker cap, AMM leg cap).
+   * A leg whose cap is 0 (an ADL dust remainder) cannot be reduced by a trade (Core ClearDeadLeg, op 13, removes it). The caps are read from a snapshot: if ADL or
+   * another close lands before the transaction, it can revert (it does not open a position beyond a 1-unit rounding surplus in Core's own hand-off).
    */
   async closePosition(a: { portfolio: PublicKey; taker: PublicKey; symbol: string; qty?: bigint; limitPrice?: bigint; maxSlippageBps?: bigint }): Promise<TransactionInstruction[]> {
     const held = (await this.getPositions(a.portfolio)).find((p) => p.symbol === a.symbol && p.rawBasis > 0n);
     if (!held) throw new Error(`no open ${a.symbol} position in portfolio ${a.portfolio.toBase58()}`);
+    if (a.qty !== undefined && a.qty <= 0n) throw new Error("qty must be > 0");
     const { market } = await this.getMarket(a.symbol);
     const long = held.side === "long";
-    const cap = legCloseCapU64(held.rawBasis, long ? market.oiLong : market.oiShort, long ? market.rawBasisLong : market.rawBasisShort);
-    if (cap === 0n) throw new Error(`the ${a.symbol} position cannot be reduced by a trade (its ADL-scaled size is 0)`);
-    if (a.qty !== undefined && a.qty <= 0n) throw new Error("qty must be > 0");
+    const sideCap = (leg: { rawBasis: bigint }, isLong: boolean) => legCloseCapU64(leg.rawBasis, isLong ? market.oiLong : market.oiShort, isLong ? market.rawBasisLong : market.rawBasisShort);
+    let cap = sideCap(held, long), mode: number = TRADE_MODE.NETTED;
+    if (cap > 0n && (market.adlLong < ADL_ONE || market.adlShort < ADL_ONE)) {
+      // ADL active (the matcher's flag bit 1): is the AMM's own leg on this market the opposite of the taker's, i.e. is this fill a REDUCTION of the AMM's inventory?
+      const ctx = await this.getOracleAmmCtx();
+      const lp = ctx.lpPfl ? await this.getPortfolio(ctx.lpPfl) : null;
+      const lpLeg = lp?.legs.find((l) => l.market.equals(held.market) && l.side !== SIDE.FLAT && l.rawBasis > 0n);
+      if (lpLeg && (lpLeg.side === SIDE.LONG) !== long) {
+        cap = cap < sideCap(lpLeg, !long) ? cap : sideCap(lpLeg, !long);
+        mode = TRADE_MODE.CLOSE;
+      }
+    }
+    if (cap === 0n) throw new Error(`the ${a.symbol} position cannot be reduced by a trade right now (its ADL-scaled size, or the AMM's, is 0)`);
     const qty = a.qty === undefined || a.qty > cap ? cap : a.qty;
-    return this.tradeAgainstAmm({ portfolio: a.portfolio, taker: a.taker, symbol: a.symbol, takerIsLong: held.side === "short", qty, limitPrice: a.limitPrice, maxSlippageBps: a.maxSlippageBps });
+    // NETTED: takerIsLong = the taker BUYS (closing a short). CLOSE: takerIsLong = the taker HOLDS the long. Either way the price limit is on the economic direction: closing a long sells.
+    return this.tradeAgainstAmm({ portfolio: a.portfolio, taker: a.taker, symbol: a.symbol, takerIsLong: mode === TRADE_MODE.CLOSE ? long : !long, buying: !long, qty, limitPrice: a.limitPrice, maxSlippageBps: a.maxSlippageBps, mode });
   }
 
   // ------------------------------------------------------------ builders: PercolatorVault (the LP vault)

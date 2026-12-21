@@ -127,6 +127,56 @@ describe("LeanClient builders: Core user flows", () => {
       await expect(c.closePosition({ portfolio, taker: owner, symbol: "ETH" })).rejects.toThrow(/cannot be reduced/);
     });
   });
+  describe("closePosition while ADL is active: the AMM refuses a NETTED fill that reduces its inventory (600), so the close is TRADE_MODE.CLOSE", () => {
+    // fixture "opened": the AMM LP holds ETH LONG; some trader holds ETH long, another ETH short (MarketOff: oiLong 208, oiShort 216, rawBasisLong 224, rawBasisShort 232, adlLong 240, adlShort 248)
+    const ONE = 1_000_000_000n;
+    const adlSetup = (longNum: bigint, shortNum: bigint, den: bigint) => {
+      const { c, fx, d } = setup();
+      const acct = fx.accounts.find((x) => x.address === d.markets.ETH.market.toBase58())!;
+      const buf = Buffer.from(acct.b64, "base64");
+      const rawL = buf.readBigUInt64LE(224), rawS = buf.readBigUInt64LE(232);
+      const oiL = (rawL * longNum) / den, oiS = (rawS * shortNum) / den;
+      buf.writeBigUInt64LE(oiL, 208); buf.writeBigUInt64LE(oiS, 216);
+      buf.writeBigUInt64LE(oiL >= rawL ? ONE : (ONE * oiL) / rawL, 240); buf.writeBigUInt64LE(oiS >= rawS ? ONE : (ONE * oiS) / rawS, 248);
+      acct.b64 = buf.toString("base64");
+      return { c, rawL, rawS, oiL, oiS };
+    };
+    const holder = async (c: LeanClient, side: "long" | "short") => {
+      const r = (await c.findPortfolios()).find((x) => x.data.legs.some((l) => l.sideName === side && l.rawBasis > 0n && c.symbolOf(l.market) === "ETH"))!;
+      return { owner: r.data.owner, portfolio: r.address, raw: r.data.legs.find((l) => l.sideName === side && c.symbolOf(l.market) === "ETH")!.rawBasis };
+    };
+    it("taker SHORT, AMM LONG (opposite): CLOSE mode, takerIsLong byte = the taker holds the LONG = 0, qty = min(taker cap, AMM cap), limit ABOVE the mark (closing a short buys)", async () => {
+      const { c, rawL, rawS, oiL, oiS } = adlSetup(3n, 4n, 5n);
+      const { owner, portfolio, raw } = await holder(c, "short");
+      const lpRaw = 166_667n; // the AMM's ETH long in the fixture
+      const takerCap = (raw * oiS) / rawS, lpCap = (lpRaw * oiL) / rawL;
+      expect(takerCap).toBeGreaterThan(0n); expect(lpCap).toBeGreaterThan(0n);
+      const t = (await c.closePosition({ portfolio, taker: owner, symbol: "ETH" })).at(-1)!;
+      const mark = (await c.getMarket("ETH")).market.markPrice;
+      expect(t.data[2]).toBe(TRADE_MODE.CLOSE);
+      expect(t.data[3]).toBe(0);                                   // mode 1: takerIsLong = the taker holds the long: this taker holds the short
+      expect(t.data.readBigUInt64LE(4)).toBe(takerCap < lpCap ? takerCap : lpCap);
+      expect(t.data.readBigUInt64LE(12)).toBeGreaterThan(mark);    // buying back a short: the limit is a ceiling above the mark
+    });
+    it("taker LONG, AMM LONG (same side, the AMM's inventory does not shrink): stays NETTED with the taker cap even while ADL is active", async () => {
+      const { c, rawL, oiL } = adlSetup(3n, 4n, 5n);
+      const { owner, portfolio, raw } = await holder(c, "long");
+      const t = (await c.closePosition({ portfolio, taker: owner, symbol: "ETH" })).at(-1)!;
+      const mark = (await c.getMarket("ETH")).market.markPrice;
+      expect(t.data[2]).toBe(TRADE_MODE.NETTED);
+      expect(t.data[3]).toBe(0);                                   // NETTED: takerIsLong = the taker BUYS: closing a long sells
+      expect(t.data.readBigUInt64LE(4)).toBe((raw * oiL) / rawL);
+      expect(t.data.readBigUInt64LE(12)).toBeLessThan(mark);
+    });
+    it("no ADL: a close against the AMM's opposite leg stays NETTED with the raw basis (nothing changes for an unreduced market)", async () => {
+      const { c } = setup();
+      const { owner, portfolio, raw } = await holder(c, "short");
+      const t = (await c.closePosition({ portfolio, taker: owner, symbol: "ETH" })).at(-1)!;
+      expect(t.data[2]).toBe(TRADE_MODE.NETTED);
+      expect(t.data[3]).toBe(1);                                   // NETTED: the taker buys back its short
+      expect(t.data.readBigUInt64LE(4)).toBe(raw);
+    });
+  });
   it("closePosition with no open leg on that market is an error, not a silent no-op", async () => {
     const { c } = setup();
     const { owner, portfolio } = await ethLong(c);
