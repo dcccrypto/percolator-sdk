@@ -22,11 +22,12 @@ import {
 } from "../vendor/percolator-cli/lean/instructions.js";
 import {
   parsePvVault, discoverVaultReceipts, pvDeposit, pvWithdraw, pvRequestWithdraw, pvCancelWithdraw, pvLiveMarkIxs,
-  pvNav, PV_RECEIPT_SIZE, type PvVault,
+  pvNav, pvDepositMint, PV_RECEIPT_SIZE, type PvVault,
 } from "../vendor/percolator-cli/lean/percolator-vault.js";
 import {
   parseInsPool, insDeposit, insWithdraw, insRequestWithdraw, insCancelWithdraw, insCloseReceipt, insPoolView,
-  MODULE_INS_RECEIPT_SIZE, discoverModuleInsReceipts, type InsPool, type InsPoolKind,
+  insDepositMint, insQueuedWithdrawPayout, parseModuleInsReceipt,
+  MODULE_INS_RECEIPT_SIZE, discoverModuleInsReceipts, type InsPool, type InsPoolKind, type InsMarketView, type ModuleInsReceipt,
 } from "../vendor/percolator-cli/lean/insurance-module.js";
 import { type PriceUpdateV2 } from "./pyth-browser.js";
 
@@ -51,6 +52,67 @@ const bytes = (i: AccountInfo<Buffer | Uint8Array> | null, what: string): Buffer
   if (!i) throw new Error(`${what}: account not found`);
   return Buffer.from(i.data);
 };
+
+// ------------------------------------------------------------ default slippage floors (audit A-2)
+/** default tolerance of the derived floors: 1% */
+export const DEFAULT_MAX_SLIPPAGE_BPS = 100n;
+const slippageBps = (fn: string, bps: bigint | undefined): bigint => {
+  const b = bps ?? DEFAULT_MAX_SLIPPAGE_BPS;
+  if (typeof b !== "bigint" || b < 0n || b > 10_000n) throw new RangeError(`${fn}: maxSlippageBps must be a bigint in 0..10000, got ${String(b)}`);
+  return b;
+};
+const lessBps = (x: bigint, bps: bigint): bigint => x - (x * bps) / 10_000n;
+
+/**
+ * The smallest number of PercolatorVault shares a deposit of `amount` may mint: what the vault's state mints right now
+ * (`amount * totalShares / nav`, the program's DepositVault formula = vendored `pvDepositMint`) less `maxSlippageBps`
+ * (default 100 = 1%), never below 1. An empty vault (`totalShares` 0) mints `amount` less the 1000 dead shares.
+ * The floor is rounded DOWN, so it can never exceed the exact mint: an unchanged vault cannot reject it.
+ * Throws when the vault cannot price the deposit: shares outstanding but no NAV, `amount` mints 0 shares, or a first
+ * deposit under `minDeposit`. (The deposit cap and the posPnl rule are the chain's to check.)
+ */
+export function defaultMinSharesOut(a: { totalShares: bigint; nav: bigint; amount: bigint; minDeposit?: bigint; maxSlippageBps?: bigint }): bigint {
+  const bps = slippageBps("defaultMinSharesOut", a.maxSlippageBps);
+  const q = pvDepositMint({ totalShares: a.totalShares, depositCap: 0n, minDeposit: a.minDeposit ?? 0n }, { capital: a.nav, totalLockedMm: 0n, totalIm: 0n, posPnlSum: 0n }, a.amount);
+  if (!q.ok) throw new Error(`vault deposit: cannot derive a minSharesOut (${q.why}); the deposit was not built. Pass minSharesOut explicitly (0n = no floor) to override.`);
+  const f = lessBps(q.minted, bps);
+  return f > 0n ? f : 1n;
+}
+/**
+ * The smallest number of pool shares a deposit of `amount` may mint into an InsuranceModule pool: the module's Deposit
+ * formula (vendored `insDepositMint`: `amount * totalShares / NAV`, NAV = I + F for an insurance pool, B for a buffer
+ * pool; an empty pool mints `amount - 1000`) less `maxSlippageBps` (default 1%), never below 1, rounded down.
+ * `view` = `insPoolView(kind, market)`. Throws on a pool with shares but no NAV (the module says 508) or a deposit that mints 0.
+ */
+export function defaultPoolMinShares(a: { totalShares: bigint; view: InsMarketView; amount: bigint; maxSlippageBps?: bigint }): bigint {
+  const bps = slippageBps("defaultPoolMinShares", a.maxSlippageBps);
+  const q = insDepositMint(a.totalShares, a.view, a.amount);
+  if (!q.ok) throw new Error(`pool deposit: cannot derive a minShares (${q.why}); the deposit was not built. Pass minShares explicitly (0n = no floor) to override.`);
+  const f = lessBps(q.minted, bps);
+  return f > 0n ? f : 1n;
+}
+/**
+ * The smallest payout a pool withdrawal of `burnShares` may pay: exactly what the module pays now, less `maxSlippageBps`
+ * (default 1%), rounded down. The module pays `min(floor(burn * cash / totalShares), floor(burn * exitCapPayout / pending))`;
+ * cash = I (insurance) or B (buffer) only, never the fronted part. On a pool with a withdraw delay the second term is
+ * the queued request's cap, so `receipt` (the owner's parsed receipt) is REQUIRED there; without a pending request
+ * covering `burnShares` this throws (the module would refuse with 511 / 512). Throws too when the pool holds shares but no cash.
+ */
+export function defaultPoolMinPayout(a: {
+  pool: Pick<InsPool, "withdrawDelaySlots" | "totalShares">; view: InsMarketView;
+  receipt?: Pick<ModuleInsReceipt, "pendingWithdrawShares" | "exitCapPayout"> | null; burnShares: bigint; maxSlippageBps?: bigint;
+}): bigint {
+  const bps = slippageBps("defaultPoolMinPayout", a.maxSlippageBps), fix = "Pass minPayout explicitly (0n = no floor) to override.";
+  if (a.pool.totalShares === 0n) throw new Error(`pool withdraw: the pool has no shares; the withdrawal was not built. ${fix}`);
+  if (a.view.insurance === 0n) throw new Error(`pool withdraw: the pool holds shares but no cash (I == 0), so it cannot price a payout; the withdrawal was not built. ${fix}`);
+  let receipt: Pick<ModuleInsReceipt, "pendingWithdrawShares" | "exitCapPayout"> = { pendingWithdrawShares: 0n, exitCapPayout: 0n };
+  if (a.pool.withdrawDelaySlots > 0n) {
+    if (!a.receipt || a.receipt.pendingWithdrawShares === 0n) throw new Error(`pool withdraw: this pool has a withdraw delay and the receipt has no pending request, so the payout cannot be derived (the module would refuse with 511); the withdrawal was not built. ${fix}`);
+    if (a.burnShares > a.receipt.pendingWithdrawShares) throw new Error(`pool withdraw: burnShares ${a.burnShares} exceeds the requested ${a.receipt.pendingWithdrawShares} (the module would refuse with 512); the withdrawal was not built. ${fix}`);
+    receipt = a.receipt;
+  }
+  return lessBps(insQueuedWithdrawPayout(a.pool, receipt, a.burnShares, a.view.insurance).payout, bps);
+}
 
 export class LeanClient {
   constructor(readonly conn: Connection, readonly deployment: LeanDeployment) {}
@@ -266,14 +328,21 @@ export class LeanClient {
     const crank = withCranks ? pvLiveMarkIxs(this.programs.oracleAdapter, this.programs.percolator, x.refs.map((r) => ({ market: r.market, adapterCfg: r.adapterCfg, feed: r.feed! }))) : [];
     return [...crank, ...x.legs.map((m) => refreshLeg(this.programs.percolator, { dex: this.deployment.dex, market: m, portfolio: x.v.portfolioAddress }))];
   }
-  /** PercolatorVault DepositVault. `freshReceipt`: create the 152 B receipt account (its key must sign). The adapter's persistent feed must be fresh (a keeper pushes it). */
-  async vaultDeposit(a: { owner: PublicKey; receipt: PublicKey; freshReceipt: boolean; sourceToken: PublicKey; amount: bigint; minSharesOut?: bigint; rentLamports?: number }): Promise<TransactionInstruction[]> {
+  /**
+   * PercolatorVault DepositVault. `freshReceipt`: create the 152 B receipt account (its key must sign). The adapter's persistent feed must be fresh (a keeper pushes it).
+   * SLIPPAGE: `minSharesOut` omitted => the floor is derived from the vault as read now (`defaultMinSharesOut`: amount * totalShares / NAV less `maxSlippageBps`,
+   * default 100 = 1%), and a vault that cannot price the deposit makes this throw. NAV is read before the live-mark cranks / leg refreshes
+   * of the same transaction run, so a vault with open legs may price a little differently on chain: widen `maxSlippageBps` if that matters.
+   * Pass `minSharesOut: 0n` for NO floor; an explicit value is sent as given.
+   */
+  async vaultDeposit(a: { owner: PublicKey; receipt: PublicKey; freshReceipt: boolean; sourceToken: PublicKey; amount: bigint; minSharesOut?: bigint; maxSlippageBps?: bigint; rentLamports?: number }): Promise<TransactionInstruction[]> {
     const x = await this.vaultCtx();
+    const minSharesOut = a.minSharesOut ?? defaultMinSharesOut({ totalShares: x.v.state.totalShares, nav: x.v.nav, amount: a.amount, minDeposit: x.v.state.minDeposit, maxSlippageBps: a.maxSlippageBps });
     const pre = a.freshReceipt ? [SystemProgram.createAccount({ fromPubkey: a.owner, newAccountPubkey: a.receipt, lamports: await this.rent(PV_RECEIPT_SIZE, a.rentLamports), space: PV_RECEIPT_SIZE, programId: this.programs.percolatorVault })] : [];
     const spotAlign = x.legs.length ? { ammCtx: this.deployment.ammCtx!, feeds: x.refs.map((r) => r.feed!) } : undefined;
     return [
       ...this.vaultPrelude(x, true), ...pre,
-      pvDeposit(this.programs.percolatorVault, x.vaultAccounts, { ...this.vaultMoveBase(x.v, a.owner, a.receipt, x.legs), sourceToken: a.sourceToken, amount: a.amount, receiptSigner: a.freshReceipt, minSharesOut: a.minSharesOut, spotAlign }),
+      pvDeposit(this.programs.percolatorVault, x.vaultAccounts, { ...this.vaultMoveBase(x.v, a.owner, a.receipt, x.legs), sourceToken: a.sourceToken, amount: a.amount, receiptSigner: a.freshReceipt, minSharesOut, spotAlign }),
     ];
   }
   /** Queue `shares` for withdrawal (vaults with a withdraw delay). */
@@ -299,20 +368,43 @@ export class LeanClient {
   }
 
   // ------------------------------------------------------------ builders: InsuranceModule pools (insurance = kind 0, buffer = kind 1)
-  private async poolMove(symbol: string, kind: PoolKindName, owner: PublicKey, receipt: PublicKey) {
-    const p = await this.getPool(symbol, kind);
+  private async poolMove(symbol: string, kind: PoolKindName, owner: PublicKey, receipt: PublicKey, p?: PoolView) {
+    p ??= await this.getPool(symbol, kind);
     return { market: this.ref(symbol).market, receipt, owner, percolatorProgram: this.programs.percolator, poolCooldownSlots: p.pool.cooldownSlots, poolWithdrawDelaySlots: p.pool.withdrawDelaySlots, poolKind: poolKindOf(kind) };
   }
-  /** Deposit into a market's insurance / buffer pool and receive pool shares on `receipt` (136 B; fresh => its key signs). */
-  async poolDeposit(a: { symbol: string; kind: PoolKindName; owner: PublicKey; receipt: PublicKey; freshReceipt: boolean; sourceToken: PublicKey; amount: bigint; minShares?: bigint; rentLamports?: number }): Promise<TransactionInstruction[]> {
+  /**
+   * Deposit into a market's insurance / buffer pool and receive pool shares on `receipt` (136 B; fresh => its key signs).
+   * SLIPPAGE: `minShares` omitted => the floor is derived from the pool as read now (`defaultPoolMinShares`: amount * totalShares / NAV less
+   * `maxSlippageBps`, default 100 = 1%) and sent in the 17-byte form; a pool that cannot price the deposit makes this throw.
+   * Pass `minShares: 0n` for NO floor; an explicit value is sent as given.
+   */
+  async poolDeposit(a: { symbol: string; kind: PoolKindName; owner: PublicKey; receipt: PublicKey; freshReceipt: boolean; sourceToken: PublicKey; amount: bigint; minShares?: bigint; maxSlippageBps?: bigint; rentLamports?: number }): Promise<TransactionInstruction[]> {
+    const p = await this.getPool(a.symbol, a.kind);
+    const minShares = a.minShares ?? defaultPoolMinShares({ totalShares: p.pool.totalShares, view: insPoolView(poolKindOf(a.kind), p.market), amount: a.amount, maxSlippageBps: a.maxSlippageBps });
     const pre = a.freshReceipt ? [SystemProgram.createAccount({ fromPubkey: a.owner, newAccountPubkey: a.receipt, lamports: await this.rent(MODULE_INS_RECEIPT_SIZE, a.rentLamports), space: MODULE_INS_RECEIPT_SIZE, programId: this.programs.insuranceModule })] : [];
-    return [...pre, insDeposit(this.programs.insuranceModule, await this.vaultAccounts(), { ...(await this.poolMove(a.symbol, a.kind, a.owner, a.receipt)), sourceToken: a.sourceToken, amount: a.amount, minShares: a.minShares, receiptSigner: a.freshReceipt })];
+    return [...pre, insDeposit(this.programs.insuranceModule, await this.vaultAccounts(), { ...(await this.poolMove(a.symbol, a.kind, a.owner, a.receipt, p)), sourceToken: a.sourceToken, amount: a.amount, minShares, receiptSigner: a.freshReceipt })];
   }
   async poolRequestWithdraw(a: { symbol: string; kind: PoolKindName; owner: PublicKey; receipt: PublicKey; shares: bigint }): Promise<TransactionInstruction[]> {
     return [insRequestWithdraw(this.programs.insuranceModule, { ...(await this.poolMove(a.symbol, a.kind, a.owner, a.receipt)), shares: a.shares })];
   }
-  async poolWithdraw(a: { symbol: string; kind: PoolKindName; owner: PublicKey; receipt: PublicKey; destToken: PublicKey; burnShares: bigint; minPayout?: bigint }): Promise<TransactionInstruction[]> {
-    return [insWithdraw(this.programs.insuranceModule, await this.vaultAccounts(), { ...(await this.poolMove(a.symbol, a.kind, a.owner, a.receipt)), destToken: a.destToken, burnShares: a.burnShares, minPayout: a.minPayout })];
+  /**
+   * Burn `burnShares` of `receipt` for cash (a matured request on a pool with a withdraw delay).
+   * SLIPPAGE: `minPayout` omitted => the floor is the payout the module computes from the pool (and, on a pool with a delay, the receipt's queued
+   * request cap) as read now, less `maxSlippageBps` (default 100 = 1%) (`defaultPoolMinPayout`), sent in the 17-byte form. Throws when that cannot be
+   * derived: a delay pool whose receipt has no pending request, a pool with shares but no cash, or `burnShares` above the request.
+   * Pass `minPayout: 0n` for NO floor; an explicit value is sent as given (and the receipt is not read).
+   */
+  async poolWithdraw(a: { symbol: string; kind: PoolKindName; owner: PublicKey; receipt: PublicKey; destToken: PublicKey; burnShares: bigint; minPayout?: bigint; maxSlippageBps?: bigint }): Promise<TransactionInstruction[]> {
+    const p = await this.getPool(a.symbol, a.kind);
+    let minPayout = a.minPayout;
+    if (minPayout === undefined) {
+      const ri = p.pool.withdrawDelaySlots > 0n ? await this.conn.getAccountInfo(a.receipt, "confirmed") : null;
+      const receipt = ri ? parseModuleInsReceipt(Buffer.from(ri.data)) : null;
+      // a market closed / re-created under the pool pays 0 (the module treats I as 0 on a marketId mismatch)
+      const view = p.market.marketId === p.pool.marketId ? insPoolView(poolKindOf(a.kind), p.market) : { insurance: 0n, insFronted: 0n };
+      minPayout = defaultPoolMinPayout({ pool: p.pool, view, receipt, burnShares: a.burnShares, maxSlippageBps: a.maxSlippageBps });
+    }
+    return [insWithdraw(this.programs.insuranceModule, await this.vaultAccounts(), { ...(await this.poolMove(a.symbol, a.kind, a.owner, a.receipt, p)), destToken: a.destToken, burnShares: a.burnShares, minPayout })];
   }
   poolCancelWithdraw(a: { owner: PublicKey; receipt: PublicKey }): TransactionInstruction[] {
     return [insCancelWithdraw(this.programs.insuranceModule, a)];

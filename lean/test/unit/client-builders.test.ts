@@ -327,7 +327,7 @@ describe("LeanClient builders: vault LP, insurance and buffer pools", () => {
       return {
         req: await c.vaultRequestWithdraw({ owner: r.data.owner, receipt: r.address, shares: 1n }),
         wd: await c.vaultWithdraw({ owner: r.data.owner, receipt: r.address, destToken: rnd(), burnShares: 1n }),
-        dep: await c.vaultDeposit({ owner: r.data.owner, receipt: r.address, freshReceipt: false, sourceToken: rnd(), amount: 1n }),
+        dep: await c.vaultDeposit({ owner: r.data.owner, receipt: r.address, freshReceipt: false, sourceToken: rnd(), amount: 2_000_000n }),   // a 1-atom deposit mints 0 shares: the default floor refuses it (A-2)
       };
     };
     const active = withStatuses(() => 0), n = await legCount(active);
@@ -377,7 +377,7 @@ describe("LeanClient builders: vault LP, insurance and buffer pools", () => {
     const { c } = setup();
     const owner = rnd(), receipt = rnd();
     expect(op((await c.poolRequestWithdraw({ symbol: "BTC", kind: "insurance", owner, receipt, shares: 5n }))[0])).toBe(INS_MODULE_IX.RequestWithdraw);
-    expect(op((await c.poolWithdraw({ symbol: "BTC", kind: "insurance", owner, receipt, destToken: rnd(), burnShares: 5n }))[0])).toBe(INS_MODULE_IX.Withdraw);
+    expect(op((await c.poolWithdraw({ symbol: "BTC", kind: "insurance", owner, receipt, destToken: rnd(), burnShares: 5n, minPayout: 0n }))[0])).toBe(INS_MODULE_IX.Withdraw);   // no request on this receipt: the default floor cannot be derived (A-2), so the opcode check passes an explicit floor
     expect(op(c.poolCancelWithdraw({ owner, receipt })[0])).toBe(INS_MODULE_IX.CancelWithdraw);
     expect(op(c.poolCloseReceipt({ owner, receipt })[0])).toBe(INS_MODULE_IX.CloseReceipt);
   });
