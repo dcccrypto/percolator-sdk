@@ -1,0 +1,9 @@
+{
+  "entryPoints": ["src/index.ts", "src/node.ts"],
+  "tsconfig": "tsconfig.build.json",
+  "out": "docs/api",
+  "name": "@percolator/lean",
+  "excludePrivate": true,
+  "skipErrorChecking": false,
+  "readme": "README.md"
+}

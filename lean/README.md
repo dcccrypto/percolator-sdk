@@ -7,7 +7,32 @@ thin, typed client on top, so the package tracks upstream instead of forking it.
 
 * Pin: percolator-cli `e522b980f80628d49658a2a9d148f01bb2f65491` (`vendor/percolator-cli/UPSTREAM.json`), speaking percolator-lean
   `d8dee78` (`LEAN_REV`) whose six ELFs are fixed by `LEAN_CODE` (len + sha256, `abi.ts:59-66`).
-* Status: **alpha, private** (`"private": true`; not published). Local-validator and fixture tested; not run on devnet or mainnet.
+* Status: see the box below.
+
+> **Status: beta, not audited.** `0.1.0-beta.0`, published (when it is) under the npm dist-tag `beta` only, never `latest`.
+> * Not audited: neither this package nor the companion programs it builds instructions for have had an external audit. Toly's Lean Core is his code, pinned here as-is.
+> * Networks: tested against fixtures and a local validator (surfpool); the companion programs run on devnet. **Nothing here has been run on mainnet.** A mainnet beta is planned but not launched; do not point this at mainnet funds you cannot lose.
+> * The API may change between beta releases. The program set (below) is not final: the client version tells you which builds it was written for.
+
+## Install
+
+```
+npm install @percolator/lean@beta @solana/web3.js
+```
+
+ESM-only package (`"type": "module"`). Node >= 20.19 (`require()` of the package works on those versions; older Node 20 needs `import`). TypeScript: `moduleResolution` `node16`/`nodenext`/`bundler` (not `node10`). Entries: `@percolator/lean` is browser-safe;
+`@percolator/lean/node` adds the Node-only upstream modules (Hermes/Pyth posting, keeper, spend budget, secret files). Deep imports are not exported.
+Peer-style requirements: `@solana/web3.js` ^1.95 and, in a browser bundle, a `buffer` polyfill. API docs: `pnpm docs:api` (typedoc, output `docs/api`, not committed).
+
+## Compatibility pin (what this client matches)
+
+Read from the files, not from memory; re-check them when you bump the vendor:
+* **Core**: vendored `aeyakovenko/percolator-cli` `e522b980` speaking percolator-lean `d8dee78` (`vendor/percolator-cli/UPSTREAM.json`, `LEAN_REV`/`LEAN_CODE` in `abi.ts`). The Beta Core build is a653dcf, whose ABI (Layout.lean) is byte-identical to d8dee78 but whose ELFs differ; `src/code-pin.ts` (`codePinFromJson`, `codeMatches`) lets a deployment name its own ELF table, and nothing in the client enforces `LEAN_CODE` against a cluster.
+* **Companions**: clients vendored from `dcccrypto/percolator-lean` `6d01bec8` (`vendor/companions/UPSTREAM.json`). The certified ELF sha256 at that commit (`companions/ci/*elf-hashes.txt`, `companions/earn-tranche/ci/elf-hashes.txt`): Launcher `f8089e56`, BetaGate `5ea86b11`, FeedRelay `a9397645`, BufferTranche v6 `b12eb1bc`, PositionCustody `df831cf6`, LongTailVault `ad3be625`, EarnTranche `1798d50e`, RiskController `54f02ed6` (first 8 hex digits; full values are in those files). A deployed program whose hash differs is not covered by this client's goldens.
+
+## Versioning
+
+`0.x` while in beta: a minor bump may break the API; a prerelease bump (`beta.N`) changes the vendor pin or adds API. Each release states in its CHANGELOG/release notes the Core rev and companion commit above. A change to the program set or to any ELF hash is a new client version; the client version is the only link between a client and a program set, so check `vendor/*/UPSTREAM.json` in the installed package. Release steps: `release-checklist.md`; local check without publishing: `pnpm release:dryrun`.
 
 ## Layout
 
