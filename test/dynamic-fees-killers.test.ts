@@ -56,6 +56,17 @@ describe("computeDynamicTradingFee ceiling matches Rust one_side", () => {
   });
 });
 
+describe("computeDynamicTradingFee never returns a negative fee (rebate sign)", () => {
+  it("large negative notional is 0, not a negative 'rebate' (kills: drop notional <= 0 guard)", () => {
+    // Rust takes notional as u128, so a fee is never negative. Without the guard
+    // (-1_000_000 * 10 + 9_999) / 10_000 truncates to -999. The existing -5n case
+    // rounds to 0 on the mutant too, so it cannot catch this.
+    expect(computeDynamicTradingFee(-1_000_000n, flat(10n))).toBe(0n);
+    const tiered: FeeTierConfig = { baseBps: 10n, tier2Bps: 20n, tier3Bps: 30n, tier2Threshold: 1_000n, tier3Threshold: 5_000n };
+    expect(computeDynamicTradingFee(-1_000_000n, tiered)).toBe(0n);
+  });
+});
+
 describe("computeDynamicTradingFee uses the tier rate for its zero-fee guard", () => {
   it("base 0 bps does not zero a tier-2 fee (kills: guard on baseBps instead of tier rate)", () => {
     const cfg: FeeTierConfig = { baseBps: 0n, tier2Bps: 20n, tier3Bps: 0n, tier2Threshold: 1_000n, tier3Threshold: 0n };
