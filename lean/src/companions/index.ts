@@ -10,7 +10,7 @@ export * as longTailVault from "../../vendor/companions/long-tail-vault.js";
 export * as riskExit from "../../vendor/companions/risk-exit.js";
 export * as riskKeeper from "../../vendor/companions/risk-keeper.js";
 export * as riskPlan from "../../vendor/companions/risk-plan.js";
-export * as stake from "../../vendor/companions/stake.js";
+export * as stake from "./stake.js";
 export * from "./ops.js";
 export * from "./errors.js";
 export * from "./decode.js";

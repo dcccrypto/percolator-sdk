@@ -2,6 +2,10 @@
 
 All notable changes to `@percolator/lean`. Each entry names the Core revision and the companion commit the client is written for.
 
+## Unreleased
+
+- Works on today's devnet programs and the upgraded ones: vault 304 or 320 B, RewardCfg 400 or 408 B, insurance Deposit always 17 bytes, AMM-exit op 7 vault writable, `pvSettleMaturedWithdraw` (op 9), `insForfeit` (op 6), insurance 515/516 and events 57/65/66 named, `coreRules`, `PROGRAM_SETS` / `programSetOf` (src/program-sets.ts).
+
 ## 0.1.0-beta.0 (unreleased)
 
 - `classifyRiskCfgs` / `surveyRiskCfgs`: on a market with no launcher record, only a cfg listed by the deployment (`trusted`, the manifest's `risk.cfgs`) is selectable; status `untrusted` when none is. Before, a single cfg was selected as "unverified", which a stranger can create on an RC build without the InitRisk creator gate (audit B-1).

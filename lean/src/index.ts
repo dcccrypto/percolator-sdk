@@ -13,6 +13,13 @@ export * as upstream from "./upstream-browser.js";
 export { PRICE_UPDATE_V2_DISC, parsePriceUpdateV2, pythScaleE6, pythScaleConfE6, type PriceUpdateV2 } from "./pyth-browser.js";
 export * from "./deployment.js";
 export * from "./code-pin.js";
+export * from "./core-rules.js";
+/** Names that differ between the two program generations: these explicit exports replace the vendored ones of the same name. */
+export {
+  PV_VAULT_SIZE_V2, PV_VAULT_SIZES, REWARD_CFG_SIZE_V2, REWARD_CFG_SIZES, accountSizes, parsePvVault, parseRewardCfg, accountKind, discoverRewardCfgs,
+  PV_IX, pvRequestVaultAmmExit, pvSettleMaturedWithdraw, INS_MODULE_IX, INS_MODULE_ERRORS, insDeposit, insDepositWithSubmit, insForfeit,
+  explainLeanError, SOL_LOG64_EVENTS, decodeSolLog64, type PvVault, type RewardCfg,
+} from "./dual.js";
 export * from "./decode.js";
 export * from "./client.js";
 export { legCloseCapU64, closeModeQtyAccepted, largestAcceptedCloseQty, type CloseLeg } from "./close-cap.js";

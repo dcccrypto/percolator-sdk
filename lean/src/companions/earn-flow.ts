@@ -17,7 +17,8 @@
 import { Connection, PublicKey, SystemProgram, type Keypair, type TransactionInstruction } from "@solana/web3.js";
 import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import * as earn from "../../vendor/companions/earn-tranche.js";
-import { PV_RECEIPT_SIZE, parsePvReceipt, parsePvVault, pvDeposit, pvRequestWithdraw, pvWithdraw, type PvReceipt, type PvVault } from "../../vendor/percolator-cli/lean/percolator-vault.js";
+import { PV_RECEIPT_SIZE, parsePvReceipt, pvDeposit, pvRequestWithdraw, pvWithdraw, type PvReceipt } from "../../vendor/percolator-cli/lean/percolator-vault.js";
+import { parsePvVault, type PvVault } from "../dual.js";
 import { deriveDexVault } from "../../vendor/percolator-cli/lean/instructions.js";
 
 const { Class, model, TRANCHE_CFG_SIZE, TICKET_SIZE, PINS_SIZE } = earn;

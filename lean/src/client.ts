@@ -21,11 +21,12 @@ import {
   initPortfolio, depositCollateral, withdrawCollateral, refreshLeg, closeAccount, type VaultAccounts,
 } from "../vendor/percolator-cli/lean/instructions.js";
 import {
-  parsePvVault, discoverVaultReceipts, pvDeposit, pvWithdraw, pvRequestWithdraw, pvCancelWithdraw, pvLiveMarkIxs,
-  pvNav, pvDepositMint, PV_RECEIPT_SIZE, type PvVault,
+  discoverVaultReceipts, pvDeposit, pvWithdraw, pvRequestWithdraw, pvCancelWithdraw, pvLiveMarkIxs,
+  pvNav, pvDepositMint, PV_RECEIPT_SIZE,
 } from "../vendor/percolator-cli/lean/percolator-vault.js";
+import { parsePvVault, insDeposit, type PvVault } from "./dual.js";
 import {
-  parseInsPool, insDeposit, insWithdraw, insRequestWithdraw, insCancelWithdraw, insCloseReceipt, insPoolView,
+  parseInsPool, insWithdraw, insRequestWithdraw, insCancelWithdraw, insCloseReceipt, insPoolView,
   insDepositMint, insQueuedWithdrawPayout, parseModuleInsReceipt,
   MODULE_INS_RECEIPT_SIZE, discoverModuleInsReceipts, type InsPool, type InsPoolKind, type InsMarketView, type ModuleInsReceipt,
 } from "../vendor/percolator-cli/lean/insurance-module.js";
