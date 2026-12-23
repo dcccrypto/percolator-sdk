@@ -437,7 +437,7 @@ export function refTradePost(mk: RefMarket, f: RefFill, tr: RefTrace = refTrace(
   return null;
 }
 
-/** The short-side block (v16_program.rs:47975-47984): true when it passes or the taker does not end short. */
+/** The short-side block (v16_program.rs:50171-50176 @ b7d02011): true when it passes or the taker does not end short. */
 function shortBlockOk(mk: RefMarket, tr: RefTrace, f: RefFill): boolean {
   if (f.takerAfter >= 0n) return true;
   // v16_program.rs:50171-50176 @ b7d02011 (prog #853): users' short notional <= gross β·C_m/m.

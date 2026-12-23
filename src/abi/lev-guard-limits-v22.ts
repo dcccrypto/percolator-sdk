@@ -465,7 +465,7 @@ export function levGuardMaxFillQV22(lim: LevGuardOpenLimitsV22, i: LevGuardOpenI
   let size = direction === "long" ? b + lim.lpAbsMaxQ : lim.lpAbsMaxQ - b;
   if (size < 0n) size = 0n;
   if (direction === "long") return maxB(size, close);
-  // Short cap: monotone in the fill (users' shorts rise, users' longs fall), so the largest passing fill by bisection.
+  // Short cap: monotone in the fill (users' shorts rise; the gross cap does not move), so the largest passing fill by bisection.
   if (levGuardShortCapOkV22(lim, i, takerEffQ, -size)) return maxB(size, close);
   let lo = 0n;
   let hi = size;
