@@ -23,8 +23,8 @@ const k = () => new PublicKey(new Uint8Array(32).fill(++keyN));
 type Row = readonly [string, boolean, boolean];
 
 // Deposit (tag 1), FIRST_LOSS, 14 accounts.
-// Order: processor.rs:865-879 (next_account_info x11, then fee_slab, v5_units_ai, v5_wrapper_ai);
-// instruction.rs:110-127 documents the same list.
+// Order: processor.rs:865-880 (next_account_info x11, then fee_slab, v5_units_ai, v5_wrapper_ai);
+// instruction.rs:110-127 documents the same order (it marks [0] signer only; [0] writable comes from cpi.rs:1449).
 // [0] writable: processor.rs:1149-1150 passes `user` as v5_read_units' payer, and cpi.rs:1449 sends it
 // `AccountMeta::new(payer, true)` to the wrapper tag-116 refresh; it is also the deposit PDA rent payer.
 // [11] market and [12] ins_units writable: cpi.rs:1450-1451 (`AccountMeta::new`), instruction.rs:124-125.
@@ -107,7 +107,7 @@ describe("risk modes and NotSupportedOnFirstLoss match percolator-stake 53f54803
     expect(decodeStakePoolV5(b).riskMode).toBe(2);
     expect(decodeStakePool(b).riskMode).toBe(2);
     b[STAKE_POOL_FIELD_OFF_V5.riskMode] = 3; // no RISK_MODE_* constant is 3: processor.rs:555 `_ => false`
-    expect(() => decodeStakePoolV5(b)).toThrow();
+    expect(() => decodeStakePoolV5(b)).toThrow(/risk settings/);
     expect(() => decodeStakePool(b)).toThrow(/risk mode 3/);
   });
 });
