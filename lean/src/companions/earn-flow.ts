@@ -120,6 +120,9 @@ export function depositRefusal(v: Pick<TrancheView, "deposit" | "cfg" | "nav" | 
   const p = cls === Class.senior ? v.senior : v.junior;
   if (p.shares > 0n && p.value === 0n) return "These shares are worth nothing now, so none can be bought.";
   if (p.shares > 0n && (amount * p.shares) / p.value === 0n) return "This is too little to buy a share.";
+  // both steps round down to whole shares: the vault's, then the class's. After most shares of either were burned, one share can be worth so much that the rounding takes a real part of the deposit
+  const eff = v.vaultCapital > 0n && v.vaultTotalShares > 0n ? (((amount * v.vaultTotalShares) / v.vaultCapital) * v.vaultCapital) / v.vaultTotalShares : amount;
+  if ((p.shares > 0n ? (((eff * p.shares) / p.value) * p.value) / p.shares : eff) * 100n < amount * 99n) return "One share is worth so much now that rounding would cost you more than 1 % of this deposit. Deposit more.";
   if (cls !== Class.senior) return null;
   // coverViolated (1007): what the higher-risk shares are worth after the withdrawals they already asked for, against `juniorMinBps` of the new lower-risk claim
   const c = v.cfg, vj = v.nav - v.claim, left = c.pendJ > 0n && c.pendJ < c.juniorShares ? vj - (c.pendJ * vj) / c.juniorShares : vj;
@@ -442,14 +445,15 @@ export interface UnplacedTicket {
 /** permissionless: Materialize each ticket of `readUnplacedTickets`. `payer` pays for an account only when shares are owed back and the owner's share account is gone or no longer theirs
  *  (`shareRent`: rent of a 165 B account, needed for the second case). */
 export function planMaterialize(c: EarnCtx, a: { payer: PublicKey; tickets: readonly UnplacedTicket[]; shareRent?: number }): EarnPlan {
-  const signers: Keypair[] = [];
+  const signers: Keypair[] = [], made = new Map<string, PublicKey>(); // one new account per owner, however many tickets
   const instructions = a.tickets.flatMap(({ address, ticket: t, back }) => {
     let tok = back?.ata; const make: TransactionInstruction[] = [];
     if (back?.make === "ata") make.push(createAssociatedTokenAccountIdempotentInstruction(a.payer, back.ata, t.owner, c.cfg.juniorMint));
     if (back?.make === "fresh") {
       if (!a.shareRent) throw new RangeError("shareRent is needed for a new share account");
-      const k = Keypair.generate(); signers.push(k); tok = k.publicKey;
-      make.push(SystemProgram.createAccount({ fromPubkey: a.payer, newAccountPubkey: tok, lamports: a.shareRent, space: 165, programId: TOKEN_PROGRAM_ID }), createInitializeAccount3Instruction(tok, c.cfg.juniorMint, t.owner));
+      tok = made.get(t.owner.toBase58());
+      if (!tok) { const k = Keypair.generate(); signers.push(k); tok = k.publicKey; made.set(t.owner.toBase58(), tok);
+        make.push(SystemProgram.createAccount({ fromPubkey: a.payer, newAccountPubkey: tok, lamports: a.shareRent, space: 165, programId: TOKEN_PROGRAM_ID }), createInitializeAccount3Instruction(tok, c.cfg.juniorMint, t.owner)); }
     }
     return [...make, earn.materialize(c.program, { cfg: c.address, ticket: address, ownerWallet: t.owner, ...(tok ? { back: { juniorMint: c.cfg.juniorMint, ownerShareTok: tok, pda: c.pda } } : {}) })];
   });
@@ -465,7 +469,8 @@ export function planLaunchBatch(c: EarnCtx): EarnPlan {
     ],
   };
 }
-/** the owner collects a launched ticket: [junior share ATA, Materialize when the ticket got only part of its group, CompleteExit (owner signs)].
+/** the owner collects a launched ticket: [junior share ATA, Materialize when the ticket got only part of its group, the owner's quote account if it is gone, CompleteExit (owner signs)].
+ *  The quote account is made by the idempotent instruction every time: whether its address holds an account says nothing, because anybody can send SOL to it. Not with `destTok`, which has to exist.
  *  `minOut` (quote atoms): the program refuses (1009) to pay less (ignored by the program before v7).
  *  `maxShares` (PV shares, `TicketRow.pvShares`): collect only that part; 0 or absent = all. */
 export function planCompleteExit(c: EarnCtx, a: { owner: PublicKey; ticket: TicketRow; destTok?: PublicKey; minOut?: bigint; maxShares?: bigint }): EarnPlan {
@@ -481,6 +486,7 @@ export function planCompleteExit(c: EarnCtx, a: { owner: PublicKey; ticket: Tick
         earn.materialize(c.program, { cfg: c.address, ticket: a.ticket.address, ownerWallet: owner, back: { juniorMint: c.cfg.juniorMint, ownerShareTok: jAta, pda: c.pda } })] : []),
       // a part-launched junior ticket whose launched part is 0 PV shares is closed by Materialize itself: a CompleteExit after it would fail the whole transaction
       ...(needsMaterialize && a.ticket.pvShares === 0n ? [] : [
+        ...(a.destTok ? [] : [createAssociatedTokenAccountIdempotentInstruction(owner, destTok, owner, c.quoteMint)]),
         earn.completeExit(c.program, { cfg: c.address, ticket: a.ticket.address, ownerWallet: owner, shareMint: mintOf(c, cls), pvProgram: c.cfg.pvProgram, pvIx, pda: c.pda, ownerSigns: true, maxShares: a.maxShares, minOut: a.minOut }),
       ]),
     ],

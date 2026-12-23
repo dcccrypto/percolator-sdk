@@ -245,8 +245,11 @@ describe("plans", () => {
     const so = { batchActive: 1n, grpSeqS: 1n, grpS: { sh: 1_000n, pv: 2n, val: 1_000n } };
     const sRow = await row(so, { cls: 0, cfg: CFG, owner: user, shares: 1_000n, no: 1n });
     const sp = planCompleteExit({ ...CTX, cfg: cfgOf(so) }, { owner: user, ticket: sRow });
-    expect(sp.instructions.map((i) => i.data[0])).toEqual([4]);
-    expect(sp.instructions[0].keys.find((x) => x.pubkey.equals(user))!.isSigner).toBe(true);
+    // the owner's quote account is always made first (idempotent): SOL sent to its address by anybody must not decide it. Not for a destination the caller names
+    const quote = getAssociatedTokenAddressSync(QUOTE, user);
+    expect(sp.instructions.map((i) => i.data[0])).toEqual([1, 4]); expect([sp.instructions[0].keys[1].pubkey.equals(quote), sp.instructions[0].keys[2].pubkey.equals(user)]).toEqual([true, true]);
+    expect(planCompleteExit({ ...CTX, cfg: cfgOf(so) }, { owner: user, ticket: sRow, destTok: k() }).instructions.map((i) => i.data[0])).toEqual([4]);
+    expect(sp.instructions[1].keys.find((x) => x.pubkey.equals(user))!.isSigner).toBe(true);
     // junior group of 1,000 shares of which only 600 launched (grpJFill 600): the ticket owns back 400
     const jcfg = Buffer.from(cfgBytes({ batchActive: 1n, grpSeqJ: 1n })); u64(jcfg, 568, 1_000n); u64(jcfg, 576, 2n); u64(jcfg, 584, 1_000n); u64(jcfg, 728, 600n);
     const parsed = earn.parseCfg(jcfg);
@@ -254,14 +257,13 @@ describe("plans", () => {
     const jv = await readTrancheView(c as never, PROGRAM, CFG, expectPins);
     const jRow = ticketRow(k(), earn.parseTicket(ticketBytes({ cls: 1, cfg: CFG, owner: user, shares: 1_000n, no: 1n }))!, jv);
     const jp = planCompleteExit({ ...CTX, cfg: parsed }, { owner: user, ticket: jRow });
-    expect(jp.instructions).toHaveLength(3); // ATA create, Materialize (11), CompleteExit (4)
-    expect([jp.instructions[1].data[0], jp.instructions[2].data[0]]).toEqual([11, 4]);
+    expect(jp.instructions.map((i) => i.data[0])).toEqual([1, 11, 1, 4]); // share ATA, Materialize, quote ATA, CompleteExit
     // the whole group launched (fill == group shares): nothing owed back, no Materialize
     const full = Buffer.from(jcfg); u64(full, 728, 1_000n);
     c.put(CFG, PROGRAM, full);
     const fv = await readTrancheView(c as never, PROGRAM, CFG, expectPins);
     const fRow = ticketRow(k(), earn.parseTicket(ticketBytes({ cls: 1, cfg: CFG, owner: user, shares: 1_000n, no: 1n }))!, fv);
-    expect(planCompleteExit({ ...CTX, cfg: earn.parseCfg(full) }, { owner: user, ticket: fRow }).instructions.map((i) => i.data[0])).toEqual([4]);
+    expect(planCompleteExit({ ...CTX, cfg: earn.parseCfg(full) }, { owner: user, ticket: fRow }).instructions.map((i) => i.data[0])).toEqual([1, 4]);
   });
   it("claim settled pays into the owner's quote ATA", () => {
     const ix = planClaimSettled(CTX, { owner: user, ticket: k() }).instructions[0];
@@ -468,6 +470,8 @@ describe("program v8", () => {
         const [mk, init] = p.instructions; expect([mk.programId.equals(SystemProgram.programId), mk.keys[0].pubkey.equals(payer), mk.keys[1].pubkey.equals(tok)]).toEqual([true, true, true]);
         expect([init.programId.equals(TOKEN_PROGRAM_ID), init.keys[1].pubkey.equals(JMINT), new PublicKey(init.data.subarray(1, 33)).equals(owner)]).toEqual([true, true, true]);
         expect(() => planMaterialize(ctx, { payer, tickets: [t] })).toThrow(RangeError);
+        const two = planMaterialize(ctx, { payer, tickets: [t, { ...t, address: k() }], shareRent: 2_039_280 }); // one new account for all tickets of an owner
+        expect([two.instructions.length, two.signers.length]).toEqual([4, 1]); for (const n of [2, 3]) expect(two.instructions[n].keys.map((x) => x.pubkey.toBase58())).toContain(two.signers[0].publicKey.toBase58());
       }
     }
   });
@@ -581,6 +585,10 @@ describe("what the vault takes now", () => {
     const v = await view({ capital: 700_000n }); // junior 100,000 covers a claim of 1,000,000: room for 400,000
     expect([depositRefusal(v, 0, 400_000n), depositRefusal(v, 1, 9_000_000n)]).toEqual([null, null]); expect(depositRefusal(v, 0, 400_001n)).toMatch(/not worth enough to protect/);
     expect(depositRefusal(v, 0, 9_999n)).toMatch(/at least \$0\.01/); expect(depositRefusal({ ...v, vaultCapital: 10n ** 12n, vaultTotalShares: 10n }, 1, 20_000n)).toMatch(/too little/);
+    // shares that became coarse because most of them were burned: rounding may cost at most 1 %, in the class and in the vault
+    const coarse = { ...v, junior: { ...v.junior, shares: 1_001n, value: 10_000_000_000n } };
+    expect(depositRefusal(coarse, 1, 19_900_000n)).toMatch(/rounding would cost/); expect(depositRefusal(coarse, 1, 20_000_000n)).toBeNull(); expect(depositRefusal(coarse, 1, 5_000_000n)).toMatch(/too little/);
+    expect(depositRefusal({ ...v, vaultCapital: 10_000_000_000n, vaultTotalShares: 1_001n }, 1, 19_900_000n)).toMatch(/rounding would cost/);
     expect(depositRefusal({ ...v, depositRoom: 19_999n }, 1, 20_000n)).toMatch(/room for less/); expect(v.depositRoom).toBeNull();
   });
   it("a higher-risk request has to leave the cover (1007), counting what is already set aside", async () => {
