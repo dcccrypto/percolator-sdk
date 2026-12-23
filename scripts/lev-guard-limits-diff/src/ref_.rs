@@ -161,14 +161,19 @@ pub fn m_dump_bps(band: AgeBand, m_ind_bps: u16) -> u16 {
     max16(max16(rug, 100), m_tail_bps(band))
 }
 
-/// The users' short notional allowed (collateral atoms):
-/// `long_users · min(1, MMR/m) + β·C_m/m` (sims §13 decision 15, β per D-l).
-pub fn short_users_cap_notional(long_users_notional: u128, c_m: u128, mmr_bps: u64, band: AgeBand, m_ind_bps: u16) -> u128 {
+/// The users' short notional allowed (collateral atoms): `N_dump = β·C_m/m` (sims §13 decision
+/// 15, β per D-l), GROSS.
+///
+/// levfix 2026-12-13 (math-C-6 C): the sims rule also credited `long_users · min(1, MMR/m)`. That
+/// credit holds only at open time: longs may always close (a close is never checked), so a
+/// temporary long let a short open past `N_dump` and stay there with no long behind it. The users'
+/// short book only grows through the open-time check, so the gross cap bounds it after any
+/// sequence of fills (at the price and `C_m` of its last open), and the LP's loss on a dump of
+/// `m` is at most `β·C_m`. The credit was at most `MMR/m` of the long book; dropping it is
+/// tighten-only and never refuses a close or a reduce. Spec note: `docs/fixes/lev-guard-c6.md`.
+pub fn short_users_cap_notional(c_m: u128, band: AgeBand, m_ind_bps: u16) -> u128 {
     let m = m_dump_bps(band, m_ind_bps) as u128; // >= 100, never 0
-    let off_bps = core::cmp::min(BPS, (mmr_bps as u128).saturating_mul(BPS) / m);
-    let offset = mul_div_floor_sat(long_users_notional, off_bps, BPS);
-    let dump = mul_div_floor_sat(c_m, beta_bps(band) as u128, m);
-    offset.saturating_add(dump)
+    mul_div_floor_sat(c_m, beta_bps(band) as u128, m)
 }
 
 // ── burst memory (decision 28, sims MC-2b; night 2026-10-28 P2) ───────────────────────────────

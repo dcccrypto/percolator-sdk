@@ -41,11 +41,11 @@ describe("l_trader_x100 saturation", () => {
   });
 });
 
-describe("short cap off-set saturates at 100%", () => {
-  it("MMR above m: users' longs offset in full (min(1, MMR/m))", () => {
-    // Mature: m = max(mInd 0 -> 1%, tail 50%) = 50%; MMR 60% -> off 100%.
-    expect(levShortUsersCapNotionalV22(1_000n, 0n, 6_000n, "Mature", 0)).toBe(1_000n);
-    expect(levShortUsersCapNotionalV22(1_000n, 0n, 2_500n, "Mature", 0)).toBe(500n);
+describe("short cap is gross (prog #853)", () => {
+  it("β·C_m/m only; C_m 0 is a cap of 0 whatever the users' longs", () => {
+    // Mature: m = max(mInd 0 -> 1%, tail 50%) = 50%, β 50% -> cap = C_m.
+    expect(levShortUsersCapNotionalV22(1_000n, "Mature", 0)).toBe(1_000n);
+    expect(levShortUsersCapNotionalV22(0n, "Mature", 0)).toBe(0n);
   });
 });
 

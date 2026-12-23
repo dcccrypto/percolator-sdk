@@ -12,7 +12,7 @@
  *  5. leverage: `equity >= ceil(floor(|taker after|·P/1e6) · IMR / 1e4)`, `IMR = max(engine IMR, ceil(1e6 / L_eff))`,
  *     `L_eff = min(L_now, max(L_floor, min(L_trader, l_cap)·[3/4 m_oracle] ∧ [frozen L]))` -> `leverage`;
  *  6. size: `|LP after| > |LP before|` and `|LP after| > n_eff` -> `size`;
- *  7. short (taker after < 0): users' short notional `> longs·min(1, MMR/m) + β·C_m/m` -> `short_dump_cap`.
+ *  7. short (taker after < 0): users' short notional `> β·C_m/m` (gross, prog #853) -> `short_dump_cap`.
  * Each is a separate refusal, so the limit in force is the tightest of all of them.
  *
  * D12 fail-tight (#620, `95e4345d`; checked against `bc657392`): on a non-devnet build the overlay reads an unproven guard's
@@ -187,11 +187,15 @@ export function levMDumpBpsV22(band: LevAgeBandV22, mIndBps: number): number {
   return max16(max16(rug, 100), levMTailBpsV22(band));
 }
 
-/** `short_users_cap_notional`: `long_users · min(1, MMR/m) + β·C_m/m` (collateral atoms, floors; saturates at u128::MAX like `mul_div_floor_sat` / `saturating_add`, lev_guard_v22.rs:324-332). */
-export function levShortUsersCapNotionalV22(longUsersNotional: bigint, cM: bigint, mmrBps: bigint, band: LevAgeBandV22, mIndBps: number): bigint {
+/**
+ * `short_users_cap_notional`: GROSS `β·C_m/m` (collateral atoms, floor; saturates at u128::MAX like `mul_div_floor_sat`),
+ * percolator-prog feat/v22-rc23-2026-10-22 @ b7d02011 `src/lev_guard_v22.rs:332-335`, caller `src/v16_program.rs:50173`.
+ * Prog #853 (`6dc0c019`, math-C-6 C) dropped the old `long_users · min(1, MMR/m)` credit: a short above `β·C_m/m` is refused
+ * (133 `short_dump_cap`) whatever the users' long book is.
+ */
+export function levShortUsersCapNotionalV22(cM: bigint, band: LevAgeBandV22, mIndBps: number): bigint {
   const m = BigInt(levMDumpBpsV22(band, mIndBps));
-  const offBps = minB(BPS, (mmrBps * BPS) / m);
-  const r = (longUsersNotional * offBps) / BPS + (cM * BigInt(levBetaBpsV22(band))) / m;
+  const r = (cM * BigInt(levBetaBpsV22(band))) / m;
   return r > U128_MAX ? U128_MAX : r;
 }
 
@@ -441,7 +445,7 @@ export function levGuardShortCapOkV22(lim: LevGuardOpenLimitsV22, i: LevGuardOpe
   if (takerEffQ + signedFill >= 0n) return true;
   const ps = i.posScale ?? GROWTH_POS_SCALE;
   const u = usersAfter(i, takerEffQ, signedFill);
-  const cap = levShortUsersCapNotionalV22(notional(u.long, i.priceE6, ps), i.cM, i.mmrBps, lim.band, lim.overlay.mIndBps);
+  const cap = levShortUsersCapNotionalV22(i.cM, lim.band, lim.overlay.mIndBps);
   return notional(u.short, i.priceE6, ps) <= cap;
 }
 
@@ -461,7 +465,7 @@ export function levGuardMaxFillQV22(lim: LevGuardOpenLimitsV22, i: LevGuardOpenI
   let size = direction === "long" ? b + lim.lpAbsMaxQ : lim.lpAbsMaxQ - b;
   if (size < 0n) size = 0n;
   if (direction === "long") return maxB(size, close);
-  // Short cap: monotone in the fill (users' shorts rise, users' longs fall), so the largest passing fill by bisection.
+  // Short cap: monotone in the fill (users' shorts rise; the gross cap does not move), so the largest passing fill by bisection.
   if (levGuardShortCapOkV22(lim, i, takerEffQ, -size)) return maxB(size, close);
   let lo = 0n;
   let hi = size;

@@ -5,6 +5,8 @@
  *
  * Source: percolator-prog origin/feat/v22-rc23-2026-10-22 @ c7442467 (lev_guard_v22.rs, growth_v19.rs, vault_lp_v18.rs,
  * lev_profile_v22.rs, v16_program.rs) and percolator lib.rs @ 64cd8f24 (POS_SCALE). Citations are `file:line` on that commit.
+ * Exception: the short cap (shortUsersCapNotional / shortBlockOk) is re-read at b7d02011 (prog #853 made it gross). The other #853
+ * changes (size rule per side, LP stop round) are not ported here or in the SDK yet.
  * Widths follow the Rust types: u16 / u32 / u64 / u128 arithmetic saturates or fails exactly where the Rust does.
  */
 
@@ -175,11 +177,9 @@ function mulDivFloorSat(a: bigint, b: bigint, d: bigint): bigint {
   return satU128(hi + lo);
 }
 
-/** short_users_cap_notional, lev_guard_v22.rs:324-332. */
-function shortUsersCapNotional(longN: bigint, cM: bigint, mmr: bigint, band: AgeBand, mInd: bigint): bigint {
-  const m = mDumpBps(band, mInd);
-  const offBps = min(BPS, satU128(mmr * BPS) / m);
-  return satU128(mulDivFloorSat(longN, offBps, BPS) + mulDivFloorSat(cM, betaBps(band), m));
+/** short_users_cap_notional, lev_guard_v22.rs:332-335 @ b7d02011: gross β·C_m/m (prog #853 6dc0c019 dropped the long credit). */
+function shortUsersCapNotional(cM: bigint, band: AgeBand, mInd: bigint): bigint {
+  return mulDivFloorSat(cM, betaBps(band), mDumpBps(band, mInd));
 }
 
 /** burst_decay, lev_guard_v22.rs:342-353 (peak u32, elapsed u64). */
@@ -437,13 +437,13 @@ export function refTradePost(mk: RefMarket, f: RefFill, tr: RefTrace = refTrace(
   return null;
 }
 
-/** The short-side block (v16_program.rs:47975-47984): true when it passes or the taker does not end short. */
+/** The short-side block (v16_program.rs:50171-50176 @ b7d02011): true when it passes or the taker does not end short. */
 function shortBlockOk(mk: RefMarket, tr: RefTrace, f: RefFill): boolean {
   if (f.takerAfter >= 0n) return true;
-  const usersLong = usersSideOiQ(f.oiLongAfter, f.lpAfter, true);
+  // v16_program.rs:50171-50176 @ b7d02011 (prog #853): users' short notional <= gross β·C_m/m.
   const usersShort = usersSideOiQ(f.oiShortAfter, f.lpAfter, false);
   const toN = (q: bigint): bigint => notionalAtoms(q, mk.price, POS_SCALE) ?? U128_MAX;
-  const cap = shortUsersCapNotional(toN(usersLong), mk.cM, mk.mmr, tr.band, tr.overlay.m);
+  const cap = shortUsersCapNotional(mk.cM, tr.band, tr.overlay.m);
   return toN(usersShort) <= cap;
 }
 

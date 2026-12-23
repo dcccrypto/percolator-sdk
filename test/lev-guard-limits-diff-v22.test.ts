@@ -3,7 +3,7 @@
  * half-lives incl. the 31/32 boundary, zero / huge notionals, u16 clamp inputs).
  *
  * Rows come from scripts/lev-guard-limits-diff/ (a scratch Rust crate that includes the prog's lev_guard_v22.rs functions VERBATIM,
- * percolator-prog feat/v22-rc23-2026-10-22 @ d27f3d73). `fixtures/v22/lev-guard-limits-diff-d27f3d73.txt` is a 2 000-row-per-function
+ * percolator-prog feat/v22-rc23-2026-10-22 @ b7d02011; only short_users_cap_notional changed since d27f3d73, prog #853). `fixtures/v22/lev-guard-limits-diff-b7d02011.txt` is a 2 000-row-per-function
  * slice; set LEV_DIFF_ROWS=<file> to diff the full 50 000-row output (`lgdiff 50000`).
  */
 import { readFileSync } from "node:fs";
@@ -21,7 +21,7 @@ import {
 import type { LevAgeBandV22 } from "../src/abi/lev-guard-v22.js";
 
 const BANDS: LevAgeBandV22[] = ["NoOpen", "Day", "Week", "Month", "Mature"];
-const path = process.env.LEV_DIFF_ROWS ?? join(__dirname, "..", "fixtures", "v22", "lev-guard-limits-diff-d27f3d73.txt");
+const path = process.env.LEV_DIFF_ROWS ?? join(__dirname, "..", "fixtures", "v22", "lev-guard-limits-diff-b7d02011.txt");
 const rows = new Map<string, string[][]>();
 for (const line of readFileSync(path, "utf8").split("\n")) {
   if (!line) continue;
@@ -55,8 +55,8 @@ describe("lev-guard-limits-v22 vs prog lev_guard_v22.rs (differential)", { timeo
   it("burst_var_eff (:367)", () => {
     expect(diff("vareff", (a) => String(levBurstVarEffV22(Number(a[0]), BigInt(a[1]), Number(a[2]), BigInt(a[3]))))).toEqual([]);
   });
-  it("short_users_cap_notional (:324, saturates at u128::MAX via mul_div_floor_sat / saturating_add)", () => {
-    expect(diff("shortcap", (a) => String(levShortUsersCapNotionalV22(BigInt(a[0]), BigInt(a[1]), BigInt(a[2]), BANDS[Number(a[3])], Number(a[4]))))).toEqual([]);
+  it("short_users_cap_notional (:332, gross β·C_m/m since prog #853, saturates at u128::MAX via mul_div_floor_sat)", () => {
+    expect(diff("shortcap", (a) => String(levShortUsersCapNotionalV22(BigInt(a[0]), BANDS[Number(a[1])], Number(a[2]))))).toEqual([]);
   });
   it("l_trader_x100 (:238, u16 clamp)", () => {
     expect(diff("ltrader", (a) => String(levLTraderX100V22(BigInt(a[0]), a[1] === "-1" ? null : BigInt(a[1]), Number(a[2]))))).toEqual([]);

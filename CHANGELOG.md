@@ -1,3 +1,8 @@
+## 9.0.0-candidate: leverage-guard short cap is gross (percolator-prog #853) - BREAKING (stricter)
+
+- **Changed (BREAKING, stricter):** `levShortUsersCapNotionalV22(cM, band, mIndBps)` returns the program's gross `β·C_m/m` (`lev_guard_v22.rs:332-335` @ b7d02011, prog #853 `6dc0c019`). It used to add `long_users · min(1, MMR/m)`, so `levGuardShortCapOkV22`, `levGuardMaxFillQV22` and `levGuardRefusalV22` quoted short room the program refuses with 133 `short_dump_cap` whenever users' longs were open. The old `longUsersNotional` / `mmrBps` arguments are gone.
+- **Proof:** `test/lev-guard-limits-edge-bugs.test.ts` (Rust rows from `scripts/lev-guard-limits-diff`, `lgdiff edge`; 3 cases fail before, pass after) and the regenerated `fixtures/v22/lev-guard-limits-diff-b7d02011.txt` (2 000 short-cap rows, 1 031 changed).
+
 ## 9.0.0-candidate: tag 130 CloseRecoveryLegAtMark (K3'', percolator-prog #818)
 
 - **Added:** `IX_TAG.CloseRecoveryLegAtMark = 130`, `encodeCloseRecoveryLegAtMark({ assetIndex: u16, nowSlot: u64 })` (11 B: `[130, asset_index, now_slot]`) and `ACCOUNTS_CLOSE_RECOVERY_LEG_AT_MARK` (`[cranker (s), market (w), portfolio (w)]`): the permissionless single-leg close of a Recovery asset's leg at the frozen mark after `max(force_close_delay_slots, 10)` slots. A gain is kept; a loss is paid by the holder.
