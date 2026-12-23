@@ -144,6 +144,8 @@ export interface TrancheView extends Pricing {
   /** LaunchBatch: is the scheduled window open, and is there a batch to start (tickets waiting, incl. uncollected ones of a closed batch, and no other batch open) / CloseBatch is allowed */
   launch: { windowOpen: boolean; ticketsWaiting: boolean; opensInSlots: bigint };
   closable: boolean;
+  /** a batch is open but cannot be closed now: why, in plain words; null when it can, or when there is none */
+  closeReason: string | null;
 }
 
 /** The PV vault burned the batch's whole queue and paid quote to some token account of the tranche PDA. Its tickets are claims on that money. */
@@ -183,9 +185,11 @@ export function settledCash(c: earn.TrancheCfg, recorded: boolean, accounts: rea
     const cash = own + (sum - got);
     return { recorded, owed: cash > owed ? cash : owed, cash, strays: take, final: sum >= owed || slot > finalAfter, finalAfter };
   }
-  let crumbs = 0n;
+  let crumbs = 0n; const inTok = accounts.find((a) => a.key.equals(c.cashTok))?.amount ?? 0n;
   while (strays.length && (crumbs + strays[strays.length - 1].amount) * 10_000n < owed) crumbs += strays.pop()!.amount;
-  const all = strays.reduce((x, a) => x + a.amount, accounts.find((a) => a.key.equals(c.cashTok))?.amount ?? 0n);
+  // no more accounts than it takes to reach what is owed, the largest first: money on top would not be paid out, and small accounts somebody added would only cost extra transactions
+  let n = 0, all = inTok; while (n < strays.length && all < owed) all += strays[n++].amount;
+  strays.length = n;
   const top = mn(all, owed), cash = top > c.extCashRem ? top : c.extCashRem;
   const short = c.extSlot + c.withdrawDelay + c.exitWindow, day = c.extSlot + EXT_SWEEP_SLOTS, finalAfter = short > day ? short : day;
   return { recorded, owed, cash, strays, final: c.extActive === 2n || cash >= owed - owed / 10_000n || slot > finalAfter, finalAfter };
@@ -229,6 +233,12 @@ export async function readTrancheView(conn: Connection, program: PublicKey, addr
   // CloseBatch also refuses (1115) while PV's queue would pay less than live: only possible on a vault with a delay
   const pend = receipt?.pendingWithdrawShares ?? 0n;
   const forfeits = vault.withdrawDelaySlots > 0n && pend > 0n && vault.totalShares > 0n && (receipt?.exitCapPayout ?? 0n) < (pend * capital) / vault.totalShares;
+  // The vault keeps a request that was queued before its AMM exit was armed while other such requests wait (515, `pvCancelHeld`); closing a batch cancels its request there
+  const held = pend > 0n && pend < vault.armedPendingShares && BigInt(rdata ? new DataView(rdata.buffer, rdata.byteOffset, rdata.byteLength).getUint32(4, true) : 0) < vault.ammExitEpoch;
+  const closeAt = cfgNow.batchUnlock + cfgNow.exitWindow, early = cfgNow.batchEligible !== 0n && slot <= closeAt;
+  const closeReason = cfgNow.batchActive !== 1n ? null : early ? `The batch can be closed once all of it is collected, or in about ${slotsToText(closeAt + 1n - slot)}.`
+    : forfeits ? "The batch cannot be closed now: its price was fixed when it started and is below today's value. It stays open until it is collected."
+    : held ? "The batch cannot be closed now: another withdrawal from the vault behind it has to be paid first." : null;
   return {
     ...p, address, cfg: cfgNow, pda, problems, slot, settled, coreRules: expect.coreRules ?? "leg-v1",
     vaultTotalShares: vault.totalShares, vaultCapital: capital, vaultLegs: legs, withdrawDelay: vault.withdrawDelaySlots, lockup: vault.lockupSlots, receipt,
@@ -236,7 +246,7 @@ export async function readTrancheView(conn: Connection, program: PublicKey, addr
     depositRoom: vault.depositCap === 0n ? null : vault.depositCap > capital ? vault.depositCap - capital : 0n,
     exits: legs > 0 ? { open: false, reason: EXITS_OPEN_TRADES } : { open: true, reason: null },
     launch: { windowOpen, ticketsWaiting: cfgNow.extActive === 0n && cfgNow.batchActive === 0n && capital > 0n && (sGroup > 0n || cfgNow.pendJ > 0n || riding), opensInSlots: windowOpen ? 0n : every - m },
-    closable: cfgNow.batchActive === 1n && (cfgNow.batchEligible === 0n || slot > cfgNow.batchUnlock + cfgNow.exitWindow) && !forfeits,
+    closable: cfgNow.batchActive === 1n && closeReason === null, closeReason,
   };
 }
 const readU64 = (b: Uint8Array, o: number): bigint => new DataView(b.buffer, b.byteOffset, b.byteLength).getBigUint64(o, true);

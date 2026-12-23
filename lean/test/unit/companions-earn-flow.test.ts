@@ -380,6 +380,20 @@ describe("program v8", () => {
     expect((await read({ delay: DIRECT, cfg })).closable).toBe(true);
   });
 
+  it("close batch: refused (515) while the vault's exit was armed after our request and other such requests wait; every refusal has its reason", async () => {
+    // 320 B vault: ammExitEpoch at 304, armedPendingShares at 312; the request's epoch in receipt bytes 4..7 (PercolatorVault `pvCancelHeld`)
+    const at = async (epoch: bigint, armed: bigint, stamp: number, cfg: CfgOpts = { ...open, batchUnlock: 900n }) => {
+      const c = chain({ delay: QUEUED, receipt: queuedReceipt(120_000n), cfg }), v = Buffer.alloc(320); c.accts.get(VAULT.toBase58())!.data.copy(v); u64(v, 304, epoch); u64(v, 312, armed); c.put(VAULT, PV, v); c.accts.get(RECEIPT.toBase58())!.data.writeUInt32LE(stamp, 4);
+      const x = await readTrancheView(c as never, PROGRAM, CFG, { ...expectPins, coreRules: "portfolio-v1" }); return [x.closable, x.closeReason];
+    };
+    expect(await at(1n, 121n, 0)).toEqual([false, "The batch cannot be closed now: another withdrawal from the vault behind it has to be paid first."]);
+    expect(await at(1n, 120n, 0)).toEqual([true, null]); // ours is the only one left
+    expect(await at(1n, 121n, 1)).toEqual([true, null]); // asked for after the arm
+    expect(await at(0n, 0n, 0)).toEqual([true, null]);
+    expect(await at(0n, 0n, 0, { ...open, batchUnlock: 999n })).toEqual([false, expect.stringMatching(/^The batch can be closed once all of it is collected, or in about \d+ s\.$/)]);
+    expect(await at(0n, 0n, 0, { batchActive: 0n })).toEqual([false, null]);
+  });
+
   it("collect: optional minimum payout and optional part, in the program's [4, maxShares, minOut] form", async () => {
     for (const delay of [DIRECT, QUEUED]) {
       const v = await read({ delay, cfg: open });
@@ -467,6 +481,10 @@ describe("a batch that someone else settled (PV Op 9)", () => {
   it("more money than owed is not promised, crumbs are not swept, the largest stray goes first", async () => {
     const { v, row, strays } = await world({ cash: 1n, stray: [50_000n, 90_000n, 3n, 4n] });
     expect(row.estimate).toBe(120_000n); expect(v.settled!.strays.map((x) => x.key.toBase58())).toEqual([strays[1].toBase58(), strays[0].toBase58()]);
+    // no more accounts than needed: none when the cash account has it all, one when the largest is enough; all of them when even that falls short
+    const n = async (o: S) => { const w = await world(o); return [w.v.settled!.strays.length, w.row.estimate]; }, many = [20_000n, 20_000n, 20_000n, 20_000n, 20_000n];
+    expect(await n({ cash: 120_000n, stray: many })).toEqual([0, 120_000n]); expect(await n({ cash: 1n, stray: [...many, 119_999n] })).toEqual([1, 120_000n]);
+    expect(await n({ cash: 60_000n, stray: many })).toEqual([3, 120_000n]); expect(await n({ cash: 0n, stray: many })).toEqual([5, 100_000n]);
   });
   it("settled at the vault but not recorded by the tranche: shown as settled, with the numbers the program will record; no batch can be started or closed meanwhile", async () => {
     const { v, row } = await world({ recorded: false, stray: [120_000n] });
