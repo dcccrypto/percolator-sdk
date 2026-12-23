@@ -4,10 +4,17 @@
  * `upstreamFull`. When upstream fixes the same thing and the pin moves, delete the piece here (the tests say what it must keep doing).
  *
  *  aeyakovenko/percolator-cli#153  isDeadLeg / planDeadLegs: a leg whose close cap is 0 on a side that still has open interest (the rest
- *      a partial ADL leaves, percolator-lean#192 / a653dcf) is a dead leg too: no trade can close it, Core clears it with op 13. The pinned
- *      copy asks only for side oi == 0, so the keeper never clears it, and the other side cannot be taken over into that portfolio.
- *      The pinned op 13 model (`simWindDownCloseLeg`, 118 whenever the side has open interest) predates #192, so `simClearDeadLeg` /
- *      `simClearDeadLegBundle` below carry the #192 rule; planDeadLegs uses them. The vendored wind-down planner is not touched.
+ *      a partial ADL leaves, percolator-lean#192 / a653dcf) is a dead leg too: no trade can close it, and Core (a653dcf and later) clears it
+ *      with op 13. The pinned copy asks only for side oi == 0, so the keeper never clears it, and the other side cannot be taken over into
+ *      that portfolio. The pinned op 13 model (`simWindDownCloseLeg`, 118 whenever the side has open interest) predates #192, so
+ *      `simClearDeadLeg` / `simClearDeadLegBundle` below carry the #192 rule; planDeadLegs uses them. The vendored wind-down planner is not touched.
+ *      The rule is only right for a Core that has #192: the package's default code pin (d8dee78) has not, and there op 13 on such a leg fails
+ *      118. So the dust rule is ON only for a pin that has #192 (`opts.pin`, or `opts.pre192 = false`); without either, the answer is the
+ *      vendored one (side oi 0 only). Deployments on a653dcf pass their pin.
+ *      A cap-0 leg can also be on the liquidation list of the same tick (it may be liquidatable too): send one of the two, the second is
+ *      refused because the first changes the portfolio; `opts.skip` takes the legs the tick already sends.
+ *      A clear of a dust leg that would empty the market's buffer (the market goes into WINDDOWN) is held while the price is stale: liquidation
+ *      refuses a stale price, and the planner does not end a live market on one (oi-0 legs keep the vendored behaviour).
  *  aeyakovenko/percolator-cli#155  planTick: `maxRefreshesPerTick` counted legs the caller cannot refresh right now (their refresh keeps
  *      failing and they are backing off), so `max` such legs starve every other refresh, tick after tick. `planTick` here takes
  *      `canRefresh`: a leg it refuses uses no slot (the same idea as upstream's `canServe` for liquidations, #151).
@@ -17,6 +24,7 @@
  */
 import { SIDE, STATUS } from "../vendor/percolator-cli/lean/constants.js";
 import { deriveAdl, legCloseCapExact } from "../vendor/percolator-cli/lean/core-math.js";
+import { DEFAULT_CODE_PIN, type CodePin } from "./code-pin.js";
 import {
   clonePfl, cloneMkt, openLegStates, planTick as vendoredPlanTick, probeWouldPass, simSettleLeg, simSyncLegMargins, unsettledPnl,
   type DeadLegPlan, type LegEval, type LegState, type LiquidatorPolicy, type MktState, type PflState, type SiblingStep, type TickPlan,
@@ -24,19 +32,32 @@ import {
 } from "../vendor/percolator-cli/lean/liquidator.js";
 
 const sideOi = (m: Pick<MktState, "oiLong" | "oiShort">, side: number): bigint => (side === SIDE.LONG ? m.oiLong : m.oiShort);
+const oracleStale = (m: Pick<MktState, "lastOracleSlot" | "maxStaleness">, curSlot: bigint): boolean => (curSlot >= m.lastOracleSlot ? curSlot - m.lastOracleSlot : 0n) > m.maxStaleness;
 const sideRaw = (m: Pick<MktState, "rawBasisLong" | "rawBasisShort">, side: number): bigint => (side === SIDE.LONG ? m.rawBasisLong : m.rawBasisShort);
+
+/** Core revisions without #192 (op 13 needs side oi == 0). Every other rev is taken to have it (a653dcf is the first). */
+const PRE_192_REVS: readonly string[] = ["d8dee78"];
+const sameRev = (a: string, b: string): boolean => a.length > 0 && b.length > 0 && (a.startsWith(b) || b.startsWith(a));
+/** Does the Core at this code pin clear a cap-0 leg with op 13 (percolator-lean#192, a653dcf)? */
+export const coreClearsDustLeg = (pin: Pick<CodePin, "rev">): boolean => !PRE_192_REVS.some((r) => sameRev(pin.rev, r));
+
+/** Which Core the dead-leg rule is for: `pre192` wins; else the pin (default: the package's default pin, which has no #192). */
+export interface DeadLegCore { pre192?: boolean; pin?: Pick<CodePin, "rev"> }
+const isPre192 = (o: DeadLegCore): boolean => o.pre192 ?? !coreClearsDustLeg(o.pin ?? DEFAULT_CODE_PIN);
 
 /**
  * A leg that nothing can reduce any more, whose only exit is op 13 ClearDeadLeg: open on an ACTIVE market and either its side has no open
- * interest, or (a653dcf, #192) its close cap floor(rawBasis * oi / rawSide) is 0 although the side still has open interest.
+ * interest, or (a653dcf, #192) its close cap floor(rawBasis * oi / rawSide) is 0 although the side still has open interest. A cap-0 leg may
+ * also be liquidatable (it is then on planTick's list too). On a Core without #192 (`core`), only side oi 0 counts, as in the vendored one.
  */
 export const isDeadLeg = (
   m: Pick<MktState, "status" | "oiLong" | "oiShort" | "rawBasisLong" | "rawBasisShort">,
   l: Pick<LegState, "side" | "rawBasis">,
+  core: DeadLegCore = {},
 ): boolean => {
   if (m.status !== STATUS.ACTIVE || l.side === SIDE.FLAT || l.rawBasis <= 0n) return false;
   const oi = sideOi(m, l.side);
-  return oi === 0n || legCloseCapExact(l.rawBasis, oi, sideRaw(m, l.side)) === 0n;
+  return oi === 0n || (!isPre192(core) && legCloseCapExact(l.rawBasis, oi, sideRaw(m, l.side)) === 0n);
 };
 
 /**
@@ -64,7 +85,7 @@ export function simClearDeadLeg(m: MktState, p: PflState, leg: LegState, curSlot
 }
 
 /** The pinned simWindDownCloseBundle with `simClearDeadLeg` as the close: siblings are refreshed / probed first, then the clear. Mutates nothing. */
-export function simClearDeadLegBundle(pfl: PflState, legIndex: number, markets: ReadonlyMap<string, MktState>, curSlot: bigint):
+export function simClearDeadLegBundle(pfl: PflState, legIndex: number, markets: ReadonlyMap<string, MktState>, curSlot: bigint, opts: { pre192?: boolean } = {}):
   { siblings: SiblingStep[]; blocked?: string; close: WindDownCloseSim; needsSiblings: boolean; portfolio: PflState; market: MktState } {
   const p = clonePfl(pfl);
   const mk = new Map<string, MktState>();
@@ -95,7 +116,7 @@ export function simClearDeadLegBundle(pfl: PflState, legIndex: number, markets: 
       else blocked = `sibling leg ${l.index} can be neither refreshed nor probed`;
     }
   }
-  const close = simClearDeadLeg(tm, p, target, curSlot);
+  const close = simClearDeadLeg(tm, p, target, curSlot, opts);
   const needsSiblings = close.ok && close.settle.shortfall > 0n && sib.length > 0;
   if (needsSiblings && !blocked) for (const s of siblings.filter((x) => x.kind === "probe")) {
     const l = p.legs.find((x) => x.index === s.legIndex)!;
@@ -105,11 +126,16 @@ export function simClearDeadLegBundle(pfl: PflState, legIndex: number, markets: 
 }
 
 /** op 13 ClearDeadLeg for every dead leg (`isDeadLeg`, with the cap-0 dust leg) of the given portfolios. Same plan shape and order as the vendored planDeadLegs. Pure. */
-export function planDeadLegs(pfls: readonly PflState[], markets: ReadonlyMap<string, MktState>, curSlot: bigint): DeadLegPlan[] {
+export function planDeadLegs(
+  pfls: readonly PflState[], markets: ReadonlyMap<string, MktState>, curSlot: bigint,
+  opts: DeadLegCore & { /** `${portfolio}:${legIndex}` of legs this tick already sends (a liquidation): not planned again */ skip?: ReadonlySet<string> } = {},
+): DeadLegPlan[] {
   const out: DeadLegPlan[] = [];
+  const pre192 = isPre192(opts);
   for (const p of pfls) for (const l of p.legs) {
     const m = markets.get(l.market);
-    if (!m || !isDeadLeg(m, l)) continue;
+    // a leg that is dead on a core without #192 has side oi 0, where the clear is the same on both cores: no `pre192` for the sims below
+    if (!m || !isDeadLeg(m, l, { pre192 }) || opts.skip?.has(`${p.key}:${l.index}`)) continue;
     const base = { portfolio: p.key, legIndex: l.index, market: l.market, side: l.side, rawBasis: l.rawBasis, pnl: unsettledPnl(m, l) };
     const cp = clonePfl(p), alone = simClearDeadLeg(cloneMkt(m), cp, cp.legs.find((x) => x.index === l.index)!, curSlot);
     let close = alone, siblings: SiblingStep[] = [], blocked: string | undefined;
@@ -120,6 +146,7 @@ export function planDeadLegs(pfls: readonly PflState[], markets: ReadonlyMap<str
     const bankrupt = close.ok && close.settle.shortfall > 0n;
     const item = (action: DeadLegPlan["action"], reason: string, detail: string): DeadLegPlan => ({ ...base, action, reason, detail, bankrupt, siblings: action === "clear" ? siblings : [], close });
     if (!close.ok) out.push(item("hold", close.err ?? "n/a", `ClearDeadLeg would fail ${close.err}`));
+    else if (sideOi(m, l.side) !== 0n && close.settle.windDownTriggered && oracleStale(m, curSlot)) out.push(item("hold", "oracle-stale", `the clear empties the market's buffer and winds the market down, and the price is ${curSlot - m.lastOracleSlot} slots old (limit ${m.maxStaleness}): held until a fresh price, as liquidation would`));
     else if (close.settle.fronted > 0n) out.push(item("hold", "would-front", `the settlement would front ${close.settle.fronted} atoms of insurance to this winner: held until the realized pool backs the gain`));
     else if (blocked) out.push(item("hold", "siblings-blocked", `the close leaves a shortfall and the portfolio's other legs cannot all be refreshed: ${blocked}`));
     else out.push(item("clear", bankrupt ? "bankrupt" : base.pnl < 0n ? "loser" : "settled",
