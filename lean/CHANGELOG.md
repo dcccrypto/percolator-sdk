@@ -6,7 +6,7 @@ All notable changes to `@percolator/lean`. Each entry names the Core revision an
 
 - EarnTranche v8: client re-vendored (`--only earnTranche`, error 1116), `coreRules` on `EarnPins` (under `portfolio-v1` a vault with a withdraw delay takes no deposit), `planCompleteExit` takes `minOut` / `maxShares`, `TicketRow` gains `pvShares` / `closableEmpty` / `collectBySlot` and status `next-batch`, `readUnplacedTickets` / `planMaterialize`, `closable` and `launch.ticketsWaiting` follow uncollected tickets.
 
-- Works on today's devnet programs and the upgraded ones: vault 304 or 320 B, RewardCfg 400 or 408 B, insurance Deposit always 17 bytes, AMM-exit op 7 vault writable, `pvSettleMaturedWithdraw` (op 9), `insForfeit` (op 6), insurance 515/516 and events 57/65/66 named, `coreRules`, `PROGRAM_SETS` / `programSetOf` (src/program-sets.ts).
+- Works on today's devnet programs and the upgraded ones: vault 304 or 320 B, RewardCfg 400 or 408 B, insurance Deposit always 17 bytes, AMM-exit op 7 vault writable, `pvSettleMaturedWithdraw` (op 9), `insForfeit` (op 6), insurance 515/516 and events 57/65/66 named, `coreRules`, `PROGRAM_SETS` / `programSetOf` (src/program-sets.ts). The vendored prize monitor (`prize-monitor.ts`) reads 400 B only: it is not supported on `portfolio-v1` programs.
 
 ## 0.1.0-beta.0 (unreleased)
 
