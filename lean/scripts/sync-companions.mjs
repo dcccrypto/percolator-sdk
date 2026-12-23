@@ -6,6 +6,8 @@
 //   node scripts/sync-companions.mjs --from <repo> [--rev REV] [--subdir companions/]
 //                                                                copy the client files at REV (default HEAD), record the commit.
 //                                                                --subdir: the companions tree lives under that path of the repo
+//   ... --from <repo> --rev REV [--subdir ..] --only <companion>  copy ONE client (a key of CLIENTS) and leave the rest at the pin;
+//                                                                its commit is recorded under `overrides`. A full sync clears them.
 //                                                                (dcccrypto/percolator-lean int/lean-1217 keeps it in companions/).
 // The ONLY transformation is the import path of Toly's percolator-cli helpers (the companions' repo reaches them through
 // ../../work/percolator-cli-local/src/lean/*.js; here they sit in ../percolator-cli/lean/*.js). Both hashes are recorded.
@@ -50,7 +52,8 @@ if (args[0] === "--check") {
   for (const f of have) if (f in rec && sha(readFileSync(join(V, f))) !== rec[f]) problems.push(`modified ${f}`);
   if (/work\/percolator-cli-local/.test(have.map((f) => readFileSync(join(V, f), "utf8")).join("\n"))) problems.push("a vendored file still imports ../work/percolator-cli-local");
   if (problems.length) { console.error(`companions vendor check FAILED (pin ${m.commit}):\n  ${problems.join("\n  ")}`); process.exit(1); }
-  console.log(`companions vendor check ok: ${have.length} files == companions ${m.commit.slice(0, 8)}`);
+  const over = Object.entries(m.overrides ?? {}).map(([f, c]) => `; ${f} at ${c.slice(0, 8)}`).join("");
+  console.log(`companions vendor check ok: ${have.length} files == companions ${m.commit.slice(0, 8)}${over}`);
 } else if (args[0] === "--from" && args[1]) {
   const repo = resolve(args[1]);
   const ri = args.indexOf("--rev"); const rev = ri > 0 ? args[ri + 1] : "HEAD";
@@ -59,6 +62,20 @@ if (args[0] === "--check") {
   const sub = si > 0 ? args[si + 1].replace(/\/?$/, "/") : "";
   const git = (...a) => execFileSync("git", ["-C", repo, ...a], { encoding: "buffer", maxBuffer: 1 << 26 });
   const commit = git("rev-parse", rev).toString().trim();
+  const oi = args.indexOf("--only");
+  if (oi > 0) {
+    const name = args[oi + 1];
+    if (!Object.hasOwn(CLIENTS, name)) { console.error(`--only needs one of: ${Object.keys(CLIENTS).join(", ")}`); process.exit(2); }
+    const [src, out] = CLIENTS[name];
+    const raw = git("show", `${commit}:${sub}${src}`), text = transform(raw.toString("utf8"));
+    const m = JSON.parse(readFileSync(MANIFEST, "utf8"));
+    const put = (lines, path, hash) => { const i = lines.findIndex((l) => l.endsWith(`  ${path}`)); if (i < 0) throw new Error(`${path} is not in the manifest: run a full sync`); lines[i] = `${hash}  ${path}`; };
+    put(m.files, out, sha(Buffer.from(text))); put(m.sources, src, sha(raw));
+    writeFileSync(join(V, out), text);
+    writeFileSync(MANIFEST, JSON.stringify({ ...m, overrides: { ...m.overrides, [out]: commit } }, null, 2) + "\n");
+    console.log(`vendored ${out} from ${commit.slice(0, 8)} (the rest stays at ${m.commit.slice(0, 8)})`);
+    process.exit(0);
+  }
   rmSync(V, { recursive: true, force: true }); mkdirSync(V, { recursive: true });
   const files = [], sources = [];
   for (const [name, [src, out]] of Object.entries(CLIENTS)) {

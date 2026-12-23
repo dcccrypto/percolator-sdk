@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { FIXTURE_NAMES, fixtureIsStale, loadCompanionFixture } from "../helpers/companions.js";
+import { FIXTURE_NAMES, encodesAs, fixtureIsStale, loadCompanionFixture } from "../helpers/companions.js";
 
 const manifest = JSON.parse(readFileSync(new URL("../../vendor/companions/UPSTREAM.json", import.meta.url), "utf8"));
 
@@ -35,7 +35,7 @@ describe("vendored companion clients", () => {
       if (fixtureIsStale(name)) continue; // listed (and pinned) by companions-stale-fixtures.test.ts
       const fx = loadCompanionFixture(name);
       expect(fx.source.companionsCommit, name).toMatch(/^[0-9a-f]{40}$/);
-      for (const [path, sha] of Object.entries(fx.source.clients)) { expect(sha, `${name}: ${path}`).toBe(sources[path]); n++; }
+      for (const [path, sha] of Object.entries(fx.source.clients)) { expect(encodesAs(path, sha), `${name}: ${path}`).toBe(sources[path]); n++; }
     }
     expect(n).toBeGreaterThanOrEqual(FIXTURE_NAMES.filter((n) => !fixtureIsStale(n)).length);
   });

@@ -4,6 +4,7 @@
  * mainnet, devnet and the local e2e. Only public keys are read; nothing here touches a secret.
  */
 import { PublicKey } from "@solana/web3.js";
+import { parseCoreRules, type CoreRules } from "./core-rules.js";
 import { manifestAbi } from "../vendor/percolator-cli/lean/abi.js";
 
 export interface LeanPrograms {
@@ -28,6 +29,8 @@ export interface LeanDeployment {
   /** the OracleAmmMatcher ctx whose LP portfolio the PercolatorVault owns */
   ammCtx: PublicKey | null;
   vault: LeanVaultRef | null;
+  /** which Core rule set the stack runs (manifest `coreRules`; missing = leg-v1) */
+  coreRules?: CoreRules;
 }
 
 const key = (o: Record<string, unknown> | undefined, field: string, where = "manifest"): PublicKey => {
@@ -61,6 +64,7 @@ export function deploymentFromManifest(m: unknown): LeanDeployment {
   return {
     cluster: typeof man.cluster === "string" ? man.cluster : null,
     programs, dex: key(man, "dex"), quoteMint: key(man, "usdc"), markets,
+    coreRules: parseCoreRules(man.coreRules, "manifest.coreRules"),
     ammCtx: optKey(man.ammVault, "ctx"),
     vault: v ? { state: key(v, "state", "manifest.ammVault.vault"), portfolio: key(v, "portfolio", "manifest.ammVault.vault"), authority: optKey(v, "authority") } : null,
   };

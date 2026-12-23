@@ -17,7 +17,10 @@ describe("browser / node entry split", () => {
     const copies = new Set(["PRICE_UPDATE_V2_DISC", "parsePriceUpdateV2", "pythScaleE6", "pythScaleConfE6"]);
     const missing = Object.keys(upstreamFull).filter((k) => !(k in node));
     expect(missing).toEqual([]);
-    for (const k of Object.keys(upstreamFull)) if (!copies.has(k)) expect((node as Record<string, unknown>)[k], k).toBe((upstreamFull as Record<string, unknown>)[k]);
+    // redefined by src/dual.ts to speak both program generations
+    const dual = new Set(["parsePvVault", "parseRewardCfg", "accountKind", "discoverRewardCfgs", "PV_IX", "pvRequestVaultAmmExit", "INS_MODULE_IX", "INS_MODULE_ERRORS", "insDeposit", "insDepositWithSubmit", "explainLeanError", "SOL_LOG64_EVENTS", "decodeSolLog64"]);
+    for (const k of dual) expect((node as Record<string, unknown>)[k], k).not.toBe((upstreamFull as Record<string, unknown>)[k]);
+    for (const k of Object.keys(upstreamFull)) if (!copies.has(k) && !dual.has(k)) expect((node as Record<string, unknown>)[k], k).toBe((upstreamFull as Record<string, unknown>)[k]);
   });
   it("the browser entry carries no Node-only export (no Hermes fetch, spend ledger, secret-file writer)", () => {
     for (const k of ["fetchHermesLatest", "SpendLedger", "writeSecretFile", "planPythPost"]) expect(k in browser, k).toBe(false);

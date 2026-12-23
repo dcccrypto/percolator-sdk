@@ -106,5 +106,15 @@ const SOURCES: Record<string, string> = (() => {
   const m = JSON.parse(readFileSync(new URL("../../vendor/companions/UPSTREAM.json", import.meta.url), "utf8"));
   return Object.fromEntries((m.sources as string[]).map((l) => { const [h, ...p] = l.split("  "); return [p.join("  "), h]; }));
 })();
+/**
+ * Re-vendors that did not change how any captured call is encoded or any captured account decoded: [captured source sha, vendored source sha].
+ * Such a fixture is NOT stale, so its byte-level replays keep running against the new client (they are what shows the claim is true).
+ */
+const SAME_ENCODING: Record<string, readonly [string, string]> = {
+  // EarnTranche v8 client: error 1116 and optional minOut on completeExit / claimSettled; without minOut the bytes are unchanged
+  "earn-tranche/client/tranche.ts": ["1d7fe3d0eaca71d23cfda078b232b3cdcd3945431a16f0c2ac777f0b7d2dae16", "70b5b18d5b73b6d52a957600c41ba92c649cb8c1cbc94f1f5cdeb48d2e556e34"],
+};
+/** the source a fixture captured against `sha` stands for today */
+export const encodesAs = (path: string, sha: string): string => (SAME_ENCODING[path]?.[0] === sha ? SAME_ENCODING[path][1] : sha);
 export const fixtureIsStale = (n: FixtureName): boolean =>
-  Object.entries(loadCompanionFixture(n).source.clients).some(([path, sha]) => SOURCES[path] !== sha);
+  Object.entries(loadCompanionFixture(n).source.clients).some(([path, sha]) => SOURCES[path] !== encodesAs(path, sha));

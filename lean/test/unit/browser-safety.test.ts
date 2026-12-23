@@ -86,7 +86,7 @@ describe("Buffer BigInt accessors reachable from the browser entry", () => {
 });
 const BUFFER_BIGINT_BASELINE: Record<string, number> = {
   "src/decode.ts": 1, "src/pyth-browser.ts": 8,
-  "vendor/companions/betagate.ts": 3, "vendor/companions/buffer-tranche.ts": 9, "vendor/companions/custody.ts": 35, "vendor/companions/earn-tranche.ts": 12,
+  "vendor/companions/betagate.ts": 3, "vendor/companions/buffer-tranche.ts": 9, "vendor/companions/custody.ts": 35, "vendor/companions/earn-tranche.ts": 14, // v8 client: minOut on completeExit and claimSettled
   "vendor/companions/feedrelay.ts": 9, "vendor/companions/launcher.ts": 16, "vendor/companions/long-tail-vault.ts": 6, "vendor/companions/ltv-rc3.ts": 3, "vendor/companions/risk.ts": 3,
   "vendor/percolator-cli/lean/governance-module.ts": 7, "vendor/percolator-cli/lean/incentives-module.ts": 14, "vendor/percolator-cli/lean/instructions.ts": 44,
   "vendor/percolator-cli/lean/insurance-module.ts": 20, "vendor/percolator-cli/lean/parsers.ts": 3, "vendor/percolator-cli/lean/percolator-vault.ts": 22, "vendor/percolator-cli/lean/prize-monitor.ts": 2,

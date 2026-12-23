@@ -13,6 +13,7 @@
  * No hash is invented here: the a653dcf lengths and sha256 values must come from the build that is deployed (the integration owner's build log).
  */
 import { sha256 } from "@noble/hashes/sha256";
+import { PROGRAM_SETS } from "./program-sets.js";
 import { LEAN_CODE, LEAN_PROGRAMS, LEAN_REV, type LeanProgram } from "../vendor/percolator-cli/lean/abi.js";
 
 export interface CodeHash { len: number; sha256: string; since?: string }
@@ -47,3 +48,15 @@ export function codeMatches(pin: CodePin, program: LeanProgram, elf: Uint8Array)
   const e = pin.code[program];
   return !!e && elf.length === e.len && hex(sha256(elf)) === e.sha256;
 }
+
+/** The set ("release" | "track") whose build of `program` is exactly `elf`, or null. `program` is a key of PROGRAM_SETS (the six core programs and the add-ons). */
+export function programSetOf(program: string, elf: Uint8Array): ProgramSetName | null {
+  const h = hex(sha256(elf));
+  for (const set of Object.keys(PROGRAM_SETS) as ProgramSetName[]) {
+    const e = (PROGRAM_SETS[set] as Readonly<Record<string, CodeHash>>)[program];
+    if (e && e.len === elf.length && e.sha256 === h) return set;
+  }
+  return null;
+}
+export type ProgramSetName = keyof typeof PROGRAM_SETS;
+export { PROGRAM_SETS };

@@ -3,15 +3,16 @@
  * dispatches (magic + exact size, as the programs themselves check them); the layouts are upstream's parsers.
  */
 import {
-  accountKind, parseDex, parseMarket, parsePortfolio, parseOracleAmmCtx, parseAdapterConfig, parseFeed, parseRewardCfg,
+  parseDex, parseMarket, parsePortfolio, parseOracleAmmCtx, parseAdapterConfig, parseFeed,
   parseEpochState, parseBidReceipt,
-  type Dex, type Market, type Portfolio, type OracleAmmCtx, type AdapterConfig, type Feed, type RewardCfg, type EpochState, type BidReceipt,
+  type Dex, type Market, type Portfolio, type OracleAmmCtx, type AdapterConfig, type Feed, type EpochState, type BidReceipt,
 } from "../vendor/percolator-cli/lean/parsers.js";
 import {
   parseInsPool, parseModuleInsReceipt, INS_POOL_SIZE, MODULE_INS_RECEIPT_SIZE, MAGIC_INS_POOL, MAGIC_INS_RECEIPT,
   type InsPool, type ModuleInsReceipt,
 } from "../vendor/percolator-cli/lean/insurance-module.js";
-import { parsePvVault, parsePvReceipt, PV_VAULT_SIZE, PV_RECEIPT_SIZE, MAGIC_PVAULT, MAGIC_PVREC, type PvVault, type PvReceipt } from "../vendor/percolator-cli/lean/percolator-vault.js";
+import { parsePvReceipt, PV_RECEIPT_SIZE, MAGIC_PVAULT, MAGIC_PVREC, type PvReceipt } from "../vendor/percolator-cli/lean/percolator-vault.js";
+import { accountKind, parseRewardCfg, parsePvVault, PV_VAULT_SIZES, type RewardCfg, type PvVault } from "./dual.js";
 import { parsePriceUpdateV2, PRICE_UPDATE_V2_DISC, type PriceUpdateV2 } from "./pyth-browser.js";
 
 export type DecodedAccount =
@@ -54,7 +55,7 @@ export function decodeAccount(b: Buffer): DecodedAccount | null {
   const magic = b.readUInt32LE(0);
   if (magic === MAGIC_INS_POOL && b.length === INS_POOL_SIZE) return { kind: "insPool", data: parseInsPool(b) };
   if (magic === MAGIC_INS_RECEIPT && b.length === MODULE_INS_RECEIPT_SIZE) return { kind: "insReceipt", data: parseModuleInsReceipt(b) };
-  if (magic === MAGIC_PVAULT && b.length === PV_VAULT_SIZE) return { kind: "pvVault", data: parsePvVault(b) };
+  if (magic === MAGIC_PVAULT && PV_VAULT_SIZES.includes(b.length)) return { kind: "pvVault", data: parsePvVault(b) };
   if (magic === MAGIC_PVREC && b.length === PV_RECEIPT_SIZE) return { kind: "pvReceipt", data: parsePvReceipt(b) };
   if (b.length >= 133 && b.readBigUInt64LE(0) === PRICE_UPDATE_V2_DISC) return { kind: "priceUpdateV2", data: parsePriceUpdateV2(b) };
   return null;

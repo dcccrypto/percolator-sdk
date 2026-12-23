@@ -30,7 +30,7 @@ export const TERR = {
   delayActive: 1012, badDestination: 1013, supplyMismatch: 1014, navMismatch: 1015, exitTooSmall: 1016,
   lastPvShare: 1017, badTail: 1018, notPending: 1019, depositWindow: 1100, notEligible: 1101, notUpgradeAuth: 1102,
   badPins: 1103, batchOpen: 1104, noTickets: 1105, queueShort: 1106, launchWindow: 1107, notCancelable: 1108,
-  pvStateMismatch: 1109, extSettled: 1110, groupOpen: 1111, extNotFinal: 1112, notExt: 1113, notAligned: 1114, forfeitOpen: 1115,
+  pvStateMismatch: 1109, extSettled: 1110, groupOpen: 1111, extNotFinal: 1112, notExt: 1113, notAligned: 1114, forfeitOpen: 1115, queuedVault: 1116,
 } as const;
 export const Class = { senior: 0, junior: 1 } as const;
 const BPF_UPGRADEABLE_LOADER = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
@@ -125,11 +125,14 @@ export function closeBatch(tp: PublicKey, a: { cfg: PublicKey; pvProgram: Public
 }
 
 /** op 4. `pvIx` = Toly's `pvWithdraw(PV, VA, { owner: pda, destToken: <ticket owner's token account>, burnShares: <ignored>, ... })`.
- *  `maxShares` > 0: an owner partial (the owner signs: `ownerSigns`). */
+ *  `maxShares` > 0: an owner partial (the owner signs: `ownerSigns`).
+ *  v7: `minOut` (atoms): fail with 1009 rather than pay less. Sent with maxShares (0 = all). */
 export function completeExit(tp: PublicKey, a: { cfg: PublicKey; ticket: PublicKey; ownerWallet: PublicKey; shareMint: PublicKey; pvProgram: PublicKey; pvIx: TransactionInstruction; pda: PublicKey;
-  maxShares?: bigint; ownerSigns?: boolean }) {
-  const d = a.maxShares !== undefined ? Buffer.alloc(9) : Buffer.from([4]);
-  if (a.maxShares !== undefined) { d.writeUInt8(4, 0); d.writeBigUInt64LE(a.maxShares, 1); }
+  maxShares?: bigint; minOut?: bigint; ownerSigns?: boolean }) {
+  const d = Buffer.alloc(a.minOut !== undefined ? 17 : a.maxShares !== undefined ? 9 : 1);
+  d.writeUInt8(4, 0);
+  if (d.length > 1) d.writeBigUInt64LE(a.maxShares ?? 0n, 1);
+  if (a.minOut !== undefined) d.writeBigUInt64LE(a.minOut, 9);
   return new TransactionInstruction({ programId: tp, data: d, keys: [
     w(a.cfg), w(a.ticket), w(a.ownerWallet, !!a.ownerSigns), r(a.shareMint), r(a.pvProgram), ...pvTail(a.pvIx, a.pda)] });
 }
@@ -143,10 +146,14 @@ export function materialize(tp: PublicKey, a: { cfg: PublicKey; ticket: PublicKe
   return new TransactionInstruction({ programId: tp, data: Buffer.from([11]), keys: [w(a.cfg), w(a.ticket), w(a.ownerWallet), ...extra] });
 }
 
-/** op 9 (permissionless): pay a launched ticket its share of a batch settled by others (upstream Op 9). */
-export function claimSettled(tp: PublicKey, a: { cfg: PublicKey; ticket: PublicKey; ownerWallet: PublicKey; destTok: PublicKey; cashTok: PublicKey; pda: PublicKey; quoteMint: PublicKey }) {
-  return new TransactionInstruction({ programId: tp, data: Buffer.from([9]), keys: [
-    w(a.cfg), w(a.ticket), w(a.ownerWallet), w(a.destTok), w(a.cashTok), r(a.pda), r(TOKEN_PROGRAM_ID), r(a.quoteMint)] });
+/** op 9: pay a launched ticket its share of a batch settled by others (upstream Op 9). Anybody may send it once at least
+ *  9_999/10_000 of what is owed is in cashTok, or a day (216_000 slots) after the settle was seen (else 1112). Before that only
+ *  the owner may: pass `minOut` (1009 below it) and let the owner sign. The owner then gives up what has not arrived yet. */
+export function claimSettled(tp: PublicKey, a: { cfg: PublicKey; ticket: PublicKey; ownerWallet: PublicKey; destTok: PublicKey; cashTok: PublicKey; pda: PublicKey; quoteMint: PublicKey; minOut?: bigint }) {
+  const d = Buffer.alloc(a.minOut !== undefined ? 9 : 1); d.writeUInt8(9, 0);
+  if (a.minOut !== undefined) d.writeBigUInt64LE(a.minOut, 1);
+  return new TransactionInstruction({ programId: tp, data: d, keys: [
+    w(a.cfg), w(a.ticket), w(a.ownerWallet, a.minOut !== undefined), w(a.destTok), w(a.cashTok), r(a.pda), r(TOKEN_PROGRAM_ID), r(a.quoteMint)] });
 }
 
 /** op 10 (permissionless): move a stray PDA-owned quote account's balance into the pinned cashTok. */

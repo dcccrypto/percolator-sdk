@@ -2,6 +2,19 @@
 
 All notable changes to `@percolator/lean`. Each entry names the Core revision and the companion commit the client is written for.
 
+## Unreleased
+
+- Earn, owners who never collect: `TrancheView.launch.payFirst` / `.reason`, `overdue`, `readOpenTickets`, `planPayOwners`, `planSettleQueue`. A batch that somebody else settled no longer blocks the next one: whoever goes on pays its owners first. `closable` is also true while a settle is not on record yet.
+- Earn, closing a batch whose owners stay away: `payUntilClosable` says whom to pay, largest first and none more than needed. Paying everybody in one transaction could be refused for ever when a tiny withdrawal was last. It splits the class groups at every payment as the program does, so the `row.pvShares` it returns are exact in that order.
+- Earn, a wallet that gave its share or USDC account away, or whose account is frozen: `UserEarn.into` / `readOwnAccounts().into` name where it is paid instead, and `planCancelExit`, `planCompleteExit`, `planCollectSettled` take `into` and `shareRent`. Such a ticket is no longer `blocked`.
+- `exitRefusal` refuses a request that would lose more than 1 % and a cent because the vault pays in whole shares.
+- Earn, all token accounts of the wallet: `readWalletTokens`, `readOwnAccounts` and `readUserEarn` return totals over every account of the wallet plus `accounts`; `planEarnDeposit` and `planRequestExit` take `from` and bring the amount together (at most 7 accounts, `reachOf`).
+- Earn deposits: `depositOutcome` and `minSharesNow` are the program's own numbers (vault shares are whole, a queued batch has a fixed price); `depositRefusal` uses them. A closed trade whose gain is not paid yet counts as an open one (1114).
+- Earn: `launch.ticketsWaiting` is false when a batch would take none of the waiting higher-risk shares and that is already on record; `launch.reason` says so.
+- EarnTranche v8: client re-vendored (`--only earnTranche`, error 1116), `coreRules` on `EarnPins` (under `portfolio-v1` a vault with a withdraw delay takes no deposit), `planCompleteExit` takes `minOut` / `maxShares`, `TicketRow` gains `pvShares` / `closableEmpty` / `collectBySlot` and status `next-batch`, `readUnplacedTickets` / `planMaterialize`, `planCompleteExit` always makes the owner's quote account first (idempotent), `depositRefusal` refuses when share rounding would cost more than 1 %, `closable` and `launch.ticketsWaiting` follow uncollected tickets.
+
+- Works on today's devnet programs and the upgraded ones: vault 304 or 320 B, RewardCfg 400 or 408 B, insurance Deposit always 17 bytes, AMM-exit op 7 vault writable, `pvSettleMaturedWithdraw` (op 9), `insForfeit` (op 6), insurance 515/516 and events 57/65/66 named, `coreRules`, `PROGRAM_SETS` / `programSetOf` (src/program-sets.ts). The vendored prize monitor (`prize-monitor.ts`) reads 400 B only: it is not supported on `portfolio-v1` programs.
+
 ## 0.1.0-beta.0 (unreleased)
 
 - `classifyRiskCfgs` / `surveyRiskCfgs`: on a market with no launcher record, only a cfg listed by the deployment (`trusted`, the manifest's `risk.cfgs`) is selectable; status `untrusted` when none is. Before, a single cfg was selected as "unverified", which a stranger can create on an RC build without the InitRisk creator gate (audit B-1).
