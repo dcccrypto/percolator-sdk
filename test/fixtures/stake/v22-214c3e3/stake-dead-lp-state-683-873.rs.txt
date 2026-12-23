@@ -1,0 +1,191 @@
+    pub fn junior_total_lp(&self) -> u64 {
+        let mut bytes = [0u8; 8];
+        bytes.copy_from_slice(&self._reserved[41..49]);
+        u64::from_le_bytes(bytes)
+    }
+
+    /// Set junior total LP supply.
+    pub fn set_junior_total_lp(&mut self, val: u64) {
+        self._reserved[41..49].copy_from_slice(&val.to_le_bytes());
+    }
+
+    /// Junior fee multiplier in bps (20000 = 2x).
+    /// Safe read from _reserved[49..51] — panics only if array size changes structurally.
+    pub fn junior_fee_mult_bps(&self) -> u16 {
+        let mut bytes = [0u8; 2];
+        bytes.copy_from_slice(&self._reserved[49..51]);
+        u16::from_le_bytes(bytes)
+    }
+
+    /// Set junior fee multiplier.
+    pub fn set_junior_fee_mult_bps(&mut self, val: u16) {
+        self._reserved[49..51].copy_from_slice(&val.to_le_bytes());
+    }
+
+    /// Derived: senior LP supply = total_lp_supply - junior_total_lp.
+    /// Uses saturating_sub to handle accounting drift gracefully without panicking.
+    /// If junior_total_lp exceeds total_lp_supply, returns 0 (senior has no LP).
+    pub fn senior_total_lp(&self) -> u64 {
+        self.total_lp_supply.saturating_sub(self.junior_total_lp())
+    }
+
+    /// Cumulative insurance loss that an exited junior tranche permanently REALIZED
+    /// (issue #161). Stored at `_reserved[51..59]` (LE u64).
+    ///
+    /// When the LAST junior LP exits while a loss is outstanding, the loss it absorbed
+    /// (`junior_balance − effective_junior_balance`) is forfeited: the junior took its
+    /// marked-down payout and walked away, so a later `ReturnInsurance` of that portion
+    /// must NOT flow to senior (which was protected). We settle that portion at exit
+    /// (`total_returned += L`) so it leaves the recoverable-loss ledger, and record it
+    /// here so `total_pool_value()` subtracts it — the recovered tokens then sit as DEAD
+    /// (unclaimable) value rather than windfalling senior. Conservation: vault tokens ==
+    /// junior_claims + senior_claims + realized_junior_loss(dead).
+    pub fn realized_junior_loss(&self) -> u64 {
+        let mut bytes = [0u8; 8];
+        bytes.copy_from_slice(&self._reserved[51..59]);
+        u64::from_le_bytes(bytes)
+    }
+
+    /// Set the cumulative realized (forfeited) junior loss. See `realized_junior_loss`.
+    pub fn set_realized_junior_loss(&mut self, val: u64) {
+        self._reserved[51..59].copy_from_slice(&val.to_le_bytes());
+    }
+
+    /// Whether BurnAssetAdmin has completed for this pool's market.
+    ///
+    /// Once true, stake-side rotate escapes stay disabled so the wrapper roles
+    /// cannot be moved back to an admin-controlled key after the final burn.
+    pub fn asset_admin_burned(&self) -> bool {
+        self._reserved[59] == 1
+    }
+
+    /// Set the BurnAssetAdmin completion flag. Stored at `_reserved[59]`.
+    pub fn set_asset_admin_burned(&mut self, burned: bool) {
+        self._reserved[59] = if burned { 1 } else { 0 };
+    }
+
+    /// #290: whether `mode0_fees_attributed` holds a live attribution cursor.
+    /// Stored at `_reserved[60]`. Unset on every pool created before #290, whose
+    /// offset-272 bytes still hold a stale vault-balance snapshot.
+    pub fn fee_attribution_armed(&self) -> bool {
+        self._reserved[60] == 1
+    }
+
+    /// Set the #290 fee-attribution armed flag. Stored at `_reserved[60]`.
+    pub fn set_fee_attribution_armed(&mut self, armed: bool) {
+        self._reserved[60] = if armed { 1 } else { 0 };
+    }
+
+    /// #242 timelock: the `cooldown_slots` INCREASE awaiting commit. Backed by the
+    /// dedicated [`StakePool::pending_cooldown_slots`] field (v4); it previously
+    /// aliased the PERC-313 HWM bytes at `_reserved[10..18]`. Meaningful only while
+    /// `cooldown_proposed_at_slot() != 0`.
+    pub fn pending_cooldown_slots(&self) -> u64 {
+        self.pending_cooldown_slots
+    }
+
+    /// Set the pending cooldown-increase value. See [`pending_cooldown_slots`].
+    pub fn set_pending_cooldown_slots(&mut self, val: u64) {
+        self.pending_cooldown_slots = val;
+    }
+
+    /// #242 timelock: the slot at which the pending cooldown increase was proposed.
+    /// `0` = no active proposal (the sentinel; a live mainnet slot is never 0). Backed
+    /// by the dedicated [`StakePool::cooldown_proposed_at_slot`] field (v4); it
+    /// previously aliased the PERC-313 HWM bytes at `_reserved[18..26]`.
+    pub fn cooldown_proposed_at_slot(&self) -> u64 {
+        self.cooldown_proposed_at_slot
+    }
+
+    /// Set the cooldown-increase proposal slot (`0` clears the proposal). See
+    /// [`cooldown_proposed_at_slot`].
+    pub fn set_cooldown_proposed_at_slot(&mut self, val: u64) {
+        self.cooldown_proposed_at_slot = val;
+    }
+
+    // ════════════════════════════════════════════════════════════
+    // R-1 (security review of b83ddf9, 2026-10-09): per-sub-pool dead-share floors.
+    //
+    // Since NEW-1 each sub-pool (senior, junior) locks its own MINIMUM_LIQUIDITY dead
+    // shares on its first deposit, so a tranche pool can carry 0, 1 or 2 floors and
+    // `total_lp_supply > MINIMUM_LIQUIDITY` no longer means "a real LP exists". The
+    // floors are recorded exactly, at lock time, in `_reserved[61]`:
+    //   bit0 (FLOOR_SENIOR) = senior supply (total - junior) holds MINIMUM_LIQUIDITY dead
+    //   bit1 (FLOOR_JUNIOR) = junior_total_lp holds MINIMUM_LIQUIDITY dead
+    // A non-tranche genesis sets FLOOR_SENIOR (that floor is the senior supply once
+    // tranches are turned on). `0` with `total_lp_supply > 0` is a LEGACY pool (created
+    // before this byte existed): it holds exactly one genesis floor in an unknown
+    // sub-pool and keeps the pre-fix semantics (see `dead_lp`).
+    // ════════════════════════════════════════════════════════════
+
+    /// Raw R-1 floor flags (`_reserved[61]`).
+    pub fn floor_flags(&self) -> u8 {
+        self._reserved[61]
+    }
+
+    /// Record that the `junior` (or senior) sub-pool just locked its dead-share floor.
+    /// Call exactly when `apply_minimum_liquidity_lock` locked (sub-pool supply was 0),
+    /// BEFORE this deposit's supply increments. For a legacy pool (flags 0, supply > 0)
+    /// the pre-fix code locked exactly one floor at pool genesis, and it cannot be in the
+    /// sub-pool being locked now (that sub-pool's supply is 0 and dead shares are never
+    /// burned), so it is recorded in the OTHER sub-pool — after which the pool is exact.
+    pub fn record_floor_lock(&mut self, junior: bool) {
+        let mut f = self._reserved[61];
+        let (mine, other) = if junior {
+            (FLOOR_JUNIOR, FLOOR_SENIOR)
+        } else {
+            (FLOOR_SENIOR, FLOOR_JUNIOR)
+        };
+        if f == 0 && self.total_lp_supply > 0 {
+            f |= other;
+        }
+        f |= mine;
+        self._reserved[61] = f;
+    }
+
+    /// Dead (never-minted, never-burnable) LP in each sub-pool: `Some((senior, junior))`,
+    /// each `0` or `MINIMUM_LIQUIDITY`. `None` for a legacy pool (flags 0): one floor of
+    /// `MINIMUM_LIQUIDITY` somewhere in `total_lp_supply` (or none if it is empty).
+    pub fn dead_lp(&self) -> Option<(u64, u64)> {
+        let f = self._reserved[61];
+        if f == 0 {
+            return None;
+        }
+        let d = |bit: u8| if f & bit != 0 { MINIMUM_LIQUIDITY } else { 0 };
+        Some((d(FLOOR_SENIOR), d(FLOOR_JUNIOR)))
+    }
+
+    /// Real (SPL-minted, redeemable) senior LP: `senior_total_lp() - senior_dead`.
+    /// Legacy pools: `senior_total_lp()` (pre-fix routing never excluded senior).
+    pub fn real_senior_lp(&self) -> u64 {
+        match self.dead_lp() {
+            Some((sd, _)) => self.senior_total_lp().saturating_sub(sd),
+            None => self.senior_total_lp(),
+        }
+    }
+
+    /// Real junior LP: `junior_total_lp() - junior_dead`. Legacy pools:
+    /// `junior_total_lp()` (pre-fix routing: any junior supply takes a fee share).
+    pub fn real_junior_lp(&self) -> u64 {
+        match self.dead_lp() {
+            Some((_, jd)) => self.junior_total_lp().saturating_sub(jd),
+            None => self.junior_total_lp(),
+        }
+    }
+
+    /// Real LP across the whole pool: `total_lp_supply - senior_dead - junior_dead`.
+    /// Legacy pools: `total_lp_supply - MINIMUM_LIQUIDITY` (saturating), i.e. exactly the
+    /// pre-fix F3 rule. Non-tranche pools: `total_lp_supply - MINIMUM_LIQUIDITY` too
+    /// (their single genesis floor is FLOOR_SENIOR), so they are unchanged.
+    pub fn real_lp_supply(&self) -> u64 {
+        match self.dead_lp() {
+            Some((sd, jd)) => self.total_lp_supply.saturating_sub(sd).saturating_sub(jd),
+            None => self.total_lp_supply.saturating_sub(MINIMUM_LIQUIDITY),
+        }
+    }
+
+    /// F3 / R-1: the pool has at least one real LP share (`real_lp_supply() > 0`). The
+    /// ONE gate for AccrueFees, the deposit/withdraw pre-accrue and F-9 recovery.
+    pub fn has_real_lp_holders(&self) -> bool {
+        self.real_lp_supply() > 0
+    }

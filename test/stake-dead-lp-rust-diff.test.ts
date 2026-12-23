@@ -12,8 +12,9 @@
  *   - processor.rs:2837-2855 apply_minimum_liquidity_lock (callers :1246 senior, :3906 junior)
  *
  * Each Rust function is ported line by line below (u64 saturating arithmetic), quoted verbatim in RUST_*, and the
- * quotes are checked against the sha-pinned fixtures (constants, processor.rs) and, when a local percolator-stake
- * clone has 214c3e3, against `git show` (state.rs functions; skipped otherwise).
+ * quotes are checked against sha-pinned fixtures on every run (state-1-300.rs.txt, processor.rs.txt, and
+ * stake-dead-lp-state-683-873.rs.txt vendored for this file); when a local percolator-stake clone has 214c3e3 the
+ * vendored lines are also checked against `git show` (skipped otherwise).
  *
  * Lead checked: on a legacy pool (floor_flags 0) real_senior_lp + real_junior_lp exceeds real_lp_supply by
  * min(total, 1000). The Rust does the same (its own unit test state.rs:1966-1975 asserts (500, 500, 1_000) for
@@ -22,6 +23,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
@@ -40,6 +42,9 @@ import {
 
 const STAKE_COMMIT = "214c3e3915ae60950ee6d5ae67713ffdff6d9896";
 const FIX = resolve(__dirname, "fixtures/stake/v22-214c3e3");
+/** Verbatim `git show 214c3e3:src/state.rs | sed -n 683,873p` (junior_total_lp .. has_real_lp_holders). */
+const R1_FIXTURE = "stake-dead-lp-state-683-873.rs.txt";
+const R1_FIXTURE_SHA256 = "2a9fe2b2e62bcf519e747756f1daf15ebf32ed34a13bed173dffd3a77ba6aefe";
 
 // ───────────────────────────── verbatim Rust (214c3e3) ─────────────────────────────
 /** state.rs:25-30 */
@@ -55,7 +60,7 @@ const RUST_SENIOR_TOTAL = `    pub fn senior_total_lp(&self) -> u64 {
         self.total_lp_supply.saturating_sub(self.junior_total_lp())
     }`;
 
-/** state.rs:814-874 (record_floor_lock .. has_real_lp_holders) */
+/** state.rs:814-873 (record_floor_lock .. has_real_lp_holders) */
 const RUST_R1 = `    pub fn record_floor_lock(&mut self, junior: bool) {
         let mut f = self._reserved[61];
         let (mine, other) = if junior {
@@ -254,6 +259,12 @@ describe(`stake-dead-lp vs percolator-stake ${STAKE_COMMIT.slice(0, 7)} Rust (R-
     expect(state.slice(24, 30).join("\n")).toBe(RUST_CONSTS);
     const proc = readFileSync(resolve(FIX, "processor.rs.txt"), "utf8").split("\n");
     expect(proc.slice(2836, 2855).join("\n")).toBe(RUST_LOCK);
+    // state.rs:683-873 vendored for this test (sha-pinned); line N of state.rs is index N - 683.
+    const r1Text = readFileSync(resolve(FIX, R1_FIXTURE), "utf8");
+    expect(createHash("sha256").update(r1Text).digest("hex")).toBe(R1_FIXTURE_SHA256);
+    const r1 = r1Text.split("\n");
+    expect(r1.slice(710 - 683, 713 - 683).join("\n")).toBe(RUST_SENIOR_TOTAL);
+    expect(r1.slice(814 - 683, 874 - 683).join("\n")).toBe(RUST_R1);
     // SDK constants == Rust constants.
     expect(STAKE_MINIMUM_LIQUIDITY).toBe(MINIMUM_LIQUIDITY);
     expect([FLOOR_SENIOR, FLOOR_JUNIOR]).toEqual([R_FLOOR_SENIOR, R_FLOOR_JUNIOR]);
@@ -268,10 +279,9 @@ describe(`stake-dead-lp vs percolator-stake ${STAKE_COMMIT.slice(0, 7)} Rust (R-
     }
   };
   const localState = existsSync(repo) ? gitShow(`${STAKE_COMMIT}:src/state.rs`) : null;
-  it.skipIf(localState === null)("quoted Rust matches state.rs at 214c3e3 in a local percolator-stake clone", () => {
+  it.skipIf(localState === null)("vendored state.rs:683-873 fixture == state.rs at 214c3e3 in a local percolator-stake clone", () => {
     const lines = localState!.split("\n");
-    expect(lines.slice(709, 712).join("\n")).toBe(RUST_SENIOR_TOTAL);
-    expect(lines.slice(813, 873).join("\n")).toBe(RUST_R1);
+    expect(lines.slice(682, 873).join("\n") + "\n").toBe(readFileSync(resolve(FIX, R1_FIXTURE), "utf8"));
     expect(lines.slice(24, 30).join("\n")).toBe(RUST_CONSTS);
   });
 
@@ -336,11 +346,11 @@ describe(`stake-dead-lp vs percolator-stake ${STAKE_COMMIT.slice(0, 7)} Rust (R-
   });
 
   /**
-   * Ground truth from deposits: simulate the program's deposit/withdraw paths (processor.rs:1240-1249 senior,
+   * Ground truth from deposits: simulate the program's deposit/withdraw paths (processor.rs:1241-1249 senior,
    * :3905-3909 junior, apply_minimum_liquidity_lock + record_floor_lock) and track SPL-minted LP per tranche.
    * Post-fix pools: SDK real senior/junior/supply == minted senior/junior/total exactly. Legacy pools (pre-fix
    * program: one genesis floor keyed on total_lp_supply, no flags; ASSUMED from the record_floor_lock doc
-   * state.rs:808-813): real supply == minted, tranche sum == minted + 1000. Then a post-fix lock makes them exact.
+   * state.rs:808-813 and the NEW-1 comment processor.rs:3895): real supply == minted, tranche sum == minted + 1000. Then a post-fix lock makes them exact.
    */
   it("deposit/withdraw simulation: SDK real LP == SPL-minted LP per tranche (post-fix), legacy gap 1000 until first post-fix lock", () => {
     let seed = 12345;
