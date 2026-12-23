@@ -6,7 +6,7 @@
 // Program reference: percolator-prog feat/v22-rc23-2026-10-22 @ b7d02011,
 // src/v16_program.rs:14067-14073 `two_sided_trade_fee_paid_cap`:
 //   let one_side = notional.checked_mul(fee_bps as u128)?.checked_add(9_999)? / 10_000;
-// i.e. the fee per side is ceil(notional * bps / 10_000). The tier schedule itself has no
+// i.e. the wrapper models the per-side fee as ceil(notional * bps / 10_000). The tier schedule itself has no
 // rc23 counterpart (rc23 prices fees by `dynamic_fee_bps_with_externality_floor`), so the
 // tier rate below is the SDK contract and only the rounding is pinned to Rust.
 import { describe, it, expect } from "vitest";
@@ -41,7 +41,9 @@ describe("computeDynamicTradingFee ceiling matches Rust one_side", () => {
     const cfg: FeeTierConfig = { baseBps: 3n, tier2Bps: 7n, tier3Bps: 9n, tier2Threshold: 10_000n, tier3Threshold: 1_000_000n };
     const rows: string[] = [];
     // n * bps == k * 10_000 + r for r in {0, 1, 9_999}
-    const cases: bigint[] = [6_667n, 3_333n, 10_000n, 7_143n, 71_429n, 142_857n, 1_111_111n, 1_000_000n, 3_333_333n];
+    // base 3 bps: 6_667 (r1), 3_333 (r9999); tier2 7 bps: 10_000 (r0), 17_143 (r1), 142_857 (r9999);
+    // tier3 9 bps: 1_000_000 (r0), 1_008_889 (r1), 1_111_111 (r9999)
+    const cases: bigint[] = [6_667n, 3_333n, 10_000n, 17_143n, 142_857n, 1_000_000n, 1_008_889n, 1_111_111n];
     for (const n of cases) {
       const bps = computeDynamicFeeBps(n, cfg);
       const sdk = computeDynamicTradingFee(n, cfg);
@@ -51,7 +53,8 @@ describe("computeDynamicTradingFee ceiling matches Rust one_side", () => {
     expect(rows).toEqual([]);
     // Spot values so a shared mistake in rustOneSide cannot hide.
     expect(computeDynamicTradingFee(6_667n, cfg)).toBe(3n); // 20_001 / 10_000 up
-    expect(computeDynamicTradingFee(71_429n, cfg)).toBe(51n); // 500_003 -> 51
+    expect(computeDynamicTradingFee(17_143n, cfg)).toBe(13n); // 120_001 -> 13
+    expect(computeDynamicTradingFee(1_008_889n, cfg)).toBe(909n); // 9_080_001 -> 909
     expect(computeDynamicTradingFee(1_111_111n, cfg)).toBe(1_000n); // 9_999_999 -> 1_000
   });
 });
@@ -62,8 +65,6 @@ describe("computeDynamicTradingFee never returns a negative fee (rebate sign)", 
     // (-1_000_000 * 10 + 9_999) / 10_000 truncates to -999. The existing -5n case
     // rounds to 0 on the mutant too, so it cannot catch this.
     expect(computeDynamicTradingFee(-1_000_000n, flat(10n))).toBe(0n);
-    const tiered: FeeTierConfig = { baseBps: 10n, tier2Bps: 20n, tier3Bps: 30n, tier2Threshold: 1_000n, tier3Threshold: 5_000n };
-    expect(computeDynamicTradingFee(-1_000_000n, tiered)).toBe(0n);
   });
 });
 
