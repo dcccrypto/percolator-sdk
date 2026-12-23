@@ -5,7 +5,7 @@ All notable changes to `@percolator/lean`. Each entry names the Core revision an
 ## Unreleased
 
 - Earn, owners who never collect: `TrancheView.launch.payFirst` / `.reason`, `overdue`, `readOpenTickets`, `planPayOwners`, `planSettleQueue`. A batch that somebody else settled no longer blocks the next one: whoever goes on pays its owners first. `closable` is also true while a settle is not on record yet.
-- Earn, closing a batch whose owners stay away: `payUntilClosable` says whom to pay, largest first and none more than needed. Paying everybody in one transaction could be refused for ever when a tiny withdrawal was last.
+- Earn, closing a batch whose owners stay away: `payUntilClosable` says whom to pay, largest first and none more than needed. Paying everybody in one transaction could be refused for ever when a tiny withdrawal was last. It splits the class groups at every payment as the program does, so the `row.pvShares` it returns are exact in that order.
 - Earn, a wallet that gave its share or USDC account away, or whose account is frozen: `UserEarn.into` / `readOwnAccounts().into` name where it is paid instead, and `planCancelExit`, `planCompleteExit`, `planCollectSettled` take `into` and `shareRent`. Such a ticket is no longer `blocked`.
 - `exitRefusal` refuses a request that would lose more than 1 % and a cent because the vault pays in whole shares.
 - Earn, all token accounts of the wallet: `readWalletTokens`, `readOwnAccounts` and `readUserEarn` return totals over every account of the wallet plus `accounts`; `planEarnDeposit` and `planRequestExit` take `from` and bring the amount together (at most 7 accounts, `reachOf`).

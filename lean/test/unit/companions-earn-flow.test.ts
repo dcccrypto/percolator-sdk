@@ -679,25 +679,54 @@ describe("owners who never collect", () => {
 });
 
 describe("paying absent owners until the batch can be closed (today's programs)", () => {
-  type V = Parameters<typeof payUntilClosable>[0]; const T = (pvShares: bigint, no: bigint) => ({ row: { pvShares }, ticket: { ticketNo: no } }) as never;
-  /** the program's own rules (EarnTranche.lean): CompleteExit by a stranger needs live >= fixed (`strangerMayPay`); CloseBatch needs fixed >= live over all that is left (1115) */
-  const run = (s: { pend: bigint; fixed: bigint; cap: bigint; T: bigint }, b: bigint) => { const live = (b * s.cap) / s.T, lim = (b * s.fixed) / s.pend; if (lim > live) return null; return { pend: s.pend - b, fixed: s.fixed - lim, cap: s.cap - lim, T: s.T - b }; };
-  const closes = (s: { pend: bigint; fixed: bigint; cap: bigint; T: bigint }) => s.pend === 0n || s.fixed >= (s.pend * s.cap) / s.T;
-  const view = (s: { pend: bigint; fixed: bigint; cap: bigint; T: bigint }) => ({ receipt: { shares: s.T, pendingWithdrawShares: s.pend, exitCapPayout: s.fixed }, vaultCapital: s.cap, vaultTotalShares: s.T }) as V;
-  it("every payment is one the program takes from a stranger, and the batch closes after the last: 10,000 random batches, tiny withdrawals among them", () => {
-    let x = 7; const rnd = (n: number) => { x = (x * 48271) % 2147483647; return x % n; }; let early = 0, naive = 0;
-    for (let k = 0; k < 10_000; k++) {
-      const sizes = Array.from({ length: 1 + rnd(6) }, () => BigInt(1 + (rnd(3) === 0 ? rnd(4000) : rnd(2_000_000_000)))), pend = sizes.reduce((a, b) => a + b, 0n), all = pend + 1_000n + BigInt(rnd(2_000_000_000)), per = 9_000n + BigInt(rnd(4_000));
-      const cap = (all * per) / 10_000n, fixed = ((pend * cap) / all) * BigInt(rnd(2) ? 9_000 + rnd(1_001) : 9_990 + rnd(10)) / 10_000n; let s = { pend, fixed, cap, T: all }; if (closes(s)) { expect(payUntilClosable(view(s), sizes.map((b, i) => T(b, BigInt(i))))).toHaveLength(0); continue; }
-      const L = payUntilClosable(view(s), sizes.map((b, i) => T(b, BigInt(i)))); let ok = true; for (const t of L) { ok &&= !closes(s); const n = run(s, t.row.pvShares); if (!n) { ok = false; break; } s = n; }
-      if (!ok || !closes(s)) expect({ sizes, fixed, cap, all }).toBeNull(); if (L.length < sizes.length) early++;
-      let q: typeof s | null = { pend, fixed, cap, T: all }; for (const b of sizes) if (q) q = run(q, b); if (!q) naive++;
+  type V = Parameters<typeof payUntilClosable>[0]; type G = { sh: bigint; pv: bigint };
+  /** a batch as the program keeps it: class groups not split yet (state 0 tickets), tickets that are placed (state 1), the vault's queue */
+  interface B { groups: [G, G]; pend: bigint; fixed: bigint; cap: bigint; T: bigint }
+  interface K { cls: number; no: bigint; shares: bigint; state: number; pvShares: bigint }
+  /** the program's own rules, written from EarnTranche.lean (`matU`, `materialize`, `strangerMayPay`, `completeGate`, the 1115 check of CloseBatch), not from the client: null = refused */
+  const complete = (b: B, t: K): B | null => {
+    const groups = b.groups.map((g) => ({ ...g })) as [G, G], g = groups[t.cls]!; let x = t.pvShares;
+    if (t.state === 0) { if (g.sh === 0n || t.shares > g.sh) return null; x = t.shares === g.sh ? g.pv : (t.shares * g.pv) / g.sh; g.sh -= t.shares; g.pv -= x; }
+    if (x === 0n) return { ...b, groups };
+    if (x > b.pend) return null; const live = (x * b.cap) / b.T, lim = (x * b.fixed) / b.pend; if (lim > live) return null; // a stranger pays the fixed price in full or not at all; 0 only where the fixed price is 0
+    return { groups, pend: b.pend - x, fixed: b.fixed - lim, cap: b.cap - lim, T: b.T - x };
+  };
+  const closes = (b: B) => b.pend === 0n || b.fixed >= (b.pend * b.cap) / b.T;
+  const view = (b: B) => ({ cfg: { grpS: { ...b.groups[0], val: 0n }, grpJ: { ...b.groups[1], val: 0n } }, receipt: { shares: b.T, pendingWithdrawShares: b.pend, exitCapPayout: b.fixed }, vaultCapital: b.cap, vaultTotalShares: b.T }) as unknown as V;
+  /** as `readOpenTickets` gives them: every ticket's vault shares from the group as it is now */
+  const read = (b: B, t: K) => { const g = b.groups[t.cls]!; return { row: { pvShares: t.state ? t.pvShares : t.shares === g.sh ? g.pv : (t.shares * g.pv) / g.sh }, ticket: { ticketNo: t.no, shares: t.shares, cls: t.cls, state: t.state, pvShares: t.pvShares } } as never; };
+  const rng = (seed: number) => { let x = seed; return (n: number) => { x = (x * 48271) % 2147483647; return x % n; }; };
+  /** share requests, a start of the batch at some price of a vault share, and then a small gain */
+  const batch = (rnd: (n: number) => number): { b: B; L: K[] } => {
+    const size = () => BigInt(1 + [() => rnd(60), () => rnd(4_000), () => rnd(900_000), () => rnd(2_000_000_000)][rnd(4)]!()), L: K[] = Array.from({ length: 1 + rnd(6) }, (_, n) => ({ cls: rnd(4) === 0 ? 1 : 0, no: BigInt(n + 1), shares: size(), state: 0, pvShares: 0n }));
+    const price = [1_000_000n, 1_000_001n, 1_030_000n, 1_300_000n, 2_600_000n, 6_860_000n, 90_000_000n][rnd(7)]!, groups = [0, 1].map((c) => { const sh = L.filter((t) => t.cls === c).reduce((n, t) => n + t.shares, 0n); return { sh, pv: (sh * 1_000_000n) / price }; }) as [G, G];
+    const pend = groups[0].pv + groups[1].pv, T = pend + 1_000n + BigInt(rnd(2_000_000_000)), cap0 = (T * price) / 1_000_000n, fixed = (pend * cap0) / T, cap = cap0 + (cap0 * BigInt([1, 1, 2, 10, 100, 300][rnd(6)]!)) / 10_000n;
+    let b: B = { groups, pend, fixed, cap, T }; const some = L.filter(() => rnd(4) === 0); // some are placed already
+    for (const t of some) { const g = b.groups[t.cls]!; t.pvShares = t.shares === g.sh ? g.pv : (t.shares * g.pv) / g.sh; t.state = 1; b = { ...b, groups: b.groups.map((q, c) => (c === t.cls ? { sh: q.sh - t.shares, pv: q.pv - t.pvShares } : q)) as [G, G] }; }
+    return { b, L };
+  };
+  it("every payment is one the program takes from a stranger, and the batch closes after the last: 40,000 random batches from share requests on, tiny withdrawals among them", () => {
+    const rnd = rng(7); let early = 0, open = 0, snapshot = 0, naive = 0;
+    for (let k = 0; k < 40_000; k++) {
+      const { b, L } = batch(rnd), tickets = L.map((t) => read(b, t)) as Parameters<typeof payUntilClosable>[1], out = payUntilClosable(view(b), tickets); if (closes(b)) { expect(out).toHaveLength(0); continue; } open++;
+      let s: B | null = b; const say = () => JSON.stringify({ k, b, L, out: out.map((x) => [x.ticket.ticketNo, x.row.pvShares]) }, (_q, x) => (typeof x === "bigint" ? String(x) : x));
+      for (const x of out) { if (!s || closes(s)) throw new Error("one too many: " + say()); const was: B = s, t = L.find((y) => y.no === x.ticket.ticketNo)!; s = complete(was, t); if (!s) throw new Error("refused: " + say()); if (was.pend - s.pend !== x.row.pvShares) throw new Error("another share count: " + say()); }
+      if (!s || !closes(s)) throw new Error("does not close: " + say());
+      if (out.length < L.length) early++; if (out.some((x) => x.row.pvShares !== (tickets.find((y) => y.ticket.ticketNo === x.ticket.ticketNo)!).row.pvShares)) snapshot++;
+      let q: B | null = b; for (const t of L) if (q) q = complete(q, t); if (!q) naive++;
     }
-    expect([early > 100, naive > 100]).toEqual([true, true]); // paying everybody in the order of the read would have been refused in many of them
-  }, 60_000);
-  it("nothing to pay: a batch that can be closed, no batch, withdrawals without vault shares", () => {
-    expect(payUntilClosable(view({ pend: 10n, fixed: 100n, cap: 1_000n, T: 100n }), [T(10n, 1n)])).toEqual([]); expect(payUntilClosable({ ...view({ pend: 0n, fixed: 0n, cap: 1n, T: 1n }), receipt: null }, [T(1n, 1n)])).toEqual([]);
-    expect(payUntilClosable(view({ pend: 10n, fixed: 1n, cap: 1_000n, T: 100n }), [T(0n, 1n), T(10n, 2n)]).map((x) => x.ticket.ticketNo)).toEqual([2n]);
+    expect([open > 10_000, early > 1_000, snapshot > 100, naive > 100]).toEqual([true, true, true, true]); // the hard cases are among them: share counts that differ from the read, and batches where paying everybody in turn is refused
+  }, 120_000);
+  it("a group of three: the last withdrawal holds one share more than the read said (round 8)", () => {
+    const b: B = { groups: [{ sh: 100n, pv: 7n }, { sh: 0n, pv: 0n }], pend: 7n, fixed: 700n, cap: 1_005n * 7n, T: 70n }, t = (no: bigint, shares: bigint): K => ({ cls: 0, no, shares, state: 0, pvShares: 0n }), L = [t(1n, 60n), t(2n, 20n), t(3n, 20n)];
+    expect(L.map((x) => (read(b, x) as { row: { pvShares: bigint } }).row.pvShares)).toEqual([4n, 1n, 1n]); // 6 of 7
+    const out = payUntilClosable({ ...view(b), vaultCapital: 7_140n } as V, L.map((x) => read(b, x))); expect(out.map((x) => x.row.pvShares)).toEqual([4n, 1n, 2n]);
+  });
+  it("nothing to pay: a batch that can be closed, no batch; only withdrawals that look like 0 shares: the last one gets the rest", () => {
+    const g0 = { sh: 0n, pv: 0n }, one: K = { cls: 0, no: 1n, shares: 9n, state: 1, pvShares: 10n }; const b: B = { groups: [g0, g0], pend: 10n, fixed: 100n, cap: 1_000n, T: 100n };
+    expect(payUntilClosable(view(b), [read(b, one)])).toEqual([]); expect(payUntilClosable({ ...view({ ...b, pend: 0n }), receipt: null }, [read(b, one)])).toEqual([]);
+    const d: B = { groups: [{ sh: 28n, pv: 1n }, g0], pend: 1n, fixed: 6n, cap: 700n, T: 100n }, L: K[] = [25n, 3n].map((shares, n) => ({ cls: 0, no: BigInt(n + 1), shares, state: 0, pvShares: 0n }));
+    expect(payUntilClosable(view(d), L.map((t) => read(d, t))).map((x) => [x.ticket.ticketNo, x.row.pvShares])).toEqual([[1n, 0n], [2n, 1n]]);
   });
 });
 describe("a wallet whose usual account takes no payment", () => {

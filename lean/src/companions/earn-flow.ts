@@ -561,13 +561,19 @@ const place = (c: EarnCtx, { address, ticket: t, back }: UnplacedTicket, account
 };
 /** `overdue` "pay": the withdrawals to pay before this batch can be closed, in this order (largest first), and none more. Anybody may pay one while the vault's fixed price for it is not above
  *  today's value, and anybody may close the batch as soon as the fixed price of all that is left is not below today's value. After every payment one of the two holds (`batch_resolvable` in EarnTranche.lean),
- *  but by rounding a small one can stop being payable once the others are gone: then the batch is closed, and it goes with the next one. Empty = close it now. */
-export function payUntilClosable(v: Pick<TrancheView, "receipt" | "vaultCapital" | "vaultTotalShares">, open: readonly OpenTicket[]): OpenTicket[] {
+ *  but by rounding a small one can stop being payable once the others are gone: then the batch is closed, and it goes with the next one. Empty = close it now.
+ *  A withdrawal that is not placed yet gets its vault shares only when its turn comes: its part of what is left of its group then (`matNat`: rounded down, the last one takes the rest). So `row.pvShares` of
+ *  what is returned can differ by a share from what `readOpenTickets` said, and one that looked like 0 shares can have one: they are paid in exactly this order. */
+export function payUntilClosable(v: Pick<TrancheView, "cfg" | "receipt" | "vaultCapital" | "vaultTotalShares">, open: readonly OpenTicket[]): OpenTicket[] {
   let pend = v.receipt?.pendingWithdrawShares ?? 0n, fixed = v.receipt?.exitCapPayout ?? 0n, cap = v.vaultCapital, T = v.vaultTotalShares; const out: OpenTicket[] = [];
-  const L = open.filter((x) => x.row.pvShares > 0n).sort((a, b) => (a.row.pvShares > b.row.pvShares ? -1 : a.row.pvShares < b.row.pvShares ? 1 : a.ticket.ticketNo < b.ticket.ticketNo ? -1 : 1));
+  const left = { [Class.senior]: { sh: v.cfg.grpS.sh, pv: v.cfg.grpS.pv }, [Class.junior]: { sh: v.cfg.grpJ.sh, pv: v.cfg.grpJ.pv } } as Record<number, { sh: bigint; pv: bigint }>;
+  const L = [...open].sort((a, b) => (a.row.pvShares > b.row.pvShares ? -1 : a.row.pvShares < b.row.pvShares ? 1 : a.ticket.shares > b.ticket.shares ? -1 : a.ticket.shares < b.ticket.shares ? 1 : a.ticket.ticketNo < b.ticket.ticketNo ? -1 : 1));
   for (const x of L) {
-    if (pend === 0n || T === 0n || fixed >= (pend * cap) / T || x.row.pvShares > pend) break;
-    const pays = (x.row.pvShares * fixed) / pend; out.push(x); fixed -= pays; cap -= pays; pend -= x.row.pvShares; T -= x.row.pvShares;
+    if (pend === 0n || T === 0n || fixed >= (pend * cap) / T) break;
+    let n = x.ticket.pvShares;
+    if (x.ticket.state === 0) { const g = left[x.ticket.cls]!; n = model.mat(x.ticket.shares, g.sh, g.pv); g.sh -= x.ticket.shares; g.pv -= n; }
+    if (n > pend) break;
+    const pays = (n * fixed) / pend; out.push({ ...x, row: { ...x.row, pvShares: n } }); fixed -= pays; cap -= pays; pend -= n; T -= n;
   }
   return out;
 }
