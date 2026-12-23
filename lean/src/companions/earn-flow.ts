@@ -272,7 +272,7 @@ export async function readTrancheView(conn: Connection, program: PublicKey, addr
   const enough = capital > 0n && (sGroup > 0n || cfgNow.pendJ > 0n), waiting = cfgNow.batchActive === 0n && capital > 0n && (enough || riding), payFirst = settled !== null && settled.final && enough && legs === 0;
   // `launchJunior`: how much of the waiting higher-risk group may leave while the rest still covers the lower-risk claim. When that is nothing, and nothing else goes, a start only notes it, and once is enough
   const vj = p.nav - mn(p.nav, cfgNow.seniorClaim), needJ = (cfgNow.seniorClaim * cfgNow.juniorMinBps + 9_999n) / 10_000n, roomJ = vj > needJ ? mn(((vj - needJ) * p.junior.shares) / vj, cfgNow.pendJ) : 0n;
-  const noRoom = waiting && !riding && sGroup === 0n && cfgNow.pendJ > 0n && (capital === 0n || p.junior.shares === 0n || (((roomJ * vj) / p.junior.shares) * vault.totalShares) / capital === 0n), noted = cfgNow.jSkipSeq >= cfgNow.ticketSeq;
+  const noRoom = waiting && sGroup === 0n && cfgNow.pendJ > 0n && (capital === 0n || p.junior.shares === 0n || (((roomJ * vj) / p.junior.shares) * vault.totalShares) / capital === 0n), noted = cfgNow.jSkipSeq >= cfgNow.ticketSeq;
   const overdue = cfgNow.batchActive !== 1n || early || closeReason === null || legs > 0 ? null : expect.coreRules === "portfolio-v1" ? "settle" : forfeits ? "pay" : null;
   return {
     ...p, address, cfg: cfgNow, pda, problems, slot, settled, coreRules: expect.coreRules ?? "leg-v1",
@@ -280,7 +280,7 @@ export async function readTrancheView(conn: Connection, program: PublicKey, addr
     deposit: depositState({ problems, receiptReady: !!receipt, vaultLegs: legs, cfg: cfgNow, lockup: vault.lockupSlots, slot, withdrawDelay: vault.withdrawDelaySlots, coreRules: expect.coreRules, nav: p.nav, claim: p.claim }),
     depositRoom: vault.depositCap === 0n ? null : vault.depositCap > capital ? vault.depositCap - capital : 0n,
     exits: legs > 0 ? { open: false, reason: EXITS_OPEN_TRADES } : { open: true, reason: null },
-    launch: { windowOpen, ticketsWaiting: (settled === null && waiting && !(noRoom && noted)) || payFirst, opensInSlots: windowOpen ? 0n : every - m, payFirst,
+    launch: { windowOpen, ticketsWaiting: (settled === null && waiting && !(noRoom && noted && !riding)) || payFirst, opensInSlots: windowOpen ? 0n : every - m, payFirst,
       reason: settled && !settled.final && enough ? `Somebody else had the last batch paid out, and part of its money is missing. The next batch can start when it has arrived, or in about ${slotsToText(settled.finalAfter + 1n - slot)}.`
         : settled === null && noRoom ? (noted ? "The higher-risk shares that wait cannot leave now: what stays has to protect the lower-risk shares. A batch can take them when the value has risen. Until then they can be cancelled." : "A batch started now would take none of the higher-risk shares that wait: what stays has to protect the lower-risk shares. After it they can be cancelled.") : null },
     // a batch that the vault has paid out, which the tranche has not taken note of yet: the day after which it is final starts only then (CloseBatch does it, at any time)

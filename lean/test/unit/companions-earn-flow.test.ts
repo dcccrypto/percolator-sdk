@@ -607,7 +607,8 @@ describe("what the vault takes now", () => {
     const at = async (cfg: CfgOpts, capital: bigint) => (await view({ cfg, capital })).launch;
     const first = await at({ pendJ: 200_000n }, 655_000n); expect([first.ticketsWaiting, first.reason]).toEqual([true, expect.stringMatching(/would take none of the higher-risk shares.*After it they can be cancelled/)]);
     const again = await at({ pendJ: 200_000n, skip: 9n }, 655_000n); expect([again.ticketsWaiting, again.reason]).toEqual([false, expect.stringMatching(/cannot leave now.*can be cancelled/)]);
-    for (const [cfg, cap] of [[{ pendJ: 200_000n, skip: 9n }, 2_000_000n], [{ pendJ: 200_000n, skip: 9n, pendS: 5_000n }, 655_000n], [{ pendJ: 200_000n, skip: 9n, tktPv: 5n }, 655_000n]] as [CfgOpts, bigint][]) { const l = await at(cfg, cap); expect([l.ticketsWaiting, l.reason]).toEqual([true, null]); } // room again; a lower-risk withdrawal goes; one from the last batch rides
+    for (const [cfg, cap] of [[{ pendJ: 200_000n, skip: 9n }, 2_000_000n], [{ pendJ: 200_000n, skip: 9n, pendS: 5_000n }, 655_000n]] as [CfgOpts, bigint][]) { const l = await at(cfg, cap); expect([l.ticketsWaiting, l.reason]).toEqual([true, null]); } // room again; a lower-risk withdrawal goes
+    const ride = await at({ pendJ: 200_000n, skip: 9n, tktPv: 5n }, 655_000n); expect([ride.ticketsWaiting, ride.reason]).toEqual([true, again.reason]); // a withdrawal of the last batch goes, these stay
   });
   it("a closed trade whose gain is not paid yet counts as an open one (the program says 1114)", async () => {
     const c = chain({ delay: 0n }); u64(c.accts.get(PFL.toBase58())!.data, 144 + 104 * 3 + 64, 7n); const v = await readTrancheView(c as never, PROGRAM, CFG, expectPins); expect([v.vaultLegs, v.deposit.open, v.exits.open]).toEqual([1, false, false]);
