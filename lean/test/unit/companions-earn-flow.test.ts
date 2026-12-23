@@ -482,9 +482,10 @@ describe("a batch that someone else settled (PV Op 9)", () => {
     expect(settledCash(c, true, [], 300_015n)).toMatchObject({ final: false, finalAfter: 300_015n }); expect(settledCash(c, true, [], 300_016n).final).toBe(true);
   });
   it("collect = [sweep the strays, or record the settle; claim signed by the owner with a minimum]", async () => {
-    const plan = async (o: S) => { const { v, row } = await world(o); return planCollectSettled(earnCtxOf(PROGRAM, v, QUOTE), { owner: user, ticket: row, settled: v.settled!, minOut: 118_800n }).instructions; };
-    expect((await plan({ cash: 120_000n })).map((i) => i.data[0])).toEqual([9]); expect((await plan({ stray: [60_000n, 60_000n] })).map((i) => i.data[0])).toEqual([10, 10, 9]);
-    expect((await plan({ recorded: false, cash: 120_000n })).map((i) => i.data[0])).toEqual([7, 9]); expect((await plan({ recorded: false, stray: [120_000n] })).map((i) => i.data[0])).toEqual([10, 9]);
+    const plan = async (o: S) => { const { v, row } = await world(o); return planCollectSettled(earnCtxOf(PROGRAM, v, QUOTE), { owner: user, ticket: row, settled: v.settled!, minOut: 118_800n }).instructions; }, ops = async (o: S) => (await plan(o)).filter((i) => i.programId.equals(PROGRAM)).map((i) => i.data[0]);
+    expect(await ops({ cash: 120_000n })).toEqual([9]); expect(await ops({ stray: [60_000n, 60_000n] })).toEqual([10, 10, 9]);
+    expect(await ops({ recorded: false, cash: 120_000n })).toEqual([7, 9]); expect(await ops({ recorded: false, stray: [120_000n] })).toEqual([10, 9]);
+    expect((await plan({ cash: 120_000n })).map((i) => i.programId.equals(PROGRAM))).toEqual([false, true]); // the quote account is made if it is gone
     const claim = (await plan({ stray: [120_000n] })).at(-1)!; expect([claim.data.length, claim.data.readBigUInt64LE(1), claim.keys[2].isSigner, claim.keys[2].pubkey.toBase58()]).toEqual([9, 118_800n, true, user.toBase58()]);
     const { v } = await world({ stray: [5n] }); expect(planSweep(earnCtxOf(PROGRAM, v, QUOTE), [{ key: CASH }]).instructions).toHaveLength(1);
   });

@@ -401,8 +401,8 @@ export function planClaimSettled(c: EarnCtx, a: { owner: PublicKey; ticket: Publ
 export function planSweep(c: EarnCtx, strays: readonly { key: PublicKey }[]): EarnPlan {
   return { signers: [], instructions: strays.map((x) => earn.sweep(c.program, { cfg: c.address, receipt: c.cfg.pvReceipt, srcTok: x.key, cashTok: c.cfg.cashTok, pda: c.pda, quoteMint: c.quoteMint })) };
 }
-/** The owner collects a ticket of a settled batch: [Sweep each stray, or CloseBatch when the settle is not recorded yet; Materialize when the ticket's group was launched only in part; ClaimSettled signed by
- *  the owner]. The program refuses (1009) to pay less than `minOut` (required: 0n says "close it for nothing"). Pass at most a few strays, the rest with `planSweep` before. */
+/** The owner collects a ticket of a settled batch: [Sweep each stray, or CloseBatch when the settle is not recorded yet; Materialize when the ticket's group was launched only in part; the owner's quote account if it is
+ *  gone; ClaimSettled signed by the owner]. The program refuses (1009) to pay less than `minOut` (required: 0n says "close it for nothing"). Pass at most a few strays, the rest with `planSweep` before. */
 export function planCollectSettled(c: EarnCtx, a: { owner: PublicKey; ticket: TicketRow; settled: SettledCash; minOut: bigint }): EarnPlan {
   if (a.minOut < 0n) throw new RangeError("minOut must be >= 0");
   const jAta = getAssociatedTokenAddressSync(c.cfg.juniorMint, a.owner), first = a.settled.strays.length ? planSweep(c, a.settled.strays) : a.settled.recorded ? null : planCloseBatch(c);
@@ -412,6 +412,7 @@ export function planCollectSettled(c: EarnCtx, a: { owner: PublicKey; ticket: Ti
       ...(first?.instructions ?? []),
       ...(a.ticket.ticket.state === 0 && a.ticket.returning > 0n ? [createAssociatedTokenAccountIdempotentInstruction(a.owner, jAta, a.owner, c.cfg.juniorMint),
         earn.materialize(c.program, { cfg: c.address, ticket: a.ticket.address, ownerWallet: a.owner, back: { juniorMint: c.cfg.juniorMint, ownerShareTok: jAta, pda: c.pda } })] : []),
+      createAssociatedTokenAccountIdempotentInstruction(a.owner, getAssociatedTokenAddressSync(c.quoteMint, a.owner), a.owner, c.quoteMint),
       ...planClaimSettled(c, { owner: a.owner, ticket: a.ticket.address, minOut: a.minOut }).instructions,
     ],
   };
