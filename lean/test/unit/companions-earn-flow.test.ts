@@ -4,7 +4,7 @@ import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-tok
 import {
   companions, priceClasses, depositState, listTranches, readTrancheView, readUserEarn, ticketRow, earnCtxOf, planEarnDeposit, planRequestExit, planCancelExit, planLaunchBatch,
   planCompleteExit, planCloseBatch, planClaimSettled, minSharesFor, slotsToText, EarnClass,
-  readUnplacedTickets, planMaterialize, describeError, describeCompanionError, PROGRAM_SETS, type CoreRules,
+  readUnplacedTickets, planMaterialize, planCollectSettled, planSweep, recordSettle, settledCash, describeError, describeCompanionError, PROGRAM_SETS, type CoreRules,
 } from "../../src/index.js";
 import { PvOff, PvRecOff } from "../../vendor/percolator-cli/lean/percolator-vault.js";
 
@@ -57,6 +57,10 @@ class Chain {
   async getAccountInfo(k: PublicKey) { return this.info(k); }
   async getMultipleAccountsInfo(ks: PublicKey[]) { return ks.map((x) => this.info(x)); }
   async getMultipleAccountsInfoAndContext(ks: PublicKey[]) { return { context: { slot: Number(this.slot) }, value: ks.map((x) => this.info(x)) }; }
+  async getTokenAccountsByOwner(owner: PublicKey, f: { mint: PublicKey }) {
+    return { value: [...this.accts].filter(([, v]) => v.owner.equals(TOKEN_PROGRAM_ID) && v.data.length === 165 && v.data.subarray(32, 64).equals(owner.toBuffer()) && v.data.subarray(0, 32).equals(f.mint.toBuffer()))
+      .map(([a, v]) => ({ pubkey: new PublicKey(a), account: { owner: v.owner, data: v.data } })) };
+  }
   async getProgramAccounts(program: PublicKey, cfg: { filters?: any[] }) {
     return [...this.accts].filter(([, v]) => v.owner.equals(program)).filter(([, v]) => (cfg.filters ?? []).every((f) => f.dataSize !== undefined ? v.data.length === f.dataSize
       : new PublicKey(v.data.subarray(f.memcmp.offset, f.memcmp.offset + 32)).toBase58() === f.memcmp.bytes)).map(([a, v]) => ({ pubkey: new PublicKey(a), account: { owner: v.owner, data: v.data } }));
@@ -352,10 +356,12 @@ describe("program v8", () => {
   });
 
   it("a ticket worth 0 is ready and closable on an open batch; with a delay only when its snapshot cap is 0", async () => {
-    const at = async (delay: bigint, capital: bigint, cap?: bigint) =>
-      ticketRow(k(), senior(), await read({ delay, capital, receipt: cap === undefined ? undefined : queuedReceipt(cap), cfg: open }));
-    const direct = await at(DIRECT, 0n);
+    const at = async (delay: bigint, capital: bigint, cap?: bigint, rules: CoreRules = "portfolio-v1") =>
+      ticketRow(k(), senior(), await read({ delay, capital, receipt: cap === undefined ? undefined : queuedReceipt(cap), cfg: open }, rules));
+    const direct = await at(DIRECT, 10n);
     expect([direct.status.kind, direct.estimate, direct.closableEmpty]).toEqual(["ready", 0n, true]);
+    expect((await at(DIRECT, 10n, undefined, "leg-v1")).closableEmpty).toBe(false); // the program before v8 refuses it
+    expect((await at(DIRECT, 0n)).closableEmpty).toBe(false); // no capital at all: CompleteExit refuses (1003)
     expect((await at(QUEUED, 2_000_000n, 0n)).closableEmpty).toBe(true);
     expect((await at(QUEUED, 0n, 100_000n)).closableEmpty).toBe(false); // live 0 but cap > 0: the program refuses it (1016)
     expect((await at(DIRECT, 2_000_000n)).closableEmpty).toBe(false);
@@ -414,5 +420,95 @@ describe("program v8", () => {
     expect(p.instructions.flatMap((i) => i.keys).filter((x) => x.isSigner && !x.pubkey.equals(p.instructions.find((i) => !i.programId.equals(PROGRAM))!.keys[0]!.pubkey))).toEqual([]);
     const none = await read({ delay: DIRECT });
     expect(await readUnplacedTickets({} as never, PROGRAM, none)).toEqual([]); // no read when the cfg has none
+  });
+});
+
+describe("a batch that someone else settled (PV Op 9)", () => {
+  // one ticket: 60,000 senior shares of a group of 60,000 = 120 PV shares, owed 120,000 atoms. cfg offsets: EarnTranche.lean CfgOff
+  const DELAY = 6n, WIN = 6n, CASH = k(), PDA = earn.deriveTranchePda(PROGRAM, CFG)[0], user = k(), T = k(), rules: CoreRules = "portfolio-v1";
+  const tok = (amount: bigint) => { const b = Buffer.alloc(165); QUOTE.toBuffer().copy(b, 0); PDA.toBuffer().copy(b, 32); u64(b, 64, amount); return b; };
+  interface S { recorded?: boolean; ext?: bigint; cash?: bigint; stray?: bigint[]; rem?: bigint; slot?: bigint; seen?: bigint; owed?: bigint; recShares?: bigint }
+  async function world(o: S = {}) {
+    const rec = o.recorded ?? true, owed = o.owed ?? 120_000n, c = chain({ delay: DELAY, capital: 1_880_000n, total: 1_880n, receipt: { shares: o.recShares ?? 1_880n }, cfg: { grpSeqS: 1n, grpS: { sh: 60_000n, pv: 120n, val: 60_000n }, exitWindow: WIN,
+      ...(rec ? { extActive: o.ext ?? 1n } : { batchActive: 1n, batchUnlock: 900n, tktPv: 120n }) } });
+    const b = c.accts.get(CFG.toBase58())!.data; CASH.toBuffer().copy(b, 688);
+    if (rec) { u64(b, 600, 1_880n); u64(b, 632, 1n); u64(b, 640, 120n); u64(b, 656, o.rem ?? 0n); u64(b, 664, owed); u64(b, 672, o.seen ?? 990n); } else { u64(b, 592, 1n); u64(b, 600, 2_000n); u64(b, 608, 120n); u64(b, 616, owed); }
+    c.put(CASH, TOKEN_PROGRAM_ID, tok(o.cash ?? 0n)); const strays = (o.stray ?? []).map((x) => { const a = k(); c.put(a, TOKEN_PROGRAM_ID, tok(x)); return a; });
+    c.put(T, PROGRAM, ticketBytes({ cls: 0, cfg: CFG, owner: user, shares: 60_000n, no: 1n })); c.slot = o.slot ?? 1000n;
+    const v = await readTrancheView(c as never, PROGRAM, CFG, { ...expectPins, coreRules: rules }), row = (await readUserEarn(c as never, PROGRAM, v, user, QUOTE)).tickets[0];
+    return { v, row, strays };
+  }
+  const st = (r: { status: unknown }) => { const { kind, owed, full, final } = r.status as { kind: string; owed: bigint; full: boolean; final: boolean }; return [kind, owed, full, final]; };
+
+  it("all of the money is in the cash account: full and final, worth what is owed", async () => {
+    const { v, row } = await world({ cash: 120_000n });
+    expect([...st(row), row.estimate, row.closableEmpty]).toEqual(["settled", 120_000n, true, true, 120_000n, false]); expect(v.settled!.strays).toEqual([]);
+  });
+  it("paid to a stray account: worth all of it, because the sweep is part of the collect, before and after a day", async () => {
+    for (const slot of [1000n, 990n + 216_001n]) {
+      const { v, row, strays } = await world({ stray: [120_000n], slot });
+      expect([...st(row), row.estimate, row.closableEmpty]).toEqual(["settled", 120_000n, true, true, 120_000n, false]);
+      expect(v.settled!.strays.map((x) => x.key.toBase58())).toEqual([strays[0].toBase58()]);
+    }
+  });
+  it("a dip: less than owed is there. Not full; final only when a day has passed (slot > seen + 216,000)", async () => {
+    for (const [slot, final] of [[1000n, false], [990n + 216_000n, false], [990n + 216_001n, true]] as const)
+      expect(st((await world({ cash: 114_000n, slot })).row)).toEqual(["settled", 120_000n, false, final]);
+    expect((await world({ cash: 114_000n })).row.estimate).toBe(114_000n);
+  });
+  it("1/10,000 short is still full and final, one atom more is not", async () => {
+    expect(st((await world({ cash: 120_000n - 12n })).row).slice(2)).toEqual([true, true]); expect(st((await world({ cash: 120_000n - 13n })).row).slice(2)).toEqual([false, false]);
+  });
+  it("nothing there: not closable for nothing until it is final", async () => {
+    expect((await world({})).row.closableEmpty).toBe(false); const { row } = await world({ slot: 990n + 216_001n }); expect([row.estimate, row.closableEmpty]).toEqual([0n, true]);
+  });
+  it("more money than owed is not promised, crumbs are not swept, the largest stray goes first", async () => {
+    const { v, row, strays } = await world({ cash: 1n, stray: [50_000n, 90_000n, 3n, 4n] });
+    expect(row.estimate).toBe(120_000n); expect(v.settled!.strays.map((x) => x.key.toBase58())).toEqual([strays[1].toBase58(), strays[0].toBase58()]);
+  });
+  it("settled at the vault but not recorded by the tranche: shown as settled, with the numbers the program will record; no batch can be started or closed meanwhile", async () => {
+    const { v, row } = await world({ recorded: false, stray: [120_000n] });
+    expect([...st(row), row.estimate]).toEqual(["settled", 120_000n, true, true, 120_000n]); expect([v.settled!.recorded, v.cfg.extSharesRem, v.cfg.batchActive, v.closable, v.launch.ticketsWaiting]).toEqual([false, 120n, 0n, false, false]);
+    // a receipt the program would refuse (1109) is not taken for a settle
+    expect((await world({ recorded: false, recShares: 1_881n })).row.status.kind).toBe("ready");
+  });
+  it("recordSettle: nothing to record without a receipt, without a queue, while it is still queued, or when it is recorded", () => {
+    const c = { extActive: 0n, pvQueued: 5n, recExp: 9n, tktPv: 5n, exitCapExp: 7n, launchedOpen: 2n } as never, q = { shares: 4n, pendingWithdrawShares: 0n } as never;
+    expect(recordSettle(c, q, 3n)).toMatchObject({ extActive: 1n, extOpen: 2n, extSharesRem: 5n, extCap: 7n, extSlot: 3n, recExp: 4n, tktPv: 0n, pvQueued: 0n });
+    expect([recordSettle(c, null, 3n), recordSettle({ ...(c as object), pvQueued: 0n } as never, q, 3n), recordSettle(c, { shares: 9n, pendingWithdrawShares: 5n } as never, 3n), recordSettle({ ...(c as object), extActive: 1n } as never, q, 3n)]).toEqual([null, null, null, null]);
+  });
+  it("the short window counts too: final after the later of a day and delay + exit window", () => {
+    const c = { extCap: 100n, extCashRem: 0n, extActive: 1n, extSlot: 10n, withdrawDelay: 300_000n, exitWindow: 5n, cashTok: CASH } as never;
+    expect(settledCash(c, true, [], 300_015n)).toMatchObject({ final: false, finalAfter: 300_015n }); expect(settledCash(c, true, [], 300_016n).final).toBe(true);
+  });
+  it("collect = [sweep the strays, or record the settle; claim signed by the owner with a minimum]", async () => {
+    const plan = async (o: S) => { const { v, row } = await world(o); return planCollectSettled(earnCtxOf(PROGRAM, v, QUOTE), { owner: user, ticket: row, settled: v.settled!, minOut: 118_800n }).instructions; };
+    expect((await plan({ cash: 120_000n })).map((i) => i.data[0])).toEqual([9]); expect((await plan({ stray: [60_000n, 60_000n] })).map((i) => i.data[0])).toEqual([10, 10, 9]);
+    expect((await plan({ recorded: false, cash: 120_000n })).map((i) => i.data[0])).toEqual([7, 9]); expect((await plan({ recorded: false, stray: [120_000n] })).map((i) => i.data[0])).toEqual([10, 9]);
+    const claim = (await plan({ stray: [120_000n] })).at(-1)!; expect([claim.data.length, claim.data.readBigUInt64LE(1), claim.keys[2].isSigner, claim.keys[2].pubkey.toBase58()]).toEqual([9, 118_800n, true, user.toBase58()]);
+    const { v } = await world({ stray: [5n] }); expect(planSweep(earnCtxOf(PROGRAM, v, QUOTE), [{ key: CASH }]).instructions).toHaveLength(1);
+  });
+});
+
+describe("what a ticket row offers", () => {
+  const at = async (o: { cfg?: CfgOpts; capital?: bigint; delay?: bigint; rules?: CoreRules; slot?: bigint; edit?: (b: Buffer) => void }, t: Buffer) => {
+    const c = chain({ delay: o.delay ?? 0n, capital: o.capital, cfg: o.cfg }); o.edit?.(c.accts.get(CFG.toBase58())!.data); c.slot = o.slot ?? 1000n;
+    return ticketRow(k(), earn.parseTicket(t)!, await readTrancheView(c as never, PROGRAM, CFG, { ...expectPins, coreRules: o.rules ?? "portfolio-v1" }));
+  };
+  const open = { grpSeqS: 1n, grpS: { sh: 60_000n, pv: 120n, val: 60_000n }, batchActive: 1n, batchUnlock: 900n, tktPv: 120n }, sen = (no: bigint) => ticketBytes({ cls: 0, cfg: CFG, owner: k(), shares: 60_000n, no });
+  it("closing for nothing: not from a vault with no capital (1003), and not without a delay on the program before v8", async () => {
+    // 120 of 2,000 PV shares on 10 atoms = 0
+    expect((await at({ cfg: open, capital: 10n }, sen(1n))).closableEmpty).toBe(true); expect((await at({ cfg: open, capital: 0n }, sen(1n))).closableEmpty).toBe(false);
+    expect((await at({ cfg: open, capital: 10n, rules: "leg-v1" }, sen(1n))).closableEmpty).toBe(false);
+  });
+  it("cancel: a waiting senior ticket, a junior one only after a batch passed it over (jSkipSeq), never in the slot of the request, never once launched", async () => {
+    const jun = (no: bigint, req = 0n) => { const b = ticketBytes({ cls: 1, cfg: CFG, owner: k(), shares: 5n, no }); u64(b, 96, req); return b; }, skip = (n: bigint) => (b: Buffer) => u64(b, 680, n);
+    expect((await at({}, sen(3n))).cancelable).toBe(true); expect((await at({ edit: skip(2n) }, jun(3n))).cancelable).toBe(false); expect((await at({ edit: skip(3n) }, jun(3n))).cancelable).toBe(true);
+    expect((await at({ edit: skip(3n), slot: 1000n }, jun(3n, 1000n))).cancelable).toBe(false); expect((await at({ cfg: open }, sen(1n))).cancelable).toBe(false);
+  });
+  it("a junior group launched only in part: the rest of the shares is shown as coming back", async () => {
+    const t = ticketBytes({ cls: 1, cfg: CFG, owner: k(), shares: 1_000_000n, no: 1n }), cfg = { grpSeqJ: 1n, grpJ: { sh: 1_000_000n, pv: 5n, val: 5_000n }, batchActive: 1n, batchUnlock: 900n, tktPv: 5n };
+    expect((await at({ cfg, edit: (b) => u64(b, 728, 5_000n) }, t)).returning).toBe(995_000n); expect((await at({ cfg, edit: (b) => u64(b, 728, 1_000_000n) }, t)).returning).toBe(0n);
+    expect((await at({ cfg }, sen(9n))).returning).toBe(0n);
   });
 });

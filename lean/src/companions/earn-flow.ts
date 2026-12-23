@@ -107,12 +107,50 @@ export interface TrancheView extends Pricing {
   address: PublicKey; cfg: earn.TrancheCfg; pda: PublicKey; problems: string[]; slot: bigint;
   vaultTotalShares: bigint; vaultCapital: bigint; vaultLegs: number; withdrawDelay: bigint; lockup: bigint;
   receipt: PvReceipt | null; deposit: DepositState;
+  /** a batch that someone else settled at the PV vault (its Op 9, on a vault with a delay): what its tickets can be paid from; null without one */
+  settled: SettledCash | null;
+  coreRules: CoreRules;
   /** LaunchBatch is allowed in this slot (scheduled window, tickets waiting, incl. uncollected ones of a closed batch) / CloseBatch is allowed */
   launch: { windowOpen: boolean; ticketsWaiting: boolean; opensInSlots: bigint };
   closable: boolean;
 }
 
-/** One batched read (cfg, pins, vault, receipt, vault portfolio, both share mints) and the whole tranche priced. */
+/** The PV vault burned the batch's whole queue and paid quote to some token account of the tranche PDA. Its tickets are claims on that money. */
+export interface SettledCash {
+  /** the tranche has recorded the settle; if not, the next instruction that reads the receipt does (EarnTranche `checkPvState`) */
+  recorded: boolean;
+  /** what the open tickets of the batch are owed together */
+  owed: bigint;
+  /** what is there for them once the strays are swept in, never more than `owed` */
+  cash: bigint;
+  /** the PDA's other quote accounts with money, largest first (`Sweep` moves it to cashTok); crumbs of together under 1/10,000 of `owed` are left out */
+  strays: { key: PublicKey; amount: bigint }[];
+  /** with `cash` in cashTok anybody can claim (before that 1112, except for the owner with a minimum) */
+  final: boolean;
+  /** after this slot it is final whatever has come in */
+  finalAfter: bigint;
+}
+/** EarnTranche `EXT_SWEEP_SLOTS`: about a day */
+const EXT_SWEEP_SLOTS = 216_000n;
+/** The cfg as the program will have it after its next look at the receipt, when the PV vault's queue was settled by someone else and that is not recorded yet; null when there is nothing to record. */
+export function recordSettle(c: earn.TrancheCfg, rec: PvReceipt | null, slot: bigint): earn.TrancheCfg | null {
+  if (!rec || c.extActive !== 0n || c.pvQueued === 0n || rec.pendingWithdrawShares !== 0n) return null;
+  if (c.recExp < c.pvQueued || rec.shares !== c.recExp - c.pvQueued || c.tktPv !== c.pvQueued) return null; // the program refuses such a state (1109)
+  return { ...c, extActive: 1n, extOpen: c.launchedOpen, extSharesRem: c.pvQueued, extCash: 0n, extCashRem: 0n, extCap: c.exitCapExp, extSlot: slot, tktPv: 0n, recExp: rec.shares, pvQueued: 0n, exitCapExp: 0n,
+    batchActive: 0n, batchEligible: 0n, batchPv: 0n, launchedOpen: 0n };
+}
+/** `c` = the cfg with the settle recorded, `accounts` = every quote account of the tranche PDA (pure) */
+export function settledCash(c: earn.TrancheCfg, recorded: boolean, accounts: readonly { key: PublicKey; amount: bigint }[], slot: bigint): SettledCash {
+  const owed = c.extCap, strays = accounts.filter((a) => !a.key.equals(c.cashTok) && a.amount > 0n).sort((a, b) => (a.amount > b.amount ? -1 : a.amount < b.amount ? 1 : 0));
+  let crumbs = 0n;
+  while (strays.length && (crumbs + strays[strays.length - 1].amount) * 10_000n < owed) crumbs += strays.pop()!.amount;
+  const all = strays.reduce((x, a) => x + a.amount, accounts.find((a) => a.key.equals(c.cashTok))?.amount ?? 0n);
+  const top = mn(all, owed), cash = top > c.extCashRem ? top : c.extCashRem;
+  const short = c.extSlot + c.withdrawDelay + c.exitWindow, day = c.extSlot + EXT_SWEEP_SLOTS, finalAfter = short > day ? short : day;
+  return { recorded, owed, cash, strays, final: c.extActive === 2n || cash >= owed - owed / 10_000n || slot > finalAfter, finalAfter };
+}
+
+/** One batched read (cfg, pins, vault, receipt, vault portfolio, both share mints) and the whole tranche priced; one more read when a batch was settled by someone else. */
 export async function readTrancheView(conn: Connection, program: PublicKey, address: PublicKey, expect: EarnPins): Promise<TrancheView> {
   const first = await conn.getAccountInfo(address, "confirmed");
   if (!first || !first.owner.equals(program)) throw new Error("not a tranche of this deployment");
@@ -122,13 +160,16 @@ export async function readTrancheView(conn: Connection, program: PublicKey, addr
   const res = await conn.getMultipleAccountsInfoAndContext(keys, "confirmed");
   const [cI, pinsI, vI, rI, pI, sI, jI] = res.value, slot = BigInt(res.context.slot);
   if (!cI || !vI || !pI || !sI || !jI) throw new Error("tranche accounts missing");
-  const cfgNow = earn.parseCfg(Buffer.from(cI.data));
+  const cfgRead = earn.parseCfg(Buffer.from(cI.data));
   const pins = pinsI && pinsI.owner.equals(program) && pinsI.data.length === PINS_SIZE ? earn.parsePins(Buffer.from(pinsI.data)) : null;
-  const problems = earn.verifyTranche(cfgNow, pins, expect);
-  if (!cfgNow.dex.equals(expect.dex)) problems.push(`cfg Dex ${cfgNow.dex.toBase58()} is not this deployment's Dex`);
+  const problems = earn.verifyTranche(cfgRead, pins, expect);
+  if (!cfgRead.dex.equals(expect.dex)) problems.push(`cfg Dex ${cfgRead.dex.toBase58()} is not this deployment's Dex`);
   const vault: PvVault = parsePvVault(Buffer.from(vI.data));
   const rdata = rI ? Buffer.from(rI.data) : null;
   const receipt = rdata && rdata.length === PV_RECEIPT_SIZE && rdata.readUInt32LE(0) === PVREC_MAGIC ? parsePvReceipt(rdata) : null;
+  const late = recordSettle(cfgRead, receipt, slot), cfgNow = late ?? cfgRead, pda = earn.deriveTranchePda(program, address)[0];
+  const settled = cfgNow.extActive === 0n ? null : settledCash(cfgNow, late === null, (await conn.getTokenAccountsByOwner(pda, { mint: cfgNow.quoteMint }, "confirmed")).value
+    .flatMap((a) => (a.account.data.length === 165 ? [{ key: a.pubkey, amount: readU64(a.account.data, 64) }] : [])), slot);
   const pf = Buffer.from(pI.data);
   const capital = readU64(pf, 88) + readU64(pf, 16);
   let legs = 0;
@@ -146,10 +187,10 @@ export async function readTrancheView(conn: Connection, program: PublicKey, addr
   const pend = receipt?.pendingWithdrawShares ?? 0n;
   const forfeits = vault.withdrawDelaySlots > 0n && pend > 0n && vault.totalShares > 0n && (receipt?.exitCapPayout ?? 0n) < (pend * capital) / vault.totalShares;
   return {
-    ...p, address, cfg: cfgNow, pda: earn.deriveTranchePda(program, address)[0], problems, slot,
+    ...p, address, cfg: cfgNow, pda, problems, slot, settled, coreRules: expect.coreRules ?? "leg-v1",
     vaultTotalShares: vault.totalShares, vaultCapital: capital, vaultLegs: legs, withdrawDelay: vault.withdrawDelaySlots, lockup: vault.lockupSlots, receipt,
     deposit: depositState({ problems, receiptReady: !!receipt, vaultLegs: legs, cfg: cfgNow, lockup: vault.lockupSlots, slot, withdrawDelay: vault.withdrawDelaySlots, coreRules: expect.coreRules }),
-    launch: { windowOpen, ticketsWaiting: cfgNow.pendS > 0n || cfgNow.pendJ > 0n || riding, opensInSlots: windowOpen ? 0n : every - m },
+    launch: { windowOpen, ticketsWaiting: cfgNow.extActive === 0n && (cfgNow.pendS > 0n || cfgNow.pendJ > 0n || riding), opensInSlots: windowOpen ? 0n : every - m },
     closable: cfgNow.batchActive === 1n && (cfgNow.batchEligible === 0n || slot > cfgNow.batchUnlock + cfgNow.exitWindow) && !forfeits,
   };
 }
@@ -166,34 +207,45 @@ export type TicketStatus =
   | { kind: "next-batch" }
   /** PV pays it now (CompleteExit) */
   | { kind: "ready" }
-  /** the batch was settled by someone else (PV Op 9): the ticket is a claim on the settled cash (ClaimSettled) */
-  | { kind: "settled" };
+  /** the batch was settled by someone else (PV Op 9): the ticket is a claim on the settled cash (ClaimSettled). `owed` = its part of what the batch is owed, `estimate` = its part of what is there.
+   *  `full` = all of it (but 1/10,000) is there. Not full: collecting now gives up the rest for good; not `final` either: only the owner can do that */
+  | { kind: "settled"; owed: bigint; full: boolean; final: boolean; finalAfter: bigint };
 export interface TicketRow {
   address: PublicKey; ticket: earn.Ticket; launched: boolean; status: TicketStatus; /** best estimate of what it pays, quote atoms */ estimate: bigint;
   /** PV shares the ticket holds (0 while waiting): what a partial collect (`maxShares`) is measured in */
   pvShares: bigint;
-  /** the program accepts a whole collect that pays 0 and closes the ticket (status "ready" only) */
+  /** the program accepts a whole collect that pays 0 and closes the ticket (status "ready", or "settled" and final) */
   closableEmpty: boolean;
+  /** the program accepts CancelExit: not launched, and a junior ticket only after a batch has passed it over (1108 before) */
+  cancelable: boolean;
+  /** a junior ticket whose group was launched only in part: this many of its shares come back to the owner when it is collected */
+  returning: bigint;
   /** the open batch can be closed after this slot (unlock + exit window), and an uncollected ticket then rides the next one; null without an open batch */
   collectBySlot: bigint | null;
 }
 
 /** Status + estimate of one ticket from the cfg, the pricing and the PV totals (pure). */
-export function ticketRow(address: PublicKey, t: earn.Ticket, v: Pick<TrancheView, "cfg" | "slot" | "senior" | "junior" | "vaultCapital" | "vaultTotalShares" | "withdrawDelay" | "receipt">): TicketRow {
+export function ticketRow(address: PublicKey, t: earn.Ticket, v: Pick<TrancheView, "cfg" | "slot" | "senior" | "junior" | "vaultCapital" | "vaultTotalShares" | "withdrawDelay" | "receipt"> & Partial<Pick<TrancheView, "settled" | "coreRules">>): TicketRow {
   const c = v.cfg, launched = earn.isLaunched(c, t);
   const cls = t.cls === Class.senior ? v.senior : v.junior;
-  const base = { address, ticket: t, launched, pvShares: 0n, closableEmpty: false, collectBySlot: null };
+  const cancelable = !launched && v.slot > t.requestSlot && (t.cls === Class.senior || t.ticketNo <= c.jSkipSeq);
+  const returning = !launched || t.cls === Class.senior ? 0n : t.state === 1 ? t.back : c.grpJ.sh === 0n ? 0n : t.shares - model.mat(t.shares, c.grpJ.sh, c.grpJFill);
+  const base = { address, ticket: t, launched, pvShares: 0n, closableEmpty: false, cancelable, returning, collectBySlot: null };
   if (!launched) return { ...base, status: { kind: "waiting" }, estimate: cls.shares === 0n ? 0n : (t.shares * cls.value) / cls.shares };
   const g = t.cls === Class.senior ? c.grpS : c.grpJ;
   const pvShares = t.state === 1 ? t.pvShares : model.mat(t.shares, g.sh, g.pv);
   const live = v.vaultTotalShares === 0n ? 0n : (pvShares * v.vaultCapital) / v.vaultTotalShares;
-  if (c.extActive !== 0n) return { ...base, pvShares, status: { kind: "settled" }, estimate: c.extSharesRem === 0n ? 0n : (pvShares * c.extCashRem) / c.extSharesRem };
+  if (c.extActive !== 0n) {
+    const st = v.settled ?? settledCash(c, true, [], v.slot), part = (x: bigint) => (c.extSharesRem === 0n ? x : (pvShares * x) / c.extSharesRem);
+    const estimate = part(st.cash), owed = part(st.owed);
+    return { ...base, pvShares, estimate, closableEmpty: st.final && estimate === 0n, status: { kind: "settled", owed, full: st.cash >= st.owed - st.owed / 10_000n, final: st.final, finalAfter: st.finalAfter } };
+  }
   // PV pays min(live, snapshot cap) for a queued request (`pvPay`, PV:894-905); with no delay, or no queue, the live price
   const pend = v.receipt?.pendingWithdrawShares ?? 0n, exitCap = v.receipt?.exitCapPayout ?? 0n;
   const snapCap = v.withdrawDelay > 0n && pend > 0n ? (pvShares * exitCap) / pend : null;
   const estimate = snapCap === null ? live : mn(live, snapCap);
-  // the program's `completeGate`: a whole burn may pay 0 only when its cap is 0 (with no delay the cap is the live value)
-  const emptyOk = estimate === 0n && (v.withdrawDelay === 0n || snapCap === 0n);
+  // the program's `completeGate`: a whole burn may pay 0 only when its cap is 0 (with no delay the cap is the live value; the program before v8 refuses it there), and never from a vault with no capital at all
+  const emptyOk = estimate === 0n && v.vaultCapital > 0n && (v.withdrawDelay === 0n ? v.coreRules !== "leg-v1" : snapCap === 0n);
   const open = c.batchActive === 1n;
   // no PV shares at all (dust): CompleteExit closes it without any batch
   const status: TicketStatus = pvShares === 0n || (open && v.slot >= c.batchUnlock) ? { kind: "ready" }
@@ -340,9 +392,29 @@ export function planCompleteExit(c: EarnCtx, a: { owner: PublicKey; ticket: Tick
     ],
   };
 }
-/** a ticket of a batch that someone else settled: ClaimSettled pays its share of the cash into the owner's quote account */
-export function planClaimSettled(c: EarnCtx, a: { owner: PublicKey; ticket: PublicKey }): EarnPlan {
-  return { signers: [], instructions: [earn.claimSettled(c.program, { cfg: c.address, ticket: a.ticket, ownerWallet: a.owner, destTok: getAssociatedTokenAddressSync(c.quoteMint, a.owner), cashTok: c.cfg.cashTok, pda: c.pda, quoteMint: c.quoteMint })] };
+/** a ticket of a batch that someone else settled: ClaimSettled pays its share of the cash in cashTok into the owner's quote account. Without `minOut` nobody has to sign and the program pays whatever is
+ *  there once the batch is final; a user's own collect goes through `planCollectSettled` */
+export function planClaimSettled(c: EarnCtx, a: { owner: PublicKey; ticket: PublicKey; minOut?: bigint }): EarnPlan {
+  return { signers: [], instructions: [earn.claimSettled(c.program, { cfg: c.address, ticket: a.ticket, ownerWallet: a.owner, destTok: getAssociatedTokenAddressSync(c.quoteMint, a.owner), cashTok: c.cfg.cashTok, pda: c.pda, quoteMint: c.quoteMint, minOut: a.minOut })] };
+}
+/** permissionless: bring stray money of a settled batch into cashTok */
+export function planSweep(c: EarnCtx, strays: readonly { key: PublicKey }[]): EarnPlan {
+  return { signers: [], instructions: strays.map((x) => earn.sweep(c.program, { cfg: c.address, receipt: c.cfg.pvReceipt, srcTok: x.key, cashTok: c.cfg.cashTok, pda: c.pda, quoteMint: c.quoteMint })) };
+}
+/** The owner collects a ticket of a settled batch: [Sweep each stray, or CloseBatch when the settle is not recorded yet; Materialize when the ticket's group was launched only in part; ClaimSettled signed by
+ *  the owner]. The program refuses (1009) to pay less than `minOut` (required: 0n says "close it for nothing"). Pass at most a few strays, the rest with `planSweep` before. */
+export function planCollectSettled(c: EarnCtx, a: { owner: PublicKey; ticket: TicketRow; settled: SettledCash; minOut: bigint }): EarnPlan {
+  if (a.minOut < 0n) throw new RangeError("minOut must be >= 0");
+  const jAta = getAssociatedTokenAddressSync(c.cfg.juniorMint, a.owner), first = a.settled.strays.length ? planSweep(c, a.settled.strays) : a.settled.recorded ? null : planCloseBatch(c);
+  return {
+    signers: [],
+    instructions: [
+      ...(first?.instructions ?? []),
+      ...(a.ticket.ticket.state === 0 && a.ticket.returning > 0n ? [createAssociatedTokenAccountIdempotentInstruction(a.owner, jAta, a.owner, c.cfg.juniorMint),
+        earn.materialize(c.program, { cfg: c.address, ticket: a.ticket.address, ownerWallet: a.owner, back: { juniorMint: c.cfg.juniorMint, ownerShareTok: jAta, pda: c.pda } })] : []),
+      ...planClaimSettled(c, { owner: a.owner, ticket: a.ticket.address, minOut: a.minOut }).instructions,
+    ],
+  };
 }
 export function planCloseBatch(c: EarnCtx): EarnPlan {
   return { signers: [], instructions: [earn.closeBatch(c.program, { cfg: c.address, pvProgram: c.cfg.pvProgram, vault: c.cfg.pvVault, receipt: c.cfg.pvReceipt, pda: c.pda, vaultPfl: c.cfg.pvPortfolio })] };
