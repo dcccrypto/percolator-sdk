@@ -1,0 +1,28 @@
+{
+ "5NGgnU2j315Ci2tso8VJDEthaVExuiKG3tn4xnur28xe": {
+  "slot": 536047376,
+  "accounts": 34,
+  "markets": 34,
+  "geomErr": 0,
+  "slots": 34,
+  "slotsWithLegs": 0,
+  "modes": {
+   "0": 4,
+   "3": 30
+  },
+  "feedRefs": []
+ },
+ "6kpg2wi7vwkn7E9rvodXSktYRhna8TWjiZrC1dBek6NM": {
+  "slot": 536047387,
+  "accounts": 71,
+  "markets": 71,
+  "geomErr": 0,
+  "slots": 83,
+  "slotsWithLegs": 0,
+  "modes": {
+   "0": 8,
+   "3": 75
+  },
+  "feedRefs": []
+ }
+}
