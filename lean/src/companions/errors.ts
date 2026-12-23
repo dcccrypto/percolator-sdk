@@ -2,7 +2,7 @@
  * Custom-error bands of the companion programs (specs/README.md: launcher 900-919, beta-gate 920-939, stake-buffer 940-959
  * (no on-chain code), feed-relay 960-979, nft-custody 980-999, earn-tranche 1000-1019, risk-controller 1020-1039,
  * long-tail-vault 1040-1059, buffer-tranche 1060-1079). Later rounds added non-contiguous ranges (launcher 1090-1099 and
- * 1130-1135, earn-tranche 1100-1115, long-tail-vault 1120-1127, buffer-tranche 1080-1089; every code of every vendored error table is asserted to lie in its ranges by test/unit/companions-errors.test.ts), and FeedRelay uses 980-981, which
+ * 1130-1135, earn-tranche 1100-1116, long-tail-vault 1120-1127, buffer-tranche 1080-1089; every code of every vendored error table is asserted to lie in its ranges by test/unit/companions-errors.test.ts), and FeedRelay uses 980-981, which
  * PositionCustody also uses: a code alone is therefore ambiguous there and must be resolved by the failing program. Names come from each vendored client's error table; Toly's own
  * codes (Core 100-131, 200-820) are described by `describeLeanError`.
  */
@@ -36,7 +36,7 @@ export const COMPANION_ERROR_BANDS: CompanionErrorBands = {
   /** spec band 960-979; the relay's source-identity rounds also use 980 notUpgradeAuth and 981 notPinnable (shared with PositionCustody) */
   feedRelay: { ranges: [[960, 979], [980, 981]], names: RELAY },
   positionCustody: { ranges: [[980, 999]], names: CERR },
-  earnTranche: { ranges: [[1000, 1019], [1100, 1115]], names: TERR },
+  earnTranche: { ranges: [[1000, 1019], [1100, 1116]], names: TERR },
   riskController: { ranges: [[1020, 1039]], names: RISK },
   longTailVault: { ranges: [[1040, 1059], [1120, 1127]], names: LTV },
   /** spec band is 1060-1079; BufferTranche v6 also uses 1080-1086 and 1088-1089 (BERR), so the band is read as 1060-1089 here.

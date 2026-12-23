@@ -29,7 +29,7 @@ export const PROGRAM_SETS = {
     percolator_vault: { len: 74480, sha256: "f0e07408e7b7145f8bf0cee6b6ea0fb8cde92b606cc0d27bfe193cf080fc85a9" },
     beta_gate: { len: 15664, sha256: "5ea86b11c0533ddaefecbbbb07cbca5ac3541a5c2d906a76b47a1ad710fba8a2" },
     buffer_tranche: { len: 65744, sha256: "20d943cb0ae2bd6f830fdbf05ed25a1df1d24f8b4f776014a0aa9c2234919a58" },
-    earn_tranche: { len: 88952, sha256: "3224ce464bf871348a1d5586fc0065596118712c6838d23b76e00cd51824f680" },
+    earn_tranche: { len: 90040, sha256: "51aae865cd7ace784c330edd6aea408b1110d7525624899d49c8ec2e690253f3" },
     feed_relay: { len: 52768, sha256: "de405f612a6289f8cbf04708e50277a48784d4407e2d69609d5bf8ea14f5a25a" },
     launcher: { len: 75968, sha256: "54dc2c1758ae0cd185bc79b738fa3b83b5990d5a40b4363a9816d85528bba3db" },
     long_tail_vault: { len: 51000, sha256: "1121e1ba52e5aaef6b2867f8faed4c0d23487d44f0d81d30c4db4c173ccdd426" },

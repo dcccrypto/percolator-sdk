@@ -4,6 +4,7 @@ import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-tok
 import {
   companions, priceClasses, depositState, listTranches, readTrancheView, readUserEarn, ticketRow, earnCtxOf, planEarnDeposit, planRequestExit, planCancelExit, planLaunchBatch,
   planCompleteExit, planCloseBatch, planClaimSettled, minSharesFor, slotsToText, EarnClass,
+  readUnplacedTickets, planMaterialize, describeError, describeCompanionError, PROGRAM_SETS, type CoreRules,
 } from "../../src/index.js";
 import { PvOff, PvRecOff } from "../../vendor/percolator-cli/lean/percolator-vault.js";
 
@@ -16,7 +17,7 @@ const u64 = (b: Buffer, o: number, v: bigint) => b.writeBigUInt64LE(v, o);
 
 interface CfgOpts { pv?: PublicKey; core?: PublicKey; dex?: PublicKey; seniorShares?: bigint; seniorDead?: bigint; juniorDead?: bigint; seniorClaim?: bigint; hw?: bigint; bps?: bigint;
   batchActive?: bigint; batchUnlock?: bigint; batchEligible?: bigint; exitWindow?: bigint; every?: bigint; window?: bigint; pendS?: bigint; pendJ?: bigint; grpSeqS?: bigint; grpSeqJ?: bigint;
-  grpS?: { sh: bigint; pv: bigint; val: bigint }; batchPv?: bigint; extActive?: bigint; vault?: PublicKey; receipt?: PublicKey; pfl?: PublicKey; sMint?: PublicKey; jMint?: PublicKey }
+  grpS?: { sh: bigint; pv: bigint; val: bigint }; batchPv?: bigint; tktPv?: bigint; grpJ?: { sh: bigint; pv: bigint; val: bigint }; extActive?: bigint; vault?: PublicKey; receipt?: PublicKey; pfl?: PublicKey; sMint?: PublicKey; jMint?: PublicKey }
 function cfgBytes(o: CfgOpts = {}): Buffer {
   const b = Buffer.alloc(768); b.writeUInt32LE(0x4e525445, 0); b[4] = 6;
   (o.core ?? CORE).toBuffer().copy(b, 8); (o.dex ?? DEX).toBuffer().copy(b, 40); QUOTE.toBuffer().copy(b, 72); (o.pv ?? PV).toBuffer().copy(b, 104);
@@ -28,6 +29,8 @@ function cfgBytes(o: CfgOpts = {}): Buffer {
   u64(b, 496, o.pendS ?? 0n); u64(b, 504, o.pendJ ?? 0n); u64(b, 528, o.grpSeqS ?? 0n); u64(b, 536, o.grpSeqJ ?? 0n);
   if (o.grpS) { u64(b, 544, o.grpS.sh); u64(b, 552, o.grpS.pv); u64(b, 560, o.grpS.val); }
   u64(b, 624, o.extActive ?? 0n);
+  u64(b, 432, o.tktPv ?? 0n);
+  if (o.grpJ) { u64(b, 568, o.grpJ.sh); u64(b, 576, o.grpJ.pv); u64(b, 584, o.grpJ.val); }
   return b;
 }
 const VAULT = k(), RECEIPT = k(), PFL = k(), SMINT = k(), JMINT = k();
@@ -299,5 +302,117 @@ describe("plans", () => {
     expect(minSharesFor({ ...p.senior, shares: 0n }, 5n)).toBe(0n); // empty class, amount <= DEAD: the program refuses it
     expect(() => minSharesFor(p.senior, 1n, 10_001n)).toThrow(RangeError);
     expect(() => minSharesFor(p.senior, 1n, -1n)).toThrow(RangeError);
+  });
+});
+
+// ------------------------------------------------------------------------------------------------ program v8: the two kinds of vault
+const QUEUED = 6n, DIRECT = 0n; // the PV vault's withdraw delay
+describe("program v8", () => {
+  const user = k();
+  const read = (o: Parameters<typeof chain>[0], coreRules?: CoreRules) => readTrancheView(chain(o) as never, PROGRAM, CFG, { ...expectPins, coreRules });
+  const open = { batchActive: 1n, batchUnlock: 990n, batchEligible: 1n, grpSeqS: 1n, grpS: { sh: 60_000n, pv: 120n, val: 60_000n }, tktPv: 120n };
+  const senior = (no = 1n) => earn.parseTicket(ticketBytes({ cls: 0, cfg: CFG, owner: user, shares: 60_000n, no }))!;
+  const queuedReceipt = (cap: bigint) => ({ shares: 2_000n, pend: 120n, cap });
+
+  it("1116 is in the earn range with its name; the track set carries the v8 build", () => {
+    expect(describeCompanionError(1116)?.companion).toBe("earnTranche");
+    expect(describeError(1116, "earnTranche")).toBe("earnTranche.queuedVault");
+    expect(PROGRAM_SETS.track.earn_tranche).toEqual({ len: 90040, sha256: "51aae865cd7ace784c330edd6aea408b1110d7525624899d49c8ec2e690253f3" });
+  });
+
+  it.each([
+    ["leg-v1", QUEUED, true], ["leg-v1", DIRECT, true], [undefined, QUEUED, true], ["portfolio-v1", DIRECT, true], ["portfolio-v1", QUEUED, false],
+  ] as const)("deposits under %s on a vault with delay %s: open = %s", async (rules, delay, isOpen) => {
+    const d = (await read({ delay }, rules)).deposit;
+    expect(d.open).toBe(isOpen);
+    expect(d.reason).toBe(isOpen ? null : "This vault no longer takes deposits. You can still withdraw what you hold.");
+  });
+
+  it("a vault without a delay is priced with no queue: NAV is the live value of the PV shares no ticket owns", async () => {
+    // 2000 PV shares at 1000 atoms; 120 belong to tickets -> (2000 - 120) * 1000
+    expect((await read({ delay: DIRECT, cfg: open })).nav).toBe(1_880_000n);
+  });
+
+  it("an open batch: queued then ready on both kinds; the estimate is capped by the snapshot only with a delay", async () => {
+    for (const [delay, receipt, want] of [[DIRECT, undefined, 120_000n], [QUEUED, queuedReceipt(100_000n), 100_000n]] as const) {
+      const queued = ticketRow(k(), senior(), await read({ delay, receipt, cfg: { ...open, batchUnlock: 1010n } }));
+      expect([queued.status.kind, queued.estimate, queued.pvShares, queued.collectBySlot, queued.closableEmpty]).toEqual(["queued", want, 120n, 1016n, false]);
+      expect(ticketRow(k(), senior(), await read({ delay, receipt, cfg: open })).status.kind).toBe("ready");
+    }
+  });
+
+  it("a batch closed before the ticket was collected: it waits for the next batch, which can be started for it alone", async () => {
+    for (const delay of [DIRECT, QUEUED]) {
+      const v = await read({ delay, cfg: { ...open, batchActive: 0n, batchEligible: 0n } });
+      const r = ticketRow(k(), senior(), v);
+      expect([r.status.kind, r.collectBySlot, r.estimate]).toEqual(["next-batch", null, 120_000n]);
+      expect([v.launch.ticketsWaiting, v.closable]).toEqual([true, false]);
+    }
+    expect((await read({ delay: DIRECT, cfg: { batchActive: 0n } })).launch.ticketsWaiting).toBe(false);
+  });
+
+  it("a ticket worth 0 is ready and closable on an open batch; with a delay only when its snapshot cap is 0", async () => {
+    const at = async (delay: bigint, capital: bigint, cap?: bigint) =>
+      ticketRow(k(), senior(), await read({ delay, capital, receipt: cap === undefined ? undefined : queuedReceipt(cap), cfg: open }));
+    const direct = await at(DIRECT, 0n);
+    expect([direct.status.kind, direct.estimate, direct.closableEmpty]).toEqual(["ready", 0n, true]);
+    expect((await at(QUEUED, 2_000_000n, 0n)).closableEmpty).toBe(true);
+    expect((await at(QUEUED, 0n, 100_000n)).closableEmpty).toBe(false); // live 0 but cap > 0: the program refuses it (1016)
+    expect((await at(DIRECT, 2_000_000n)).closableEmpty).toBe(false);
+  });
+
+  it("a ticket with no PV shares is ready even without a batch (the program closes it first)", async () => {
+    const r = ticketRow(k(), senior(), await read({ delay: DIRECT, cfg: { grpSeqS: 1n, grpS: { sh: 60_000n, pv: 0n, val: 0n } } }));
+    expect([r.status.kind, r.pvShares, r.closableEmpty]).toEqual(["ready", 0n, true]);
+  });
+
+  it("close batch at expiry: refused only on a queued vault whose queue pays less than live (1115)", async () => {
+    const cfg = { ...open, batchUnlock: 900n };
+    expect((await read({ delay: QUEUED, receipt: queuedReceipt(100_000n), cfg })).closable).toBe(false);
+    expect((await read({ delay: QUEUED, receipt: queuedReceipt(120_000n), cfg })).closable).toBe(true);
+    expect((await read({ delay: DIRECT, cfg })).closable).toBe(true);
+  });
+
+  it("collect: optional minimum payout and optional part, in the program's [4, maxShares, minOut] form", async () => {
+    for (const delay of [DIRECT, QUEUED]) {
+      const v = await read({ delay, cfg: open });
+      const row = ticketRow(k(), senior(), v), ctx = earnCtxOf(PROGRAM, v, QUOTE);
+      const data = (a: { minOut?: bigint; maxShares?: bigint }) => planCompleteExit(ctx, { owner: user, ticket: row, ...a }).instructions.at(-1)!.data;
+      expect([...data({})]).toEqual([4]);
+      const both = data({ minOut: 59_400n, maxShares: 60n });
+      expect([both.length, both[0], both.readBigUInt64LE(1), both.readBigUInt64LE(9)]).toEqual([17, 4, 60n, 59_400n]);
+      const min = data({ minOut: 118_800n });
+      expect([min.length, min.readBigUInt64LE(1), min.readBigUInt64LE(9)]).toEqual([17, 0n, 118_800n]);
+      const part = data({ maxShares: 60n });
+      expect([part.length, part.readBigUInt64LE(1)]).toEqual([9, 60n]);
+      expect(() => data({ minOut: -1n })).toThrow(RangeError);
+      expect(() => data({ maxShares: -1n })).toThrow(RangeError);
+    }
+  });
+
+  it("a part-launched junior ticket worth no PV shares: Materialize closes it, no CompleteExit after", async () => {
+    const cfg = Buffer.from(cfgBytes({ grpSeqJ: 1n, grpJ: { sh: 1_000n, pv: 0n, val: 0n } })); u64(cfg, 728, 600n);
+    const c = chain({ delay: DIRECT }); c.put(CFG, PROGRAM, cfg);
+    const v = await readTrancheView(c as never, PROGRAM, CFG, expectPins);
+    const row = ticketRow(k(), earn.parseTicket(ticketBytes({ cls: 1, cfg: CFG, owner: user, shares: 1_000n, no: 1n }))!, v);
+    expect(planCompleteExit(earnCtxOf(PROGRAM, v, QUOTE), { owner: user, ticket: row }).instructions.map((i) => i.data[0])).toEqual([1, 11]); // ATA (idempotent), Materialize
+  });
+
+  it("launched tickets that were never materialised are found and materialised (LaunchBatch refuses 1111 until then)", async () => {
+    const c = chain({ delay: DIRECT, cfg: { grpSeqS: 2n, grpSeqJ: 2n, grpS: { sh: 1n, pv: 1n, val: 1n } } });
+    const s = k(), j = k();
+    c.put(s, PROGRAM, ticketBytes({ cls: 0, cfg: CFG, owner: user, shares: 1n, no: 1n }));
+    c.put(j, PROGRAM, ticketBytes({ cls: 1, cfg: CFG, owner: user, shares: 1n, no: 2n }));
+    c.put(k(), PROGRAM, ticketBytes({ cls: 0, cfg: CFG, owner: user, shares: 1n, no: 3n })); // not launched
+    c.put(k(), PROGRAM, ticketBytes({ cls: 0, state: 1, cfg: CFG, owner: user, shares: 1n, no: 1n })); // done already
+    const v = await readTrancheView(c as never, PROGRAM, CFG, expectPins);
+    const found = await readUnplacedTickets(c as never, PROGRAM, v);
+    expect(found.map((t) => t.address.toBase58()).sort()).toEqual([s, j].map((x) => x.toBase58()).sort());
+    const p = planMaterialize(earnCtxOf(PROGRAM, v, QUOTE), { payer: k(), tickets: found });
+    const mats = p.instructions.filter((i) => i.programId.equals(PROGRAM));
+    expect(mats.map((i) => [i.data[0], i.keys.length]).sort()).toEqual([[11, 3], [11, 7]]);
+    expect(p.instructions.flatMap((i) => i.keys).filter((x) => x.isSigner && !x.pubkey.equals(p.instructions.find((i) => !i.programId.equals(PROGRAM))!.keys[0]!.pubkey))).toEqual([]);
+    const none = await read({ delay: DIRECT });
+    expect(await readUnplacedTickets({} as never, PROGRAM, none)).toEqual([]); // no read when the cfg has none
   });
 });
