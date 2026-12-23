@@ -13,7 +13,7 @@
  *   - premium + skew clamped to +-max_abs (`src/vault_lp_v18.rs:330-340`) because the ENGINE refuses any
  *     |rate| > max_abs_funding_e9_per_slot: percolator feat/v22-engine-rc23-2026-10-22 e474de3d `src/v16.rs:19615`
  *     (InvalidConfig). The engine also caps max_abs at 10_000 (`src/v16.rs:6821`).
- *   - Sign: rate > 0 means longs pay shorts (engine `kernel_funding_index_deltas`, `src/v16.rs:3145-3167`, comments :3155 and :3162: rate > 0
+ *   - Sign: rate > 0 means longs pay shorts (engine `kernel_funding_index_deltas`, `src/v16.rs:3145-3167`, comments :3155 (rate > 0) and :3162 (rate < 0): rate > 0
  *     moves f_long down and f_short up).
  */
 import { describe, it, expect } from "vitest";
@@ -39,8 +39,6 @@ interface Patch {
   index: bigint;
   mark: bigint;
   ewma?: bigint;
-  /** mark_ewma_last_slot - slot_last; default 0 (caught up). */
-  ewmaDelta?: bigint;
   maxAbs?: bigint;
   /** skew_slope_e9; 0 turns the skew part off. Default keeps the snapshot (55, cap 111). */
   skewSlope?: bigint;
@@ -59,7 +57,7 @@ function patched(p: Patch) {
   dv.setBigUint64(es + A_EFFECTIVE_PRICE, p.index, true);
   dv.setBigUint64(prof + P_FUNDING_MARK, p.mark, true);
   if (p.ewma !== undefined) dv.setBigUint64(prof + P_MARK_EWMA, p.ewma, true);
-  dv.setBigUint64(prof + P_MARK_EWMA_LAST_SLOT, slotLast + (p.ewmaDelta ?? 0n), true);
+  dv.setBigUint64(prof + P_MARK_EWMA_LAST_SLOT, slotLast, true); // EWMA caught up
   if (p.maxAbs !== undefined) dv.setBigUint64(g.groupOff + g.layout.group.config + CFG_MAX_ABS, p.maxAbs, true);
   if (p.skewSlope !== undefined) dv.setBigUint64(vlp + V_SKEW_SLOPE, p.skewSlope, true);
   if (p.lpNetQ !== undefined) {
