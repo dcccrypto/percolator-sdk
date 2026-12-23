@@ -166,7 +166,7 @@ export interface TrancheView extends Pricing {
   /** LaunchBatch: is the scheduled window open, and is there a batch to start (tickets waiting, incl. uncollected ones of a closed batch, and no other batch open) / CloseBatch is allowed */
   launch: { windowOpen: boolean; ticketsWaiting: boolean; opensInSlots: bigint;
     /** the withdrawals of the last batch, which somebody else settled, have to be paid to their owners first (`readOpenTickets`, `planPayOwners`): anybody can do that now */ payFirst: boolean;
-    /** withdrawals wait, but no batch can be started now: why, in plain words */ reason: string | null };
+    /** withdrawals wait, but no batch can be started now, or it would take none of them: why, in plain words */ reason: string | null };
   closable: boolean;
   /** the batch is over and cannot be closed as it is, but anybody can have what is left of it paid out: "settle" = all of it at the vault, into the tranche (`planSettleQueue`), "pay" = one withdrawal after another
    *  (`planPayOwners`); null = closable, not over yet, or nothing can be done */
@@ -270,6 +270,9 @@ export async function readTrancheView(conn: Connection, program: PublicKey, addr
     : forfeits ? "The batch cannot be closed now: its price was fixed when it started and is below today's value. It stays open until it is collected."
     : held ? "The batch cannot be closed now: another withdrawal from the vault behind it has to be paid first." : null;
   const enough = capital > 0n && (sGroup > 0n || cfgNow.pendJ > 0n), waiting = cfgNow.batchActive === 0n && capital > 0n && (enough || riding), payFirst = settled !== null && settled.final && enough && legs === 0;
+  // `launchJunior`: how much of the waiting higher-risk group may leave while the rest still covers the lower-risk claim. When that is nothing, and nothing else goes, a start only notes it, and once is enough
+  const vj = p.nav - mn(p.nav, cfgNow.seniorClaim), needJ = (cfgNow.seniorClaim * cfgNow.juniorMinBps + 9_999n) / 10_000n, roomJ = vj > needJ ? mn(((vj - needJ) * p.junior.shares) / vj, cfgNow.pendJ) : 0n;
+  const noRoom = waiting && !riding && sGroup === 0n && cfgNow.pendJ > 0n && (capital === 0n || p.junior.shares === 0n || (((roomJ * vj) / p.junior.shares) * vault.totalShares) / capital === 0n), noted = cfgNow.jSkipSeq >= cfgNow.ticketSeq;
   const overdue = cfgNow.batchActive !== 1n || early || closeReason === null || legs > 0 ? null : expect.coreRules === "portfolio-v1" ? "settle" : forfeits ? "pay" : null;
   return {
     ...p, address, cfg: cfgNow, pda, problems, slot, settled, coreRules: expect.coreRules ?? "leg-v1",
@@ -277,9 +280,11 @@ export async function readTrancheView(conn: Connection, program: PublicKey, addr
     deposit: depositState({ problems, receiptReady: !!receipt, vaultLegs: legs, cfg: cfgNow, lockup: vault.lockupSlots, slot, withdrawDelay: vault.withdrawDelaySlots, coreRules: expect.coreRules, nav: p.nav, claim: p.claim }),
     depositRoom: vault.depositCap === 0n ? null : vault.depositCap > capital ? vault.depositCap - capital : 0n,
     exits: legs > 0 ? { open: false, reason: EXITS_OPEN_TRADES } : { open: true, reason: null },
-    launch: { windowOpen, ticketsWaiting: (settled === null && waiting) || payFirst, opensInSlots: windowOpen ? 0n : every - m, payFirst,
-      reason: settled && !settled.final && enough ? `Somebody else had the last batch paid out, and part of its money is missing. The next batch can start when it has arrived, or in about ${slotsToText(settled.finalAfter + 1n - slot)}.` : null },
-    closable: cfgNow.batchActive === 1n && closeReason === null, overdue, closeReason,
+    launch: { windowOpen, ticketsWaiting: (settled === null && waiting && !(noRoom && noted)) || payFirst, opensInSlots: windowOpen ? 0n : every - m, payFirst,
+      reason: settled && !settled.final && enough ? `Somebody else had the last batch paid out, and part of its money is missing. The next batch can start when it has arrived, or in about ${slotsToText(settled.finalAfter + 1n - slot)}.`
+        : settled === null && noRoom ? (noted ? "The higher-risk shares that wait cannot leave now: what stays has to protect the lower-risk shares. A batch can take them when the value has risen. Until then they can be cancelled." : "A batch started now would take none of the higher-risk shares that wait: what stays has to protect the lower-risk shares. After it they can be cancelled.") : null },
+    // a batch that the vault has paid out, which the tranche has not taken note of yet: the day after which it is final starts only then (CloseBatch does it, at any time)
+    closable: (cfgNow.batchActive === 1n && closeReason === null) || (settled !== null && !settled.recorded), overdue, closeReason,
   };
 }
 /** `posPnl` in a leg of a Core portfolio (104 B): a gain or loss that is booked but not paid */
