@@ -33,8 +33,16 @@ describe("parity with the program's own functions (02524b05)", () => {
   it("n_overlay_q", () => {
     for (const [nc, band, m, f, fz, want] of V.nOverlay) expect(levNOverlayQV22(BigInt(nc), band as LevAgeBandV22, m, BigInt(f), n(fz))).toBe(BigInt(want));
   });
-  it("short_users_cap_notional", () => {
-    for (const [l, c, mmr, band, mi, want] of V.shortCap) expect(levShortUsersCapNotionalV22(BigInt(l), BigInt(c), BigInt(mmr), band as LevAgeBandV22, mi)).toBe(BigInt(want));
+  // short_users_cap_notional: V.shortCap pins the 02524b05 rule (users' longs credited); prog #853 (6dc0c019) made it gross β·C_m/m.
+  // The current rule is diffed against Rust @ b7d02011 in test/lev-guard-limits-diff-v22.test.ts and test/lev-guard-limits-edge-bugs.test.ts.
+  it("short_users_cap_notional: 02524b05 rows with no long credit (longs 0) still match the gross rule", () => {
+    let rowsChecked = 0;
+    for (const [l, c, , band, mi, want] of V.shortCap) {
+      if (BigInt(l) !== 0n) continue;
+      rowsChecked++;
+      expect(levShortUsersCapNotionalV22(BigInt(c), band as LevAgeBandV22, mi)).toBe(BigInt(want));
+    }
+    expect(rowsChecked).toBeGreaterThan(0);
   });
   it("merge_overlay (report freshness, holder proof, mint / freeze authority)", () => {
     for (const [band, now, rj, rm, rl, rn, rs, ma, fa, hd, hs, oj, om, ol, on] of V.merge) {
@@ -198,16 +206,17 @@ describe("levGuardOpenLimitsV22 (lev_trade_post)", () => {
     expect(levGuardMaxFillQV22(lim, i, "long", 0n)).toBe(0n); // LP short: a long grows it
     expect(levGuardRefusalV22(lim, i, 0n, 1n, 1_000n * USD)).toBe("lp_stop_round");
   });
-  it("short cap under 7 d: users' shorts <= longs·MMR + 0.1·C_m (m = 100%)", () => {
+  it("short cap under 7 d: users' shorts <= 0.1·C_m (m = 100%), gross: users' longs add no room (prog #853)", () => {
     // users' long 10,000 (LP short, not on the long side); users' short 10,000 − 2,000 (LP leg) = 8,000.
     const i = input({ nowSlot: 1_000_000n + 2n * DAY, oiEffShortQ: 10_000n * USD });
     const lim = levGuardOpenLimitsV22(i);
-    // cap = 10,000·5% + 50,000·10% = 500 + 5,000 = 5,500 < 8,000 already: no new short
+    // cap = 50,000·10% = 5,000 < 8,000 already: no new short
     expect(levGuardMaxFillQV22(lim, i, "short", 0n)).toBe(0n);
     const roomy = input({ nowSlot: 1_000_000n + 2n * DAY, oiEffShortQ: 2_000n * USD }); // users' short 0
     const lim2 = levGuardOpenLimitsV22(roomy);
-    expect(levGuardMaxFillQV22(lim2, roomy, "short", 0n)).toBe(5_500n * USD);
-    expect(levGuardRefusalV22(lim2, roomy, 0n, -(5_500n * USD + 1n), 100_000n * USD)).toBe("short_dump_cap");
+    // pre-#853 this was 5,500 (+ 10,000·5% long credit)
+    expect(levGuardMaxFillQV22(lim2, roomy, "short", 0n)).toBe(5_000n * USD);
+    expect(levGuardRefusalV22(lim2, roomy, 0n, -(5_000n * USD + 1n), 100_000n * USD)).toBe("short_dump_cap");
   });
   it("leverage: the largest position the equity carries at the guard's IMR", () => {
     const i = input();
