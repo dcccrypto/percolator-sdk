@@ -4,7 +4,7 @@ import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-tok
 import {
   companions, priceClasses, depositState, listTranches, readTrancheView, readUserEarn, ticketRow, earnCtxOf, planEarnDeposit, planRequestExit, planCancelExit, planLaunchBatch,
   planCompleteExit, planCloseBatch, planClaimSettled, minSharesFor, slotsToText, EarnClass,
-  readUnplacedTickets, planMaterialize, planCollectSettled, planSweep, recordSettle, settledCash, depositRefusal, exitRefusal, DEPOSIT_CLOSED_IMPAIRED, EXITS_OPEN_TRADES, describeError, describeCompanionError, PROGRAM_SETS, type CoreRules,
+  readUnplacedTickets, planMaterialize, planCollectSettled, planSweep, recordSettle, settledCash, depositRefusal, exitRefusal, depositAccountRefusal, SHARE_ACCOUNT_GIVEN, USDC_ACCOUNT_GIVEN, DEPOSIT_CLOSED_IMPAIRED, EXITS_OPEN_TRADES, describeError, describeCompanionError, PROGRAM_SETS, type CoreRules,
 } from "../../src/index.js";
 import { PvOff, PvRecOff } from "../../vendor/percolator-cli/lean/percolator-vault.js";
 
@@ -188,13 +188,19 @@ describe("tickets", () => {
   it("readUserEarn: share balances from the ATAs, value at the class price, only this wallet's tickets of this tranche", async () => {
     const { c, v } = await view({});
     const sAta = getAssociatedTokenAddressSync(SMINT, user), jAta = getAssociatedTokenAddressSync(JMINT, user), qAta = getAssociatedTokenAddressSync(QUOTE, user);
-    const tok = (mint: PublicKey, amt: bigint) => { const b = Buffer.alloc(165); mint.toBuffer().copy(b, 0); u64(b, 64, amt); return b; };
+    const tok = (mint: PublicKey, amt: bigint, owner = user) => { const b = Buffer.alloc(165); mint.toBuffer().copy(b, 0); owner.toBuffer().copy(b, 32); u64(b, 64, amt); return b; };
     c.put(sAta, TOKEN_PROGRAM_ID, tok(SMINT, 120_000n)); c.put(jAta, TOKEN_PROGRAM_ID, tok(JMINT, 700_000n)); c.put(qAta, TOKEN_PROGRAM_ID, tok(QUOTE, 5_000_000n));
     c.put(k(), PROGRAM, ticketBytes({ cls: 0, cfg: CFG, owner: user, shares: 1_000n, no: 1n }));
     c.put(k(), PROGRAM, ticketBytes({ cls: 1, cfg: CFG, owner: k(), shares: 1_000n, no: 2n })); // someone else's
     c.put(k(), PROGRAM, ticketBytes({ cls: 1, cfg: k(), owner: user, shares: 1_000n, no: 3n })); // another tranche's
     const u = await readUserEarn(c as never, PROGRAM, v, user, QUOTE);
     expect([u.seniorShares, u.juniorShares, u.seniorValue, u.juniorValue, u.quoteBalance, u.tickets.length, u.tickets[0].ticket.ticketNo]).toEqual([120_000n, 700_000n, 120_000n, 700_000n, 5_000_000n, 1, 1n]);
+    expect(u.given).toEqual({ quote: false, senior: false, junior: false }); expect([u.tickets[0].blocked, u.tickets[0].cancelable]).toEqual([null, true]);
+    // the lower-risk account was given to another wallet: what is in it is not the user's, a deposit or a cancel would need it, the higher-risk one is untouched
+    c.put(sAta, TOKEN_PROGRAM_ID, tok(SMINT, 120_000n, k())); const g = await readUserEarn(c as never, PROGRAM, v, user, QUOTE);
+    expect([g.seniorShares, g.seniorValue, g.juniorShares, g.given]).toEqual([0n, 0n, 700_000n, { quote: false, senior: true, junior: false }]);
+    expect([g.tickets[0].blocked, g.tickets[0].cancelable]).toEqual([SHARE_ACCOUNT_GIVEN, false]); expect([depositAccountRefusal(g.given, 0), depositAccountRefusal(g.given, 1)]).toEqual([SHARE_ACCOUNT_GIVEN, null]);
+    c.put(qAta, TOKEN_PROGRAM_ID, tok(QUOTE, 5_000_000n, k())); const q = await readUserEarn(c as never, PROGRAM, v, user, QUOTE); expect([q.quoteBalance, depositAccountRefusal(q.given, 1)]).toEqual([0n, USDC_ACCOUNT_GIVEN]);
   });
 });
 

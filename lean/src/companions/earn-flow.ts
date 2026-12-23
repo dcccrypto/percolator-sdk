@@ -274,7 +274,7 @@ export interface TicketRow {
   pvShares: bigint;
   /** the program accepts a whole collect that pays 0 and closes the ticket (status "ready", or "settled" and final) */
   closableEmpty: boolean;
-  /** why a "ready" ticket cannot be collected here now (the vault holds open trades); null = it can */
+  /** why this ticket cannot be collected (or cancelled) here now: the vault holds open trades, or the user's own account was given to another wallet; null = nothing in the way */
   blocked: string | null;
   /** the program accepts CancelExit: not launched, and a junior ticket only after a batch has passed it over (1108 before) */
   cancelable: boolean;
@@ -321,21 +321,38 @@ export function ticketRow(address: PublicKey, t: earn.Ticket, v: Pick<TrancheVie
 export interface UserEarn {
   seniorShares: bigint; juniorShares: bigint; seniorValue: bigint; juniorValue: bigint; quoteBalance: bigint;
   tickets: TicketRow[];
+  /** the wallet's own token account for that mint has been given to another wallet (SPL SetAuthority): what is in it is not the user's (counted as 0), and nothing can be paid into it for them */
+  given: GivenAccounts;
+}
+export interface GivenAccounts { quote: boolean; senior: boolean; junior: boolean }
+const givenText = (what: string) => `Your ${what} account belongs to another wallet now, so this is not possible here. What you have in this vault is still yours. If you did not change that yourself, somebody else may have access to your wallet.`;
+export const USDC_ACCOUNT_GIVEN = givenText("USDC"), SHARE_ACCOUNT_GIVEN = givenText("share");
+/** why a deposit into `cls` cannot work for this wallet; null = its accounts are its own */
+export const depositAccountRefusal = (g: GivenAccounts, cls: number): string | null => (g.quote ? USDC_ACCOUNT_GIVEN : (cls === Class.senior ? g.senior : g.junior) ? SHARE_ACCOUNT_GIVEN : null);
+/** The wallet's three token accounts for this tranche: what is in them (0 when missing or given away) and which were given away. */
+export async function readOwnAccounts(conn: Connection, v: Pick<TrancheView, "cfg">, user: PublicKey, quoteMint: PublicKey): Promise<{ senior: bigint; junior: bigint; quote: bigint; given: GivenAccounts }> {
+  const infos = await conn.getMultipleAccountsInfo([v.cfg.seniorMint, v.cfg.juniorMint, quoteMint].map((m) => getAssociatedTokenAddressSync(m, user)), "confirmed");
+  const [s, j, q] = infos.map((i) => { const d = i && i.owner.equals(TOKEN_PROGRAM_ID) && i.data.length === 165 ? i.data : null, given = !!d && !user.equals(new PublicKey(d.subarray(32, 64))); return { given, bal: d && !given ? readU64(d, 64) : 0n }; });
+  return { senior: s.bal, junior: j.bal, quote: q.bal, given: { senior: s.given, junior: j.given, quote: q.given } };
 }
 /** What `user` holds in this tranche: share balances (ATAs), value at the class price, open tickets (gPA: cfg @8, owner @40). */
 export async function readUserEarn(conn: Connection, program: PublicKey, v: TrancheView, user: PublicKey, quoteMint: PublicKey): Promise<UserEarn> {
-  const sAta = getAssociatedTokenAddressSync(v.cfg.seniorMint, user), jAta = getAssociatedTokenAddressSync(v.cfg.juniorMint, user), qAta = getAssociatedTokenAddressSync(quoteMint, user);
-  const [infos, rows] = await Promise.all([
-    conn.getMultipleAccountsInfo([sAta, jAta, qAta], "confirmed"),
+  const [own, rows] = await Promise.all([
+    readOwnAccounts(conn, v, user, quoteMint),
     conn.getProgramAccounts(program, { commitment: "confirmed", filters: [{ dataSize: TICKET_SIZE }, { memcmp: { offset: 8, bytes: v.address.toBase58() } }, { memcmp: { offset: 40, bytes: user.toBase58() } }] }),
   ]);
-  const bal = (i: { data: Uint8Array } | null) => (i && i.data.length === 165 ? readU64(i.data, 64) : 0n);
-  const ss = bal(infos[0]), js = bal(infos[1]);
+  const ss = own.senior, js = own.junior, g = own.given;
+  /** what the program would have to send to an account that is no longer the user's: shares back (cancel, a part-launched withdrawal), or the payout */
+  const mine = (r: TicketRow): TicketRow => {
+    const shares = r.ticket.cls === Class.senior ? g.senior : g.junior;
+    const why = !r.launched ? (shares ? SHARE_ACCOUNT_GIVEN : null) : g.quote ? USDC_ACCOUNT_GIVEN : shares && r.ticket.state === 0 && r.returning > 0n ? SHARE_ACCOUNT_GIVEN : null;
+    return why === null ? r : { ...r, blocked: why, cancelable: false, closableEmpty: false };
+  };
   const tickets: TicketRow[] = [];
-  for (const r of rows) { const t = earn.parseTicket(Buffer.from(r.account.data)); if (t) tickets.push(ticketRow(r.pubkey, t, v)); }
+  for (const r of rows) { const t = earn.parseTicket(Buffer.from(r.account.data)); if (t) tickets.push(mine(ticketRow(r.pubkey, t, v))); }
   tickets.sort((a, b) => Number(a.ticket.ticketNo - b.ticket.ticketNo));
   return {
-    seniorShares: ss, juniorShares: js, quoteBalance: bal(infos[2]), tickets,
+    seniorShares: ss, juniorShares: js, quoteBalance: own.quote, tickets, given: g,
     seniorValue: v.senior.shares === 0n ? 0n : (ss * v.senior.value) / v.senior.shares,
     juniorValue: v.junior.shares === 0n ? 0n : (js * v.junior.value) / v.junior.shares,
   };
