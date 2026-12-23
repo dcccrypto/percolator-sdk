@@ -19,10 +19,10 @@
  *     exists `deposit.open` is false.
  */
 import { Connection, Keypair, PublicKey, SystemProgram, type TransactionInstruction } from "@solana/web3.js";
-import { TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, createInitializeAccount3Instruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, createInitializeAccount3Instruction, createTransferInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import * as earn from "../../vendor/companions/earn-tranche.js";
 import { PV_RECEIPT_SIZE, parsePvReceipt, pvDeposit, pvRequestWithdraw, pvWithdraw, type PvReceipt } from "../../vendor/percolator-cli/lean/percolator-vault.js";
-import { parsePvVault, type PvVault } from "../dual.js";
+import { parsePvVault, pvSettleMaturedWithdraw, type PvVault } from "../dual.js";
 import type { CoreRules } from "../core-rules.js";
 import { deriveDexVault } from "../../vendor/percolator-cli/lean/instructions.js";
 
@@ -111,22 +111,40 @@ export function exitRefusal(v: Pick<TrancheView, "exits" | "cfg" | "nav" | "juni
   const post = all === 0n ? 0n : v.nav - (out * vj) / all, left = post - mn(post, c.seniorClaim), need = (c.seniorClaim * c.juniorMinBps + 9_999n) / 10_000n;
   return out >= all || left < need ? (left === vj || vj <= need ? "Higher-risk shares cannot be withdrawn now: they are worth too little and still have to protect the lower-risk shares." : "This many higher-risk shares cannot be withdrawn now: the rest has to stay worth enough to protect the lower-risk shares. Ask for fewer.") : null;
 }
+/** What the program makes of a deposit now (EarnTranche `handleDeposit` / `applyDeposit`): the shares it mints, what they are worth right after, and the vault value and lower-risk claim it leaves. */
+export interface DepositOutcome { shares: bigint; worth: bigint; navPost: bigint; claimPost: bigint }
+type DepositInput = Pick<TrancheView, "cfg" | "nav" | "claim" | "senior" | "junior" | "vaultCapital" | "vaultTotalShares" | "withdrawDelay" | "receipt">;
+export function depositOutcome(v: DepositInput, cls: number, amount: bigint): DepositOutcome {
+  const T = v.vaultTotalShares, cap = v.vaultCapital, R = v.receipt?.shares ?? 0n, pend = v.receipt?.pendingWithdrawShares ?? 0n, E = v.receipt?.exitCapPayout ?? 0n, none = { shares: 0n, worth: 0n, navPost: v.nav, claimPost: v.claim };
+  const m = cap > 0n && T > 0n ? (amount * T) / cap : amount; if (m === 0n) return none;
+  // the value the deposit adds is not the amount: the vault mints whole shares, and while a batch is queued at a fixed price (`exitCap`) the classes' value moves with the live price of what is left
+  const nav = (dm: bigint, da: bigint) => model.ancNav(v.withdrawDelay > 0n, R + dm, v.cfg.tktPv, cap + da, T + dm, pend, E), added = nav(m, amount) - nav(0n, 0n); if (added <= 0n) return none;
+  const paid = mn(added, amount), p = cls === Class.senior ? v.senior : v.junior, base = p.value;
+  const shares = p.shares === 0n ? (paid > earn.DEAD ? paid - earn.DEAD : 0n) : base === 0n ? 0n : (paid * p.shares) / base;
+  // the first deposit of a class leaves its 1,000 dead shares behind; that is not counted as rounding
+  return { shares, worth: p.shares === 0n ? added : (shares * (base + added)) / (p.shares + shares), navPost: v.nav + added, claimPost: cls === Class.senior ? v.claim + added : v.claim };
+}
+/** The floor for `minSharesOut`: what the program would mint now, less `slippageBps`. */
+export function minSharesNow(v: DepositInput, cls: number, amount: bigint, slippageBps = 100n): bigint {
+  if (slippageBps < 0n || slippageBps > 10_000n) throw new RangeError("slippageBps must be 0..10000");
+  const n = depositOutcome(v, cls, amount).shares; return n - (n * slippageBps) / 10_000n;
+}
 /** Why the program would refuse this deposit now, in plain words; null = it takes it. `TrancheView.deposit` is about the vault, this is about the class and the amount too. */
-export function depositRefusal(v: Pick<TrancheView, "deposit" | "cfg" | "nav" | "claim" | "senior" | "junior" | "depositRoom" | "vaultCapital" | "vaultTotalShares">, cls: number, amount: bigint): string | null {
+export function depositRefusal(v: DepositInput & Pick<TrancheView, "deposit" | "depositRoom">, cls: number, amount: bigint): string | null {
   if (!v.deposit.open) return v.deposit.reason ?? "Deposits are closed.";
   // a few atoms buy no share of the vault or of the class (103, 1008, 1015)
   if (amount < MIN_DEPOSIT || (v.vaultCapital > 0n && (amount * v.vaultTotalShares) / v.vaultCapital === 0n)) return "This is too little. Deposit at least $0.01.";
   if (v.depositRoom !== null && amount > v.depositRoom) return "The vault behind this Earn vault has room for less than this."; // PV depositCap (502)
-  const p = cls === Class.senior ? v.senior : v.junior;
+  const p = cls === Class.senior ? v.senior : v.junior, o = depositOutcome(v, cls, amount);
   if (p.shares > 0n && p.value === 0n) return "These shares are worth nothing now, so none can be bought.";
-  if (p.shares > 0n && (amount * p.shares) / p.value === 0n) return "This is too little to buy a share.";
+  if (o.shares === 0n) return "This is too little to buy a share.";
   // both steps round down to whole shares: the vault's, then the class's. After most shares of either were burned, one share can be worth so much that the rounding takes a real part of the deposit
-  const eff = v.vaultCapital > 0n && v.vaultTotalShares > 0n ? (((amount * v.vaultTotalShares) / v.vaultCapital) * v.vaultCapital) / v.vaultTotalShares : amount;
-  if ((p.shares > 0n ? (((eff * p.shares) / p.value) * p.value) / p.shares : eff) * 100n < amount * 99n) return "One share is worth so much now that rounding would cost you more than 1 % of this deposit. Deposit more.";
+  if (o.worth * 100n < amount * 99n) return "One share is worth so much now that rounding would cost you more than 1 % of this deposit. Deposit more.";
   if (cls !== Class.senior) return null;
-  // coverViolated (1007): what the higher-risk shares are worth after the withdrawals they already asked for, against `juniorMinBps` of the new lower-risk claim
-  const c = v.cfg, vj = v.nav - v.claim, left = c.pendJ > 0n && c.pendJ < c.juniorShares ? vj - (c.pendJ * vj) / c.juniorShares : vj;
-  return left * 10_000n < (v.claim + amount) * c.juniorMinBps ? "The higher-risk shares are not worth enough to protect this deposit. Deposit less, or choose higher-risk shares." : null;
+  // coverViolated (1007): what the higher-risk shares are worth after the withdrawals they already asked for, against `juniorMinBps` of the new lower-risk claim. The two programs round
+  // the waiting part differently; this is the smaller of the two
+  const c = v.cfg, vj = o.navPost - o.claimPost, left = c.pendJ > 0n && c.pendJ < c.juniorShares ? ((c.juniorShares - c.pendJ) * vj) / c.juniorShares : vj;
+  return left * 10_000n < o.claimPost * c.juniorMinBps ? "The higher-risk shares are not worth enough to protect this deposit. Deposit less, or choose higher-risk shares." : null;
 }
 /** ~400 ms slots */
 export const slotsToText = (slots: bigint): string => {
@@ -146,8 +164,13 @@ export interface TrancheView extends Pricing {
   settled: SettledCash | null;
   coreRules: CoreRules;
   /** LaunchBatch: is the scheduled window open, and is there a batch to start (tickets waiting, incl. uncollected ones of a closed batch, and no other batch open) / CloseBatch is allowed */
-  launch: { windowOpen: boolean; ticketsWaiting: boolean; opensInSlots: bigint };
+  launch: { windowOpen: boolean; ticketsWaiting: boolean; opensInSlots: bigint;
+    /** the withdrawals of the last batch, which somebody else settled, have to be paid to their owners first (`readOpenTickets`, `planPayOwners`): anybody can do that now */ payFirst: boolean;
+    /** withdrawals wait, but no batch can be started now: why, in plain words */ reason: string | null };
   closable: boolean;
+  /** the batch is over and cannot be closed as it is, but anybody can have what is left of it paid out: "settle" = all of it at the vault, into the tranche (`planSettleQueue`), "pay" = one withdrawal after another
+   *  (`planPayOwners`); null = closable, not over yet, or nothing can be done */
+  overdue: "settle" | "pay" | null;
   /** a batch is open but cannot be closed now: why, in plain words; null when it can, or when there is none */
   closeReason: string | null;
 }
@@ -224,7 +247,8 @@ export async function readTrancheView(conn: Connection, program: PublicKey, addr
   const pf = Buffer.from(pI.data);
   const capital = readU64(pf, 88) + readU64(pf, 16);
   let legs = 0;
-  for (let i = 0; i < 8; i++) { const o = 144 + 104 * i; if (pf.length >= o + 104 && pf[o] !== 0) legs++; }
+  // a closed trade whose gain is not paid yet counts too: until then the vault's value is not settled, and the program refuses to deposit or start a batch (1114)
+  for (let i = 0; i < 8; i++) { const o = 144 + 104 * i; if (pf.length >= o + 104 && (pf[o] !== 0 || readU64(pf, o + LEG_POS_PNL) !== 0n)) legs++; }
   const supply = (b: Buffer) => readU64(b, 36);
   const p = priceClasses({
     cfg: cfgNow, totalShares: vault.totalShares, withdrawDelay: vault.withdrawDelaySlots, vaultCapital: capital, receipt,
@@ -245,16 +269,21 @@ export async function readTrancheView(conn: Connection, program: PublicKey, addr
   const closeReason = cfgNow.batchActive !== 1n ? null : early ? `The batch can be closed once all of it is collected, or in about ${slotsToText(closeAt + 1n - slot)}.`
     : forfeits ? "The batch cannot be closed now: its price was fixed when it started and is below today's value. It stays open until it is collected."
     : held ? "The batch cannot be closed now: another withdrawal from the vault behind it has to be paid first." : null;
+  const enough = capital > 0n && (sGroup > 0n || cfgNow.pendJ > 0n), waiting = cfgNow.batchActive === 0n && capital > 0n && (enough || riding), payFirst = settled !== null && settled.final && enough && legs === 0;
+  const overdue = cfgNow.batchActive !== 1n || early || closeReason === null || legs > 0 ? null : expect.coreRules === "portfolio-v1" ? "settle" : forfeits ? "pay" : null;
   return {
     ...p, address, cfg: cfgNow, pda, problems, slot, settled, coreRules: expect.coreRules ?? "leg-v1",
     vaultTotalShares: vault.totalShares, vaultCapital: capital, vaultLegs: legs, withdrawDelay: vault.withdrawDelaySlots, lockup: vault.lockupSlots, receipt,
     deposit: depositState({ problems, receiptReady: !!receipt, vaultLegs: legs, cfg: cfgNow, lockup: vault.lockupSlots, slot, withdrawDelay: vault.withdrawDelaySlots, coreRules: expect.coreRules, nav: p.nav, claim: p.claim }),
     depositRoom: vault.depositCap === 0n ? null : vault.depositCap > capital ? vault.depositCap - capital : 0n,
     exits: legs > 0 ? { open: false, reason: EXITS_OPEN_TRADES } : { open: true, reason: null },
-    launch: { windowOpen, ticketsWaiting: cfgNow.extActive === 0n && cfgNow.batchActive === 0n && capital > 0n && (sGroup > 0n || cfgNow.pendJ > 0n || riding), opensInSlots: windowOpen ? 0n : every - m },
-    closable: cfgNow.batchActive === 1n && closeReason === null, closeReason,
+    launch: { windowOpen, ticketsWaiting: (settled === null && waiting) || payFirst, opensInSlots: windowOpen ? 0n : every - m, payFirst,
+      reason: settled && !settled.final && enough ? `Somebody else had the last batch paid out, and part of its money is missing. The next batch can start when it has arrived, or in about ${slotsToText(settled.finalAfter + 1n - slot)}.` : null },
+    closable: cfgNow.batchActive === 1n && closeReason === null, overdue, closeReason,
   };
 }
+/** `posPnl` in a leg of a Core portfolio (104 B): a gain or loss that is booked but not paid */
+const LEG_POS_PNL = 64;
 const readU64 = (b: Uint8Array, o: number): bigint => new DataView(b.buffer, b.byteOffset, b.byteLength).getBigUint64(o, true);
 
 // ------------------------------------------------------------------------------------------------------------------ the wallet's side
@@ -322,7 +351,10 @@ export function ticketRow(address: PublicKey, t: earn.Ticket, v: Pick<TrancheVie
 }
 
 export interface UserEarn {
+  /** in all token accounts of the wallet */
   seniorShares: bigint; juniorShares: bigint; seniorValue: bigint; juniorValue: bigint; quoteBalance: bigint;
+  /** the token accounts these are in */
+  accounts: OwnAccounts;
   tickets: TicketRow[];
   /** the wallet's own token account for that mint has been given to another wallet (SPL SetAuthority): what is in it is not the user's (counted as 0), and nothing can be paid into it for them */
   given: GivenAccounts;
@@ -332,16 +364,45 @@ const givenText = (what: string) => `Your ${what} account belongs to another wal
 export const USDC_ACCOUNT_GIVEN = givenText("USDC"), SHARE_ACCOUNT_GIVEN = givenText("share");
 /** why a deposit into `cls` cannot work for this wallet; null = its accounts are its own */
 export const depositAccountRefusal = (g: GivenAccounts, cls: number): string | null => (g.quote ? USDC_ACCOUNT_GIVEN : (cls === Class.senior ? g.senior : g.junior) ? SHARE_ACCOUNT_GIVEN : null);
-/** The wallet's three token accounts for this tranche: what is in them (0 when missing or given away) and which were given away. */
-export async function readOwnAccounts(conn: Connection, v: Pick<TrancheView, "cfg">, user: PublicKey, quoteMint: PublicKey): Promise<{ senior: bigint; junior: bigint; quote: bigint; given: GivenAccounts }> {
-  const infos = await conn.getMultipleAccountsInfo([v.cfg.seniorMint, v.cfg.juniorMint, quoteMint].map((m) => getAssociatedTokenAddressSync(m, user)), "confirmed");
-  const [s, j, q] = infos.map((i) => { const d = i && i.owner.equals(TOKEN_PROGRAM_ID) && i.data.length === 165 ? i.data : null, given = !!d && !user.equals(new PublicKey(d.subarray(32, 64))); return { given, bal: d && !given ? readU64(d, 64) : 0n }; });
-  return { senior: s.bal, junior: j.bal, quote: q.bal, given: { senior: s.given, junior: j.given, quote: q.given } };
+/** One token account that belongs to the wallet and can be used (not frozen). */
+export interface OwnAccount { key: PublicKey; amount: bigint; /** the associated account, where wallets look */ main: boolean }
+/** per mint, largest first */
+export interface OwnAccounts { senior: OwnAccount[]; junior: OwnAccount[]; quote: OwnAccount[] }
+/** every SPL token account of a wallet, by mint: one request, to be shared by all tranches on a screen */
+export type WalletTokens = ReadonlyMap<string, readonly { key: PublicKey; amount: bigint }[]>;
+export async function readWalletTokens(conn: Connection, user: PublicKey): Promise<WalletTokens> {
+  const out = new Map<string, { key: PublicKey; amount: bigint }[]>();
+  for (const { pubkey: key, account: { data: d } } of (await conn.getTokenAccountsByOwner(user, { programId: TOKEN_PROGRAM_ID }, "confirmed")).value) {
+    if (d.length !== 165 || d[108] !== 1 || !user.equals(new PublicKey(d.subarray(32, 64)))) continue;
+    const mint = new PublicKey(d.subarray(0, 32)).toBase58(), row = { key, amount: readU64(d, 64) }, L = out.get(mint); if (L) L.push(row); else out.set(mint, [row]);
+  }
+  return out;
 }
-/** What `user` holds in this tranche: share balances (ATAs), value at the class price, open tickets (gPA: cfg @8, owner @40). */
-export async function readUserEarn(conn: Connection, program: PublicKey, v: TrancheView, user: PublicKey, quoteMint: PublicKey): Promise<UserEarn> {
+/** how many accounts besides the one it uses a deposit or a withdrawal request empties in one transaction */
+const GATHER_MAX = 6;
+/** the most one transaction can use of what is in these accounts */
+export const reachOf = (a: readonly OwnAccount[]): bigint => a.slice(0, GATHER_MAX + 1).reduce((x, y) => x + y.amount, 0n);
+export const TOO_SPREAD = "This is spread over too many accounts of your wallet for one transaction. Choose a smaller amount and repeat.";
+/** The account to take `need` from, and the transfers that bring it together there: anybody can open an account in the wallet's name and send shares or USDC to it. */
+export function planGather(owner: PublicKey, accounts: readonly OwnAccount[], need: bigint): { from: PublicKey; instructions: TransactionInstruction[] } {
+  const one = accounts.find((a) => a.main && a.amount >= need) ?? accounts[0]; if (!one || need > reachOf(accounts)) throw new Error(one ? TOO_SPREAD : "There is nothing to take this from.");
+  const instructions: TransactionInstruction[] = []; let left = need - one.amount;
+  for (const a of accounts) { if (left <= 0n) break; if (a === one) continue; const n = mn(left, a.amount); instructions.push(createTransferInstruction(a.key, one.key, owner, n)); left -= n; }
+  return { from: one.key, instructions };
+}
+/** What the wallet holds of the tranche's three tokens, in all its accounts, and which of its associated accounts were given to another wallet (what is in those is not counted). */
+export async function readOwnAccounts(conn: Connection, v: Pick<TrancheView, "cfg">, user: PublicKey, quoteMint: PublicKey, tokens?: WalletTokens): Promise<{ senior: bigint; junior: bigint; quote: bigint; given: GivenAccounts; accounts: OwnAccounts }> {
+  const mints = [v.cfg.seniorMint, v.cfg.juniorMint, quoteMint], main = mints.map((m) => getAssociatedTokenAddressSync(m, user));
+  const [infos, all] = await Promise.all([conn.getMultipleAccountsInfo(main, "confirmed"), tokens ?? readWalletTokens(conn, user)]);
+  const given = infos.map((i) => !!i && i.owner.equals(TOKEN_PROGRAM_ID) && i.data.length === 165 && !user.equals(new PublicKey(i.data.subarray(32, 64))));
+  const [senior, junior, quote] = mints.map((m, n) => (all.get(m.toBase58()) ?? []).map((a) => ({ ...a, main: a.key.equals(main[n]!) })).sort((a, b) => (a.amount > b.amount ? -1 : a.amount < b.amount ? 1 : 0)));
+  const sum = (L: readonly OwnAccount[]) => L.reduce((x, a) => x + a.amount, 0n);
+  return { senior: sum(senior!), junior: sum(junior!), quote: sum(quote!), given: { senior: given[0]!, junior: given[1]!, quote: given[2]! }, accounts: { senior: senior!, junior: junior!, quote: quote! } };
+}
+/** What `user` holds in this tranche: share balances (all accounts of the wallet), value at the class price, open tickets (gPA: cfg @8, owner @40). `tokens` = `readWalletTokens`, when the caller has it already. */
+export async function readUserEarn(conn: Connection, program: PublicKey, v: TrancheView, user: PublicKey, quoteMint: PublicKey, tokens?: WalletTokens): Promise<UserEarn> {
   const [own, rows] = await Promise.all([
-    readOwnAccounts(conn, v, user, quoteMint),
+    readOwnAccounts(conn, v, user, quoteMint, tokens),
     conn.getProgramAccounts(program, { commitment: "confirmed", filters: [{ dataSize: TICKET_SIZE }, { memcmp: { offset: 8, bytes: v.address.toBase58() } }, { memcmp: { offset: 40, bytes: user.toBase58() } }] }),
   ]);
   const ss = own.senior, js = own.junior, g = own.given;
@@ -355,7 +416,7 @@ export async function readUserEarn(conn: Connection, program: PublicKey, v: Tran
   for (const r of rows) { const t = earn.parseTicket(Buffer.from(r.account.data)); if (t) tickets.push(mine(ticketRow(r.pubkey, t, v))); }
   tickets.sort((a, b) => Number(a.ticket.ticketNo - b.ticket.ticketNo));
   return {
-    seniorShares: ss, juniorShares: js, quoteBalance: own.quote, tickets, given: g,
+    seniorShares: ss, juniorShares: js, quoteBalance: own.quote, accounts: own.accounts, tickets, given: g,
     seniorValue: v.senior.shares === 0n ? 0n : (ss * v.senior.value) / v.senior.shares,
     juniorValue: v.junior.shares === 0n ? 0n : (js * v.junior.value) / v.junior.shares,
   };
@@ -381,7 +442,7 @@ const mintOf = (c: EarnCtx, cls: number) => (cls === Class.senior ? c.cfg.senior
  *  so if the share price rises after the read (a donation or a burn moves it) so that the deposit would mint more than about `slippageBps` fewer shares than quoted, the deposit reverts instead of minting them.
  *  The floor guards against moves after the read, not before it.
  *  A ctx with no prices and no `minSharesOut` throws: pass a floor, or `0n` to say "no floor" on purpose. (A class with no shares yet is quoted from the program's first-deposit mint, about `amount - DEAD`: see `minSharesFor`.) */
-export function planEarnDeposit(c: EarnCtx, a: { user: PublicKey; cls: number; amount: bigint; minSharesOut?: bigint; slippageBps?: bigint }): EarnPlan {
+export function planEarnDeposit(c: EarnCtx, a: { user: PublicKey; cls: number; amount: bigint; minSharesOut?: bigint; slippageBps?: bigint; /** `UserEarn.accounts.quote`: take the money from these; absent = the associated account */ from?: readonly OwnAccount[] }): EarnPlan {
   if (a.amount <= 0n) throw new RangeError("amount must be > 0");
   if (a.slippageBps !== undefined && (a.slippageBps < 0n || a.slippageBps > 10_000n)) throw new RangeError("slippageBps must be 0..10000");
   let minSharesOut = a.minSharesOut;
@@ -389,11 +450,12 @@ export function planEarnDeposit(c: EarnCtx, a: { user: PublicKey; cls: number; a
     if (!c.prices) throw new Error("planEarnDeposit: no minSharesOut and no class prices in the ctx; build the ctx from readTrancheView(), or pass minSharesOut (0n = no floor)");
     minSharesOut = minSharesFor(a.cls === Class.senior ? c.prices.senior : c.prices.junior, a.amount, a.slippageBps);
   }
-  const userTok = getAssociatedTokenAddressSync(c.quoteMint, a.user), shareTok = getAssociatedTokenAddressSync(mintOf(c, a.cls), a.user);
+  const g = a.from ? planGather(a.user, a.from, a.amount) : null, userTok = g?.from ?? getAssociatedTokenAddressSync(c.quoteMint, a.user), shareTok = getAssociatedTokenAddressSync(mintOf(c, a.cls), a.user);
   const pvIx = pvDeposit(c.cfg.pvProgram, vaultAccounts(c), { ...pvArgs(c), sourceToken: userTok, amount: a.amount, receiptSigner: false });
   return {
     signers: [],
     instructions: [
+      ...(g?.instructions ?? []),
       createAssociatedTokenAccountIdempotentInstruction(a.user, shareTok, a.user, mintOf(c, a.cls)),
       ...earn.deposit(c.program, { cfg: c.address, user: a.user, userTok, shareMint: mintOf(c, a.cls), userShareTok: shareTok, pvProgram: c.cfg.pvProgram, pvIx, pda: c.pda, cls: a.cls, amount: a.amount, minSharesOut }),
     ],
@@ -401,12 +463,13 @@ export function planEarnDeposit(c: EarnCtx, a: { user: PublicKey; cls: number; a
 }
 
 /** [create the ticket account (128 B, owned by the earn program), RequestExit]. Signers: the user + the fresh ticket key. v6: this only ESCROWS the shares; no price yet. */
-export function planRequestExit(c: EarnCtx, a: { user: PublicKey; cls: number; shares: bigint; ticket: Keypair; ticketRent: number }): EarnPlan {
+export function planRequestExit(c: EarnCtx, a: { user: PublicKey; cls: number; shares: bigint; ticket: Keypair; ticketRent: number; /** `UserEarn.accounts.senior` / `.junior`: take the shares from these; absent = the associated account */ from?: readonly OwnAccount[] }): EarnPlan {
   if (a.shares <= 0n) throw new RangeError("shares must be > 0");
-  const shareTok = getAssociatedTokenAddressSync(mintOf(c, a.cls), a.user);
+  const g = a.from ? planGather(a.user, a.from, a.shares) : null, shareTok = g?.from ?? getAssociatedTokenAddressSync(mintOf(c, a.cls), a.user);
   return {
     signers: [a.ticket],
     instructions: [
+      ...(g?.instructions ?? []),
       SystemProgram.createAccount({ fromPubkey: a.user, newAccountPubkey: a.ticket.publicKey, lamports: a.ticketRent, space: TICKET_SIZE, programId: c.program }),
       earn.requestExit(c.program, {
         cfg: c.address, ticket: a.ticket.publicKey, user: a.user, userShareTok: shareTok, shareMint: mintOf(c, a.cls), cls: a.cls, shares: a.shares,
@@ -426,38 +489,86 @@ export async function readUnplacedTickets(conn: Connection, program: PublicKey, 
   const rows = await conn.getProgramAccounts(program, { commitment: "confirmed", filters: [{ dataSize: TICKET_SIZE }, { memcmp: { offset: 8, bytes: v.address.toBase58() } }] });
   const out: UnplacedTicket[] = [];
   for (const r of rows) { const t = earn.parseTicket(Buffer.from(r.account.data)); if (t && t.state === 0 && earn.isLaunched(v.cfg, t)) out.push({ address: r.pubkey, ticket: t }); }
-  // Only a higher-risk group that was launched in part owes shares back. The owner's share account is theirs to close or to give away: whatever they did with it must not stop the others' batch
-  const back = v.cfg.grpJFill < v.cfg.grpJ.sh ? out.filter((x) => x.ticket.cls === Class.junior) : [];
-  for (let i = 0; i < back.length; i += 100) {
-    const part = back.slice(i, i + 100), keys = part.map((x) => getAssociatedTokenAddressSync(v.cfg.juniorMint, x.ticket.owner, true)), acc = await conn.getMultipleAccountsInfo(keys, "confirmed");
-    part.forEach((x, n) => {
-      const a = acc[n], d = a?.data, usable = !!d && a!.owner.equals(TOKEN_PROGRAM_ID) && d.length === 165 && v.cfg.juniorMint.equals(new PublicKey(d.subarray(0, 32))) && x.ticket.owner.equals(new PublicKey(d.subarray(32, 64))) && d[108] === 1;
-      x.back = { ata: keys[n], make: usable ? null : d && a!.owner.equals(TOKEN_PROGRAM_ID) ? "fresh" : "ata" };
+  await sharesBack(conn, v.cfg, out);
+  return out;
+}
+/** `mint`'s associated account of each owner, and whether it can take a transfer: whoever owns it may close it or give it away, and that must not stop anybody else */
+async function ownerAccounts(conn: Connection, mint: PublicKey, owners: readonly PublicKey[]): Promise<OwnerAccount[]> {
+  const out: OwnerAccount[] = [];
+  for (let i = 0; i < owners.length; i += 100) {
+    const part = owners.slice(i, i + 100), keys = part.map((o) => getAssociatedTokenAddressSync(mint, o, true)), acc = await conn.getMultipleAccountsInfo(keys, "confirmed");
+    part.forEach((o, n) => {
+      const a = acc[n], d = a?.data, usable = !!d && a!.owner.equals(TOKEN_PROGRAM_ID) && d.length === 165 && mint.equals(new PublicKey(d.subarray(0, 32))) && o.equals(new PublicKey(d.subarray(32, 64))) && d[108] === 1;
+      out.push({ ata: keys[n]!, make: usable ? null : d && a!.owner.equals(TOKEN_PROGRAM_ID) ? "fresh" : "ata" });
     });
   }
+  return out;
+}
+/** Only a higher-risk group that was launched in part owes shares back: sets `back` on the tickets of it that are not placed yet. */
+async function sharesBack(conn: Connection, cfg: earn.TrancheCfg, tickets: readonly UnplacedTicket[]): Promise<void> {
+  const L = cfg.grpJFill < cfg.grpJ.sh ? tickets.filter((x) => x.ticket.cls === Class.junior && x.ticket.state === 0) : [];
+  (await ownerAccounts(conn, cfg.juniorMint, L.map((x) => x.ticket.owner))).forEach((b, n) => { L[n]!.back = b; });
+}
+/** an owner's token account: use it (null), or make it ("ata"), or, because it belongs to somebody else now, make a new account of the owner ("fresh") */
+export interface OwnerAccount { ata: PublicKey; make: null | "ata" | "fresh" }
+/** The launched withdrawals of a tranche, whoever they belong to, with the account each owner is paid into. For `planPayOwners`. */
+export interface OpenTicket extends UnplacedTicket { row: TicketRow; pay: OwnerAccount }
+export async function readOpenTickets(conn: Connection, program: PublicKey, v: TrancheView): Promise<OpenTicket[]> {
+  const rows = await conn.getProgramAccounts(program, { commitment: "confirmed", filters: [{ dataSize: TICKET_SIZE }, { memcmp: { offset: 8, bytes: v.address.toBase58() } }] }), L: { address: PublicKey; ticket: earn.Ticket; row: TicketRow }[] = [];
+  for (const r of rows) { const t = earn.parseTicket(Buffer.from(r.account.data)); if (t && earn.isLaunched(v.cfg, t)) L.push({ address: r.pubkey, ticket: t, row: ticketRow(r.pubkey, t, v) }); }
+  const pay = await ownerAccounts(conn, v.cfg.quoteMint, L.map((x) => x.ticket.owner)), out: OpenTicket[] = L.map((x, n) => ({ ...x, pay: pay[n]! }));
+  await sharesBack(conn, v.cfg, out);
   return out;
 }
 export interface UnplacedTicket {
   address: PublicKey; ticket: earn.Ticket;
   /** set when shares may be owed back to the owner: their share account, and whether it has to be made ("ata"), or cannot be used because it belongs to somebody else now and a new account of the owner is needed ("fresh") */
-  back?: { ata: PublicKey; make: null | "ata" | "fresh" };
+  back?: OwnerAccount;
 }
 /** permissionless: Materialize each ticket of `readUnplacedTickets`. `payer` pays for an account only when shares are owed back and the owner's share account is gone or no longer theirs
  *  (`shareRent`: rent of a 165 B account, needed for the second case). */
 export function planMaterialize(c: EarnCtx, a: { payer: PublicKey; tickets: readonly UnplacedTicket[]; shareRent?: number }): EarnPlan {
-  const signers: Keypair[] = [], made = new Map<string, PublicKey>(); // one new account per owner, however many tickets
-  const instructions = a.tickets.flatMap(({ address, ticket: t, back }) => {
-    let tok = back?.ata; const make: TransactionInstruction[] = [];
-    if (back?.make === "ata") make.push(createAssociatedTokenAccountIdempotentInstruction(a.payer, back.ata, t.owner, c.cfg.juniorMint));
-    if (back?.make === "fresh") {
-      if (!a.shareRent) throw new RangeError("shareRent is needed for a new share account");
-      tok = made.get(t.owner.toBase58());
-      if (!tok) { const k = Keypair.generate(); signers.push(k); tok = k.publicKey; made.set(t.owner.toBase58(), tok);
-        make.push(SystemProgram.createAccount({ fromPubkey: a.payer, newAccountPubkey: tok, lamports: a.shareRent, space: 165, programId: TOKEN_PROGRAM_ID }), createInitializeAccount3Instruction(tok, c.cfg.juniorMint, t.owner)); }
-    }
-    return [...make, earn.materialize(c.program, { cfg: c.address, ticket: address, ownerWallet: t.owner, ...(tok ? { back: { juniorMint: c.cfg.juniorMint, ownerShareTok: tok, pda: c.pda } } : {}) })];
-  });
-  return { signers, instructions };
+  const m = maker(a.payer, a.shareRent);
+  return { instructions: a.tickets.flatMap((t) => place(c, t, m.account)), signers: m.signers };
+}
+/** makes owners' accounts, one new one per owner and mint however many tickets they have */
+function maker(payer: PublicKey, rent?: number) {
+  const signers: Keypair[] = [], made = new Map<string, PublicKey>();
+  const account = (a: OwnerAccount, mint: PublicKey, owner: PublicKey): { key: PublicKey; make: TransactionInstruction[] } => {
+    if (a.make === null) return { key: a.ata, make: [] };
+    if (a.make === "ata") return { key: a.ata, make: [createAssociatedTokenAccountIdempotentInstruction(payer, a.ata, owner, mint)] };
+    if (!rent) throw new RangeError("shareRent is needed for a new account");
+    const id = `${owner.toBase58()}:${mint.toBase58()}`, had = made.get(id); if (had) return { key: had, make: [] };
+    const k = Keypair.generate(); signers.push(k); made.set(id, k.publicKey);
+    return { key: k.publicKey, make: [SystemProgram.createAccount({ fromPubkey: payer, newAccountPubkey: k.publicKey, lamports: rent, space: 165, programId: TOKEN_PROGRAM_ID }), createInitializeAccount3Instruction(k.publicKey, mint, owner)] };
+  };
+  return { signers, account };
+}
+const place = (c: EarnCtx, { address, ticket: t, back }: UnplacedTicket, account: ReturnType<typeof maker>["account"]): TransactionInstruction[] => {
+  const b = back ? account(back, c.cfg.juniorMint, t.owner) : null;
+  return [...(b?.make ?? []), earn.materialize(c.program, { cfg: c.address, ticket: address, ownerWallet: t.owner, ...(b ? { back: { juniorMint: c.cfg.juniorMint, ownerShareTok: b.key, pda: c.pda } } : {}) })];
+};
+/** permissionless: pay these launched withdrawals to their owners, who need not sign. For a settled batch that is final (`SettledCash.final`, strays swept in before: ClaimSettled), and for a batch that is open and past
+ *  its unlock slot on a vault with a delay while it pays the full fixed price (`TrancheView.overdue` "pay": CompleteExit). `payer` pays the fees and the accounts that have to be made (`shareRent` = rent of one). */
+export function planPayOwners(c: EarnCtx, a: { payer: PublicKey; tickets: readonly OpenTicket[]; settled: SettledCash | null; shareRent?: number }): EarnPlan {
+  const m = maker(a.payer, a.shareRent), st = a.settled;
+  return {
+    signers: m.signers,
+    instructions: [
+      ...(st && !st.recorded ? planCloseBatch(c).instructions : []),
+      ...a.tickets.flatMap((x) => {
+        const t = x.ticket, owed = x.back !== undefined && x.row.returning > 0n, first = owed ? place(c, x, m.account) : [];
+        if (owed && !st && x.row.pvShares === 0n) return first; // Materialize closes it itself
+        const to = m.account(x.pay, c.quoteMint, t.owner);
+        return [...first, ...to.make, st ? earn.claimSettled(c.program, { cfg: c.address, ticket: x.address, ownerWallet: t.owner, destTok: to.key, cashTok: c.cfg.cashTok, pda: c.pda, quoteMint: c.quoteMint })
+          : earn.completeExit(c.program, { cfg: c.address, ticket: x.address, ownerWallet: t.owner, shareMint: mintOf(c, t.cls), pvProgram: c.cfg.pvProgram, pvIx: pvWithdraw(c.cfg.pvProgram, vaultAccounts(c), { ...pvArgs(c), destToken: to.key, burnShares: 1n }), pda: c.pda })];
+      }),
+    ],
+  };
+}
+/** permissionless, on the upgraded vault only: the vault pays the whole batch into the tranche's own account (its op 9), and the tranche takes note (CloseBatch). Then `planPayOwners`. */
+export function planSettleQueue(c: EarnCtx): EarnPlan {
+  return { signers: [], instructions: [pvSettleMaturedWithdraw(c.cfg.pvProgram, vaultAccounts(c), { ...pvArgs(c), destToken: c.cfg.cashTok }), ...planCloseBatch(c).instructions] };
 }
 /** permissionless: [Sync (spot-aligned, flat vault), LaunchBatch]; only inside the launch window (`TrancheView.launch.windowOpen`). */
 export function planLaunchBatch(c: EarnCtx): EarnPlan {

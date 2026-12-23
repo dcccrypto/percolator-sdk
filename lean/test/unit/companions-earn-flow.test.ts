@@ -57,8 +57,8 @@ class Chain {
   async getAccountInfo(k: PublicKey) { return this.info(k); }
   async getMultipleAccountsInfo(ks: PublicKey[]) { return ks.map((x) => this.info(x)); }
   async getMultipleAccountsInfoAndContext(ks: PublicKey[]) { return { context: { slot: Number(this.slot) }, value: ks.map((x) => this.info(x)) }; }
-  async getTokenAccountsByOwner(owner: PublicKey, f: { mint: PublicKey }) {
-    return { value: [...this.accts].filter(([, v]) => v.owner.equals(TOKEN_PROGRAM_ID) && v.data.length === 165 && v.data.subarray(32, 64).equals(owner.toBuffer()) && v.data.subarray(0, 32).equals(f.mint.toBuffer()))
+  async getTokenAccountsByOwner(owner: PublicKey, f: { mint?: PublicKey; programId?: PublicKey }) {
+    return { value: [...this.accts].filter(([, v]) => v.owner.equals(TOKEN_PROGRAM_ID) && v.data.length === 165 && v.data.subarray(32, 64).equals(owner.toBuffer()) && (!f.mint || v.data.subarray(0, 32).equals(f.mint.toBuffer())))
       .map(([a, v]) => ({ pubkey: new PublicKey(a), account: { owner: v.owner, data: v.data } })) };
   }
   async getProgramAccounts(program: PublicKey, cfg: { filters?: any[] }) {
@@ -188,7 +188,7 @@ describe("tickets", () => {
   it("readUserEarn: share balances from the ATAs, value at the class price, only this wallet's tickets of this tranche", async () => {
     const { c, v } = await view({});
     const sAta = getAssociatedTokenAddressSync(SMINT, user), jAta = getAssociatedTokenAddressSync(JMINT, user), qAta = getAssociatedTokenAddressSync(QUOTE, user);
-    const tok = (mint: PublicKey, amt: bigint, owner = user) => { const b = Buffer.alloc(165); mint.toBuffer().copy(b, 0); owner.toBuffer().copy(b, 32); u64(b, 64, amt); return b; };
+    const tok = (mint: PublicKey, amt: bigint, owner = user) => { const b = Buffer.alloc(165); mint.toBuffer().copy(b, 0); owner.toBuffer().copy(b, 32); u64(b, 64, amt); b[108] = 1; return b; };
     c.put(sAta, TOKEN_PROGRAM_ID, tok(SMINT, 120_000n)); c.put(jAta, TOKEN_PROGRAM_ID, tok(JMINT, 700_000n)); c.put(qAta, TOKEN_PROGRAM_ID, tok(QUOTE, 5_000_000n));
     c.put(k(), PROGRAM, ticketBytes({ cls: 0, cfg: CFG, owner: user, shares: 1_000n, no: 1n }));
     c.put(k(), PROGRAM, ticketBytes({ cls: 1, cfg: CFG, owner: k(), shares: 1_000n, no: 2n })); // someone else's
@@ -588,7 +588,9 @@ describe("what the vault takes now", () => {
     // shares that became coarse because most of them were burned: rounding may cost at most 1 %, in the class and in the vault
     const coarse = { ...v, junior: { ...v.junior, shares: 1_001n, value: 10_000_000_000n } };
     expect(depositRefusal(coarse, 1, 19_900_000n)).toMatch(/rounding would cost/); expect(depositRefusal(coarse, 1, 20_000_000n)).toBeNull(); expect(depositRefusal(coarse, 1, 5_000_000n)).toMatch(/too little/);
-    expect(depositRefusal({ ...v, vaultCapital: 10_000_000_000n, vaultTotalShares: 1_001n }, 1, 19_900_000n)).toMatch(/rounding would cost/);
+    // the vault's own rounding stays in the vault: lost when others own most of it (10 of 1,001 shares are the tranche's), not lost when the tranche owns nearly all of it (1,000 of 1,001)
+    const own = (shares: bigint) => ({ ...v, vaultCapital: 10_000_000_000n, vaultTotalShares: 1_001n, receipt: { ...v.receipt!, shares } });
+    expect(depositRefusal(own(10n), 1, 19_900_000n)).toMatch(/rounding would cost/); expect(depositRefusal(own(1_000n), 1, 19_900_000n)).toBeNull();
     expect(depositRefusal({ ...v, depositRoom: 19_999n }, 1, 20_000n)).toMatch(/room for less/); expect(v.depositRoom).toBeNull();
   });
   it("a higher-risk request has to leave the cover (1007), counting what is already set aside", async () => {
