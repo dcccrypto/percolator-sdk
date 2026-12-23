@@ -20,7 +20,7 @@ Pin: `aeyakovenko/percolator-cli` `e522b980f80628d49658a2a9d148f01bb2f65491`; th
 | `index.ts` | 31 | barrel (exports all of the above) |
 | `instructions.ts` | 803 | PDAs + all Core / adapter / OracleAmm / reward encoders |
 | `insurance-module.ts` | 329 | InsuranceModule (insurance kind 0 / buffer kind 1 pools) encoders, parsers, share math |
-| `liquidator.ts` | 1406 | keeper: liquidation planning/execution |
+| `liquidator.ts` | 1406 | keeper: liquidation planning/execution (`isDeadLeg`, `planDeadLegs`, `planTick` are replaced by `src/liquidator-fixes.ts`: percolator-cli#153, #155) |
 | `mask.ts` | 18 | secret masking |
 | `oracle-clamp.ts` | 80 | oracle clamp math |
 | `parsers.ts` | 452 | account decoders (Dex, Market, Portfolio, OracleAmm ctx, reward cfg/epoch/bid, adapter cfg, feed), readOracleFeed, checkDexInvariants |

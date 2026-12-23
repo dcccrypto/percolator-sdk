@@ -10,6 +10,8 @@
  */
 export * from "./upstream-browser.js";
 export * as upstream from "./upstream-browser.js";
+// SDK-side corrections of the vendored liquidator (percolator-cli#153, #155): explicit exports shadow the star export above; the originals stay on `upstream` / `upstreamFull`.
+export { isDeadLeg, planDeadLegs, planTick, simClearDeadLeg, simClearDeadLegBundle } from "./liquidator-fixes.js";
 export { PRICE_UPDATE_V2_DISC, parsePriceUpdateV2, pythScaleE6, pythScaleConfE6, type PriceUpdateV2 } from "./pyth-browser.js";
 export * from "./deployment.js";
 export * from "./code-pin.js";
