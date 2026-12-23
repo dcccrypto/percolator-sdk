@@ -431,10 +431,39 @@ describe("program v8", () => {
     expect(found.map((t) => t.address.toBase58()).sort()).toEqual([s, j].map((x) => x.toBase58()).sort());
     const p = planMaterialize(earnCtxOf(PROGRAM, v, QUOTE), { payer: k(), tickets: found });
     const mats = p.instructions.filter((i) => i.programId.equals(PROGRAM));
-    expect(mats.map((i) => [i.data[0], i.keys.length]).sort()).toEqual([[11, 3], [11, 7]]);
-    expect(p.instructions.flatMap((i) => i.keys).filter((x) => x.isSigner && !x.pubkey.equals(p.instructions.find((i) => !i.programId.equals(PROGRAM))!.keys[0]!.pubkey))).toEqual([]);
+    expect(mats.map((i) => [i.data[0], i.keys.length]).sort()).toEqual([[11, 3], [11, 3]]); // no group was launched in part: no share account is needed
+    expect(p.instructions).toHaveLength(2);
+    expect(p.instructions.flatMap((i) => i.keys).filter((x) => x.isSigner)).toEqual([]);
     const none = await read({ delay: DIRECT });
     expect(await readUnplacedTickets({} as never, PROGRAM, none)).toEqual([]); // no read when the cfg has none
+  });
+  it("a higher-risk group launched in part owes shares back: into the owner's share account if it still is theirs, else into one that is made", async () => {
+    const share = (mint: PublicKey, owner: PublicKey, state = 1) => { const b = Buffer.alloc(165); mint.toBuffer().copy(b, 0); owner.toBuffer().copy(b, 32); b[108] = state; return b; };
+    const cases = { theirs: null, gone: "ata", given: "fresh", frozen: "fresh" } as const;
+    const plan = async (jFill: bigint) => {
+      const cfg = Buffer.from(cfgBytes({ grpSeqJ: 9n, grpJ: { sh: 1_000n, pv: 4n, val: 4_000n } })); u64(cfg, 728, jFill);
+      const c = chain({ delay: DIRECT }); c.put(CFG, PROGRAM, cfg); const who = new Map<string, { name: string; owner: PublicKey }>();
+      for (const [i, name] of Object.keys(cases).entries()) {
+        const owner = k(), t = k(), a = getAssociatedTokenAddressSync(JMINT, owner); who.set(t.toBase58(), { name, owner }); c.put(t, PROGRAM, ticketBytes({ cls: 1, cfg: CFG, owner, shares: 250n, no: BigInt(i + 1) }));
+        if (name !== "gone") c.put(a, TOKEN_PROGRAM_ID, share(JMINT, name === "given" ? k() : owner, name === "frozen" ? 2 : 1));
+      }
+      const v = await readTrancheView(c as never, PROGRAM, CFG, expectPins), found = await readUnplacedTickets(c as never, PROGRAM, v);
+      return { v, found, who };
+    };
+    const all = await plan(1_000n); expect(all.found.map((t) => t.back)).toEqual([undefined, undefined, undefined, undefined]); // launched in full
+    const { v, found, who } = await plan(600n), payer = k(), ctx = earnCtxOf(PROGRAM, v, QUOTE);
+    for (const t of found) {
+      const { name, owner } = who.get(t.address.toBase58())!, a = getAssociatedTokenAddressSync(JMINT, owner);
+      expect([name, t.back!.make]).toEqual([name, cases[name as keyof typeof cases]]);
+      const p = planMaterialize(ctx, { payer, tickets: [t], shareRent: 2_039_280 }), m = p.instructions.at(-1)!;
+      expect([p.instructions.length, p.signers.length]).toEqual({ theirs: [1, 0], gone: [2, 0], given: [3, 1], frozen: [3, 1] }[name]);
+      const tok = cases[name as keyof typeof cases] === "fresh" ? p.signers[0].publicKey : a; expect(m.keys.map((x) => x.pubkey.toBase58())).toContain(tok.toBase58());
+      if (p.signers.length) { // [create the account, make it the ticket owner's]
+        const [mk, init] = p.instructions; expect([mk.programId.equals(SystemProgram.programId), mk.keys[0].pubkey.equals(payer), mk.keys[1].pubkey.equals(tok)]).toEqual([true, true, true]);
+        expect([init.programId.equals(TOKEN_PROGRAM_ID), init.keys[1].pubkey.equals(JMINT), new PublicKey(init.data.subarray(1, 33)).equals(owner)]).toEqual([true, true, true]);
+        expect(() => planMaterialize(ctx, { payer, tickets: [t] })).toThrow(RangeError);
+      }
+    }
   });
 });
 
@@ -485,6 +514,12 @@ describe("a batch that someone else settled (PV Op 9)", () => {
     const n = async (o: S) => { const w = await world(o); return [w.v.settled!.strays.length, w.row.estimate]; }, many = [20_000n, 20_000n, 20_000n, 20_000n, 20_000n];
     expect(await n({ cash: 120_000n, stray: many })).toEqual([0, 120_000n]); expect(await n({ cash: 1n, stray: [...many, 119_999n] })).toEqual([1, 120_000n]);
     expect(await n({ cash: 60_000n, stray: many })).toEqual([3, 120_000n]); expect(await n({ cash: 0n, stray: many })).toEqual([5, 100_000n]);
+  });
+  it("after a loss of 99.99 % what is left is still offered: crumbs are measured against what is there", async () => {
+    for (const slot of [1000n, 990n + 216_001n]) {
+      const { v, row, strays } = await world({ stray: [11n], slot }); expect([row.estimate, row.closableEmpty, v.settled!.strays.map((x) => x.key.toBase58())]).toEqual([11n, false, [strays[0].toBase58()]]);
+      const more = await world({ cash: 0n, stray: [1n, 20_000n, 1n], slot }); expect([more.row.estimate, more.v.settled!.strays.length]).toEqual([20_000n, 1]); // 2 atoms of 20,002: under 1/10,000
+    }
   });
   it("settled at the vault but not recorded by the tranche: shown as settled, with the numbers the program will record; no batch can be started or closed meanwhile", async () => {
     const { v, row } = await world({ recorded: false, stray: [120_000n] });
@@ -545,7 +580,11 @@ describe("what the vault takes now", () => {
   it("a higher-risk request has to leave the cover (1007), counting what is already set aside", async () => {
     const v = await view(), none = await view({ capital: 600_000n }); // 1,400,000 shares worth 1,400,000, 60,000 has to stay
     expect([exitRefusal(v, 1, 1_340_000n), exitRefusal(v, 0, 5n)]).toEqual([null, null]); expect(exitRefusal(v, 1, 1_340_001n)).toMatch(/Ask for fewer/);
-    expect(exitRefusal(await view({ edit: (b) => u64(b, 504, 340_001n) }), 1, 1_000_000n)).toMatch(/Ask for fewer/); expect(exitRefusal(none, 1, 1n)).toMatch(/cannot be withdrawn now: they are worth too little/); expect(exitRefusal(none, 0, 1n)).toBeNull();
+    const after = async (supply: bigint, pendJ: bigint) => { const c = chain({ delay: 0n }), b = c.accts.get(CFG.toBase58())!.data; u64(b, 328, 1_400_000n); u64(b, 504, pendJ); c.put(JMINT, TOKEN_PROGRAM_ID, mintBytes(supply)); return readTrancheView(c as never, PROGRAM, CFG, { ...expectPins, coreRules: "portfolio-v1" }); };
+    expect(exitRefusal(await after(1_399_000n - 340_001n, 340_001n), 1, 1_000_000n)).toMatch(/Ask for fewer/); expect(exitRefusal(await after(1_399_000n - 340_000n, 340_000n), 1, 1_000_000n)).toBeNull();
+    // a holder burned 400,000 of the 1,400,000 at the token program (the cfg still says 1,400,000): the 1,000,000 left are worth 1,400,000, and 1,340,000 of value may go: 957,143 shares are worth 1,340,000 (rounded down), one more is too many
+    const burnt = await after(999_000n, 0n); expect([burnt.cfg.juniorShares, burnt.junior.shares]).toEqual([1_400_000n, 1_000_000n]);
+    expect(exitRefusal(burnt, 1, 957_143n)).toBeNull(); expect(exitRefusal(burnt, 1, 957_144n)).toMatch(/Ask for fewer/); expect(exitRefusal(none, 1, 1n)).toMatch(/cannot be withdrawn now: they are worth too little/); expect(exitRefusal(none, 0, 1n)).toBeNull();
   });
   it("a batch can be started only without another one open (1010), with money in the vault, and with more in it than dust (1105)", async () => {
     const w = async (cfg: CfgOpts, capital = 2_000_000n) => (await view({ cfg, capital })).launch.ticketsWaiting;

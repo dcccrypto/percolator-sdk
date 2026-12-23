@@ -18,8 +18,8 @@
  *   - the first PV deposit of a tranche needs the receipt account's own key (it signs its birth): the tranche creator does it; until the receipt
  *     exists `deposit.open` is false.
  */
-import { Connection, PublicKey, SystemProgram, type Keypair, type TransactionInstruction } from "@solana/web3.js";
-import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { Connection, Keypair, PublicKey, SystemProgram, type TransactionInstruction } from "@solana/web3.js";
+import { TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, createInitializeAccount3Instruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import * as earn from "../../vendor/companions/earn-tranche.js";
 import { PV_RECEIPT_SIZE, parsePvReceipt, pvDeposit, pvRequestWithdraw, pvWithdraw, type PvReceipt } from "../../vendor/percolator-cli/lean/percolator-vault.js";
 import { parsePvVault, type PvVault } from "../dual.js";
@@ -102,13 +102,14 @@ export function depositState(a: { problems: string[]; receiptReady: boolean; vau
 }
 const MIN_DEPOSIT = 10_000n;
 /** Why the program would refuse this withdrawal request now, in plain words; null = it takes it. */
-export function exitRefusal(v: Pick<TrancheView, "exits" | "cfg" | "nav">, cls: number, shares: bigint): string | null {
+export function exitRefusal(v: Pick<TrancheView, "exits" | "cfg" | "nav" | "junior">, cls: number, shares: bigint): string | null {
   if (!v.exits.open) return v.exits.reason ?? "Withdrawals are closed.";
   if (cls === Class.senior) return null;
   // `juniorRequestCover` (1007): if every higher-risk share already asked for, and these, left at today's price, the rest still has to be worth `juniorMinBps` of the lower-risk claim
-  const c = v.cfg, out = c.pendJ + shares, vj = v.nav - mn(v.nav, c.seniorClaim);
-  const post = c.juniorShares === 0n ? 0n : v.nav - (out * vj) / c.juniorShares, left = post - mn(post, c.seniorClaim), need = (c.seniorClaim * c.juniorMinBps + 9_999n) / 10_000n;
-  return out >= c.juniorShares || left < need ? (left === vj || vj <= need ? "Higher-risk shares cannot be withdrawn now: they are worth too little and still have to protect the lower-risk shares." : "This many higher-risk shares cannot be withdrawn now: the rest has to stay worth enough to protect the lower-risk shares. Ask for fewer.") : null;
+  // the share count is the live one (`resyncSupply` runs first): any holder can burn shares at the token program, the cfg's number is then too high
+  const c = v.cfg, all = v.junior.shares, out = c.pendJ + shares, vj = v.nav - mn(v.nav, c.seniorClaim);
+  const post = all === 0n ? 0n : v.nav - (out * vj) / all, left = post - mn(post, c.seniorClaim), need = (c.seniorClaim * c.juniorMinBps + 9_999n) / 10_000n;
+  return out >= all || left < need ? (left === vj || vj <= need ? "Higher-risk shares cannot be withdrawn now: they are worth too little and still have to protect the lower-risk shares." : "This many higher-risk shares cannot be withdrawn now: the rest has to stay worth enough to protect the lower-risk shares. Ask for fewer.") : null;
 }
 /** Why the program would refuse this deposit now, in plain words; null = it takes it. `TrancheView.deposit` is about the vault, this is about the class and the amount too. */
 export function depositRefusal(v: Pick<TrancheView, "deposit" | "cfg" | "nav" | "claim" | "senior" | "junior" | "depositRoom" | "vaultCapital" | "vaultTotalShares">, cls: number, amount: bigint): string | null {
@@ -186,7 +187,9 @@ export function settledCash(c: earn.TrancheCfg, recorded: boolean, accounts: rea
     return { recorded, owed: cash > owed ? cash : owed, cash, strays: take, final: sum >= owed || slot > finalAfter, finalAfter };
   }
   let crumbs = 0n; const inTok = accounts.find((a) => a.key.equals(c.cashTok))?.amount ?? 0n;
-  while (strays.length && (crumbs + strays[strays.length - 1].amount) * 10_000n < owed) crumbs += strays.pop()!.amount;
+  // crumbs: at most 1/10,000 of what is owed, or of what is there when that is less (after a near-total loss the payout itself is that small)
+  const there = strays.reduce((x, a) => x + a.amount, inTok), base = mn(there, owed);
+  while (strays.length && (crumbs + strays[strays.length - 1].amount) * 10_000n < base) crumbs += strays.pop()!.amount;
   // no more accounts than it takes to reach what is owed, the largest first: money on top would not be paid out, and small accounts somebody added would only cost extra transactions
   let n = 0, all = inTok; while (n < strays.length && all < owed) all += strays[n++].amount;
   strays.length = n;
@@ -403,22 +406,37 @@ export async function readUnplacedTickets(conn: Connection, program: PublicKey, 
   const rows = await conn.getProgramAccounts(program, { commitment: "confirmed", filters: [{ dataSize: TICKET_SIZE }, { memcmp: { offset: 8, bytes: v.address.toBase58() } }] });
   const out: UnplacedTicket[] = [];
   for (const r of rows) { const t = earn.parseTicket(Buffer.from(r.account.data)); if (t && t.state === 0 && earn.isLaunched(v.cfg, t)) out.push({ address: r.pubkey, ticket: t }); }
+  // Only a higher-risk group that was launched in part owes shares back. The owner's share account is theirs to close or to give away: whatever they did with it must not stop the others' batch
+  const back = v.cfg.grpJFill < v.cfg.grpJ.sh ? out.filter((x) => x.ticket.cls === Class.junior) : [];
+  for (let i = 0; i < back.length; i += 100) {
+    const part = back.slice(i, i + 100), keys = part.map((x) => getAssociatedTokenAddressSync(v.cfg.juniorMint, x.ticket.owner, true)), acc = await conn.getMultipleAccountsInfo(keys, "confirmed");
+    part.forEach((x, n) => {
+      const a = acc[n], d = a?.data, usable = !!d && a!.owner.equals(TOKEN_PROGRAM_ID) && d.length === 165 && v.cfg.juniorMint.equals(new PublicKey(d.subarray(0, 32))) && x.ticket.owner.equals(new PublicKey(d.subarray(32, 64))) && d[108] === 1;
+      x.back = { ata: keys[n], make: usable ? null : d && a!.owner.equals(TOKEN_PROGRAM_ID) ? "fresh" : "ata" };
+    });
+  }
   return out;
 }
-export interface UnplacedTicket { address: PublicKey; ticket: earn.Ticket }
-/** permissionless: Materialize each ticket (`payer` only pays for a junior owner's share account if it is gone) */
-export function planMaterialize(c: EarnCtx, a: { payer: PublicKey; tickets: readonly UnplacedTicket[] }): EarnPlan {
-  return {
-    signers: [],
-    instructions: a.tickets.flatMap(({ address, ticket: t }) => {
-      // a junior ticket may be owed shares back (partly launched group): the accounts are ignored when it is not
-      const jAta = t.cls === Class.junior ? getAssociatedTokenAddressSync(c.cfg.juniorMint, t.owner, true) : null;
-      return [
-        ...(jAta ? [createAssociatedTokenAccountIdempotentInstruction(a.payer, jAta, t.owner, c.cfg.juniorMint)] : []),
-        earn.materialize(c.program, { cfg: c.address, ticket: address, ownerWallet: t.owner, ...(jAta ? { back: { juniorMint: c.cfg.juniorMint, ownerShareTok: jAta, pda: c.pda } } : {}) }),
-      ];
-    }),
-  };
+export interface UnplacedTicket {
+  address: PublicKey; ticket: earn.Ticket;
+  /** set when shares may be owed back to the owner: their share account, and whether it has to be made ("ata"), or cannot be used because it belongs to somebody else now and a new account of the owner is needed ("fresh") */
+  back?: { ata: PublicKey; make: null | "ata" | "fresh" };
+}
+/** permissionless: Materialize each ticket of `readUnplacedTickets`. `payer` pays for an account only when shares are owed back and the owner's share account is gone or no longer theirs
+ *  (`shareRent`: rent of a 165 B account, needed for the second case). */
+export function planMaterialize(c: EarnCtx, a: { payer: PublicKey; tickets: readonly UnplacedTicket[]; shareRent?: number }): EarnPlan {
+  const signers: Keypair[] = [];
+  const instructions = a.tickets.flatMap(({ address, ticket: t, back }) => {
+    let tok = back?.ata; const make: TransactionInstruction[] = [];
+    if (back?.make === "ata") make.push(createAssociatedTokenAccountIdempotentInstruction(a.payer, back.ata, t.owner, c.cfg.juniorMint));
+    if (back?.make === "fresh") {
+      if (!a.shareRent) throw new RangeError("shareRent is needed for a new share account");
+      const k = Keypair.generate(); signers.push(k); tok = k.publicKey;
+      make.push(SystemProgram.createAccount({ fromPubkey: a.payer, newAccountPubkey: tok, lamports: a.shareRent, space: 165, programId: TOKEN_PROGRAM_ID }), createInitializeAccount3Instruction(tok, c.cfg.juniorMint, t.owner));
+    }
+    return [...make, earn.materialize(c.program, { cfg: c.address, ticket: address, ownerWallet: t.owner, ...(tok ? { back: { juniorMint: c.cfg.juniorMint, ownerShareTok: tok, pda: c.pda } } : {}) })];
+  });
+  return { signers, instructions };
 }
 /** permissionless: [Sync (spot-aligned, flat vault), LaunchBatch]; only inside the launch window (`TrancheView.launch.windowOpen`). */
 export function planLaunchBatch(c: EarnCtx): EarnPlan {
