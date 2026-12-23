@@ -4,6 +4,7 @@ import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-tok
 import {
   companions, priceClasses, depositState, listTranches, readTrancheView, readUserEarn, ticketRow, earnCtxOf, planEarnDeposit, planRequestExit, planCancelExit, planLaunchBatch,
   planCompleteExit, planCloseBatch, planClaimSettled, minSharesFor, slotsToText, EarnClass,
+  payUntilClosable,
   readUnplacedTickets, planMaterialize, planCollectSettled, planSweep, recordSettle, settledCash, depositRefusal, exitRefusal, depositAccountRefusal, SHARE_ACCOUNT_GIVEN, USDC_ACCOUNT_GIVEN, DEPOSIT_CLOSED_IMPAIRED, EXITS_OPEN_TRADES, depositOutcome, minSharesNow, planGather, reachOf, TOO_SPREAD, readOpenTickets, planPayOwners, planSettleQueue, type OwnAccount, describeError, describeCompanionError, PROGRAM_SETS, type CoreRules,
 } from "../../src/index.js";
 import { PvOff, PvRecOff } from "../../vendor/percolator-cli/lean/percolator-vault.js";
@@ -196,10 +197,10 @@ describe("tickets", () => {
     const u = await readUserEarn(c as never, PROGRAM, v, user, QUOTE);
     expect([u.seniorShares, u.juniorShares, u.seniorValue, u.juniorValue, u.quoteBalance, u.tickets.length, u.tickets[0].ticket.ticketNo]).toEqual([120_000n, 700_000n, 120_000n, 700_000n, 5_000_000n, 1, 1n]);
     expect(u.given).toEqual({ quote: false, senior: false, junior: false }); expect([u.tickets[0].blocked, u.tickets[0].cancelable]).toEqual([null, true]);
-    // the lower-risk account was given to another wallet: what is in it is not the user's, a deposit or a cancel would need it, the higher-risk one is untouched
+    // the lower-risk account was given to another wallet: what is in it is not the user's, a deposit would need it, the higher-risk one is untouched; a cancel goes into a new account
     c.put(sAta, TOKEN_PROGRAM_ID, tok(SMINT, 120_000n, k())); const g = await readUserEarn(c as never, PROGRAM, v, user, QUOTE);
     expect([g.seniorShares, g.seniorValue, g.juniorShares, g.given]).toEqual([0n, 0n, 700_000n, { quote: false, senior: true, junior: false }]);
-    expect([g.tickets[0].blocked, g.tickets[0].cancelable]).toEqual([SHARE_ACCOUNT_GIVEN, false]); expect([depositAccountRefusal(g.given, 0), depositAccountRefusal(g.given, 1)]).toEqual([SHARE_ACCOUNT_GIVEN, null]);
+    expect([g.tickets[0].blocked, g.tickets[0].cancelable, g.into.senior.make, g.into.junior.make]).toEqual([null, true, "fresh", "ata"]); expect([depositAccountRefusal(g.given, 0), depositAccountRefusal(g.given, 1)]).toEqual([SHARE_ACCOUNT_GIVEN, null]);
     c.put(qAta, TOKEN_PROGRAM_ID, tok(QUOTE, 5_000_000n, k())); const q = await readUserEarn(c as never, PROGRAM, v, user, QUOTE); expect([q.quoteBalance, depositAccountRefusal(q.given, 1)]).toEqual([0n, USDC_ACCOUNT_GIVEN]);
   });
 });
@@ -674,6 +675,50 @@ describe("owners who never collect", () => {
     const { c, v } = await world({ ...late, rules: "leg-v1" }), ctx = earnCtxOf(PROGRAM, v, QUOTE), open = await readOpenTickets(c as never, PROGRAM, v), p = planPayOwners(ctx, { payer, tickets: open.filter((x) => x.ticket.owner.equals(B)), settled: null });
     const own = planCompleteExit(ctx, { owner: B, ticket: open.find((x) => x.ticket.owner.equals(B))!.row }).instructions.at(-1)!; expect([p.instructions.at(-1)!.data[0], p.instructions.at(-1)!.keys.find((x) => x.pubkey.equals(B))!.isSigner]).toEqual([own.data[0], false]);
     const s = planSettleQueue(ctx).instructions; expect([s[0]!.programId.equals(PV), s[0]!.data[0], s[0]!.keys.some((x) => x.pubkey.equals(CASH)), s[1]!.programId.equals(PROGRAM)]).toEqual([true, 9, true, true]);
+  });
+});
+
+describe("paying absent owners until the batch can be closed (today's programs)", () => {
+  type V = Parameters<typeof payUntilClosable>[0]; const T = (pvShares: bigint, no: bigint) => ({ row: { pvShares }, ticket: { ticketNo: no } }) as never;
+  /** the program's own rules (EarnTranche.lean): CompleteExit by a stranger needs live >= fixed (`strangerMayPay`); CloseBatch needs fixed >= live over all that is left (1115) */
+  const run = (s: { pend: bigint; fixed: bigint; cap: bigint; T: bigint }, b: bigint) => { const live = (b * s.cap) / s.T, lim = (b * s.fixed) / s.pend; if (lim > live) return null; return { pend: s.pend - b, fixed: s.fixed - lim, cap: s.cap - lim, T: s.T - b }; };
+  const closes = (s: { pend: bigint; fixed: bigint; cap: bigint; T: bigint }) => s.pend === 0n || s.fixed >= (s.pend * s.cap) / s.T;
+  const view = (s: { pend: bigint; fixed: bigint; cap: bigint; T: bigint }) => ({ receipt: { shares: s.T, pendingWithdrawShares: s.pend, exitCapPayout: s.fixed }, vaultCapital: s.cap, vaultTotalShares: s.T }) as V;
+  it("every payment is one the program takes from a stranger, and the batch closes after the last: 10,000 random batches, tiny withdrawals among them", () => {
+    let x = 7; const rnd = (n: number) => { x = (x * 48271) % 2147483647; return x % n; }; let early = 0, naive = 0;
+    for (let k = 0; k < 10_000; k++) {
+      const sizes = Array.from({ length: 1 + rnd(6) }, () => BigInt(1 + (rnd(3) === 0 ? rnd(4000) : rnd(2_000_000_000)))), pend = sizes.reduce((a, b) => a + b, 0n), all = pend + 1_000n + BigInt(rnd(2_000_000_000)), per = 9_000n + BigInt(rnd(4_000));
+      const cap = (all * per) / 10_000n, fixed = ((pend * cap) / all) * BigInt(rnd(2) ? 9_000 + rnd(1_001) : 9_990 + rnd(10)) / 10_000n; let s = { pend, fixed, cap, T: all }; if (closes(s)) { expect(payUntilClosable(view(s), sizes.map((b, i) => T(b, BigInt(i))))).toHaveLength(0); continue; }
+      const L = payUntilClosable(view(s), sizes.map((b, i) => T(b, BigInt(i)))); let ok = true; for (const t of L) { ok &&= !closes(s); const n = run(s, t.row.pvShares); if (!n) { ok = false; break; } s = n; }
+      if (!ok || !closes(s)) expect({ sizes, fixed, cap, all }).toBeNull(); if (L.length < sizes.length) early++;
+      let q: typeof s | null = { pend, fixed, cap, T: all }; for (const b of sizes) if (q) q = run(q, b); if (!q) naive++;
+    }
+    expect([early > 100, naive > 100]).toEqual([true, true]); // paying everybody in the order of the read would have been refused in many of them
+  }, 60_000);
+  it("nothing to pay: a batch that can be closed, no batch, withdrawals without vault shares", () => {
+    expect(payUntilClosable(view({ pend: 10n, fixed: 100n, cap: 1_000n, T: 100n }), [T(10n, 1n)])).toEqual([]); expect(payUntilClosable({ ...view({ pend: 0n, fixed: 0n, cap: 1n, T: 1n }), receipt: null }, [T(1n, 1n)])).toEqual([]);
+    expect(payUntilClosable(view({ pend: 10n, fixed: 1n, cap: 1_000n, T: 100n }), [T(0n, 1n), T(10n, 2n)]).map((x) => x.ticket.ticketNo)).toEqual([2n]);
+  });
+});
+describe("a wallet whose usual account takes no payment", () => {
+  const user = k(), tok = (mint: PublicKey, owner = user, state = 1, amount = 0n) => { const b = Buffer.alloc(165); mint.toBuffer().copy(b, 0); owner.toBuffer().copy(b, 32); u64(b, 64, amount); b[108] = state; return b; }, ata = (m: PublicKey) => getAssociatedTokenAddressSync(m, user);
+  const intoOf = async (put: (c: ReturnType<typeof chain>) => void) => { const c = chain({ delay: 0n }); put(c); return (await readUserEarn(c as never, PROGRAM, await readTrancheView(c as never, PROGRAM, CFG, expectPins), user, QUOTE)).into; };
+  it("given away or frozen: another account of the wallet, or a new one; gone, or only SOL on it: the usual one, made", async () => {
+    const other = k(); expect((await intoOf(() => {})).quote).toEqual({ ata: ata(QUOTE), make: "ata" }); expect((await intoOf((c) => c.put(ata(QUOTE), SystemProgram.programId, Buffer.alloc(0)))).quote.make).toBe("ata");
+    for (const bad of [tok(QUOTE, k()), tok(QUOTE, user, 2)]) { expect((await intoOf((c) => c.put(ata(QUOTE), TOKEN_PROGRAM_ID, bad))).quote).toEqual({ ata: ata(QUOTE), make: "fresh" }); expect((await intoOf((c) => { c.put(ata(QUOTE), TOKEN_PROGRAM_ID, bad); c.put(other, TOKEN_PROGRAM_ID, tok(QUOTE)); })).quote).toEqual({ ata: other, make: null }); }
+  });
+  it("cancel and collect go into them: shares and money each into an account of the wallet, new ones signed for and paid by the wallet", async () => {
+    const v = await readTrancheView(chain({ delay: 0n, cfg: { grpSeqJ: 1n, grpJ: { sh: 60_000n, pv: 60n, val: 30_000n }, batchActive: 1n, batchUnlock: 900n, tktPv: 60n } }) as never, PROGRAM, CFG, expectPins), ctx = earnCtxOf(PROGRAM, v, QUOTE), fresh = { ata: ata(QUOTE), make: "fresh" as const };
+    const into = { senior: fresh, junior: fresh, quote: fresh }, row = { address: k(), ticket: earn.parseTicket(ticketBytes({ cls: 1, cfg: CFG, owner: user, shares: 60_000n, no: 1n }))!, launched: true, pvShares: 30n, returning: 30_000n } as never;
+    const ends = (p: { instructions: { programId: PublicKey; keys: { pubkey: PublicKey }[]; data: Buffer }[]; signers: Keypair[] }) => p.signers.map((x) => p.instructions.filter((i) => i.programId.equals(PROGRAM) && i.keys.some((y) => y.pubkey.equals(x.publicKey))).length);
+    const cancel = planCancelExit(ctx, { user, ticket: k(), cls: 0, into, shareRent: 9 }); expect([cancel.instructions.length, ends(cancel)]).toEqual([3, [1]]); expect(new PublicKey(cancel.instructions[1]!.data.subarray(1, 33)).equals(user)).toBe(true);
+    const st = { cash: 5n, owed: 5n, strays: [], recorded: true, final: true, finalAfter: 0n } as never, settled = planCollectSettled(ctx, { owner: user, ticket: row, settled: st, minOut: 1n, into, shareRent: 9 }); expect(ends(settled)).toEqual([1, 1]);
+    expect(() => planCollectSettled(ctx, { owner: user, ticket: row, settled: st, minOut: 1n, into })).toThrow(/shareRent/);
+    const have = k(), p = planCancelExit(ctx, { user, ticket: k(), cls: 1, into: { ...into, junior: { ata: have, make: null } } }); expect([p.instructions.length, p.signers.length, p.instructions[0]!.keys.some((x) => x.pubkey.equals(have))]).toEqual([1, 0, true]);
+  });
+  it("a request is refused when the vault's steps would eat more than 1 % and a cent of it; tiny ones and ordinary vaults are not touched", async () => {
+    const v = await readTrancheView(chain({ delay: 0n }) as never, PROGRAM, CFG, expectPins), a = (value: bigint, T: bigint, cap: bigint) => exitRefusal({ ...v, exits: { open: true, reason: null }, senior: { ...v.senior, shares: 10_000_000_000n, value: 10_000_000_000n }, vaultTotalShares: T, vaultCapital: cap } as never, 0, value);
+    expect(a(900_000n, 10_300n, 10_300_000_000n)).toMatch(/steps of about \$1\.00.*lose about \$0\.90/); expect(a(1_990_000n, 10_300n, 10_300_000_000n)).toMatch(/\$0\.99/); expect(a(200_000_000n, 10_300n, 10_300_000_000n)).toBeNull(); expect(a(9_000n, 10_300n, 10_300_000_000n)).toBeNull(); expect(a(900_000n, 10_300_000_000n, 11_300_000_000n)).toBeNull();
   });
 });
 
