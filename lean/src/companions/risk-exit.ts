@@ -114,15 +114,17 @@ export function orderIxs(a: PoolKeys & { m: Market; taker: Portfolio; rec: (NonN
       takerPortfolio: a.takerPortfolio, takerOwner: a.takerOwner, takerBuys: a.buys, qty: a.qty, limitPx: a.limitPx, reduceOnly: a.reduceOnly, held }),
   ];
 }
-/** The pool, the trader (if any), the LP, their markets, the record and the price accounts, checked against each other and out of one read. */
-async function readPool(conn: Reader, a: Omit<PoolKeys, "rcPda">, portfolio?: PublicKey) {
+/** The pool, the trader (if any), the LP, their markets, the record and the price accounts, checked against each other and out of one read.
+ *  `dead`: the pool is of an earlier market at this address. Only an exit may go on with that (`orDead`), and only through Core. */
+async function readPool(conn: Reader, a: Omit<PoolKeys, "rcPda">, portfolio?: PublicKey, orDead = false) {
   const at = portfolio && rc.deriveTakerRec(a.program, a.cfg, portfolio)[0];
   const s = await readSnapshot(conn, { core: a.percolator, dex: a.dex }, { portfolios: [...(portfolio ? [portfolio] : []), a.lpPortfolio], markets: [{ market: a.market }],
     also: [a.cfg, ...(at ? [at] : []), ...(a.feedProof ? [a.feedProof.relayCfg, a.feedProof.feed] : [])] });
   const m = s.market(a.market), cfg = rc.parseRiskCfg(ownedData(s.account(a.cfg), a.cfg, a.program, "risk cfg", "RiskController"));
-  rc.assertCfgBound(cfg, { percolator: a.percolator, dex: a.dex, market: a.market, marketId: m.marketId });
+  const dead = cfg.marketId !== m.marketId;
+  rc.assertCfgBound(cfg, { percolator: a.percolator, dex: a.dex, market: a.market, marketId: orDead ? cfg.marketId : m.marketId });
   if (!cfg.lpPortfolio.equals(a.lpPortfolio)) throw new Error(`the pool of this RiskCfg is ${cfg.lpPortfolio.toBase58()}, not ${a.lpPortfolio.toBase58()}`);
-  return { s, m, lp: s.portfolio(a.lpPortfolio), cfg, rec: at ? s.account(at) : null };
+  return { s, m, lp: s.portfolio(a.lpPortfolio), cfg, dead, rec: at ? s.account(at) : null };
 }
 /** Would an order that the pool counts as an opening pass the price check now, and if not, why (`text` is for the user)? `order`: what the cap of a user market is
  *  judged with. `far` often ends with the next crank of the relay: put it before the order (`first`). The program decides again when the order lands. */
@@ -146,16 +148,17 @@ const EXIT_REFUSAL: Record<rc.Refusal, string> = {
  *  may wind the market down. The order is reduce-only; a part that no record covers pays the pool's spread, at most the edge of Core's band. */
 export async function buildExit(conn: Reader, a: ExitCtx, qty: bigint = MAXQ): Promise<Exit> {
   if (qty <= 0n) throw new RangeError(`exit: qty must be above 0, got ${qty}`);
-  const { s, m, lp: L, cfg, rec } = await readPool(conn, a, a.holderPortfolio), H = s.portfolio(a.holderPortfolio);
+  const { s, m, lp: L, cfg, dead, rec } = await readPool(conn, a, a.holderPortfolio, true), H = s.portfolio(a.holderPortfolio);
   const steps: ExitStep[] = [], ixs: TransactionInstruction[] = [], desc: string[] = [];
   const push = (st: ExitStep, ix: TransactionInstruction, d: string) => { steps.push(st); ixs.push(ix); desc.push(d); };
   const leg = openLeg(H, a.market);
   if (!leg) return { steps, ixs, desc, rest: 0n };
   const held = marketsOf(H), long = leg.sideName === "long", worth = worthOf(m, leg), ask = qty < worth ? qty : worth;
   const refresh = () => push({ op: "refresh" }, refreshPortfolio(a.percolator, { dex: a.dex, portfolio: a.holderPortfolio, markets: held.map((h) => h.market) }), "Core RefreshPortfolio of the holder");
-  const mine = rc.isRecord(a.program, rec), old = m.status === STATUS.ACTIVE && priceIsOld(m, s.slot);
-  const covered = coveredOf(m, leg, recordFor(a.program, rec));
-  let trade = m.status === STATUS.ACTIVE && worth > 0n;
+  const mine = !dead && rc.isRecord(a.program, rec), old = m.status === STATUS.ACTIVE && priceIsOld(m, s.slot);
+  const covered = dead ? 0n : coveredOf(m, leg, recordFor(a.program, rec));
+  if (dead && m.status === STATUS.ACTIVE && worth > 0n && !old) throw new Error("the market was closed and made again at its address: this pool is the old one's, and it takes no order for the new one");
+  let trade = m.status === STATUS.ACTIVE && worth > 0n && !dead;
   if (trade && old) { // only at the mark, and only if the LP can close the same amount itself and does not owe more than it has (Core: 107)
     const lp = openLeg(L, a.market);
     trade = covered >= ask && !!lp && lp.side !== leg.side && worthOf(m, lp) >= ask && rc.freshState(m, L, a.market).debt === 0n;

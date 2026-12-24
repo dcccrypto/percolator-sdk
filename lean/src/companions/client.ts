@@ -50,6 +50,7 @@ export class CompanionClient {
         const cfgData = has(record.cfg) ? of(r.account(record.cfg), lp, launcher.LAUNCHER_CFG_SIZE) : undefined;
         let cfg: ReturnType<typeof launcher.parseLauncherCfg> | undefined;
         try { cfg = cfgData && launcher.parseLauncherCfg(cfgData); } catch { /* not a cfg: nothing hangs on it */ }
+        if (cfg && cfg.version !== launcher.LAUNCHER_VERSION) cfg = undefined; // the program refuses it too
         const relay = record.oracleClass === 1;
         const oracleCfgData = has(record.adapterCfg) ? of(r.account(record.adapterCfg), relay ? cfg?.feedRelay : cfg?.oracleAdapter, relay ? RELAY_CFG_SIZE : ADAPTER_CFG_SIZE) : undefined;
         const legs = oracleCfgData ? launcher.oracleLegKeys(record.oracleClass, oracleCfgData) : [];

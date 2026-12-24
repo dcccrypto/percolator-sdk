@@ -80,6 +80,11 @@ export interface RefreshResult {
 }
 function walk(p: Portfolio, markets: Markets, slot: bigint, closing: boolean): RefreshResult {
   const legs = sortedLegs(p);
+  for (const l of legs) {
+    const m = get(markets, l.market);
+    need(m.dex.equals(p.dex), null, "the market is of another dex");
+    need(m.marketId === l.marketId, 125);
+  }
   let free = p.capital, debt = 0n;
   for (const l of legs) ({ free, debtSum: debt } = settleOne(free, debt, seen(l, get(markets, l.market))));
   let spare = excess(free, debt);
@@ -165,8 +170,8 @@ const staleMarket = (m: Market, slot: bigint) => m.status === STATUS.ACTIVE && !
 /** what the PropAmm answers for the rows of one request (Percolator/PropAmm*) */
 export interface QuoteRow { marketId: bigint; takerBuys: boolean; qty: bigint; mark: bigint; bandBps: bigint; oldPrice?: boolean }
 export function propAmmQuote(ctx: PropAmmCtx, rows: readonly QuoteRow[]): { price: bigint; qty: bigint }[] {
-  need(!ctx.paused, 200);
   need(rows.length >= 1 && rows.length <= 8, null, "badRequest");
+  need(!ctx.paused, 200);
   // settings that no quote can be made from
   need(ctx.halfSpreadBps <= BPS_DEN && ctx.maxFillQty > 0n && (ctx.impactBps === 0n || ctx.maxFillQty <= (U64_MAX - ctx.halfSpreadBps) / ctx.impactBps), 103);
   return rows.map((r) => {
@@ -315,9 +320,9 @@ export interface TakeoverResult {
 }
 function takeoverRun(loser: Portfolio, taker: Portfolio, markets: Markets, slot: bigint, market: PublicKey, asks: bigint): TakeoverResult {
   need(asks > 0n, null, "nothingAsked");
+  need(loser !== taker, null, "a portfolio cannot take over itself");
   const m = get(markets, market);
-  const passed = passedMarkets([loser, taker]);
-  need(passed.some((x) => x.market.equals(market)), null, "noSuchPosition");
+  const passed = passedMarkets([loser, taker], [{ market, marketId: m.marketId }]);
   const X = tableOf(loser), Y = tableOf(taker);
   const rec = (t: Table, k: PublicKey) => (find(t, k) < 0 ? undefined : t[find(t, k)]);
   let gains = 0n, staleTaker = false;

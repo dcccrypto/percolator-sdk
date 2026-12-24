@@ -31,7 +31,7 @@ export function userMarketOf(a: {
   if (!m.rewardRecipient.equals(deriveSplitPda(a.launcher, a.address)[0])) return no("the market does not pay its fees to this record");
   if (!isUserMarket(m) || !userTermsOk(m)) return no("the market does not have the terms of a user market");
   if (!a.relay || !a.relay.owner.equals(cfg.feedRelay) || a.relay.data.length !== RELAY_CFG_SIZE) return no("the market's relay is not set up yet");
-  const relay = parseRelayCfg(a.relay.data);
+  let relay: ReturnType<typeof parseRelayCfg>; try { relay = parseRelayCfg(a.relay.data); } catch { return no("the market's relay is not set up yet"); }
   if (relay.sourceType !== SOURCE_PUSH || !relay.market.equals(a.market.address) || relay.marketId !== m.marketId || !m.oracleAuth.equals(deriveRelayPda(cfg.feedRelay, a.relay.address)[0])) return no("the relay is not the one of this market");
   const base = { relayCfg: a.relay.address, halted: relay.halt !== 0 }, gone = { ok: true as const, user: { ...base, feed: { address: relay.sourceAccount, price: null } } };
   if (!a.feed || !a.feed.address.equals(relay.sourceAccount) || !a.feed.owner.equals(relay.sourceOwner)) return gone;

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Keypair } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import {
-  FEED_SIZE, MAGIC, PORTFOLIO_SIZE, PflOff, adapterRecord, customErrorCode, decodeAccount, decodeMatcherOrders, deploymentFromManifest, explainLeanError,
+  FEED_SIZE, MAGIC, PORTFOLIO_SIZE, PflOff, adapterRecord, customErrorCode, deploymentFromManifest, explainLeanError,
   fundingCfg, leanErrorName, parseFeed, parseLeg, slotsToText, sortMarkets, takeover, tradeWithMatcher,
 } from "../../src/index.js";
 import { isZero, pack } from "../../src/core2/bytes.js";
@@ -31,13 +31,12 @@ describe("bytes", () => {
 });
 
 describe("accounts", () => {
-  it("a price account that is longer than it has to be is a price account, for the OracleAdapter too", () => {
+  it("a price account that is longer than it has to be is read, as the OracleAdapter reads it", () => {
     for (const size of [FEED_SIZE, 64]) {
       const f = Buffer.alloc(size); f.writeUInt32LE(MAGIC.FEED, 0); f.writeBigUInt64LE(123n, 8);
-      expect(decodeAccount(f)).toMatchObject({ kind: "feed" });
       expect(parseFeed(f).price).toBe(123n);
     }
-    expect(decodeAccount(Buffer.alloc(FEED_SIZE - 1))).toBeNull();
+    expect(() => parseFeed(Buffer.alloc(FEED_SIZE - 1))).toThrow();
   });
   it("a place outside 0 to 7 or with a side that does not exist is not read as a position", () => {
     const p = Buffer.alloc(PORTFOLIO_SIZE); p.writeUInt32LE(MAGIC.PORTFOLIO, 0);
@@ -59,14 +58,6 @@ describe("instructions", () => {
     expect(() => build([m1, m1])).toThrow(/twice/);
     expect(() => build([m1, m2, m2])).toThrow(/twice/);
     expect(build([m1, m2]).data.length).toBe(17);
-  });
-  it("bytes after the last order do not hide the orders: Core runs them", () => {
-    const m = key(), ix = tradeWithMatcher(key(), { dex: key(), takerPortfolio: key(), taker: key(), makerPortfolio: key(), matcherProgram: key(), matcherCtx: key(), orders: [{ market: m, qty: 1n, buy: true, limit: 100n }] });
-    const whole = ix.data;
-    ix.data = Buffer.concat([whole, Buffer.from([0])]);
-    expect(decodeMatcherOrders(ix)).toEqual([{ market: m, qty: 1n, buy: true, limit: 100n, onlyReduce: false }]);
-    ix.data = whole.subarray(0, whole.length - 1);
-    expect(decodeMatcherOrders(ix)).toBeNull();
   });
   it("a market number below 1 is none: Core never gives it out", () => {
     for (const marketId of [0n, -1n]) expect(() => sortMarkets([{ market: key(), marketId }]), String(marketId)).toThrow(/number/);

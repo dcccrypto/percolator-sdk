@@ -183,25 +183,3 @@ export function parsePropAmmCtx(b: Uint8Array): PropAmmCtx {
     paused: u8(b, 200) !== 0, markets: Array.from({ length: Math.min(u8(b, 201), 8) }, (_, i) => u64(b, 208 + 8 * i)),
   };
 }
-
-export type DecodedAccount =
-  | { kind: "dex"; data: Dex } | { kind: "market"; data: Market } | { kind: "portfolio"; data: Portfolio }
-  | { kind: "adapterCfg"; data: AdapterConfig } | { kind: "feed"; data: Feed } | { kind: "insPool"; data: InsPool }
-  | { kind: "insReceipt"; data: ModuleInsReceipt }
-  | { kind: "propAmmCtx"; data: PropAmmCtx };
-export type AccountKind = DecodedAccount["kind"];
-
-/** Typed value of any account of these programs, by marker and exact size; null when it is none of them. */
-export function decodeAccount(b: Uint8Array): DecodedAccount | null {
-  if (b.length < 8) return null;
-  const is = (magic: number, size: number) => b.length === size && u32(b, 0) === magic;
-  if (is(MAGIC.DEX, DEX_SIZE)) return { kind: "dex", data: parseDex(b) };
-  if (is(MAGIC.MARKET, MARKET_SIZE)) return { kind: "market", data: parseMarket(b) };
-  if (is(MAGIC.PORTFOLIO, PORTFOLIO_SIZE)) return { kind: "portfolio", data: parsePortfolio(b) };
-  if (is(MAGIC.ADAPTER, ADAPTER_CFG_SIZE)) return { kind: "adapterCfg", data: parseAdapterConfig(b) };
-  if (is(MAGIC.FEED, FEED_SIZE)) return { kind: "feed", data: parseFeed(b) };
-  if (is(MAGIC.INS_POOL, INS_POOL_SIZE)) return { kind: "insPool", data: parseInsPool(b) };
-  if (is(MAGIC.INS_RECEIPT, MODULE_INS_RECEIPT_SIZE)) return { kind: "insReceipt", data: parseModuleInsReceipt(b) };
-  if (is(MAGIC.MRET, PROPAMM_CTX_SIZE)) return { kind: "propAmmCtx", data: parsePropAmmCtx(b) };
-  return null;
-}

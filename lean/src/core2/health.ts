@@ -5,7 +5,7 @@
 import type { PublicKey } from "@solana/web3.js";
 import type { Leg, Market, Portfolio } from "./accounts.js";
 import { POS_SCALE, K_SCALE, SIDE, STATUS } from "./constants.js";
-import { min, excess, plus, mulDivCeil, mulDivFloor, MOST } from "./u64.js";
+import { min, excess, plus, mulDivCeil, mulDivFloor } from "./u64.js";
 import * as M from "./math.js";
 import { maxPriceOf, moveCounters } from "./oracle.js";
 import { attempt, sideOfMarket, simulateRefresh, termsOf, type Markets } from "./simulate.js";
@@ -40,11 +40,12 @@ export interface LegHealth {
   /** contracts shown (rounded up) and the most a trade can close (rounded down) */
   size: bigint; closeSize: bigint; notional: bigint;
   unsettledPnl: bigint;
-  /** booked gain not paid yet, at face value (a resolved market pays `claimable` of it) */
+  /** the gain that a refresh leaves unpaid, at face value (a resolved market pays `claimable` of it) */
   unpaid: bigint;
-  /** both together; on a resolved market a gain counts as what ClaimResolved pays for it, on a tombstoned one as nothing */
+  /** profit and loss of the position, booked and not booked; on a resolved market a gain counts as what ClaimResolved pays for it, on a tombstoned one as nothing */
   pnl: bigint;
-  /** `size` to `pnl` and `locked` are as stored now; `free`, `locked` and `state` of the whole account are as a refresh would leave them */
+  /** `unpaid` and `locked`, like `free`, `locked` and `state` of the whole account, are as a refresh would leave them (as stored, if it is refused): added up they
+   *  count nothing twice. The rest is as stored now */
   maintenanceMargin: bigint; initialMargin: bigint; locked: bigint;
   status: number; priceIsYoung: boolean;
   /** somebody may take this position over now (Op 15) */
@@ -52,7 +53,7 @@ export interface LegHealth {
 }
 export interface PortfolioHealth {
   legs: LegHealth[];
-  /** free + locked + the `pnl` of every position; can be negative. Gains that the market has not paid (`unpaid`, `unsettledPnl`) are in it, although they
+  /** the account's money as it is stored plus the `pnl` of every position; can be negative. Gains that the market has not paid (`unpaid`, `unsettledPnl`) are in it, although they
    *  open nothing and cannot be taken out, and a market that winds down may pay less of them: show `withdrawable` as what can be taken out */
   equity: bigint;
   maintenanceMargin: bigint; initialMargin: bigint;
@@ -97,8 +98,8 @@ export function portfolioHealth(p: Portfolio, markets: Markets, slot: bigint): P
     return {
       market: l.market, marketId: l.marketId, side: l.side === SIDE.LONG ? "long" : l.side === SIDE.SHORT ? "short" : "flat",
       size, closeSize: l.side === SIDE.FLAT ? 0n : legCloseCapU64(l.rawBasis, totals(m, l.side).contracts, totals(m, l.side).units),
-      notional: legNotional(m, l), unsettledPnl: open, unpaid: l.posPnl, pnl,
-      maintenanceMargin: set.mm, initialMargin: set.im, locked: l.lockedMm, status: m.status, priceIsYoung: young, takeoverAllowed: eligible,
+      notional: legNotional(m, l), unsettledPnl: open, unpaid: now?.posPnl ?? 0n, pnl,
+      maintenanceMargin: set.mm, initialMargin: set.im, locked: now?.lockedMm ?? 0n, status: m.status, priceIsYoung: young, takeoverAllowed: eligible,
     };
   });
   const state = broke ? "broke" : legs.some((l) => l.takeoverAllowed) ? "takeover" : after.totalLockedMm + after.capital < after.totalMm ? "belowMaintenance" : "healthy";
@@ -154,7 +155,7 @@ export function withdrawable(p: Portfolio, markets: Markets, slot: bigint): With
     if (l.lockedMm < l.cachedMm) return { amount: 0n, reason: "a position does not have its full maintenance margin locked" };
   }
   const q = r.portfolio;
-  const amount = min(q.capital, excess(min(MOST, q.capital + q.totalLockedMm), q.totalIm));
+  const amount = min(q.capital, excess(q.capital + q.totalLockedMm, q.totalIm));
   return { amount, reason: amount === 0n ? "nothing is free above the initial margin" : null };
 }
 

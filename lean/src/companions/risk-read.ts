@@ -55,7 +55,7 @@ export async function readRiskPool(conn: Connection, a: CoreKeys & { launcherPro
   if (by.oracleClass !== 1) return pool; // no relay: the pool takes no openings there, only what it can close
   const r = await readTogether(conn, [by.oracleCfg, a.market]), relay = r.account(by.oracleCfg), m = checkedMarket(r.account(a.market), { market: a.market, marketId: at.cfg.marketId }, a);
   if (!relay || !relay.owner.equals(a.relayProgram) || relay.data.length !== RELAY_CFG_SIZE) return pool; // not set up yet
-  const cfg = parseRelayCfg(relay.data);
+  let cfg: ReturnType<typeof parseRelayCfg>; try { cfg = parseRelayCfg(relay.data); } catch { return pool; } // its account is there, InitRelay is not
   if (!cfg.market.equals(a.market) || !m.oracleAuth.equals(deriveRelayPda(a.relayProgram, by.oracleCfg)[0])) throw new Error("the relay account of the market's record does not price this market");
   return { ...pool, feedProof: { relayCfg: by.oracleCfg, feed: cfg.sourceAccount } };
 }

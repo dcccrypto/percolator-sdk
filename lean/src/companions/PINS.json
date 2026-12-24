@@ -25,9 +25,9 @@
   },
   "risk-exit.ts": {
     "branch": "sdkfix/longtail",
-    "commit": "c1fc64dc857c7962f19f7aac29b901018b3103f7",
+    "commit": "7e7e9d63f03e2ed4a247b59e8ad293995d07ae9e",
     "uncommitted": false,
-    "sha256": "343b830da21e99e8777db7ac8d068773998d489beaf6ed91ca12cb900d3123e8"
+    "sha256": "18cc16d31558a14def6208d8e108ae6e874de926bf32e651627a7fea61f7258d"
   },
   "risk-exit-fallback.ts": {
     "branch": "sdkfix/longtail",

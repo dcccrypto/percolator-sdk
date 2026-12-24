@@ -153,7 +153,7 @@ export class World {
           // a pubkey is 32 bytes; the only shorter filter is the 4 byte marker
           const n = f.memcmp.bytes.length > 8 ? 32 : 4;
           return n === 32 ? base58(part.slice(0, 32)) === f.memcmp.bytes : decode58(f.memcmp.bytes).every((x, i) => part[i] === x);
-        })).map((a) => ({ pubkey: new PublicKey(a.address), account: { data: Buffer.from(a.data) } })),
+        })).map((a) => ({ pubkey: new PublicKey(a.address), account: { data: Buffer.from(a.data), owner: program } })),
     } as unknown as Connection;
   }
 

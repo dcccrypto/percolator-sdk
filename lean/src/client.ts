@@ -71,8 +71,9 @@ export class LeanClient {
     return r;
   }
   private wanted(symbol: string): WantedMarket { const r = this.ref(symbol); return { market: r.market, marketId: r.marketId, name: symbol }; }
-  symbolOf(market: PublicKey): string | null {
-    for (const r of Object.values(this.deployment.markets)) if (r.market.equals(market)) return r.symbol;
+  /** the name in the manifest; null for a market it does not have, and for one that was made again at the address (another number) */
+  symbolOf(market: PublicKey, marketId: bigint): string | null {
+    for (const r of Object.values(this.deployment.markets)) if (r.market.equals(market) && r.marketId === marketId) return r.symbol;
     return null;
   }
 
@@ -138,7 +139,7 @@ export class LeanClient {
     return s.portfolio(portfolio).legs.filter((l) => l.side !== SIDE.FLAT).map((l) => {
       const m = s.market(l.market), long = l.side === SIDE.LONG;
       return {
-        symbol: this.symbolOf(l.market) ?? `market#${l.marketId}`, side: long ? ("long" as const) : ("short" as const),
+        symbol: this.symbolOf(l.market, l.marketId) ?? `market#${l.marketId}`, side: long ? ("long" as const) : ("short" as const),
         market: l.market, marketId: l.marketId, leg: l, rawBasis: l.rawBasis, size: legEffQty(m, l),
         closeSize: legCloseCapU64(l.rawBasis, long ? m.oiLong : m.oiShort, long ? m.rawBasisLong : m.rawBasisShort),
         notional: legNotional(m, l), unsettledPnl: unsettledPnl(m, l),
@@ -242,7 +243,7 @@ export class LeanClient {
     const buy = a.side === "long";
     const oldPrice = !(x.m.status === STATUS.ACTIVE && young(x.m.markPrice, x.slot, x.m.lastOracleSlot, x.m.maxStaleness));
     const [q] = propAmmQuote(x.ctx, [{ marketId: x.m.marketId, takerBuys: buy, qty: a.qty, mark: x.m.markPrice, bandBps: x.m.imBps - x.m.mmBps, oldPrice }]);
-    const slip = (q.price * bps + BPS_DEN - 1n) / BPS_DEN;
+    const slip = (q.price * bps) / BPS_DEN; // rounded down: never more than the user agreed to
     const limit = a.limitPrice ?? (buy ? q.price + slip : q.price - slip);
     return { quote: q, limit: limit < 1n ? 1n : limit > MAX_PRICE ? MAX_PRICE : limit, buy };
   }

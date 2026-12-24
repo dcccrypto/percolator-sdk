@@ -37,7 +37,7 @@ export async function readTogether(conn: Reader, keys: readonly PublicKey[]): Pr
 }
 
 /** the data of an account that exists and belongs to `program`; `whose` names the program in the error */
-export function ownedData(a: ReadAccount | null, address: PublicKey, program: PublicKey, what: string, whose = "Core"): Buffer {
+export function ownedData(a: Pick<ReadAccount, "owner" | "data"> | null, address: PublicKey, program: PublicKey, what: string, whose = "Core"): Buffer {
   if (!a) throw new Error(`${what} ${address.toBase58()}: account not found`);
   if (!a.owner.equals(program)) throw new Error(`${what} ${address.toBase58()} is not an account of this deployment's ${whose}`);
   return a.data;

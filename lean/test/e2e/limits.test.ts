@@ -3,8 +3,9 @@ import { describe, expect, it } from "vitest";
 import { Keypair, type TransactionInstruction } from "@solana/web3.js";
 import { World, haveElfs, U, PRICE } from "./world.js";
 import {
-  LeanClient, LegOff, MAX_PRICE, MktOff, PflOff, SIDE, STATUS, closeMarket, createDexIxs, createMarketIxs, decodeMatcherOrders, deriveInsPool, insInitPool, parseModuleInsReceipt, propAmmUpdate, resolveMarket, startWindDown,
+  LeanClient, LegOff, MAX_PRICE, MktOff, PflOff, SIDE, STATUS, closeMarket, createDexIxs, createMarketIxs, deriveInsPool, insInitPool, parseModuleInsReceipt, propAmmUpdate, resolveMarket, startWindDown,
 } from "../../src/index.js";
+import { decodeMatcherOrders } from "../orders.js";
 
 async function trading() {
   const w = new World();

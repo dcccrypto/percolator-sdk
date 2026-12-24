@@ -3,8 +3,9 @@ import { describe, expect, it } from "vitest";
 import { Keypair, PublicKey, type Connection } from "@solana/web3.js";
 import { World, haveElfs, U, PRICE } from "../world.js";
 import {
-  LeanClient, startWindDown, decodeMatcherOrders, explainLeanError,
+  LeanClient, startWindDown, explainLeanError,
 } from "../../../src/index.js";
+import { decodeMatcherOrders } from "../../orders.js";
 
 /** `Connection` whose answers for `keys` are those of the moment `freeze` was called; a real node may be behind another one */
 function lagging(w: World, keys: PublicKey[]) {

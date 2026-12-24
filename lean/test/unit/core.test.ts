@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import { PublicKey, SystemProgram, SYSVAR_INSTRUCTIONS_PUBKEY, type TransactionInstruction } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import {
-  IX, decodeMatcherOrders, deploymentFromManifest, liquidatePortfolio, passedMarkets, refreshPortfolio, takeover, trade,
+  IX, deploymentFromManifest, liquidatePortfolio, passedMarkets, refreshPortfolio, takeover, trade,
   tradeWithMatcher, withdrawCollateral,
 } from "../../src/index.js";
+import { decodeMatcherOrders } from "../orders.js";
 
 const key = (n: number) => new PublicKey(Uint8Array.from({ length: 32 }, () => n));
 const [core, dex, a, b, c, d, m1, m2, mint, vault] = Array.from({ length: 10 }, (_, i) => key(i + 1));

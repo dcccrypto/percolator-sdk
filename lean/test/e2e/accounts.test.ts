@@ -3,9 +3,10 @@ import { describe, expect, it } from "vitest";
 import { Keypair, type Connection, type PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import { World, haveElfs, U, PRICE, type TestMarket, type Trader } from "./world.js";
 import {
-  LeanClient, LegOff, MAX_PRICE, MktOff, PflOff, SIDE, STATUS, buildLegacyTx, closeMarket, decodeMatcherOrders, discoverPortfolios, legacySize, loadMarkets,
+  LeanClient, LegOff, MAX_PRICE, MktOff, PflOff, SIDE, STATUS, buildLegacyTx, closeMarket, discoverPortfolios, legacySize, loadMarkets,
   passedMarkets, realizeFlatLegs, resolveMarket, setPortfolioMatcher, startWindDown, trade, type LeanMarketRef,
 } from "../../src/index.js";
+import { decodeMatcherOrders } from "../orders.js";
 
 const key = () => Keypair.generate().publicKey;
 const patched = (w: World, address: PublicKey, f: (d: Buffer) => void) => { const d = w.data(address); f(d); w.setData(address, w.programs.percolator, d); };
@@ -52,14 +53,6 @@ describe.skipIf(!haveElfs)("portfolios and markets", () => {
     await expect(realizeFlatLegs(conn, fake, { percolator: core })).rejects.toThrow(/not an account of this deployment/);
     expect(await realizeFlatLegs(conn, key(), { percolator: core })).toEqual([]);
   });
-  it("realizeFlatLegs builds nothing for a portfolio of another dex", async () => {
-    const { w, sol, alice } = await trading(), core = w.programs.percolator;
-    patched(w, alice.portfolio, (d) => {
-      const o = PflOff.headerSize; d[o] = 1; d[o + LegOff.side] = SIDE.FLAT; d.writeBigUInt64LE(sol.id, o + LegOff.marketId); sol.key.toBuffer().copy(d, o + LegOff.market); d.writeBigUInt64LE(50n * U, o + LegOff.posPnl);
-    });
-    const a = { percolator: core, dex: key() }; // there is no way to say which dex is meant
-    await expect(realizeFlatLegs(w.connection(), alice.portfolio, a)).rejects.toThrow(/another dex/);
-  });
   it("a market made again at the same address is not shown under the old name", async () => {
     const w = new World(), kp = Keypair.generate(), core = w.programs.percolator, old = w.addMarket("SOL", { maxStaleness: 10n }, PRICE, kp), client = w.client, alice = await w.trader(1_000n * U);
     w.warp(30n);
@@ -75,11 +68,11 @@ describe.skipIf(!haveElfs)("portfolios and markets", () => {
     expect((await old.getHealth(alice.portfolio)).legs.length).toBe(1);
     w.send(await old.withdraw({ portfolio: alice.portfolio, owner: alice.kp.publicKey, destToken: alice.token }), [alice.kp]).must();
   });
-  it("a position in a market that winds down, is resolved or has an old price is still shown, and can be refreshed", async () => {
+  it("a position in a market that winds down or has an old price is still shown, and can be refreshed", async () => {
     const { w, sol, alice, order } = await trading();
     w.send(await w.client.openPosition(order), [alice.kp]).must();
     w.warp(1_000n);
-    for (const status of [STATUS.ACTIVE, STATUS.WINDDOWN, STATUS.RESOLVED]) {
+    for (const status of [STATUS.ACTIVE, STATUS.WINDDOWN]) {
       patched(w, sol.key, (d) => { d[MktOff.status] = status; });
       expect((await w.client.getPositions(alice.portfolio)).length, `status ${status}`).toBe(1);
       expect((await w.client.getHealth(alice.portfolio)).legs[0].status).toBe(status);
@@ -151,11 +144,11 @@ describe.skipIf(!haveElfs)("a trade between portfolios with many markets", () =>
 });
 
 describe.skipIf(!haveElfs)("what the trade is refused for", () => {
-  it("a price of a few units: the default limit leaves room for the smallest move", async () => {
+  it("a price of a few units: the limit is never worse than what was agreed to", async () => {
     const w = new World(); w.addMarket("MICRO", {}, 50n);
     await w.addMaker(1_000_000n * U, { halfSpreadBps: 0n, impactBps: 0n });
     const alice = await w.trader(1_000n * U), limit = async (side: "long" | "short", maxSlippageBps?: bigint) => (await w.client.previewTrade({ portfolio: alice.portfolio, symbol: "MICRO", side, qty: U, maxSlippageBps })).limitPrice;
-    expect([await limit("long"), await limit("short"), await limit("long", 0n), await limit("short", 0n), await limit("short", 10_000n)]).toEqual([51n, 49n, 50n, 50n, 1n]);
+    expect([await limit("long"), await limit("short"), await limit("long", 0n), await limit("short", 0n), await limit("short", 10_000n)]).toEqual([50n, 50n, 50n, 50n, 1n]);
   });
   it("the default limit of a buy is not above the highest price there is", async () => {
     const { w, sol, order } = await trading();

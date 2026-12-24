@@ -106,16 +106,6 @@ export const tradeWithMatcher = (core: PublicKey, a: { dex: PublicKey; takerPort
       return [{ u8: o.onlyReduce ? 1 : 0 }, { u8: o.buy ? 1 : 0 }, { u64: o.qty }, { u64: o.limit ?? 0n }];
     }));
 
-/** the orders that a built TradeWithMatcher instruction carries (market = the account after the seven fixed ones) */
-export function decodeMatcherOrders(ix: TransactionInstruction): Required<MatcherOrder>[] | null {
-  const d = ix.data;
-  if (!d.length || d[0] !== IX.TradeWithMatcher || (d.length - 1) % 18 !== 0 || ix.keys.length !== 7 + (d.length - 1) / 18) return null;
-  const v = new DataView(d.buffer, d.byteOffset, d.byteLength);
-  return ix.keys.slice(7).map((k, i) => ({
-    market: k.pubkey, onlyReduce: d[1 + 18 * i] !== 0, buy: d[2 + 18 * i] !== 0, qty: v.getBigUint64(3 + 18 * i, true), limit: v.getBigUint64(11 + 18 * i, true),
-  }));
-}
-
 /**
  * Op 15: the taker takes over (part of) a loser's position below maintenance, at the mark, and gets a fee.
  * `markets`: all of either portfolio, ascending; `contracts` is what is asked in `market` (at most what is needed is taken).
