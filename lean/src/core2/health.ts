@@ -39,7 +39,11 @@ export interface LegHealth {
   market: PublicKey; marketId: bigint; side: "long" | "short" | "flat";
   /** contracts shown (rounded up) and the most a trade can close (rounded down) */
   size: bigint; closeSize: bigint; notional: bigint;
-  unsettledPnl: bigint; unpaid: bigint; pnl: bigint;
+  unsettledPnl: bigint;
+  /** booked gain not paid yet, at face value (a resolved market pays `claimable` of it) */
+  unpaid: bigint;
+  /** both together; on a resolved market a gain counts as what ClaimResolved pays for it */
+  pnl: bigint;
   maintenanceMargin: bigint; initialMargin: bigint; locked: bigint;
   status: number; priceIsYoung: boolean;
   /** somebody may take this position over now (Op 15) */
@@ -47,7 +51,7 @@ export interface LegHealth {
 }
 export interface PortfolioHealth {
   legs: LegHealth[];
-  /** free + locked + unpaid gains + not yet booked pnl; can be negative */
+  /** free + locked + the `pnl` of every position; can be negative */
   equity: bigint;
   maintenanceMargin: bigint; initialMargin: bigint;
   /** free and locked money as a refresh would leave them (as stored, if a refresh is refused) */
@@ -78,8 +82,9 @@ export function portfolioHealth(p: Portfolio, markets: Markets, slot: bigint): P
     const m = marketOf(markets, l.market), side = sideOfMarket(m, l.side);
     const size = legEffQty(m, l);
     const set = M.setMargins(termsOf(m), side, { cash: 0n, units: l.side === SIDE.FLAT ? 0n : l.rawBasis, entryK: 0n, unpaid: 0n, im: 0n, mm: 0n });
-    const pnl = unsettledPnl(m, l);
-    equity += pnl + l.posPnl;
+    const open = unsettledPnl(m, l), face = open + l.posPnl;
+    const pnl = m.status === STATUS.RESOLVED && face > 0n ? claimable(m, face) : face;
+    equity += pnl;
     mmAll += set.mm; imAll += set.im;
     const now = after.legs.find((x) => x.market.equals(l.market));
     const active = m.status === STATUS.ACTIVE, young = isYoung(m, slot);
@@ -90,7 +95,7 @@ export function portfolioHealth(p: Portfolio, markets: Markets, slot: bigint): P
     return {
       market: l.market, marketId: l.marketId, side: l.side === SIDE.LONG ? "long" : l.side === SIDE.SHORT ? "short" : "flat",
       size, closeSize: l.side === SIDE.FLAT ? 0n : legCloseCapU64(l.rawBasis, totals(m, l.side).contracts, totals(m, l.side).units),
-      notional: legNotional(m, l), unsettledPnl: pnl, unpaid: l.posPnl, pnl: pnl + l.posPnl,
+      notional: legNotional(m, l), unsettledPnl: open, unpaid: l.posPnl, pnl,
       maintenanceMargin: set.mm, initialMargin: set.im, locked: l.lockedMm, status: m.status, priceIsYoung: young, takeoverAllowed: eligible,
     };
   });

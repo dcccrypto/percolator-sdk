@@ -230,6 +230,16 @@ export function initRec(program: PublicKey, a: { cfg: PublicKey; payer: PublicKe
   return new TransactionInstruction({ programId: program, data: Buffer.from([7]), keys: [r(a.cfg), w(a.payer, true), r(a.takerPortfolio), w(rec), r(SystemProgram.programId)] });
 }
 export const REC_RENT = 1_447_680n;
+/** What must come before the first order of a portfolio whose record address somebody has sent lamports to: the program refuses that order (1032)
+ *  until the record is made. `rec` = the account at `deriveTakerRec(..)` as read (null = none). Empty for a record of ours and for a free address.
+ *  Safe to send in any case: InitRec does nothing to a record that exists. */
+export function recordFirst(program: PublicKey, a: { cfg: PublicKey; payer: PublicKey; takerPortfolio: PublicKey }, rec: { owner: PublicKey; lamports: number | bigint } | null): TransactionInstruction[] {
+  if (!rec || rec.owner.equals(program) || BigInt(rec.lamports) === 0n) return [];
+  const missing = REC_RENT - BigInt(rec.lamports), make = initRec(program, a);
+  return [...(missing > 0n ? [SystemProgram.transfer({ fromPubkey: a.payer, toPubkey: deriveTakerRec(program, a.cfg, a.takerPortfolio)[0], lamports: missing })] : []), make, make]; // Allocate, then Assign
+}
+/** is there a record that SyncRec would take? A stranger's lamports at the address are none */
+export const isRecord = (program: PublicKey, rec: { owner: PublicKey } | null): boolean => !!rec && rec.owner.equals(program);
 
 /** `mag`: units (`Leg.rawBasis`) that this portfolio opened through the program and still holds */
 export interface TakerRec { bump: number; isLong: boolean; version: number; mag: bigint; cfg: PublicKey; portfolio: PublicKey }

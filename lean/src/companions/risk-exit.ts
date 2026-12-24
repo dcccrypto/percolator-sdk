@@ -27,7 +27,7 @@ export type Reader = Pick<Connection, "getAccountInfo" | "getSlot">;
 export type PoolKeys = { program: PublicKey; cfg: PublicKey; percolator: PublicKey; dex: PublicKey; market: PublicKey; lpPortfolio: PublicKey; rcPda: PublicKey;
   /** user markets only (`rc.isUserMarket`): the market's relay cfg and feed */ feedProof?: rc.FeedProof };
 export type ExitCtx = PoolKeys & { holderPortfolio: PublicKey; holderOwner: PublicKey; slot?: bigint };
-export type ExitStep = { op: "refresh" } | { op: "feedCheck" } | { op: "trade"; buys: boolean; qty: bigint } | { op: "windDown" } | { op: "clear" } | { op: "syncRec" };
+export type ExitStep = { op: "record" } | { op: "refresh" } | { op: "feedCheck" } | { op: "trade"; buys: boolean; qty: bigint } | { op: "windDown" } | { op: "clear" } | { op: "syncRec" };
 export const MAXQ = rc.U64_MAX;
 
 export const EXIT_WINDOW_TEXT =
@@ -41,10 +41,13 @@ export const worthOf = (m: Market, l: Leg | undefined): bigint =>
   !l ? 0n : l.sideName === "long" ? rc.closeCap(l.rawBasis, m.oiLong, m.rawBasisLong) : rc.closeCap(l.rawBasis, m.oiShort, m.rawBasisShort);
 export const priceIsOld = (m: Market, slot: bigint): boolean => slot > m.lastOracleSlot && slot - m.lastOracleSlot > m.maxStaleness;
 
-/** An order against the pool, with the refresh that a taker with other markets needs. Not reduce-only: `limitPx` or `rc.NO_LIMIT`. */
-export function orderIxs(a: PoolKeys & { marketId: bigint; taker: Portfolio; takerPortfolio: PublicKey; takerOwner: PublicKey; buys: boolean; qty: bigint; limitPx?: rc.LimitPx; reduceOnly?: boolean }): TransactionInstruction[] {
+const recordOf = (conn: Reader, a: { program: PublicKey; cfg: PublicKey }, portfolio: PublicKey) => conn.getAccountInfo(rc.deriveTakerRec(a.program, a.cfg, portfolio)[0], "confirmed");
+/** An order against the pool, with the refresh that a taker with other markets needs. Not reduce-only: `limitPx` or `rc.NO_LIMIT`.
+ *  `rec`: the account at the taker's record address (null = none). Without it a stranger who sent lamports there makes the first order fail (1032). */
+export function orderIxs(a: PoolKeys & { rec?: Parameters<typeof rc.recordFirst>[2]; marketId: bigint; taker: Portfolio; takerPortfolio: PublicKey; takerOwner: PublicKey; buys: boolean; qty: bigint; limitPx?: rc.LimitPx; reduceOnly?: boolean }): TransactionInstruction[] {
   const held = marketsOf(a.taker), others = held.some((h) => !h.market.equals(a.market));
   return [
+    ...rc.recordFirst(a.program, { cfg: a.cfg, payer: a.takerOwner, takerPortfolio: a.takerPortfolio }, a.rec ?? null),
     ...(others ? [refreshPortfolio(a.percolator, { dex: a.dex, portfolio: a.takerPortfolio, markets: held.map((h) => h.market) })] : []),
     ...(a.feedProof ? [rc.feedCheck(a.program, { cfg: a.cfg, market: a.market, ...a.feedProof })] : []),
     rc.trade(a.program, { cfg: a.cfg, percolator: a.percolator, dex: a.dex, market: a.market, marketId: a.marketId, lpPortfolio: a.lpPortfolio, rcPda: a.rcPda,
@@ -55,7 +58,7 @@ export function orderIxs(a: PoolKeys & { marketId: bigint; taker: Portfolio; tak
 export async function buildTrade(conn: Reader, a: PoolKeys & { takerPortfolio: PublicKey; takerOwner: PublicKey; buys: boolean; qty: bigint; limitPx?: rc.LimitPx; reduceOnly?: boolean }) {
   const m = parseMarket(await read(conn, a.market)), taker = parsePortfolio(await read(conn, a.takerPortfolio));
   if (rc.isUserMarket(m) && !a.feedProof && !a.reduceOnly) throw new Error("a user market needs its price accounts (feedProof)");
-  return orderIxs({ ...a, marketId: m.marketId, taker });
+  return orderIxs({ ...a, marketId: m.marketId, taker, rec: await recordOf(conn, a, a.takerPortfolio) });
 }
 
 /** Leave the market with `qty` contracts (default: everything). No steps = nothing to leave. On an old price a part that the pool cannot
@@ -77,7 +80,9 @@ export async function buildExit(conn: Reader, a: ExitCtx, qty: bigint = MAXQ): P
     const lp = openLeg(parsePortfolio(await read(conn, a.lpPortfolio)), a.market);
     trade = !!lp && lp.side !== leg.side && worthOf(m, lp) >= (qty < worth ? qty : worth);
   }
+  const rec = await recordOf(conn, a, a.holderPortfolio);
   if (trade) {
+    for (const ix of rc.recordFirst(a.program, { cfg: a.cfg, payer: a.holderOwner, takerPortfolio: a.holderPortfolio }, rec)) push({ op: "record" }, ix, "the record's address holds somebody's lamports: make the record first");
     if (held.some((h) => !h.market.equals(a.market))) refresh();
     // a user market: with a good price any close passes. Without one only what the LP can close as well does, and that needs no check
     if (rc.isUserMarket(m) && a.feedProof) {
@@ -94,7 +99,7 @@ export async function buildExit(conn: Reader, a: ExitCtx, qty: bigint = MAXQ): P
   if (old && worth > 0n) push({ op: "windDown" }, startWindDown(a.percolator, { market: a.market }), "Core StartWindDown (the price is too old)");
   refresh();
   push({ op: "clear" }, clearDeadLeg(a.percolator, { market: a.market, portfolio: a.holderPortfolio }), "Core ClearPosition");
-  if (await conn.getAccountInfo(rc.deriveTakerRec(a.program, a.cfg, a.holderPortfolio)[0], "confirmed"))
+  if (rc.isRecord(a.program, rec))
     push({ op: "syncRec" }, rc.syncRec(a.program, { cfg: a.cfg, takerPortfolio: a.holderPortfolio, market: a.market }), "RC SyncRec (the record follows)");
   return { steps, ixs, desc };
 }

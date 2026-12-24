@@ -496,7 +496,7 @@ export async function readPositionState(conn: Connection, program: PublicKey, re
  *  values; the portfolio is that Core's, owned by the custody PDA, with a zero matcher binding; the NFT mint has supply 1, mint
  *  authority None, freeze authority = custody PDA; `sellerTok` (if given) has 165 B of data naming the NFT mint, amount 1 and state Frozen (its program owner and token owner are not checked); and (v4) if `snapshot`
  *  is given, the portfolio bytes still hash to it. v5: with `seller` / `trustedOracleAuths`, it flags leg markets whose oracle
- *  authority is the seller or an untrusted key. v6: the same for each market's insurance / buffer authority, and a leg PnL claim
+ *  authority is the seller or an untrusted key; without `trustedOracleAuths` NOBODY CHECKS who sets the price, and an empty result does not say it is safe to buy. v6: the same for each market's insurance / buffer authority, and a leg PnL claim
  *  that is not in capital yet. Rows: spec: Client sale check, Pending claims, Disclosed residuals. The face value of the position (what that means:
  *  spec: Claim payout, R-6) is `snapshotPosition(..).value` (incl. lazy K-delta PnL). */
 export async function verifyPosition(conn: Connection, program: PublicKey, rec: PublicKey,

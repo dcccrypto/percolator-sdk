@@ -20,6 +20,7 @@ import {
   createTransferCheckedInstruction, getAssociatedTokenAddressSync,
 } from "@solana/spl-token";
 import * as custody from "./custody.js";
+import { loadMarkets } from "../core2/reads.js";
 
 const { CUSTODY_REC_SIZE, PORTFOLIO_BYTES, SALE_WINDOW_SLOTS } = custody;
 const NFT_MINT_OFFSET = 104; // CustodyRec.nftMint
@@ -230,11 +231,21 @@ export interface SaleOfferView {
   blocksLeft: number | null;
 }
 
+/** The price, insurance and buffer keys of the given markets, for `inspectSaleOffer`. Give it only markets you trust: those of your own manifest, never those of the offer. */
+export async function trustedMarketAuths(conn: Connection, percolator: PublicKey, markets: readonly PublicKey[]): Promise<PublicKey[]> {
+  const all = await loadMarkets(conn, percolator, markets), keys = new Map<string, PublicKey>();
+  for (const m of all.values()) for (const k of [m.oracleAuth, m.insuranceAuth, m.bufferAuth]) if (k && !k.equals(PublicKey.default)) keys.set(k.toBase58(), k);
+  return [...keys.values()];
+}
+
 /** BUYER side. Everything is read again from the chain; the offer supplies only the transaction. `maxPrice` = the most the buyer wants to pay (default: the position value of the buyer's own read).
- *  Needs: the Core + Dex pins of this deployment, the quote mint (the payment must be that), the seller's and buyer's own balance. */
+ *  Needs: the Core + Dex pins of this deployment, the quote mint (the payment must be that), and `trustedOracleAuths`: the keys that may set a price of,
+ *  or hold the insurance or buffer of, a market the position is in (`trustedMarketAuths` reads them from the markets of your manifest). Whoever holds such a
+ *  key can move the price after the sale and take what the buyer paid (spec: R-7), and he need not be the seller's own wallet. So a position in a market
+ *  whose keys are not in the list is a problem, and without a list every position with a leg is. */
 export async function inspectSaleOffer(conn: Connection, program: PublicKey, text: string, buyer: PublicKey, o: {
   percolator: PublicKey; dex: PublicKey; quoteMint: PublicKey; quoteDecimals: number;
-  slippageBps?: bigint; maxPrice?: bigint; trustedOracleAuths?: PublicKey[];
+  slippageBps?: bigint; maxPrice?: bigint; trustedOracleAuths: PublicKey[];
 }): Promise<SaleOfferView> {
   const problems: string[] = [], warnings: string[] = [];
   const view: SaleOfferView = { ok: false, problems, warnings, seller: null, rec: null, nftMint: null, price: 0n, gift: false, value: null, capital: null, locked: null, legCount: null, blocksLeft: null };
@@ -263,7 +274,7 @@ export async function inspectSaleOffer(conn: Connection, program: PublicKey, tex
   try { sn = await custody.snapshotPosition(conn, program, rec); } catch (e) { problems.push(`could not read the position: ${(e as Error).message}`); return view; }
   view.value = sn.value; view.capital = sn.capital; view.locked = sn.totalLockedMm; view.legCount = sn.activeLegs;
 
-  problems.push(...await custody.verifyPosition(conn, program, rec, { percolator: o.percolator, dex: o.dex, sellerTok: holderTok, seller, trustedOracleAuths: o.trustedOracleAuths }));
+  problems.push(...await custody.verifyPosition(conn, program, rec, { percolator: o.percolator, dex: o.dex, sellerTok: holderTok, seller, trustedOracleAuths: o.trustedOracleAuths ?? [] }));
 
   let commit: custody.SaleCommit | null = null;
   try { commit = custody.parseTransfer(op7.data, op7.acc.slice(12)); } catch (e) { problems.push((e as Error).message); }

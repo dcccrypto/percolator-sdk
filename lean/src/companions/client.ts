@@ -147,8 +147,11 @@ export class CompanionClient {
   }
   /** `positionCustody.snapshotPosition(conn, program, rec)` for this deployment: the position's pinned snapshot + legs. */
   snapshotPosition(...a: Parameters<DropConnProgram<typeof custody.snapshotPosition>>) { return custody.snapshotPosition(this.conn, need(this.programs.positionCustody, "positionCustody"), ...a); }
-  /** `positionCustody.verifyPosition(conn, program, rec, ...)` for this deployment (what a buyer checks before paying). */
-  verifyPosition(...a: Parameters<DropConnProgram<typeof custody.verifyPosition>>) { return custody.verifyPosition(this.conn, need(this.programs.positionCustody, "positionCustody"), ...a); }
+  /** `positionCustody.verifyPosition(conn, program, rec, ...)` for this deployment (what a buyer checks before paying). `seller` and `trustedOracleAuths`
+   *  (`trustedMarketAuths` of the manifest's markets) are needed: without the list every position with a leg is a problem. */
+  verifyPosition(rec: PublicKey, expect: Parameters<typeof custody.verifyPosition>[3] & { seller: PublicKey; trustedOracleAuths: PublicKey[] }) {
+    return custody.verifyPosition(this.conn, need(this.programs.positionCustody, "positionCustody"), rec, { ...expect, trustedOracleAuths: expect.trustedOracleAuths ?? [] });
+  }
   /** `positionCustody.transferNow` / `transferPinnedNow` for this deployment. */
   transferNow(...a: Parameters<DropConnProgram<typeof custody.transferNow>>) { return custody.transferNow(this.conn, need(this.programs.positionCustody, "positionCustody"), ...a); }
   transferPinnedNow(...a: Parameters<DropConnProgram<typeof custody.transferPinnedNow>>) { return custody.transferPinnedNow(this.conn, need(this.programs.positionCustody, "positionCustody"), ...a); }

@@ -44,6 +44,10 @@ An order against a RiskController pool that opens or grows a position names its 
 In a market of a user on a pusher feed (`companions.riskController.isUserMarket(market)`) the pool keys also need `feedProof: { relayCfg, feed }`.
 `companions.riskController.feedRefusal(...)` says before the order why it would be refused: `no-price`, `old`, `far` or `cap`. Closing needs no price.
 
+Before a wallet buys a position NFT, `companions.inspectSaleOffer` has to know whom the buyer trusts to set prices:
+`trustedOracleAuths: await companions.trustedMarketAuths(conn, percolator, <the markets of your manifest>)`. A position in any other market is a
+problem: whoever sets that market's price can take what the buyer paid. Show `problems`, and do not let him sign while there are any.
+
 A transaction lists ALL markets that a call touches, in ascending market number: `marketsOf`, `openMarketsOf`,
 `passedMarkets` collect them. New accounts (Dex, market, portfolio) are created by the client and sign their init call.
 
@@ -52,5 +56,6 @@ A transaction lists ALL markets that a call touches, in ascending market number:
 ```
 pnpm lint && pnpm build && pnpm test                      # offline
 LEAN_ELF_DIR=<folder with the *.so> pnpm test:e2e         # real programs: all 23 Core calls, the programs, random stories
+#   and LEAN_ADDON_ELF_DIR=<folder with position_custody.so>  # the sale of a position NFT
 pnpm release:dryrun                                       # pack, install, ESM / tsc / browser bundle smoke; never publishes
 ```

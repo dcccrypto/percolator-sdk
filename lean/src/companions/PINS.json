@@ -25,15 +25,15 @@
   },
   "risk.ts": {
     "branch": "rw/longtail",
-    "commit": "3249d77a50bc9d9e63fa4da3d925d264b1bf454f",
+    "commit": "747ec414e867fdab9690365af3c681363b8c8b1d",
     "uncommitted": false,
-    "sha256": "ba295e7b437e4102f567caa4e65d1a7a9bdcda036b80c634de1d2a2d91601309"
+    "sha256": "33acafe8563c754d8187ac28465130b3f4135dc3136a4c9410dd58a4f0ddcc63"
   },
   "risk-exit.ts": {
     "branch": "rw/longtail",
-    "commit": "bcd7f9dd29f9e240d5020435ab3c290eaf292761",
+    "commit": "747ec414e867fdab9690365af3c681363b8c8b1d",
     "uncommitted": false,
-    "sha256": "f553f984733385b4d86fb753e7cb445536a9402d12a62133992727c312dd5894"
+    "sha256": "3029a299e9e651b9328c310d811409d4b63be7adaa54fe4606d89e31e87f3fef"
   },
   "risk-exit-fallback.ts": {
     "branch": "rw/longtail",
@@ -43,9 +43,9 @@
   },
   "risk-keeper.ts": {
     "branch": "rw/longtail",
-    "commit": "f8ba1051e58a3b27c59b7215ff183b0328a8b342",
+    "commit": "a0edd6410ac069060634304b4c5a631f0b3aa887",
     "uncommitted": false,
-    "sha256": "8015b255314fefd83b9954bf66d372b37af3c9f9ffc828f7cb1729e46d485913"
+    "sha256": "18718c5a98b173e648c02d698b221cc3c20c096184170d52ac53b1d8145d4800"
   },
   "ltv.ts": {
     "branch": "rw/longtail",
@@ -55,9 +55,9 @@
   },
   "custody.ts": {
     "branch": "rw/longtail",
-    "commit": "742212369b19f8e5cff450b6da7b176a28aaeabb",
+    "commit": "a0edd6410ac069060634304b4c5a631f0b3aa887",
     "uncommitted": false,
-    "sha256": "d7c9e2db3e6f5ea6135e4a4cd2f1222610b0cc117f4bf50582f322b11cbfb3a6"
+    "sha256": "01ade5f3e4fbc937e21c5ff48c80c58d6e795a08a7ec5262757a6731705cf658"
   },
   "btranche.ts": {
     "branch": "rw/longtail",

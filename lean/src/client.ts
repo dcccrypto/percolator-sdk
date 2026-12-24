@@ -62,9 +62,20 @@ export class LeanClient {
     if (!i) throw new Error(`${what} ${address.toBase58()}: account not found`);
     return i.data;
   }
+  /** an account of Core: bytes that look right in somebody else's account show nothing */
+  private async core(address: PublicKey, what: string): Promise<Uint8Array | null> {
+    const i = await this.conn.getAccountInfo(address, "confirmed");
+    if (i && !i.owner.equals(this.programs.percolator)) throw new Error(`${what} ${address.toBase58()} is not an account of this deployment's Core`);
+    return i ? i.data : null;
+  }
+  private async coreBytes(address: PublicKey, what: string): Promise<Uint8Array> {
+    const d = await this.core(address, what);
+    if (!d) throw new Error(`${what} ${address.toBase58()}: account not found`);
+    return d;
+  }
 
   // ------------------------------------------------------------ reads
-  async getDex(): Promise<Dex> { return parseDex(await this.bytes(this.deployment.dex, "dex")); }
+  async getDex(): Promise<Dex> { return parseDex(await this.coreBytes(this.deployment.dex, "dex")); }
   async vaultAccounts(): Promise<VaultAccounts> {
     const dex = await this.getDex();
     return { dex: this.deployment.dex, mint: dex.quoteMint, vault: dex.vault };
@@ -72,7 +83,7 @@ export class LeanClient {
   async getSlot(): Promise<bigint> { return BigInt(await this.conn.getSlot("confirmed")); }
   async getMarket(symbol: string): Promise<MarketState> {
     const ref = this.ref(symbol);
-    return { symbol, ref, address: ref.market, market: parseMarket(await this.bytes(ref.market, `market ${symbol}`)) };
+    return { symbol, ref, address: ref.market, market: parseMarket(await this.coreBytes(ref.market, `market ${symbol}`)) };
   }
   async getMarkets(): Promise<Record<string, MarketState>> {
     const refs = Object.values(this.deployment.markets);
@@ -80,8 +91,8 @@ export class LeanClient {
     return Object.fromEntries(refs.map((ref) => [ref.symbol, { symbol: ref.symbol, ref, address: ref.market, market: all.get(ref.market.toBase58())! }]));
   }
   async getPortfolio(address: PublicKey): Promise<Portfolio | null> {
-    const i = await this.conn.getAccountInfo(address, "confirmed");
-    return i ? parsePortfolio(i.data) : null;
+    const d = await this.core(address, "portfolio");
+    return d ? parsePortfolio(d) : null;
   }
   async requirePortfolio(address: PublicKey): Promise<Portfolio> {
     const p = await this.getPortfolio(address);
@@ -182,7 +193,10 @@ export class LeanClient {
       this.requirePortfolio(a.portfolio), this.requirePortfolio(maker.portfolio), this.getMakerCtx(a.symbol), this.getSlot(),
     ]);
     const markets = await this.marketsFor([taker, makerPfl], [market]);
-    return { maker, market, taker, makerPfl, ctx, slot, markets, m: markets.get(market.toBase58())! };
+    const m = markets.get(market.toBase58())!, id = this.ref(a.symbol).marketId;
+    // a closed market's address can be made again with other terms and another price key
+    if (m.marketId !== id) throw new Error(`market ${a.symbol} at ${market.toBase58()} has number ${m.marketId}, the manifest says ${id}: it was closed and made again`);
+    return { maker, market, taker, makerPfl, ctx, slot, markets, m };
   }
   private quoteAndLimit(x: Awaited<ReturnType<LeanClient["tradeContext"]>>, a: TradeArgs) {
     if (a.qty <= 0n) throw new RangeError("qty must be above 0");
