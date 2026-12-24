@@ -1062,12 +1062,12 @@ async function derivePythPriceUpdateAccount(feedId, shardId = 0) {
   if (!Number.isInteger(shardId) || shardId < 0 || shardId > 65535) {
     throw new Error(`derivePythPriceUpdateAccount: shardId must be a u16, got ${shardId}`);
   }
-  const { PublicKey: PublicKey39 } = await import("@solana/web3.js");
+  const { PublicKey: PublicKey40 } = await import("@solana/web3.js");
   const shardBuf = new Uint8Array(2);
   new DataView(shardBuf.buffer).setUint16(0, shardId, true);
-  const [pda] = PublicKey39.findProgramAddressSync(
+  const [pda] = PublicKey40.findProgramAddressSync(
     [shardBuf, feedId],
-    new PublicKey39(PYTH_RECEIVER_PROGRAM_ID)
+    new PublicKey40(PYTH_RECEIVER_PROGRAM_ID)
   );
   return pda.toBase58();
 }
@@ -2924,7 +2924,7 @@ var STAKE_ERRORS = {
   // Nothing is booked; the fee tokens stay in the vault until the first accrual after a real staker deposits.
   29: "No real LP holders yet: nobody has staked in this pool, so there are no fees to share. Nothing was changed. Fees are booked after the first real deposit.",
   30: "Market not terminal (F-9) \u2014 RecoverTerminalInsurance (tag 29) needs the wrapper market Resolved or a CloseSlab tombstone, and a non-zero amount needs Resolved (not Closed); AdminCloseSlab (tag 30) needs Resolved. While Live, use RecoverFlushedInsurance (tag 23)",
-  32: "Unsupported wrapper layout (F-9, NOT retryable) \u2014 the bound wrapper market account is not the layout this stake program pins (magic, VERSION 18, kind, minimum length, a known mode byte), so its engine mode cannot be trusted. RecoverTerminalInsurance (29), AdminCloseSlab (30) and the mode-0 Deposit/DepositJunior path refuse. A wrapper layout bump needs a coordinated stake upgrade; retrying will not help",
+  32: "Unsupported wrapper layout (F-9, NOT retryable) \u2014 the bound wrapper market account is not the layout this stake program pins (magic, VERSION 19, kind, minimum length, a known mode byte), so its engine mode cannot be trusted. RecoverTerminalInsurance (29), AdminCloseSlab (30) and the mode-0 Deposit/DepositJunior path refuse. A wrapper layout bump needs a coordinated stake upgrade; retrying will not help",
   31: "Nothing to recover (F-9) \u2014 RecoverTerminalInsurance moved no tokens and booked nothing (amount 0, no stray account, no unbooked vault surplus). Keepers should treat this as done"
 };
 Object.freeze(STAKE_ERRORS);
@@ -3567,10 +3567,10 @@ var PERCOLATOR_ERRORS = {
     // P-4 (2026-10-11, ledger v22-diag-p4-band-close): on a close, 104 means the close is favourable TO THE CLOSER
     // while the band is pinned/lagged (`reject_band_favourable_close_view`, wrapper RC 6c078a0e): a long reducing while
     // target < pinned price, a short reducing while target > pinned price. The opposite close is allowed (the closer
-    // takes the worse price). 104 is also an accrual refusal (price outside the band / duration pin).
+    // takes the worse price). LT-1: on a pinned market a close booking > 50 bps better than the pinned spot is 104 too. 104 is also an accrual refusal (price outside the band / duration pin).
     // Minor (QA 2026-10-11): the favourable-close refusal applies whenever the price is LAGGING its target
     // (`asset_price_lagged_view`), not only when it is pinned at the band edge, so the copy does not say "pinned".
-    hint: "The market price hasn't caught up yet, so a close on this side would get a better price than the market. Try again shortly. (Closing in the other direction, at the worse price, is allowed.)"
+    hint: "The market price hasn't caught up yet, so this close would get a better price than the market (or its pool). Try again shortly. (Closing in the other direction is allowed.)"
   },
   105: {
     name: "PriceBandConfigInvalid",
@@ -3713,14 +3713,16 @@ var PERCOLATOR_ERRORS = {
     hint: "This market's insurance authority is frozen. It was set to the market's staking pool when the market was created and can never change."
   },
   // jobgate (percolator-prog jobgate/open-gate-1209, v16_program.rs): in-transaction OPEN gate on a DEX-pinned market; explicit
-  // discriminants 150 / 151 (141-144 are the beta-gate codes). Exits never return them. Tail layout: `spotProofTailV22`.
-  150: {
+  // discriminants 162 / 163 (141-153 are reserved for the beta gate, prog #832). LT-1 (longtail/cover-1209): 162 is also returned to a
+  // user-chosen close / reduce (incl. tag 44) on a pinned market that omits the tail; forced closes (liquidation/ADL) never need it. Tail layout: `spotProofTailV22`.
+  // Round 3: 162 also covers an open whose fill fee is below the 30 bps band (`reject_spot_fee_floor_view`) and a pool whose live depth can't be read.
+  162: {
     name: "SpotGateUnavailable",
-    hint: "This market needs a live pool price check to open a position and it could not be made. Update the app and retry; closing is always allowed."
+    hint: "This market needs a live pool check to open or close a position and it did not pass: the pool reading was missing or unusable, or (for an open) the market's trading fee is below the 0.3% the check requires. Update the app and retry; liquidation is not affected."
   },
-  151: {
+  163: {
     name: "SpotMarkDivergence",
-    hint: "The market price is more than 0.5% away from the live pool price right now, so new positions are paused. Retry shortly; closing is always allowed."
+    hint: "The market price is more than 0.3% away from the live pool price right now, so new positions are paused. Retry shortly."
   },
   // P2b E7 (percolator-prog #525, engine #276): explicit discriminants 120..=122; each was Custom(21).
   120: {
@@ -5575,7 +5577,9 @@ function utilizationBps(lpAbs, nCap) {
   return lpAbs * GROWTH_BPS / nCap;
 }
 function conservativeEquity(capital, pnl, feeCredits) {
+  if (capital > I128_MAX) return null;
   const c = capital + (pnl < 0n ? pnl : 0n) + (feeCredits < 0n ? feeCredits : 0n);
+  if (c < I128_MIN) return null;
   return c > 0n ? c : 0n;
 }
 var DEPTH_MAX_AGE_SLOTS = 150n;
@@ -5926,10 +5930,10 @@ function validateTierConfig(i) {
   return { ok: issues.length === 0, issues };
 }
 function lambdaDepthBps(tier) {
-  return tier >= 3 ? 3e4 : tier === 2 ? 2e4 : 1e4;
+  return tier === 3 ? 3e4 : tier === 2 ? 2e4 : 1e4;
 }
 function kappaDepthBps(tier) {
-  return tier >= 3 ? 2e4 : tier >= 1 ? 1e4 : 5e3;
+  return tier === 3 ? 2e4 : tier === 1 || tier === 2 ? 1e4 : 5e3;
 }
 var kappaDepth = kappaDepthBps;
 function lambdaEffBps(storedLambdaBps, tier) {
@@ -6506,6 +6510,7 @@ function quoteMaxLeverage(input, side) {
     return out({ imrBps: e, maxLeverageX100: lev2(e) });
   }
   const cM = conservativeEquity(input.lpCapital, input.lpPnl, input.lpFeeCredits);
+  if (cM === null) return closed("invalid-config", { headroomQ: 0n });
   const view3 = quoteCeilingView(input, g, cM);
   const lCeil = view3 ? view3.ceilingX100 : Math.min(g.lLaunchX100, g.lTierX100);
   meta = {
@@ -6580,6 +6585,7 @@ function previewGrowthOpenFee(input, takerEffQ, sizeQ, tradeFeeBaseBps) {
   let utilFeeBps = 0;
   if (g !== null && input.assetBound && openingQ > 0n) {
     const cM = conservativeEquity(input.lpCapital, input.lpPnl, input.lpFeeCredits);
+    if (cM === null) throw new RangeError("vault LP conservative equity overflows i128: the program refuses this open");
     const nCap = quoteNCapQ(input, g, cM, quoteCeilingView(input, g, cM));
     const f = nCap === null ? 0 : utilisationFeeBps(usersOiAfterQ, nCap, g.kinkBps, utilFeeMaxEffectiveBps(g.utilFeeMaxBps)) ?? 0;
     const fill = sizeQ < 0n ? -sizeQ : sizeQ;
@@ -6866,7 +6872,7 @@ function big3(name, v, max, min2 = 0n) {
   if (v < min2 || v > max) throw new Error(`${name} must be in ${min2}..=${max}, got ${v}`);
 }
 function encodeVaultLpAllocateP2b(amount) {
-  big3("amount", amount, U1282);
+  big3("amount", amount, U1282, 1n);
   return concatBytes(encU8(IX_TAG_P2B_EARN.VaultLpAllocate), encU128(amount));
 }
 var U128_MAX_P2B = U1282;
@@ -6898,6 +6904,7 @@ function encodeSetVaultLpRiskV19P2b(a) {
   int3("assetIndex", a.assetIndex, 0, U162);
   big3("skewSlopeE9", a.skewSlopeE9, U642);
   big3("skewMaxE9", a.skewMaxE9, U642);
+  if (a.skewSlopeE9 === 0n !== (a.skewMaxE9 === 0n)) throw new Error("skewSlopeE9 and skewMaxE9 must be both zero or both non-zero");
   big3("levCapQ", a.levCapQ, U1282);
   int3("levMaxImrBps", a.levMaxImrBps, 0, 1e4);
   int3("vaultLpMaxLevBps", a.vaultLpMaxLevBps, 0, 5e4);
@@ -7840,6 +7847,11 @@ var ACCOUNTS_PUSH_AUTH_MARK_DEX_TAIL_V22 = [
   { name: "quoteVault", signer: false, writable: false }
 ];
 var BPF_LOADER_UPGRADEABLE3 = new PublicKey11("BPFLoaderUpgradeab1e11111111111111111111111");
+var enc8 = (s) => new TextEncoder().encode(s);
+function setDepthSourceVaultTailV22(programId, market) {
+  const pda = (seed) => PublicKey11.findProgramAddressSync([enc8(seed), market.toBytes()], programId)[0];
+  return [pda("lp_vault"), pda("vault_lp"), pda("bond_tranche")];
+}
 function buildSetDepthSourceIxV22(a) {
   const [programData] = PublicKey11.findProgramAddressSync([a.programId.toBytes()], BPF_LOADER_UPGRADEABLE3);
   const keys = [
@@ -7856,6 +7868,9 @@ function buildSetDepthSourceIxV22(a) {
   ];
   if (a.previousPool && !a.previousPool.equals(a.pool)) {
     keys.push({ pubkey: derivePoolClaimV22(a.programId, a.previousPool)[0], isSigner: false, isWritable: true });
+  }
+  for (const pubkey of [...setDepthSourceVaultTailV22(a.programId, a.market), ...a.holderLpAccounts ?? []]) {
+    keys.push({ pubkey, isSigner: false, isWritable: false });
   }
   return new TransactionInstruction5({ programId: a.programId, keys, data: Buffer.from(encodeSetDepthSourceV22(1, a.assetIndex, a.marketId)) });
 }
@@ -7965,7 +7980,7 @@ function reserveValueE6(path, baseAtoms, quoteAtoms, markE6, baseDecimals, lotEx
 
 // src/abi/v22-spot-gate.ts
 import { PublicKey as PublicKey12, TransactionInstruction as TransactionInstruction6 } from "@solana/web3.js";
-var SPOT_GATE_BPS_V22 = 50;
+var SPOT_GATE_BPS_V22 = 30;
 var SPOT_PYTH_MAX_AGE_SECS_V22 = 60;
 var PYTH_SOL_USD_PUSH_FEED_V22 = new PublicKey12("7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE");
 var PYTH_SOL_USD_FEED_ID_V22 = Uint8Array.from(
@@ -7987,6 +8002,18 @@ function withSpotProofTailV22(ix3, tail, levGuardLast) {
   const keys = ix3.keys.slice();
   keys.splice(levGuardLast ? Math.max(keys.length - 1, 0) : keys.length, 0, ...tail);
   return new TransactionInstruction6({ keys, programId: ix3.programId, data: ix3.data });
+}
+function buildRebalanceReduceIxV22(p) {
+  const base = new TransactionInstruction6({
+    programId: p.programId,
+    data: Buffer.from(encodeRebalanceReduce(p.args)),
+    keys: [
+      { pubkey: p.owner, isSigner: true, isWritable: false },
+      { pubkey: p.market, isSigner: false, isWritable: true },
+      { pubkey: p.portfolio, isSigner: false, isWritable: true }
+    ]
+  });
+  return withSpotProofTailV22(base, p.spotProofTail ?? null, false);
 }
 
 // src/abi/v22-math.ts
@@ -12079,7 +12106,8 @@ function parseAssetOracleProfileV17(data, profileOff) {
     fundingMarkPendingE6: readU64LE(data, b + 440),
     fundingMarkPendingSlot: readU64LE(data, b + 448),
     priceMoveRemainderBpsNum: readU16LE(data, b + 456),
-    // bytes [458, 464) are `_padding1: [u8; 6]`, always zero, not decoded.
+    // bytes [458, 464) are `exit_live_slot` (u48 LE, prog#841 RC27-1): the slot of the last HELD PushAuthMark,
+    // 0 after an unheld push (and on a pre-#841 wrapper, where they were `_padding1`). Not decoded here.
     terminalSlabScanProgress: readU128LE(data, b + 464),
     nextPortfolioId: readU64LE(data, b + 480),
     // bytes [488, 496) are `_padding2: [u8; 8]`: asset 0's aux-rent marker (prog #816); bytes 5..8 stay zero.
@@ -15178,7 +15206,19 @@ function isStandardToken(tokenProgramId) {
 }
 
 // src/solana/stake.ts
-import { PublicKey as PublicKey23, SystemProgram as SystemProgram5, SYSVAR_RENT_PUBKEY as SYSVAR_RENT_PUBKEY2, SYSVAR_CLOCK_PUBKEY as SYSVAR_CLOCK_PUBKEY3 } from "@solana/web3.js";
+import { PublicKey as PublicKey24, SystemProgram as SystemProgram5, SYSVAR_RENT_PUBKEY as SYSVAR_RENT_PUBKEY2, SYSVAR_CLOCK_PUBKEY as SYSVAR_CLOCK_PUBKEY3 } from "@solana/web3.js";
+
+// src/solana/beta-gate-v22.ts
+import { PublicKey as PublicKey23 } from "@solana/web3.js";
+var BETA_GATE_MARKET_SEED_V22 = "beta_market";
+function deriveBetaGateMarketRecordV22(programId, market) {
+  return PublicKey23.findProgramAddressSync([Buffer.from(BETA_GATE_MARKET_SEED_V22), market.toBuffer()], programId);
+}
+function betaGateCloseSlabMetaV22(programId, market) {
+  return { pubkey: deriveBetaGateMarketRecordV22(programId, market)[0], isSigner: false, isWritable: false };
+}
+
+// src/solana/stake.ts
 function assertClassicTokenProgram(tokenProgramId) {
   if (!tokenProgramId.equals(TOKEN_PROGRAM_ID)) {
     const what = tokenProgramId.equals(TOKEN_2022_PROGRAM_ID) ? "Token-2022 is not supported by the stake program" : "unsupported token program";
@@ -15205,7 +15245,7 @@ function getStakeProgramId(network) {
       console.warn(
         `[percolator-sdk] STAKE_PROGRAM_ID env override active: ${override}`
       );
-      return new PublicKey23(override);
+      return new PublicKey24(override);
     }
   }
   const detectedNetwork = network ?? (() => {
@@ -15222,9 +15262,9 @@ function getStakeProgramId(network) {
       `Stake program not deployed on ${detectedNetwork}. Set STAKE_PROGRAM_ID env var or wait for DevOps to deploy and update STAKE_PROGRAM_IDS.mainnet.`
     );
   }
-  return new PublicKey23(id);
+  return new PublicKey24(id);
 }
-var STAKE_PROGRAM_ID = new PublicKey23(STAKE_PROGRAM_IDS.devnet);
+var STAKE_PROGRAM_ID = new PublicKey24(STAKE_PROGRAM_IDS.devnet);
 var STAKE_IX = {
   InitPool: 0,
   Deposit: 1,
@@ -15535,19 +15575,19 @@ var STAKE_IX = {
 Object.freeze(STAKE_IX);
 var TEXT2 = new TextEncoder();
 function deriveStakePool(slab, programId) {
-  return PublicKey23.findProgramAddressSync(
+  return PublicKey24.findProgramAddressSync(
     [TEXT2.encode("stake_pool"), slab.toBytes()],
     programId ?? getStakeProgramId()
   );
 }
 function deriveStakeVaultAuth(pool, programId) {
-  return PublicKey23.findProgramAddressSync(
+  return PublicKey24.findProgramAddressSync(
     [TEXT2.encode("vault_auth"), pool.toBytes()],
     programId ?? getStakeProgramId()
   );
 }
 function deriveDepositPda(pool, user, programId) {
-  return PublicKey23.findProgramAddressSync(
+  return PublicKey24.findProgramAddressSync(
     [TEXT2.encode("stake_deposit"), pool.toBytes(), user.toBytes()],
     programId ?? getStakeProgramId()
   );
@@ -15895,15 +15935,15 @@ function decodeStakePool(data) {
   const adminTransferred = bytes[off] === 1;
   off += 1;
   off += 4;
-  const slab = new PublicKey23(bytes.subarray(off, off + 32));
+  const slab = new PublicKey24(bytes.subarray(off, off + 32));
   off += 32;
-  const admin = new PublicKey23(bytes.subarray(off, off + 32));
+  const admin = new PublicKey24(bytes.subarray(off, off + 32));
   off += 32;
-  const collateralMint = new PublicKey23(bytes.subarray(off, off + 32));
+  const collateralMint = new PublicKey24(bytes.subarray(off, off + 32));
   off += 32;
-  const lpMint = new PublicKey23(bytes.subarray(off, off + 32));
+  const lpMint = new PublicKey24(bytes.subarray(off, off + 32));
   off += 32;
-  const vault = new PublicKey23(bytes.subarray(off, off + 32));
+  const vault = new PublicKey24(bytes.subarray(off, off + 32));
   off += 32;
   const totalDeposited = readU64LE3(bytes, off);
   off += 8;
@@ -15919,7 +15959,7 @@ function decodeStakePool(data) {
   off += 8;
   const totalWithdrawn = readU64LE3(bytes, off);
   off += 8;
-  const percolatorProgram = new PublicKey23(bytes.subarray(off, off + 32));
+  const percolatorProgram = new PublicKey24(bytes.subarray(off, off + 32));
   off += 32;
   const totalFeesEarned = readU64LE3(bytes, off);
   off += 8;
@@ -15934,7 +15974,7 @@ function decodeStakePool(data) {
   if (isV2 || isV3 || isV4) {
     const pendingAdminBytes = bytes.subarray(off, off + 32);
     off += 32;
-    pendingAdmin = pendingAdminBytes.every((b) => b === 0) ? null : new PublicKey23(pendingAdminBytes);
+    pendingAdmin = pendingAdminBytes.every((b) => b === 0) ? null : new PublicKey24(pendingAdminBytes);
   }
   const reservedStart = off;
   const marketResolved = bytes[reservedStart + 9] === 1;
@@ -16008,8 +16048,8 @@ function decodeDepositPda(data) {
   return {
     isInitialized: data[0] === 1,
     bump: data[1],
-    pool: new PublicKey23(data.subarray(8, 40)),
-    user: new PublicKey23(data.subarray(40, 72)),
+    pool: new PublicKey24(data.subarray(8, 40)),
+    user: new PublicKey24(data.subarray(40, 72)),
     lastDepositSlot: readU64LE3(data, 72),
     lpAmount: readU64LE3(data, 80)
   };
@@ -16198,7 +16238,8 @@ function adminCloseSlabAccounts(a) {
     { pubkey: a.collateralMint, isSigner: false, isWritable: true },
     { pubkey: a.poolVault, isSigner: false, isWritable: true },
     { pubkey: a.wrapperProgram, isSigner: false, isWritable: false },
-    ...(a.auxAccounts ?? []).map((x) => ({ pubkey: x instanceof PublicKey23 ? x : x.pubkey, isSigner: false, isWritable: true }))
+    ...(a.auxAccounts ?? []).map((x) => ({ pubkey: x instanceof PublicKey24 ? x : x.pubkey, isSigner: false, isWritable: true })),
+    ...a.betaGate ? [betaGateCloseSlabMetaV22(a.wrapperProgram, a.market)] : []
   ];
 }
 
@@ -16992,7 +17033,7 @@ var _internal = {
 };
 
 // src/solana/market-lifecycle.ts
-import { PublicKey as PublicKey25, TransactionInstruction as TransactionInstruction9 } from "@solana/web3.js";
+import { PublicKey as PublicKey26, TransactionInstruction as TransactionInstruction9 } from "@solana/web3.js";
 
 // src/solana/creator-fee-payee-v22.ts
 import { SystemProgram as SystemProgram6, TransactionInstruction as TransactionInstruction8 } from "@solana/web3.js";
@@ -17202,8 +17243,9 @@ function planCloseSlabAttempt(a) {
   if (a.residueMint) closeKeys.push({ pubkey: a.residueMint, isSigner: false, isWritable: true });
   if (a.residueEscheatDest) closeKeys.push({ pubkey: a.residueEscheatDest, isSigner: false, isWritable: true });
   for (const x of a.auxAccounts ?? []) {
-    closeKeys.push({ pubkey: x instanceof PublicKey25 ? x : x.pubkey, isSigner: false, isWritable: true });
+    closeKeys.push({ pubkey: x instanceof PublicKey26 ? x : x.pubkey, isSigner: false, isWritable: true });
   }
+  if (a.betaGate) closeKeys.push(betaGateCloseSlabMetaV22(a.programId, a.market));
   ixs.push(new TransactionInstruction9({
     programId: a.programId,
     keys: closeKeys,
@@ -17313,10 +17355,10 @@ function buildCloseLpVaultIxV22(a) {
 }
 
 // src/solana/p3-vault-lp.ts
-import { PublicKey as PublicKey28, SystemProgram as SystemProgram7, TransactionInstruction as TransactionInstruction11 } from "@solana/web3.js";
+import { PublicKey as PublicKey29, SystemProgram as SystemProgram7, TransactionInstruction as TransactionInstruction11 } from "@solana/web3.js";
 
 // src/validation.ts
-import { PublicKey as PublicKey27 } from "@solana/web3.js";
+import { PublicKey as PublicKey28 } from "@solana/web3.js";
 var U16_MAX4 = 65535;
 var U64_MAX7 = BigInt("18446744073709551615");
 var I64_MIN = BigInt("-9223372036854775808");
@@ -17357,7 +17399,7 @@ function safeBigInt(val, caller) {
 }
 function validatePublicKey(value, field) {
   try {
-    return new PublicKey27(value);
+    return new PublicKey28(value);
   } catch {
     throw new ValidationError(
       field,
@@ -17583,7 +17625,7 @@ function i1284(v, o) {
   return x >= 1n << 127n ? x - (1n << 128n) : x;
 }
 function key2(d, o) {
-  return new PublicKey28(d.subarray(o, o + 32));
+  return new PublicKey29(d.subarray(o, o + 32));
 }
 function decodeVaultLpStateP3(data) {
   if (data.length < VAULT_LP_STATE_ACCOUNT_LEN_P3) throw new Error(`VaultLpStateV18: need ${VAULT_LP_STATE_ACCOUNT_LEN_P3} bytes, got ${data.length}`);
@@ -17666,11 +17708,11 @@ function isLpVaultRegistryBoundP3(registryData) {
   return b === 1;
 }
 function deriveVaultLpStateP3(programId, market) {
-  return PublicKey28.findProgramAddressSync([new TextEncoder().encode("vault_lp"), market.toBytes()], programId);
+  return PublicKey29.findProgramAddressSync([new TextEncoder().encode("vault_lp"), market.toBytes()], programId);
 }
-var BPF_LOADER_UPGRADEABLE_ID_P3 = new PublicKey28("BPFLoaderUpgradeab1e11111111111111111111111");
+var BPF_LOADER_UPGRADEABLE_ID_P3 = new PublicKey29("BPFLoaderUpgradeab1e11111111111111111111111");
 function deriveProgramDataAddressP3(programId) {
-  return PublicKey28.findProgramAddressSync([programId.toBytes()], BPF_LOADER_UPGRADEABLE_ID_P3);
+  return PublicKey29.findProgramAddressSync([programId.toBytes()], BPF_LOADER_UPGRADEABLE_ID_P3);
 }
 function ledgers(programId, market, registryDomain) {
   return {
@@ -17682,11 +17724,11 @@ function ix(programId, spec, keys, data, extra = []) {
   return new TransactionInstruction11({ programId, keys: [...buildAccountMetas(spec, keys), ...extra], data: Buffer.from(data) });
 }
 var VAULT_LP_MATCHER_CTX_LEN_P3 = 320;
-function buildCreateVaultLpMatcherCtxIxP3(payer, matcherCtx, lamports, matcherProgram = new PublicKey28(CANONICAL_VAULT_LP_MATCHER_PROGRAM_DEVNET_P3)) {
+function buildCreateVaultLpMatcherCtxIxP3(payer, matcherCtx, lamports, matcherProgram = new PublicKey29(CANONICAL_VAULT_LP_MATCHER_PROGRAM_DEVNET_P3)) {
   assertUintNumber("lamports", lamports);
   return SystemProgram7.createAccount({ fromPubkey: payer, newAccountPubkey: matcherCtx, lamports, space: VAULT_LP_MATCHER_CTX_LEN_P3, programId: matcherProgram });
 }
-function buildInitVaultLpIxP3(m, marketauth, juniorFloorBps, matcherCtx, matcherProgram = new PublicKey28(CANONICAL_VAULT_LP_MATCHER_PROGRAM_DEVNET_P3), opts = {}) {
+function buildInitVaultLpIxP3(m, marketauth, juniorFloorBps, matcherCtx, matcherProgram = new PublicKey29(CANONICAL_VAULT_LP_MATCHER_PROGRAM_DEVNET_P3), opts = {}) {
   const [registry] = deriveLpVaultRegistry(m.programId, m.market);
   const [matcherDelegate] = deriveMatcherDelegate(m.programId, m.market, m.lpPortfolio, registry, matcherProgram, matcherCtx);
   const withExt = opts.withVaultLpExt !== false;
@@ -17703,7 +17745,7 @@ function buildInitVaultLpIxP3(m, marketauth, juniorFloorBps, matcherCtx, matcher
     matcherProgram,
     matcherCtx,
     matcherDelegate,
-    ...withExt ? { vaultLpExt: PublicKey28.findProgramAddressSync([new TextEncoder().encode(VAULT_LP_EXT_SEED_P2B), m.market.toBytes()], m.programId)[0] } : {}
+    ...withExt ? { vaultLpExt: PublicKey29.findProgramAddressSync([new TextEncoder().encode(VAULT_LP_EXT_SEED_P2B), m.market.toBytes()], m.programId)[0] } : {}
   }, data);
 }
 function buildVaultLpSetMatcherIxP3(m, upgradeAuthority, matcherProgram, matcherCtx, args) {
@@ -18011,14 +18053,14 @@ async function listOpenResolvedReceiptsP3(conn, programId, market, layout) {
       if (detected.version !== row.version || detected.engineDiscriminator !== row.engineDiscriminator) continue;
       const receipt = decodeResolvedPayoutReceiptP3(data);
       if (!receipt.open) continue;
-      const owner = new PublicKey28(data.subarray(80, 112));
+      const owner = new PublicKey29(data.subarray(80, 112));
       seen.add(id);
       out.push({
         portfolio: pubkey,
         owner,
         receipt,
         isVaultLp: owner.equals(registry),
-        needsHolder: !PublicKey28.isOnCurve(owner.toBytes()) && !owner.equals(registry)
+        needsHolder: !PublicKey29.isOnCurve(owner.toBytes()) && !owner.equals(registry)
       });
     }
   }
@@ -18219,16 +18261,18 @@ function planStakeWindDown(a) {
       collateralMint: a.collateralMint,
       poolVault: a.poolVault,
       wrapperProgram: a.wrapperProgram,
-      tokenProgram
+      tokenProgram,
+      auxAccounts: a.auxAccounts,
+      betaGate: a.betaGate
     })
   });
   return steps;
 }
 
 // src/solana/p2b-earn.ts
-import { PublicKey as PublicKey30, SystemProgram as SystemProgram8, TransactionInstruction as TransactionInstruction13 } from "@solana/web3.js";
+import { PublicKey as PublicKey31, SystemProgram as SystemProgram8, TransactionInstruction as TransactionInstruction13 } from "@solana/web3.js";
 function deriveVaultLpExtP2b(programId, market) {
-  return PublicKey30.findProgramAddressSync([new TextEncoder().encode(VAULT_LP_EXT_SEED_P2B), market.toBytes()], programId);
+  return PublicKey31.findProgramAddressSync([new TextEncoder().encode(VAULT_LP_EXT_SEED_P2B), market.toBytes()], programId);
 }
 function isLpVaultRegistryExtP2b(registryData) {
   if (registryData.length <= LP_VAULT_REGISTRY_EXT_FLAG_OFF_P2B) throw new Error("registry account too short for the ext flag");
@@ -18261,7 +18305,7 @@ function decodeVaultLpExtV19(data) {
   if (data[V17_KIND_OFF] !== KIND_VAULT_LP_EXT_P2B) throw new Error(`VaultLpExtV19: kind ${data[V17_KIND_OFF]} != ${KIND_VAULT_LP_EXT_P2B}`);
   const B = 16;
   const F = VAULT_LP_EXT_FIELD_OFF_P2B;
-  const marketGroup = new PublicKey30(data.subarray(B + F.marketGroup, B + F.marketGroup + 32));
+  const marketGroup = new PublicKey31(data.subarray(B + F.marketGroup, B + F.marketGroup + 32));
   const out = {
     marketGroup,
     allocatedAtoms: u128At2(v, B + F.allocatedAtoms),
@@ -18278,7 +18322,7 @@ function decodeVaultLpExtV19(data) {
     otherInAtoms: uLeAt(data, B + VAULT_LP_EXT_OTHER_FLOW_OFF_P2B.in, VAULT_LP_EXT_OTHER_FLOW_BYTES_P2B),
     otherOutAtoms: uLeAt(data, B + VAULT_LP_EXT_OTHER_FLOW_OFF_P2B.out, VAULT_LP_EXT_OTHER_FLOW_BYTES_P2B)
   };
-  if (out.version !== VAULT_LP_EXT_VERSION_P2B || marketGroup.equals(PublicKey30.default) || out.allocAlphaBps > ALLOC_ALPHA_MAX_BAND_BPS_P2B || out.allocBufferBps < ALLOC_BUFFER_MIN_BPS_P2B || out.allocBufferBps > 1e4 || out.cushionTargetBps > 1e4 || out.cushionShareBps > 1e4 || out.cushionTargetBps === 0 !== (out.cushionShareBps === 0)) {
+  if (out.version !== VAULT_LP_EXT_VERSION_P2B || marketGroup.equals(PublicKey31.default) || out.allocAlphaBps > ALLOC_ALPHA_MAX_BAND_BPS_P2B || out.allocBufferBps < ALLOC_BUFFER_MIN_BPS_P2B || out.allocBufferBps > 1e4 || out.cushionTargetBps > 1e4 || out.cushionShareBps > 1e4 || out.cushionTargetBps === 0 !== (out.cushionShareBps === 0)) {
     throw new Error("VaultLpExtV19: invalid record \u2014 the program would reject it too");
   }
   return out;
@@ -18356,9 +18400,9 @@ function decodeBackingDomainLedgerP2b(data) {
   if (data[V17_KIND_OFF] !== KIND_BACKING_DOMAIN_LEDGER_P2B) throw new Error(`BackingDomainLedger: kind ${data[V17_KIND_OFF]} != ${KIND_BACKING_DOMAIN_LEDGER_P2B}`);
   const B = 16;
   const F = BACKING_DOMAIN_LEDGER_FIELD_OFF_P2B;
-  const marketGroup = new PublicKey30(data.subarray(B + F.marketGroup, B + F.marketGroup + 32));
-  const authority = new PublicKey30(data.subarray(B + F.authority, B + F.authority + 32));
-  if (marketGroup.equals(PublicKey30.default) || authority.equals(PublicKey30.default) || !data.subarray(B + F.padding, B + F.padding + 6).every((b) => b === 0)) {
+  const marketGroup = new PublicKey31(data.subarray(B + F.marketGroup, B + F.marketGroup + 32));
+  const authority = new PublicKey31(data.subarray(B + F.authority, B + F.authority + 32));
+  if (marketGroup.equals(PublicKey31.default) || authority.equals(PublicKey31.default) || !data.subarray(B + F.padding, B + F.padding + 6).every((b) => b === 0)) {
     throw new Error("BackingDomainLedger: invalid record \u2014 the program would reject it too");
   }
   return {
@@ -18754,21 +18798,21 @@ function formatResult(result, jsonMode) {
 import { SystemProgram as SystemProgram10, TransactionInstruction as TransactionInstruction16 } from "@solana/web3.js";
 
 // src/solana/lev-guard-v22.ts
-import { PublicKey as PublicKey32, SystemProgram as SystemProgram9, TransactionInstruction as TransactionInstruction15 } from "@solana/web3.js";
+import { PublicKey as PublicKey33, SystemProgram as SystemProgram9, TransactionInstruction as TransactionInstruction15 } from "@solana/web3.js";
 var enc = new TextEncoder();
 var w = (pubkey) => ({ pubkey, isSigner: false, isWritable: true });
 var r = (pubkey) => ({ pubkey, isSigner: false, isWritable: false });
 function deriveLevGuardV22(programId, market) {
-  return PublicKey32.findProgramAddressSync([enc.encode(LEV_GUARD_SEEDS_V22.guard), market.toBytes()], programId);
+  return PublicKey33.findProgramAddressSync([enc.encode(LEV_GUARD_SEEDS_V22.guard), market.toBytes()], programId);
 }
 function deriveVaultLpStateV22(programId, market) {
-  return PublicKey32.findProgramAddressSync([enc.encode(LEV_GUARD_SEEDS_V22.vaultLpState), market.toBytes()], programId);
+  return PublicKey33.findProgramAddressSync([enc.encode(LEV_GUARD_SEEDS_V22.vaultLpState), market.toBytes()], programId);
 }
 function deriveVaultLpExtV22(programId, market) {
-  return PublicKey32.findProgramAddressSync([enc.encode(LEV_GUARD_SEEDS_V22.vaultLpExt), market.toBytes()], programId);
+  return PublicKey33.findProgramAddressSync([enc.encode(LEV_GUARD_SEEDS_V22.vaultLpExt), market.toBytes()], programId);
 }
 function deriveProgramDataV22(programId) {
-  return PublicKey32.findProgramAddressSync([programId.toBytes()], BPF_LOADER_UPGRADEABLE_ID_P3);
+  return PublicKey33.findProgramAddressSync([programId.toBytes()], BPF_LOADER_UPGRADEABLE_ID_P3);
 }
 function buildLevGuardInitIxV22(c, authority, t0 = 0n) {
   const keys = buildAccountMetas(ACCOUNTS_LEV_GUARD_INIT_V22, {
@@ -19014,7 +19058,7 @@ function hasNavFlowTailV22(ix3, market) {
 import { ed25519 } from "@noble/curves/ed25519";
 import {
   ComputeBudgetProgram as ComputeBudgetProgram2,
-  PublicKey as PublicKey34,
+  PublicKey as PublicKey35,
   TransactionMessage,
   VersionedTransaction,
   Transaction as Transaction2
@@ -19030,7 +19074,7 @@ var TX_MAX_COMPUTE_UNITS = 14e5;
 var TX_MAX_LOADED_ACCOUNTS_DATA_BYTES = 64 * 1024 * 1024;
 var TX_V1_MIN_HEAP_BYTES = 32 * 1024;
 var TX_V1_MAX_HEAP_BYTES = 256 * 1024;
-var TX_V1_FEATURE_ID = new PublicKey34("txv1aq4pp281K9um3tnPgkfX8UqtFT6wcVW3hNezGLL");
+var TX_V1_FEATURE_ID = new PublicKey35("txv1aq4pp281K9um3tnPgkfX8UqtFT6wcVW3hNezGLL");
 var MAX_PRIORITY_FEE_LAMPORTS = 10000000n;
 var SIG_LEN = 64;
 var CFG_PRIORITY_FEE = 3;
@@ -19143,7 +19187,7 @@ function compileV1Message(params) {
   if (cfg.priorityFeeLamports > 0n) mask |= CFG_PRIORITY_FEE;
   if (cfg.heapSizeBytes !== null) mask |= CFG_HEAP_SIZE;
   writeU32(out, mask);
-  out.push(...new PublicKey34(recentBlockhash).toBytes());
+  out.push(...new PublicKey35(recentBlockhash).toBytes());
   out.push(instructions.length, ordered.length);
   for (const m of ordered) out.push(...m.pubkey.toBytes());
   if (cfg.priorityFeeLamports > 0n) writeU64(out, cfg.priorityFeeLamports);
@@ -19568,6 +19612,8 @@ function buildRequestRedeemLpSharesIxV22(m, redeemer, redeemerLpAta, shares, min
     tokenProgram: TOKEN_PROGRAM_ID,
     systemProgram: SystemProgram11.programId
   });
+  const { ledger, siblingLedger } = ledgers2(m);
+  metas.push(r2(m.market), r2(ledger), r2(siblingLedger));
   return ix2(m.programId, metas, encodeRequestRedeemLpSharesV22({ shares, minPayoutAtoms, keeperOk }));
 }
 function buildExecuteRedemptionIxV22(m, cranker, redeemer, redeemerDest, vaultToken, sourceDomain, o) {
@@ -19890,13 +19936,13 @@ function buildWithdrawJuniorTrancheIxV22(m, juniorOwner, destToken, vaultToken, 
 }
 
 // src/solana/v22-lp-share.ts
-import { PublicKey as PublicKey36, SystemProgram as SystemProgram12, TransactionInstruction as TransactionInstruction19 } from "@solana/web3.js";
+import { PublicKey as PublicKey37, SystemProgram as SystemProgram12, TransactionInstruction as TransactionInstruction19 } from "@solana/web3.js";
 var te = new TextEncoder();
 function deriveLpShareMetadataPdaV22(mint) {
-  return PublicKey36.findProgramAddressSync([te.encode("metadata"), METAPLEX_TOKEN_METADATA_PROGRAM_ID_V22.toBytes(), mint.toBytes()], METAPLEX_TOKEN_METADATA_PROGRAM_ID_V22);
+  return PublicKey37.findProgramAddressSync([te.encode("metadata"), METAPLEX_TOKEN_METADATA_PROGRAM_ID_V22.toBytes(), mint.toBytes()], METAPLEX_TOKEN_METADATA_PROGRAM_ID_V22);
 }
 function deriveLpShareMetaPayerPdaV22(programId, mint) {
-  return PublicKey36.findProgramAddressSync([te.encode("lp_share_meta_payer"), mint.toBytes()], programId);
+  return PublicKey37.findProgramAddressSync([te.encode("lp_share_meta_payer"), mint.toBytes()], programId);
 }
 function buildInitLpShareMetadataIxV22(a) {
   const ticker = a.ticker ?? "";
@@ -20273,8 +20319,8 @@ async function fetchDexSpotPriceE6(connection, dexType, pool, decimals, opts = {
 }
 
 // src/runtime/lighthouse.ts
-import { PublicKey as PublicKey38, Transaction as Transaction3 } from "@solana/web3.js";
-var LIGHTHOUSE_PROGRAM_ID = new PublicKey38(
+import { PublicKey as PublicKey39, Transaction as Transaction3 } from "@solana/web3.js";
+var LIGHTHOUSE_PROGRAM_ID = new PublicKey39(
   "L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95"
 );
 var LIGHTHOUSE_PROGRAM_ID_STR = "L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95";
@@ -20708,11 +20754,14 @@ function score(input, P) {
   const h = portfolioHealthAtPrice(input, P);
   return h.equity - h.maintenance;
 }
-function findSafePrice(input, lo, hi) {
-  if (lo <= 0n) lo = 1n;
-  if (lo > hi) return 0n;
-  if (!portfolioHealthAtPrice(input, lo).liquidatable) return lo;
-  if (!portfolioHealthAtPrice(input, hi).liquidatable) return hi;
+function roundingSlack(input, solved) {
+  const onSolved = (l) => (l.assetIndex ?? 0) === solved;
+  const raw = BigInt(netLegs(input.legs, false).filter(onSolved).length);
+  const net = BigInt(netLegs(input.legs, input.netOpposingLegs !== false).filter(onSolved).length);
+  const mm = input.maintenanceMarginBps > 0n ? input.maintenanceMarginBps : 0n;
+  return raw + 1n + net * (2n + cdiv(mm, MAX_MARGIN_BPS2)) + 1n;
+}
+function peakPrice(input, lo, hi) {
   let a = lo;
   let b = hi;
   while (b - a > 3n) {
@@ -20731,47 +20780,80 @@ function findSafePrice(input, lo, hi) {
       bestP = P;
     }
   }
-  return portfolioHealthAtPrice(input, bestP).liquidatable ? 0n : bestP;
+  return bestP;
 }
-function minSafe(input, lo, hi, anchor) {
-  let a = lo;
-  let b = anchor < hi ? anchor : hi;
-  let found = 0n;
-  while (a <= b) {
-    const mid = (a + b) / 2n;
-    if (!portfolioHealthAtPrice(input, mid).liquidatable) {
-      found = mid;
-      b = mid - 1n;
-    } else {
-      a = mid + 1n;
+function findSafePrice(input, lo, hi, sure) {
+  if (lo <= 0n) lo = 1n;
+  if (lo > hi) return { anchor: 0n, sure: false };
+  const sLo = score(input, lo);
+  if (sLo >= sure) return { anchor: lo, sure: true };
+  const sHi = score(input, hi);
+  if (sHi >= sure) return { anchor: hi, sure: true };
+  const peak = peakPrice(input, lo, hi);
+  const sPeak = score(input, peak);
+  if (sPeak >= sure) return { anchor: peak, sure: true };
+  if (sLo >= 0n) return { anchor: lo, sure: false };
+  if (sHi >= 0n) return { anchor: hi, sure: false };
+  if (sPeak >= 0n) return { anchor: peak, sure: false };
+  return { anchor: 0n, sure: false };
+}
+function scoreMonotoneAway(input, solved, dir) {
+  const onSolved = (l) => (l.assetIndex ?? 0) === solved;
+  const raw = netLegs(input.legs, false).filter(onSolved);
+  const net = netLegs(input.legs, input.netOpposingLegs !== false).filter(onSolved);
+  if (dir > 0n) {
+    return raw.every((l) => l.positionSize < 0n) && net.every((l) => l.positionSize > 0n || l.rawTargetPrice === void 0);
+  }
+  return raw.every((l) => l.positionSize > 0n) && net.every((l) => input.maintenanceMarginBps <= 0n && (l.positionSize < 0n || l.rawTargetPrice === void 0));
+}
+var EDGE_SCAN = 4096n;
+function safeEdge(input, anchor, end, dir, sure, monotone) {
+  let edge = anchor;
+  if (monotone) {
+    let a = dir < 0n ? end : anchor;
+    let b = dir < 0n ? anchor : end;
+    while (a <= b) {
+      const mid = (a + b) / 2n;
+      if (!portfolioHealthAtPrice(input, mid).liquidatable) {
+        edge = mid;
+        if (dir < 0n) b = mid - 1n;
+        else a = mid + 1n;
+      } else if (dir < 0n) a = mid + 1n;
+      else b = mid - 1n;
+    }
+    return edge;
+  }
+  if (sure !== void 0) {
+    let a = dir < 0n ? end : anchor;
+    let b = dir < 0n ? anchor : end;
+    while (a <= b) {
+      const mid = (a + b) / 2n;
+      if (score(input, mid) >= sure) {
+        edge = mid;
+        if (dir < 0n) b = mid - 1n;
+        else a = mid + 1n;
+      } else if (dir < 0n) a = mid + 1n;
+      else b = mid - 1n;
     }
   }
-  return found;
-}
-function maxSafe(input, lo, hi, anchor) {
-  let a = anchor > lo ? anchor : lo;
-  let b = hi;
-  let found = 0n;
-  while (a <= b) {
-    const mid = (a + b) / 2n;
-    if (!portfolioHealthAtPrice(input, mid).liquidatable) {
-      found = mid;
-      a = mid + 1n;
-    } else {
-      b = mid - 1n;
-    }
+  for (let i = 0n; i < EDGE_SCAN; i++) {
+    if (edge === end) return edge;
+    if (portfolioHealthAtPrice(input, edge + dir).liquidatable) return edge;
+    edge += dir;
   }
-  return found;
+  return edge;
 }
 function computePortfolioLiqPrice(input) {
   const solved = input.solveAssetIndex ?? input.legs[0]?.assetIndex ?? 0;
   const legs = netLegs(input.legs, input.netOpposingLegs !== false);
   const isolatedLiqPrice = isolatedOf(input, legs, solved);
-  if (legs.length === 0) {
+  if (netLegs(input.legs, false).length === 0) {
     return { liqPrice: 0n, liqPriceDown: 0n, liqPriceUp: 0n, isolatedLiqPrice: 0n };
   }
   const maxPrice = input.maxPrice ?? MAX_ORACLE_PRICE2;
-  const anchor = findSafePrice(input, 1n, maxPrice);
+  const sure = 2n * roundingSlack(input, solved);
+  const found = findSafePrice(input, 1n, maxPrice, sure);
+  const anchor = found.anchor;
   if (anchor === 0n) {
     return {
       liqPrice: 0n,
@@ -20781,8 +20863,9 @@ function computePortfolioLiqPrice(input) {
       alreadyLiquidatableAt: 1n
     };
   }
-  const safeLow = minSafe(input, 1n, maxPrice, anchor);
-  const safeHigh = maxSafe(input, 1n, maxPrice, anchor);
+  const sureOrNone = found.sure ? sure : void 0;
+  const safeLow = safeEdge(input, anchor, 1n, -1n, sureOrNone, scoreMonotoneAway(input, solved, -1n));
+  const safeHigh = safeEdge(input, anchor, maxPrice, 1n, sureOrNone, scoreMonotoneAway(input, solved, 1n));
   const liqPriceDown = safeLow > 1n ? safeLow : 0n;
   const liqPriceUp = safeHigh > 0n && safeHigh < maxPrice ? safeHigh : 0n;
   let liqPrice = 0n;
@@ -21291,6 +21374,7 @@ export {
   BAND_MIN_LEG_NOTIONAL_TOKENS_V22,
   BAND_MIN_PIN_EPOCHS_V22,
   BATCH_MAX_LEGS_V22,
+  BETA_GATE_MARKET_SEED_V22,
   BOND_CAP_MAX_BPS_V22,
   BOND_COOLDOWN_MAX_SLOTS_V22,
   BOND_COOLDOWN_MIN_SLOTS_V22,
@@ -21894,6 +21978,7 @@ export {
   bandRGapBps,
   bandWidthOkV22,
   bandWorstAdverseBpsV22,
+  betaGateCloseSlabMetaV22,
   bindInsuranceAuthorityAccounts,
   bondAtomsForRedemptionV22,
   bondCapOkV22,
@@ -21965,6 +22050,7 @@ export {
   buildNftAccountMetas,
   buildPushAuthMarkDexIxV22,
   buildRebalanceReduceIx,
+  buildRebalanceReduceIxV22,
   buildRecoverTerminalInsuranceIx,
   buildRefreshCrankIxV22,
   buildRequestRedeemLpSharesIxV22,
@@ -22136,6 +22222,7 @@ export {
   depthTwMinAtoms,
   depthTwUpdate,
   depthTwWindowOk,
+  deriveBetaGateMarketRecordV22,
   deriveBondPositionV22,
   deriveBondTrancheV22,
   deriveCanonicalVault,
@@ -22702,6 +22789,7 @@ export {
   seniorCapitalHaltP2b,
   seniorFloorDecodeP2b,
   seniorFloorEncodeP2b,
+  setDepthSourceVaultTailV22,
   sigmaHBps,
   signV1Message,
   simulateOrSend,

@@ -180,6 +180,19 @@ describe("planStakeWindDown", () => {
     expect(() => planStakeWindDown({ ...a, tokenProgram: TOKEN_PROGRAM_ID })).not.toThrow();
     expect(() => planStakeWindDown(a)).not.toThrow();
   });
+  it("cover-C-1: tag 30 step carries auxAccounts, then beta_market LAST when betaGate", () => {
+    const a = args(synth({ mode: 1, vault: 10_000n, insurance: 5_000n, srcReserved: 0n, bL: 2_500n, sL: 0n, bS: 2_500n, sS: 0n }));
+    const aux = pk();
+    const close = (s: ReturnType<typeof planStakeWindDown>) =>
+      s.find((x) => x.step === "adminCloseSlab") as Extract<ReturnType<typeof planStakeWindDown>[number], { step: "adminCloseSlab" }>;
+    expect(close(planStakeWindDown(a)).ix.keys).toHaveLength(10);
+    const keys = close(planStakeWindDown({ ...a, auxAccounts: [aux], betaGate: true })).ix.keys;
+    expect(keys).toHaveLength(12);
+    expect(keys[10].pubkey.equals(aux)).toBe(true);
+    const [rec] = PublicKey.findProgramAddressSync([Buffer.from("beta_market"), a.market.toBuffer()], W);
+    expect(keys[11].pubkey.equals(rec)).toBe(true);
+    expect(keys[11].isWritable).toBe(false);
+  });
   it("orders (a) close portfolios → (b) tag 29 capacity → (c) tag 29 amount 0 → (d) tag 30 until tombstone", () => {
     const a = args(synth({ mode: 1, vault: 10_000n, insurance: 5_000n, srcReserved: 0n, bL: 2_500n, sL: 0n, bS: 2_500n, sS: 0n }));
     const steps = planStakeWindDown({ ...a, stray: pk(), protocolFee: { authority: pk(), destToken: pk(), authorityEpoch: 3n } });
@@ -197,6 +210,14 @@ describe("planStakeWindDown", () => {
     expect(d.ix.data[0]).toBe(30);
     expect(d.claimBetween!.data[0]).toBe(84);
     expect(d.ix.keys[4].pubkey.equals(deriveVaultAuthority(W, a.market)[0])).toBe(true);
+  });
+  it("off-curve pool admin (Squads vault PDA): FIRST_LOSS creator ATA derives instead of throwing TokenOwnerOffCurveError", () => {
+    const admin = PublicKey.findProgramAddressSync([Buffer.from("multisig_vault")], STAKE)[0];
+    expect(PublicKey.isOnCurve(admin.toBytes())).toBe(false);
+    const a = { ...args(synth({ mode: 1, vault: 10_000n, insurance: 5_000n, srcReserved: 0n, bL: 2_500n, sL: 0n, bS: 2_500n, sS: 0n })), admin };
+    const steps = planStakeWindDown({ ...a, riskMode: 1 });
+    const creator = getAssociatedTokenAddressSync(a.collateralMint, admin, true);
+    expect((steps[1] as { ix: TransactionInstruction }).ix.keys[10]!.pubkey.equals(creator)).toBe(true);
   });
   it("FIRST_LOSS: tag 29 steps carry [9] units PDA and [10] creator ATA (E2E-A FCAFL: NotEnoughAccountKeys without them)", () => {
     const a = args(synth({ mode: 1, vault: 10_000n, insurance: 5_000n, srcReserved: 0n, bL: 2_500n, sL: 0n, bS: 2_500n, sS: 0n }));

@@ -7,7 +7,7 @@ import { describe, it, expect } from "vitest";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import {
   ACCOUNT_KIND, LAYOUT_V22, WRAPPER_ACCOUNT_MAGIC, UnknownLayoutError,
-  deriveDepthSourceV22, derivePoolClaimV22, encodeSetDepthSourceV22, encodeClearDepthSourceV22, buildSetDepthSourceIxV22, buildClearDepthSourceIxV22, buildPushAuthMarkDexIxV22,
+  deriveDepthSourceV22, derivePoolClaimV22, setDepthSourceVaultTailV22, deriveLpVaultRegistry, deriveVaultLpStateV22, deriveBondTrancheV22, encodeSetDepthSourceV22, encodeClearDepthSourceV22, buildSetDepthSourceIxV22, buildClearDepthSourceIxV22, buildPushAuthMarkDexIxV22,
   decodeDepthSourceV22, DEPTH_AMM_PROGRAMS_V22, DEPTH_SOURCE_ACCOUNT_LEN_V22, plus2PctDepthE6, isqrtU128, reserveValueE6, encodePushAuthMark, IX_TAG_V22,
   decodeError,
 } from "../src/index.js";
@@ -30,20 +30,20 @@ describe("tag 123 SetDepthSource wire", () => {
     const [want, wb] = PublicKey.findProgramAddressSync([Buffer.from("depth_src"), market.toBuffer()], program);
     expect([pda.toBase58(), bump]).toEqual([want.toBase58(), wb]);
   });
-  it("set: 11 accounts in the Rust order (prog#606 pool claim at [10]), UA signer + writable, market writable (F-3), PDA writable; clear: 5 (+[5] claim)", () => {
+  it("set: 14 accounts in the Rust order (prog#606 pool claim at [10], prog#841 vault tail [11..14]), UA signer + writable, market writable (F-3), PDA writable; clear: 5 (+[5] claim)", () => {
     const [market, pool, bv, qv, bm, qm, ua] = [k(1), k(2), k(3), k(4), k(5), k(6), k(7)];
     const ix = buildSetDepthSourceIxV22({ programId: program, upgradeAuthority: ua, market, assetIndex: 3, marketId: 5n, pool, baseVault: bv, quoteVault: qv, baseMint: bm, quoteMint: qm });
-    expect(ix.keys).toHaveLength(11);
+    expect(ix.keys).toHaveLength(14);
     const claim = (p: PublicKey): PublicKey => PublicKey.findProgramAddressSync([Buffer.from("pool_claim"), p.toBuffer()], program)[0];
     expect(derivePoolClaimV22(program, pool)[0].equals(claim(pool))).toBe(true);
-    expect(ix.keys.map((x) => x.pubkey.toBase58()).slice(2)).toEqual([market, deriveDepthSourceV22(program, market)[0], PublicKey.default, pool, bv, qv, bm, qm, claim(pool)].map((x) => x.toBase58()));
-    expect(ix.keys.map((x) => [x.isSigner, x.isWritable])).toEqual([[true, true], [false, false], [false, true], [false, true], [false, false], [false, false], [false, false], [false, false], [false, false], [false, false], [false, true]]);
+    expect(ix.keys.map((x) => x.pubkey.toBase58()).slice(2)).toEqual([market, deriveDepthSourceV22(program, market)[0], PublicKey.default, pool, bv, qv, bm, qm, claim(pool), ...setDepthSourceVaultTailV22(program, market)].map((x) => x.toBase58()));
+    expect(ix.keys.map((x) => [x.isSigner, x.isWritable])).toEqual([[true, true], [false, false], [false, true], [false, true], [false, false], [false, false], [false, false], [false, false], [false, false], [false, false], [false, true], [false, false], [false, false], [false, false]]);
     // the pin moves to another pool: the old pool's claim at [11]; same pool: no [11]
     const old = k(9);
     const mv = buildSetDepthSourceIxV22({ programId: program, upgradeAuthority: ua, market, assetIndex: 3, marketId: 5n, pool, baseVault: bv, quoteVault: qv, baseMint: bm, quoteMint: qm, previousPool: old });
-    expect(mv.keys).toHaveLength(12);
+    expect(mv.keys).toHaveLength(15);
     expect(mv.keys[11]!.pubkey.equals(claim(old)) && mv.keys[11]!.isWritable).toBe(true);
-    expect(buildSetDepthSourceIxV22({ programId: program, upgradeAuthority: ua, market, assetIndex: 3, marketId: 5n, pool, baseVault: bv, quoteVault: qv, baseMint: bm, quoteMint: qm, previousPool: pool }).keys).toHaveLength(11);
+    expect(buildSetDepthSourceIxV22({ programId: program, upgradeAuthority: ua, market, assetIndex: 3, marketId: 5n, pool, baseVault: bv, quoteVault: qv, baseMint: bm, quoteMint: qm, previousPool: pool }).keys).toHaveLength(14);
     const cc = buildClearDepthSourceIxV22(program, ua, market, 0, 0n, pool);
     expect(cc.keys).toHaveLength(6);
     expect(cc.keys[5]!.pubkey.equals(claim(pool)) && cc.keys[5]!.isWritable).toBe(true);
@@ -52,6 +52,21 @@ describe("tag 123 SetDepthSource wire", () => {
     const c = buildClearDepthSourceIxV22(program, ua, market);
     expect(c.keys).toHaveLength(5);
     expect(c.data[1]).toBe(0);
+  });
+});
+
+describe("tag 123 op 1 RC27-3 vault tail (prog#841)", () => {
+  it("appends registry, vault-LP state and bond tranche after [10] (and [11]), then the holder's LP account(s), all read-only", () => {
+    const [ua, market, pool, bv, qv, bm, qm, holder, old] = [k(1), k(2), k(3), k(4), k(5), k(6), k(8), k(10), k(9)];
+    const tail = setDepthSourceVaultTailV22(program, market);
+    // the same PDAs as the SDK's own derivations (wrapper seeds "lp_vault", "vault_lp", "bond_tranche")
+    expect(tail.map((x) => x.toBase58())).toEqual([deriveLpVaultRegistry(program, market)[0], deriveVaultLpStateV22(program, market)[0], deriveBondTrancheV22(program, market)[0]].map((x) => x.toBase58()));
+    const base = { programId: program, upgradeAuthority: ua, market, assetIndex: 0, marketId: 1n, pool, baseVault: bv, quoteVault: qv, baseMint: bm, quoteMint: qm };
+    const ix = buildSetDepthSourceIxV22({ ...base, holderLpAccounts: [holder] });
+    expect(ix.keys.slice(11).map((x) => x.pubkey.toBase58())).toEqual([...tail, holder].map((x) => x.toBase58()));
+    expect(ix.keys.slice(11).every((x) => !x.isSigner && !x.isWritable)).toBe(true);
+    const mv = buildSetDepthSourceIxV22({ ...base, previousPool: old, holderLpAccounts: [holder] });
+    expect(mv.keys.slice(12).map((x) => x.pubkey.toBase58())).toEqual([...tail, holder].map((x) => x.toBase58()));
   });
 });
 

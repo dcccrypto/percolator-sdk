@@ -17,6 +17,16 @@ function refProof(a: MatcherConfigureIxArgs) {
   return { wrapperProgramId: a.wrapperProgramId, market: a.market, lpPortfolio: a.lpPortfolio, bump };
 }
 
+// Cheap deterministic stand-in for the PDA search (pure function of seeds + program id), so the
+// 700-iteration memo differential does not pay ~1.1k real ed25519 curve searches. Real derivation is
+// still exercised by REAL_CHECKS below and by the derivation-count test.
+let flip = 0;
+function fakeFind(seeds: Uint8Array[], program: PublicKey): [PublicKey, number] {
+  let h = (0x811c9dc5 ^ flip) >>> 0;
+  for (const s of [...seeds, program.toBytes()]) for (const b of s) h = Math.imul(h ^ b, 0x01000193) >>> 0;
+  return [program, h & 0xff];
+}
+
 let seed = 0x1234abcd;
 const rnd = (n: number) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed % n; };
 
@@ -31,7 +41,7 @@ describe("deriveProof memo: differential vs uncached derivation", () => {
     // The un-memoised reference is derived once per distinct input object (it is pure),
     // not once per iteration: repeats cost no extra PDA search.
     const refs = new Map<MatcherConfigureIxArgs, ReturnType<typeof refProof>>();
-    const spy = vi.spyOn(PublicKey, "findProgramAddressSync");
+    const spy = vi.spyOn(PublicKey, "findProgramAddressSync").mockImplementation(fakeFind);
     try {
       for (let i = 0; i < 700; i++) {
         // 20% of the time reuse an earlier input (hit path), else fresh combination.
@@ -64,8 +74,37 @@ describe("deriveProof memo: differential vs uncached derivation", () => {
     } finally {
       spy.mockRestore();
     }
-    // ~1.2k real PDA searches: 12-18 s on a loaded host, over vitest's 5 s default.
-  }, 120_000);
+  });
+
+  it("real PDA derivation: memo hit == cold compute for 24 inputs", () => {
+    const pool = Array.from({ length: 8 }, () => Keypair.generate().publicKey);
+    const pick = () => pool[rnd(pool.length)];
+    for (let i = 0; i < 24; i++) {
+      const a: MatcherConfigureIxArgs = { matcherProgramId: pick(), wrapperProgramId: pick(), market: pick(), lpPortfolio: pick(), lpOwner: pick(), matcherCtx: pick() };
+      const cold = buildMatcherConfigureBackingFeeCapIx(a, 5);
+      const hit = buildMatcherConfigureBackingFeeCapIx({ ...a }, 5);
+      const want = Buffer.from(encodeMatcherConfigureBackingFeeCap(refProof(a), 5));
+      expect(Buffer.from(cold.data).equals(want)).toBe(true);
+      expect(Buffer.from(hit.data).equals(want)).toBe(true);
+    }
+  });
+
+  it("negative control: a stale memoised proof is detected by the differential", () => {
+    const k = () => Keypair.generate().publicKey;
+    const a: MatcherConfigureIxArgs = { matcherProgramId: k(), wrapperProgramId: k(), market: k(), lpPortfolio: k(), lpOwner: k(), matcherCtx: k() };
+    const spy = vi.spyOn(PublicKey, "findProgramAddressSync").mockImplementation(fakeFind);
+    try {
+      flip = 0;
+      buildMatcherConfigureBackingFeeCapIx(a, 9); // memoise under derivation 0
+      flip = 1; // the true derivation changes; the memo is now stale
+      const stale = buildMatcherConfigureBackingFeeCapIx({ ...a }, 9); // hit -> old bump
+      const want = Buffer.from(encodeMatcherConfigureBackingFeeCap(refProof(a), 9));
+      expect(Buffer.from(stale.data).equals(want)).toBe(false);
+    } finally {
+      flip = 0;
+      spy.mockRestore();
+    }
+  });
 });
 
 describe("deriveProof memo: derivation count", () => {

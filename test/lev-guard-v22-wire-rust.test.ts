@@ -493,24 +493,32 @@ describe("tag 124 accounts vs Rust handler", { timeout: 60_000 }, () => {
     }
   });
 
-  it(`every builder's data equals the encoder output (${BUILDER_N} random Init / SetT0 / Report / SetRiskKey payloads via the builder)`, () => {
-    const t = new Tally();
-    for (let i = 0; i < BUILDER_N; i++) {
-      const which = i % 4;
-      if (which === 0) {
-        const t0 = rndU64(i);
-        t.is(hex(B.buildLevGuardInitIxV22(c, signer, t0).data), hex(G.encodeLevGuardInitV22(t0)), `#${i} Init`);
-      } else if (which === 1) {
-        const t0 = rndU64(i) || 1n;
-        t.is(hex(B.buildLevGuardSetT0IxV22(c, signer, t0).data), hex(G.encodeLevGuardSetT0V22(t0)), `#${i} SetT0`);
-      } else if (which === 2) {
-        const r = { jDumpBps: rnd32() % 10_001, mIndBps: rnd32() % 10_001, lCapX100: rndU16(), nMultBps: rnd32() % 10_001 };
-        t.is(hex(B.buildLevGuardReportIxV22(c, signer, r).data), hex(G.encodeLevGuardReportV22(r)), `#${i} Report`);
-      } else {
-        const key = rndBytes(32);
-        t.is(hex(B.buildLevGuardSetRiskKeyIxV22(c, signer, key).data), hex(G.encodeLevGuardSetRiskKeyV22(key)), `#${i} SetRiskKey`);
-      }
-    }
-    t.done();
+  // The builder derives two PDAs per call (src/solana/lev-guard-v22.ts:112,152: findProgramAddressSync ~0.8 ms each at
+  // load 15, ~2 ms per builder call, so 200 calls ~0.4 s). The gate timeout (68 s) was a load stall, not per-call cost.
+  // One `it` per op, so each op gets its own timeout and a stall cannot take all 200 cases down at once.
+  const builderCase: Record<string, (i: number, t: Tally) => void> = {
+    Init: (i, t) => {
+      const t0 = rndU64(i);
+      t.is(hex(B.buildLevGuardInitIxV22(c, signer, t0).data), hex(G.encodeLevGuardInitV22(t0)), `#${i} Init`);
+    },
+    SetT0: (i, t) => {
+      const t0 = rndU64(i) || 1n;
+      t.is(hex(B.buildLevGuardSetT0IxV22(c, signer, t0).data), hex(G.encodeLevGuardSetT0V22(t0)), `#${i} SetT0`);
+    },
+    Report: (i, t) => {
+      const r = { jDumpBps: rnd32() % 10_001, mIndBps: rnd32() % 10_001, lCapX100: rndU16(), nMultBps: rnd32() % 10_001 };
+      t.is(hex(B.buildLevGuardReportIxV22(c, signer, r).data), hex(G.encodeLevGuardReportV22(r)), `#${i} Report`);
+    },
+    SetRiskKey: (i, t) => {
+      const key = rndBytes(32);
+      t.is(hex(B.buildLevGuardSetRiskKeyIxV22(c, signer, key).data), hex(G.encodeLevGuardSetRiskKeyV22(key)), `#${i} SetRiskKey`);
+    },
+  };
+  Object.keys(builderCase).forEach((op, which) => {
+    it(`${op}: builder data equals the encoder output (${BUILDER_N / 4} of ${BUILDER_N} random Init / SetT0 / Report / SetRiskKey payloads via the builder)`, () => {
+      const t = new Tally();
+      for (let i = which; i < BUILDER_N; i += 4) builderCase[op](i, t);
+      t.done();
+    });
   });
 });

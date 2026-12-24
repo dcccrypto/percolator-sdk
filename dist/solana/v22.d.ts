@@ -74,13 +74,16 @@ export interface RedemptionAccountsV22 {
  * @param shares          LP shares.
  * @param minPayoutAtoms  Payout floor (non-zero); use {@link defaultMinPayoutV22} on a simulated quote.
  * @param keeperOk        Allow an unsigned (keeper) execution, loss-gated and at the floor.
- * @returns Instruction (8 accounts).
+ * @returns Instruction: 8 base accounts, then the exit-cap quote accounts (read-only, REQUIRED by the exit-cap wrapper,
+ *   ignored by the rc23 wrapper): `[8]` market, `[9]` own backing ledger (`registryDomain`), `[10]` sibling ledger
+ *   (`registryDomain ^ 1`), for every vault (bound too).
+ *   Order and seeds mirror `tests/exit_cap_accts/mod.rs` and `v16_program.rs` `derive_lp_backing_ledger`.
  * @example
  * ```ts
  * const ix = buildRequestRedeemLpSharesIxV22(m, user, userLpAta, shares, defaultMinPayoutV22(quote), false);
  * ```
  */
-export declare function buildRequestRedeemLpSharesIxV22(m: Pick<MarketV22, "programId" | "market">, redeemer: PublicKey, redeemerLpAta: PublicKey, shares: bigint, minPayoutAtoms: bigint, keeperOk?: boolean): TransactionInstruction;
+export declare function buildRequestRedeemLpSharesIxV22(m: Pick<MarketV22, "programId" | "market" | "registryDomain">, redeemer: PublicKey, redeemerLpAta: PublicKey, shares: bigint, minPayoutAtoms: bigint, keeperOk?: boolean): TransactionInstruction;
 /** Options for {@link buildExecuteRedemptionIxV22}. */
 export interface ExecuteRedemptionOptsV22 {
     /** Payout floor on the wire; the program uses `max(wire, stored)`. */
