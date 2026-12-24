@@ -51,7 +51,8 @@ export interface LegHealth {
 }
 export interface PortfolioHealth {
   legs: LegHealth[];
-  /** free + locked + the `pnl` of every position; can be negative */
+  /** free + locked + the `pnl` of every position; can be negative. Gains that the market has not paid (`unpaid`, `unsettledPnl`) are in it, although they
+   *  open nothing and cannot be taken out, and a market that winds down may pay less of them: show `withdrawable` as what can be taken out */
   equity: bigint;
   maintenanceMargin: bigint; initialMargin: bigint;
   /** free and locked money as a refresh would leave them (as stored, if a refresh is refused) */

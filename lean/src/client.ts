@@ -68,6 +68,9 @@ export class LeanClient {
     if (i && !i.owner.equals(this.programs.percolator)) throw new Error(`${what} ${address.toBase58()} is not an account of this deployment's Core`);
     return i ? i.data : null;
   }
+  private ourDex(dex: PublicKey, what: string, address: PublicKey) {
+    if (!dex.equals(this.deployment.dex)) throw new Error(`${what} ${address.toBase58()} belongs to another dex (${dex.toBase58()})`);
+  }
   private async coreBytes(address: PublicKey, what: string): Promise<Uint8Array> {
     const d = await this.core(address, what);
     if (!d) throw new Error(`${what} ${address.toBase58()}: account not found`);
@@ -83,7 +86,9 @@ export class LeanClient {
   async getSlot(): Promise<bigint> { return BigInt(await this.conn.getSlot("confirmed")); }
   async getMarket(symbol: string): Promise<MarketState> {
     const ref = this.ref(symbol);
-    return { symbol, ref, address: ref.market, market: parseMarket(await this.coreBytes(ref.market, `market ${symbol}`)) };
+    const market = parseMarket(await this.coreBytes(ref.market, `market ${symbol}`));
+    this.ourDex(market.dex, `market ${symbol}`, ref.market);
+    return { symbol, ref, address: ref.market, market };
   }
   async getMarkets(): Promise<Record<string, MarketState>> {
     const refs = Object.values(this.deployment.markets);
@@ -91,8 +96,9 @@ export class LeanClient {
     return Object.fromEntries(refs.map((ref) => [ref.symbol, { symbol: ref.symbol, ref, address: ref.market, market: all.get(ref.market.toBase58())! }]));
   }
   async getPortfolio(address: PublicKey): Promise<Portfolio | null> {
-    const d = await this.core(address, "portfolio");
-    return d ? parsePortfolio(d) : null;
+    const d = await this.core(address, "portfolio"), p = d ? parsePortfolio(d) : null;
+    if (p) this.ourDex(p.dex, "portfolio", address);
+    return p;
   }
   async requirePortfolio(address: PublicKey): Promise<Portfolio> {
     const p = await this.getPortfolio(address);
@@ -243,7 +249,8 @@ export class LeanClient {
     const x = await this.tradeContext(a), q = this.quoteAndLimit(x, a);
     return this.tradeIxs(x, a, this.order(x, { buy: q.buy, qty: a.qty, limit: q.limit }));
   }
-  /** close `qty` (default: all that can be closed) of the position in `symbol`; never opens one the other way */
+  /** close `qty` (default: all that can be closed) of the position in `symbol`; never opens one the other way. The default limit (1 %) holds here too, so in
+   *  a fast market the close can be refused: to get out at any price give `limitPrice` 1n for a long, `MAX_PRICE` for a short. */
   async closePosition(a: Omit<TradeArgs, "side" | "qty"> & { qty?: bigint }): Promise<TransactionInstruction[]> {
     const x = await this.tradeContext(a);
     const leg = x.taker.legs.find((l) => l.market.equals(x.market) && l.side !== SIDE.FLAT);

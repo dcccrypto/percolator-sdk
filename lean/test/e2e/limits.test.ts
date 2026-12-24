@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Keypair, type TransactionInstruction } from "@solana/web3.js";
 import { World, haveElfs, U, PRICE } from "./world.js";
 import {
-  LeanClient, LegOff, MktOff, PflOff, SIDE, STATUS, closeMarket, decodeMatcherOrders, deriveInsPool, insInitPool, parseModuleInsReceipt, propAmmUpdate, resolveMarket, startWindDown,
+  LeanClient, LegOff, MAX_PRICE, MktOff, PflOff, SIDE, STATUS, closeMarket, decodeMatcherOrders, deriveInsPool, insInitPool, parseModuleInsReceipt, propAmmUpdate, resolveMarket, startWindDown,
 } from "../../src/index.js";
 
 async function trading() {
@@ -66,6 +66,18 @@ describe.skipIf(!haveElfs)("LeanClient's protections reach the program", () => {
     expect(size()).toBe(10n * U);
   });
 
+  it("the default limit holds for a close too; 1n and MAX_PRICE get out at any price", async () => {
+    for (const [side, atAnyPrice] of [["long", 1n], ["short", MAX_PRICE]] as const) {
+      const { w, alice, who, size } = await trading();
+      w.send(await w.client.openPosition({ ...who, side, qty: 10n * U }), [alice.kp]).must();
+      const close = await w.client.closePosition(who), out = await w.client.closePosition({ ...who, limitPrice: atAnyPrice });
+      w.send([propAmmUpdate(w.programs.propAmm, { ctx: w.maker!.ctx.publicKey, owner: w.maker!.trader.kp.publicKey, paused: false, halfSpreadBps: 150n, impactBps: 1n, maxFillQty: 1_000n * U })], [w.maker!.trader.kp]).must();
+      expect(w.send(close, [alice.kp]).ok, side).toBe(false);
+      w.send(out, [alice.kp]).must();
+      expect(size()).toBe(0n);
+    }
+  });
+
   it("a close asks for no more than can be closed, on a side that was cut too", async () => {
     const { w, alice, who, size } = await trading(), key = w.markets[0].key;
     w.send(await w.client.openPosition({ ...who, side: "long", qty: 50n * U }), [alice.kp]).must();
@@ -96,6 +108,10 @@ describe.skipIf(!haveElfs)("LeanClient's protections reach the program", () => {
     await expect(w.client.getPortfolio(fake)).rejects.toThrow(/not an account of this deployment/);
     await expect(w.client.getHealth(fake)).rejects.toThrow(/not an account of this deployment/);
     expect(await w.client.getPortfolio(Keypair.generate().publicKey)).toBeNull();
+    // Core's own, but of another dex
+    const other = w.data(who.portfolio); stranger.toBuffer().copy(other, PflOff.dex);
+    w.setData(fake, w.programs.percolator, other);
+    await expect(w.client.getPortfolio(fake)).rejects.toThrow(/belongs to another dex/);
     w.setData(fake, stranger, w.data(d.markets.SOL.market));
     await expect(new LeanClient(w.connection(), { ...d, markets: { SOL: { ...d.markets.SOL, market: fake } } }).getMarket("SOL")).rejects.toThrow(/not an account of this deployment/);
     w.setData(fake, stranger, w.data(d.dex));

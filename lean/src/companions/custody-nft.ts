@@ -25,7 +25,7 @@ import { loadMarkets } from "../core2/reads.js";
 const { CUSTODY_REC_SIZE, PORTFOLIO_BYTES, SALE_WINDOW_SLOTS } = custody;
 const NFT_MINT_OFFSET = 104; // CustodyRec.nftMint
 const REC_MAGIC = 0x53554350;
-/** browser-safe little-endian u64 read (the Buffer BigInt accessors are ratcheted: see test/unit/browser-safety.test.ts) */
+/** browser-safe little-endian u64 read (older Buffer polyfills lack the BigInt accessors) */
 const u64le = (b: Uint8Array, o: number): bigint => new DataView(b.buffer, b.byteOffset, b.byteLength).getBigUint64(o, true);
 
 // ------------------------------------------------------------------------------------------------------------------ mint
