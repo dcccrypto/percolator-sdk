@@ -11,7 +11,7 @@ import {
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const key = (n: number) => new PublicKey(Uint8Array.from({ length: 32 }, () => n));
 const modules = {
-  launcher: companions.launcher, betaGate: companions.betaGate, feedRelay: companions.feedRelay,
+  launcher: companions.launcher, betaGate: companions.betaGate, feedRelay: companions.feedRelay, pushFeed: companions.pushFeed,
   positionCustody: companions.positionCustody, riskController: companions.riskController, bufferTranche: companions.bufferTranche,
   longTailVault: companions.longTailVault,
 } as const;
@@ -56,6 +56,24 @@ describe("add-on clients", () => {
     expect(ix.data[2]).toBe(1);
     expect(ix.keys.slice(10).map((k) => k.pubkey)).toEqual([key(10), key(11)]);
     expect(rc.deriveRiskCfg(key(1), key(5), key(9))[0]).not.toEqual(rc.deriveRiskCfg(key(1), key(5), key(8))[0]);
+  });
+  it("a market of a user on a pusher feed: an order brings the check of its price, and the texts are the program's", () => {
+    const rc = companions.riskController, feedProof = { relayCfg: key(10), feed: key(11) };
+    const pool = { program: key(1), cfg: key(2), percolator: key(3), dex: key(4), market: key(5), lpPortfolio: key(6), rcPda: key(7) };
+    const order = (o: object) => companions.riskExit.orderIxs({ ...pool, marketId: 7n, taker: { legs: [] } as never, takerPortfolio: key(8), takerOwner: key(9), buys: true, qty: 1n, limitPx: 5n, ...o });
+    expect(order({ feedProof }).map((ix) => ix.data[0])).toEqual([9, 1]); // FeedCheck, Trade
+    expect(order({}).map((ix) => ix.data[0])).toEqual([1]);
+    expect(order({ feedProof })[0].keys.map((k) => [k.pubkey, k.isWritable, k.isSigner])).toEqual([[key(2), true, false], [key(5), false, false], [key(10), false, false], [key(11), false, false]]);
+    const feed = { price: 1_000_000n, publishSlot: 100n, capUsd: 5_000_000_000n }, says = (slot: bigint, mark: bigint, oi = 0n, f = feed) => rc.feedRefusal(f, slot, mark, oi);
+    expect([says(200n, 1_020_000n), says(201n, 1_000_000n), says(200n, 1_020_001n), says(200n, 979_999n), says(99n, 1_000_000n), says(200n, 1_000_000n, 5_000_000_001n), says(200n, 1_000_000n, 5_000_000_000n)])
+      .toEqual([null, "old", "far", "far", "no-price", "cap", null]);
+    expect(says(200n, 1_000_000n, 0n, { ...feed, price: 0n })).toBe("no-price");
+    expect(companionDeploymentFromJson({ schema: "percolator-lean-stack/1", programs: { push_feed: { id: key(1).toBase58() } } }).programs.pushFeed).toEqual(key(1));
+    expect(describeCompanionError(1034)).toMatchObject({ companion: "riskController", name: "feedGate" });
+    expect(describeCompanionError(982, "feedRelay")).toMatchObject({ name: "userTerms" });
+    expect(describeCompanionError(1306)).toMatchObject({ companion: "pushFeed", name: "notPusher" });
+    const b = Buffer.alloc(576); b.writeUInt32LE(0x32524650, 0); b.writeBigUInt64LE(3n, 8);
+    expect(decodeCompanionAccount(b)).toMatchObject({ kind: "pushFeed", data: { price: 3n } });
   });
   it("errors by band; unknown bytes are no account", () => {
     expect(describeCompanionError(1035)).toMatchObject({ companion: "riskController", name: "lpLock" });

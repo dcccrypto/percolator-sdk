@@ -1,12 +1,13 @@
 /**
- * Custom-error bands of the add-on programs: launcher 900-919 (+1090-1099, 1130-1135), beta-gate 920-939, feed-relay 960-981,
- * position custody 980-999, risk controller 1020-1039, long-tail vault 1040-1059 (+1120-1129), buffer tranche 1060-1090. FeedRelay and PositionCustody share 980-981, so a
+ * Custom-error bands of the add-on programs: launcher 900-919 (+1090-1099, 1130-1135), beta-gate 920-939, feed-relay 960-983,
+ * position custody 980-999, risk controller 1020-1039, long-tail vault 1040-1059 (+1120-1129), buffer tranche 1060-1090, push feed 1300-1318. FeedRelay and PositionCustody share 980-983, so a
  * code alone is ambiguous there and must be resolved by the failing program. Toly's own codes (Core 100-131, 200-820) are
  * described by `explainLeanError`.
  */
 import { LERR as LAUNCHER } from "./launcher.js";
 import { GERR } from "./betagate.js";
 import { RERR as RELAY } from "./feedrelay.js";
+import { PFERR } from "./pushfeed.js";
 import { CERR } from "./custody.js";
 import { RERR as RISK } from "./risk.js";
 import { BERR } from "./btranche.js";
@@ -30,8 +31,10 @@ const pick = (t: Readonly<Record<string, number>>, keys: readonly string[]): Rea
 export const COMPANION_ERROR_BANDS: CompanionErrorBands = {
   launcher: { ranges: [[900, 919], [1090, 1099], [1130, 1135]], names: LAUNCHER },
   betaGate: { ranges: [[920, 939]], names: GERR },
-  /** spec band 960-979; the relay's source-identity rounds also use 980 notUpgradeAuth and 981 notPinnable (shared with PositionCustody) */
-  feedRelay: { ranges: [[960, 979], [980, 981]], names: RELAY },
+  /** spec band 960-979; the relay's source-identity rounds also use 980 notUpgradeAuth and 981 notPinnable, and markets on a pusher feed 982 userTerms and
+   *  983 oiCap (980 to 983 are shared with PositionCustody) */
+  feedRelay: { ranges: [[960, 979], [980, 983]], names: RELAY },
+  pushFeed: { ranges: [[1300, 1318]], names: PFERR },
   positionCustody: { ranges: [[980, 999]], names: CERR },
   riskController: { ranges: [[1020, 1039]], names: RISK },
   longTailVault: { ranges: [[1040, 1059], [1120, 1129]], names: LTV },
@@ -62,7 +65,7 @@ const nameIn = (b: CompanionErrorBand, code: number): string => {
 
 /**
  * Resolve a custom code against a band table. With `companion`, ONLY that companion's own ranges and names are consulted.
- * Without it, a code claimed by exactly one companion resolves to it; a code claimed by several (980/981: FeedRelay and
+ * Without it, a code claimed by exactly one companion resolves to it; a code claimed by several (980 to 983: FeedRelay and
  * PositionCustody) returns `{ companion: null, name: "ambiguous: a.x | b.y", candidates }`.
  */
 export function resolveCompanionError(bands: CompanionErrorBands, code: number, companion?: CompanionName): CompanionError | null {

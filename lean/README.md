@@ -41,6 +41,8 @@ const ixs = await c.closePosition({ portfolio, taker: owner, symbol: "BTC" });
 
 An order against a RiskController pool that opens or grows a position names its worst price:
 `companions.riskExit.buildTrade(conn, { ...pool, takerPortfolio, takerOwner, buys, qty, limitPx })`. Without `limitPx` it throws.
+In a market of a user on a pusher feed (`companions.riskController.isUserMarket(market)`) the pool keys also need `feedProof: { relayCfg, feed }`.
+`companions.riskController.feedRefusal(...)` says before the order why it would be refused: `no-price`, `old`, `far` or `cap`. Closing needs no price.
 
 A transaction lists ALL markets that a call touches, in ascending market number: `marketsOf`, `openMarketsOf`,
 `passedMarkets` collect them. New accounts (Dex, market, portfolio) are created by the client and sign their init call.

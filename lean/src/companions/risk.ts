@@ -27,6 +27,8 @@ export const RERR = {
   progMismatch: 1020, bindMismatch: 1021, badPda: 1022, badParams: 1023, capacityFull: 1024, leverage: 1025,
   tooYoung: 1026, limitPrice: 1027, unauthorized: 1028, oiLock: 1029, birthMismatch: 1030, lpCapacity: 1031, recMismatch: 1032,
   lpLock: 1035,
+  /** FeedCheck: not a user market, or not this market's relay account and feed */ feedProof: 1033,
+  /** user market: no opening now (feed halted, older than 100 slots, more than 2 % from the mark, no FeedCheck in this slot, or open interest over the cap); a covered close still works */ feedGate: 1034,
   /** v8h (option B): LpWithdraw or a SetDials σ lowering while holder records are open (rcLong + rcShort > 0) on an ACTIVE market. docs/risk-spec-2.11.md "The LP lock while records are open" */
   recordsOpen: 1036,
   /** InitRisk (op 0) payer does not control the market's immutable rewardRecipient (directly, or through a Launcher MarketRecord that names it creator) */
@@ -115,6 +117,24 @@ export function otherMarkets(market: PublicKey, marketId: bigint, held: readonly
 /** `limitPx: NO_LIMIT` = take any price inside Core's band around the mark. It has to be said: see `limitWord`. */
 export const NO_LIMIT = "none";
 /** the worst price taken (above 0), or `NO_LIMIT` */
+/** The price accounts of a user market (a token without a Pyth feed): its FeedRelay cfg and the PushFeed feed that the cfg names. */
+export type FeedProof = { relayCfg: PublicKey; feed: PublicKey };
+export const USER_MOVE_BPS = 90n, FEED_AGE = 100n;
+/** Op 9 FeedCheck (anybody): right before a `trade` in a user market that is not a covered close, in the same transaction. One check serves one trade. */
+export function feedCheck(program: PublicKey, a: { cfg: PublicKey; market: PublicKey } & FeedProof) {
+  return new TransactionInstruction({ programId: program, data: Buffer.from([9]), keys: [w(a.cfg), r(a.market), r(a.relayCfg), r(a.feed)] });
+}
+/** The ticket that `feedCheck` leaves in `lastTarget` until the next trade or crank: null = none. */
+export const parseTicket = (lastTarget: bigint): { slot: bigint; capUsd: bigint } | null => (lastTarget >> 27n === 0n ? null : { slot: lastTarget >> 27n, capUsd: (lastTarget & 0x7ffffffn) * 1_000_000n });
+/** Does the program want a `feedCheck` before an opening order in this market? */
+export const isUserMarket = (m: { maxMoveBps: bigint }): boolean => m.maxMoveBps === USER_MOVE_BPS;
+/** Mirror of FeedCheck and of the gate in Trade; null = allowed, else the reason. `oi`: the larger side after the order, contract atoms. */
+export function feedRefusal(f: { price: bigint; publishSlot: bigint; capUsd: bigint }, slot: bigint, mark: bigint, oi: bigint): "no-price" | "old" | "far" | "cap" | null {
+  if (f.price === 0n || f.publishSlot > slot) return "no-price";
+  if (slot - f.publishSlot > FEED_AGE) return "old";
+  if ((mark >= f.price ? mark - f.price : f.price - mark) > f.price / 50n) return "far";
+  return (oi * mark + 999_999n) / 1_000_000n > (f.capUsd / 1_000_000n) * 1_000_000n ? "cap" : null;
+}
 export type LimitPx = bigint | typeof NO_LIMIT;
 /**
  * The limit word of a Trade. The program reads 0 as no limit, so 0 is written only when the caller says `NO_LIMIT`, or for a

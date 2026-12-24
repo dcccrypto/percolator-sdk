@@ -6,6 +6,7 @@ All notable changes to `@percolator/lean`. Each entry names the Core revision an
 
 - Speaks only the rewritten Core (`coreRules: "rewrite-v1"`; Toly 78333d06 + percolator-lean rw/devnet-pin2). The vendored percolator-cli client and the older Core rules are gone from this branch.
 - New core layer `src/core2/`; `LeanClient` rebuilt on it; add-on clients for launcher, BetaGate, feed relay, risk controller, custody, buffer tranche and LongTailVault. EarnTranche, PercolatorVault and OracleAmm are gone.
+- Markets of tokens without a Pyth feed (Core `maxMoveBps` 90, FeedRelay source type 4, program PushFeed; not deployed yet): new add-on client `pushFeed`, `feedRelay.setPush` and `USER_MARKET`, `riskController.feedCheck` / `isUserMarket` / `feedRefusal`. Pass `feedProof: { relayCfg, feed }` in the pool keys: `buildTrade` and `buildExit` then put the price check before the order. `buildTrade` throws in such a market without it. On programs from before this, nothing changes: `feedProof` is only for such markets.
 - No protection is left open by leaving an argument out:
   - `riskController.trade`, `riskExit.orderIxs` / `buildTrade`: an order that is not reduce-only throws without `limitPx`. `riskController.NO_LIMIT` says "take any price". `0n` is refused. Reduce-only orders and `buildExit` need none.
   - `insDeposit`: `minShares` is required (`0n` = any). `insWithdraw` / `poolWithdraw`: `minPayout` below 1 throws (the program refuses 0).

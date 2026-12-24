@@ -1,7 +1,7 @@
 /** Opcode tables of the add-on programs (byte 0 of the data) and the builder that encodes each. */
 import type { PublicKey, TransactionInstruction } from "@solana/web3.js";
 
-export type CompanionName = "launcher" | "betaGate" | "feedRelay" | "positionCustody" | "riskController" | "bufferTranche" | "longTailVault";
+export type CompanionName = "launcher" | "betaGate" | "feedRelay" | "pushFeed" | "positionCustody" | "riskController" | "bufferTranche" | "longTailVault";
 export interface OpRow { op: number; name: string; builder: string; /** who normally sends it */ role: "user" | "creator" | "authority" | "keeper" | "program CPI" | "permissionless" }
 const rows = (role: OpRow["role"], ...list: [number, string, string][]): OpRow[] => list.map(([op, name, builder]) => ({ op, name, builder, role }));
 const sorted = (...lists: OpRow[][]) => lists.flat().sort((a, b) => a.op - b.op);
@@ -18,9 +18,16 @@ export const COMPANION_OPS: Readonly<Record<CompanionName, readonly OpRow[]>> = 
     rows("program CPI", [6, "RecordLaunch", "recordLaunch"]),
   ),
   feedRelay: sorted(
-    rows("authority", [0, "InitRelay", "initRelay"], [2, "SetHalt", "setHalt"], [4, "InitRoot", "initRoot"], [5, "RegisterSource", "registerSource"], [6, "RetireSource", "retireSource"]),
+    rows("authority", [0, "InitRelay", "initRelay"], [2, "SetHalt", "setHalt"], [4, "InitRoot", "initRoot"], [5, "RegisterSource", "registerSource"], [6, "RetireSource", "retireSource"], [7, "SetPush", "setPush"]),
     rows("permissionless", [1, "Push", "push"]),
     rows("keeper", [3, "Crank", "crank"]),
+  ),
+  // price feeds for tokens without a Pyth feed. Propose and Apply have one builder for each thing that can be proposed; the first is named here
+  pushFeed: sorted(
+    rows("authority", [0, "InitRoot", "initRoot"], [1, "InitSet", "initSet"], [2, "InitFeed", "initFeed"], [4, "Propose", "proposeSetPolicy"], [6, "Cancel", "cancelFeed"], [7, "RemoveKey", "removeKey"], [8, "Tighten", "tighten"],
+      [9, "RevertTighten", "revertTighten"], [10, "SetPause", "setPause"], [11, "SetPausers", "setPausers"], [12, "LowerCap", "lowerCap"]),
+    rows("keeper", [3, "Post", "post"]),
+    rows("permissionless", [5, "Apply", "applyFeed"]),
   ),
   positionCustody: sorted(
     rows("user", [0, "Open", "open"], [1, "Withdraw", "withdraw"], [2, "Trade", "trade"], [3, "TradeWithMatcher", "twm"], [4, "SetMatcher", "setMatcher"], [5, "Close", "close"], [7, "Transfer", "transfer"]),
@@ -32,7 +39,7 @@ export const COMPANION_OPS: Readonly<Record<CompanionName, readonly OpRow[]>> = 
     rows("user", [1, "Trade", "trade"]),
     rows("keeper", [2, "Crank", "crank"]),
     rows("authority", [3, "Report", "report"], [4, "SetDials", "setDials"], [5, "LpWithdraw", "lpWithdraw"]),
-    rows("permissionless", [6, "SyncRec", "syncRec"], [7, "InitRec", "initRec"], [8, "PrepareCfg", "prepareCfg"]),
+    rows("permissionless", [6, "SyncRec", "syncRec"], [7, "InitRec", "initRec"], [8, "PrepareCfg", "prepareCfg"], [9, "FeedCheck", "feedCheck"]),
   ),
   bufferTranche: sorted(
     rows("creator", [0, "Init", "initTranche"], [2, "DepositJunior", "depositJunior"], [7, "JuniorWithdraw", "juniorWithdraw"], [8, "JuniorNotice", "juniorNotice"]),

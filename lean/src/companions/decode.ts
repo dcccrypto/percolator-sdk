@@ -11,6 +11,7 @@ import { GATE_CFG_SIZE, PERMIT_SIZE, parseGateCfg, parsePermit } from "./betagat
 import { RELAY_CFG_SIZE, ROOT_SIZE as RELAY_ROOT_SIZE, parseRelayCfg, parseRelayRoot } from "./feedrelay.js";
 import { CUSTODY_CFG_SIZE, CUSTODY_REC_SIZE, parseCustodyCfg, parseCustodyRec } from "./custody.js";
 import { RC_CFG_SIZE, REC_SIZE as TAKER_REC_SIZE, parseRiskCfg, parseTakerRec } from "./risk.js";
+import { ROOT_SIZE as PUSH_ROOT_SIZE, SET_SIZE as PUSH_SET_SIZE, FEED_SIZE as PUSH_FEED_SIZE, parseRoot as parsePushRoot, parseSet as parsePushSet, parseFeed as parsePushFeed } from "./pushfeed.js";
 import { BT_CFG_SIZE, BT_REC_SIZE, BT_PINS_SIZE, parseTrCfg, parseTrReceipt, parsePins } from "./btranche.js";
 import type { CompanionName, CompanionPrograms } from "./ops.js";
 
@@ -23,6 +24,9 @@ export type CompanionAccount =
   | { kind: "creatorPermit"; data: Ret<typeof parsePermit> }
   | { kind: "relayCfg"; data: Ret<typeof parseRelayCfg> }
   | { kind: "relayRoot"; data: Ret<typeof parseRelayRoot> }
+  | { kind: "pushRoot"; data: Ret<typeof parsePushRoot> }
+  | { kind: "pushSet"; data: Ret<typeof parsePushSet> }
+  | { kind: "pushFeed"; data: Ret<typeof parsePushFeed> }
   | { kind: "custodyCfg"; data: Ret<typeof parseCustodyCfg> }
   | { kind: "custodyRecord"; data: Ret<typeof parseCustodyRec> }
   | { kind: "riskCfg"; data: Ret<typeof parseRiskCfg> }
@@ -46,6 +50,9 @@ export const COMPANION_LAYOUTS: readonly Layout[] = [
   { kind: "creatorPermit", companion: "betaGate", magic: 0x4d504742, sizes: [PERMIT_SIZE], parse: parsePermit },
   { kind: "relayCfg", companion: "feedRelay", magic: 0x594c5246, sizes: [RELAY_CFG_SIZE], parse: parseRelayCfg },
   { kind: "relayRoot", companion: "feedRelay", magic: 0x54525246, sizes: [RELAY_ROOT_SIZE], parse: parseRelayRoot },
+  { kind: "pushRoot", companion: "pushFeed", magic: 0x54524650, sizes: [PUSH_ROOT_SIZE], parse: parsePushRoot },
+  { kind: "pushSet", companion: "pushFeed", magic: 0x54455350, sizes: [PUSH_SET_SIZE], parse: parsePushSet },
+  { kind: "pushFeed", companion: "pushFeed", magic: 0x32524650, sizes: [PUSH_FEED_SIZE], parse: parsePushFeed },
   { kind: "custodyCfg", companion: "positionCustody", magic: 0x46434350, sizes: [CUSTODY_CFG_SIZE], parse: parseCustodyCfg },
   { kind: "custodyRecord", companion: "positionCustody", magic: 0x53554350, sizes: [CUSTODY_REC_SIZE], parse: parseCustodyRec },
   { kind: "riskCfg", companion: "riskController", magic: 0x43524c50, sizes: [RC_CFG_SIZE], parse: parseRiskCfg },

@@ -12,6 +12,7 @@ import type { CompanionName } from "./ops.js";
 import * as launcher from "./launcher.js";
 import * as betaGate from "./betagate.js";
 import * as feedRelay from "./feedrelay.js";
+import * as pushFeed from "./pushfeed.js";
 import * as custody from "./custody.js";
 import * as risk from "./risk.js";
 import * as bufferTranche from "./btranche.js";
@@ -23,14 +24,16 @@ import { deriveRelayRoot } from "./feedrelay.js";
 // Every name here must be an export of the vendored client whose FIRST parameter is the program id (checked by test/unit/companions-client.test.ts).
 const LAUNCHER_FNS = ["initLauncher", "launchMarket", "distribute", "activate", "registerFeed", "retireFeed", "unverify", "refreshFeed", "unverifyMark", "unverifyMarkDeviation", "deriveSplitPda", "deriveProgramData"] as const;
 const GATE_FNS = ["initGate", "grantPermit", "revokePermit", "setCaps", "setOpen", "renounce", "recordLaunch", "derivePermit"] as const;
-const RELAY_FNS = ["initRelay", "push", "setHalt", "crank", "initRoot", "registerSource", "retireSource", "deriveRelayPda"] as const;
+const RELAY_FNS = ["initRelay", "push", "setHalt", "crank", "initRoot", "registerSource", "retireSource", "setPush", "deriveRelayPda"] as const;
+const PUSH_FNS = ["initRoot", "initSet", "initFeed", "lowerCap", "post", "proposeAddKey", "proposeSetParams", "proposeSetPolicy", "proposeCloseFeed", "applySet", "applyFeed", "cancelSet", "cancelFeed", "removeKey", "tighten",
+  "revertTighten", "setPause", "setPausers", "deriveRoot"] as const;
 // verifyPosition / snapshotPosition / transferNow / transferPinnedNow take (conn, program, ...): they are CompanionClient methods below, not bound here.
 const CUSTODY_FNS = ["open", "initConfig", "withdraw", "trade", "twm", "setMatcher", "transfer", "close", "deriveCustodyPda", "deriveCfgPda"] as const;
-const RISK_FNS = ["initRisk", "prepareCfg", "prepareCfgIxs", "trade", "crank", "report", "setDials", "lpWithdraw", "syncRec", "initRec", "deriveRiskCfg", "deriveRcPda", "deriveTakerRec"] as const;
+const RISK_FNS = ["initRisk", "feedCheck", "prepareCfg", "prepareCfgIxs", "trade", "crank", "report", "setDials", "lpWithdraw", "syncRec", "initRec", "deriveRiskCfg", "deriveRcPda", "deriveTakerRec"] as const;
 // BufferTranche: initTranche / depositSenior / depositJunior / sync / requestExit / completeExit / juniorWithdraw (and stakerDeposit) carry the program id inside their env argument (TrEnv), so they stay unbound.
 const LTV_FNS = ["initRoot", "prepareCfg", "prepareCfgIxs", "initVault", "depositSenior", "depositJunior", "requestRedeem", "cancelRedeem", "execRedeem", "withdrawJunior", "deriveLtvPda", "deriveLtvCfg"] as const;
 const BT_FNS = ["cancelExit", "juniorNotice", "closeReceipt", "initPins", "deriveTranchePda", "derivePinsPda"] as const;
-export const COMPANION_BOUND_FNS = { launcher: LAUNCHER_FNS, betaGate: GATE_FNS, feedRelay: RELAY_FNS, positionCustody: CUSTODY_FNS, riskController: RISK_FNS, bufferTranche: BT_FNS, longTailVault: LTV_FNS } as const;
+export const COMPANION_BOUND_FNS = { launcher: LAUNCHER_FNS, betaGate: GATE_FNS, feedRelay: RELAY_FNS, pushFeed: PUSH_FNS, positionCustody: CUSTODY_FNS, riskController: RISK_FNS, bufferTranche: BT_FNS, longTailVault: LTV_FNS } as const;
 
 /** `(conn, program, ...rest) => T` becomes `(...rest) => T` */
 type DropConnProgram<F> = F extends (c: Connection, p: PublicKey, ...r: infer R) => infer T ? (...r: R) => T : never;
@@ -61,6 +64,7 @@ export class CompanionClient {
   get launcher() { return bindProgram(launcher, need(this.programs.launcher, "launcher"), LAUNCHER_FNS); }
   get betaGate() { return bindProgram(betaGate, need(this.programs.betaGate, "betaGate"), GATE_FNS); }
   get feedRelay() { return bindProgram(feedRelay, need(this.programs.feedRelay, "feedRelay"), RELAY_FNS); }
+  get pushFeed() { return bindProgram(pushFeed, need(this.programs.pushFeed, "pushFeed"), PUSH_FNS); }
   get positionCustody() { return bindProgram(custody, need(this.programs.positionCustody, "positionCustody"), CUSTODY_FNS); }
   get riskController() { return bindProgram(risk, need(this.programs.riskController, "riskController"), RISK_FNS); }
   get longTailVault() { return bindProgram(longTailVault, need(this.programs.longTailVault, "longTailVault"), LTV_FNS); }

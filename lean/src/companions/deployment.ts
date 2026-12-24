@@ -1,6 +1,6 @@
 /**
  * Which add-on programs (and canonical config accounts) a deployment runs. Public keys only. Two shapes:
- *   flat:  { launcher, betaGate, feedRelay, positionCustody, riskController, bufferTranche, longTailVault, launcherCfgs: [..], gateCfg }
+ *   flat:  { launcher, betaGate, feedRelay, pushFeed, positionCustody, riskController, bufferTranche, longTailVault, launcherCfgs: [..], gateCfg }
  *   stack manifest (schema percolator-lean-stack/1): programs.<snake_name>.id, singletons.{launcherCfg, betaGateCfg}
  * Every program is optional. An unknown field of the flat shape is refused, so that a typo is not silent.
  */
@@ -16,7 +16,7 @@ export interface CompanionDeployment {
 
 const NAMES = Object.keys(COMPANION_OPS) as CompanionName[];
 const STACK_NAMES: Record<CompanionName, string> = {
-  launcher: "launcher", betaGate: "betagate", feedRelay: "feed_relay", positionCustody: "position_custody",
+  launcher: "launcher", betaGate: "betagate", feedRelay: "feed_relay", pushFeed: "push_feed", positionCustody: "position_custody",
   riskController: "risk_controller", bufferTranche: "buffer_tranche", longTailVault: "long_tail_vault",
 };
 const pk = (v: unknown, where: string): PublicKey => {

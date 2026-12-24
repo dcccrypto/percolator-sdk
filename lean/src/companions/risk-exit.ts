@@ -20,12 +20,14 @@
  */
 import { Connection, PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { clearDeadLeg, marketsOf, parseMarket, parsePortfolio, refreshPortfolio, startWindDown, type Leg, type Market, type Portfolio } from "../core2/index.js";
+import { FEED_SIZE, parseFeed } from "./pushfeed.js";
 import * as rc from "./risk.js";
 
 export type Reader = Pick<Connection, "getAccountInfo" | "getSlot">;
-export type PoolKeys = { program: PublicKey; cfg: PublicKey; percolator: PublicKey; dex: PublicKey; market: PublicKey; lpPortfolio: PublicKey; rcPda: PublicKey };
+export type PoolKeys = { program: PublicKey; cfg: PublicKey; percolator: PublicKey; dex: PublicKey; market: PublicKey; lpPortfolio: PublicKey; rcPda: PublicKey;
+  /** user markets only (`rc.isUserMarket`): the market's relay cfg and feed */ feedProof?: rc.FeedProof };
 export type ExitCtx = PoolKeys & { holderPortfolio: PublicKey; holderOwner: PublicKey; slot?: bigint };
-export type ExitStep = { op: "refresh" } | { op: "trade"; buys: boolean; qty: bigint } | { op: "windDown" } | { op: "clear" } | { op: "syncRec" };
+export type ExitStep = { op: "refresh" } | { op: "feedCheck" } | { op: "trade"; buys: boolean; qty: bigint } | { op: "windDown" } | { op: "clear" } | { op: "syncRec" };
 export const MAXQ = rc.U64_MAX;
 
 export const EXIT_WINDOW_TEXT =
@@ -44,6 +46,7 @@ export function orderIxs(a: PoolKeys & { marketId: bigint; taker: Portfolio; tak
   const held = marketsOf(a.taker), others = held.some((h) => !h.market.equals(a.market));
   return [
     ...(others ? [refreshPortfolio(a.percolator, { dex: a.dex, portfolio: a.takerPortfolio, markets: held.map((h) => h.market) })] : []),
+    ...(a.feedProof ? [rc.feedCheck(a.program, { cfg: a.cfg, market: a.market, ...a.feedProof })] : []),
     rc.trade(a.program, { cfg: a.cfg, percolator: a.percolator, dex: a.dex, market: a.market, marketId: a.marketId, lpPortfolio: a.lpPortfolio, rcPda: a.rcPda,
       takerPortfolio: a.takerPortfolio, takerOwner: a.takerOwner, takerBuys: a.buys, qty: a.qty, limitPx: a.limitPx, reduceOnly: a.reduceOnly, held }),
   ];
@@ -51,6 +54,7 @@ export function orderIxs(a: PoolKeys & { marketId: bigint; taker: Portfolio; tak
 /** The same, reading the market and the taker. */
 export async function buildTrade(conn: Reader, a: PoolKeys & { takerPortfolio: PublicKey; takerOwner: PublicKey; buys: boolean; qty: bigint; limitPx?: rc.LimitPx; reduceOnly?: boolean }) {
   const m = parseMarket(await read(conn, a.market)), taker = parsePortfolio(await read(conn, a.takerPortfolio));
+  if (rc.isUserMarket(m) && !a.feedProof && !a.reduceOnly) throw new Error("a user market needs its price accounts (feedProof)");
   return orderIxs({ ...a, marketId: m.marketId, taker });
 }
 
@@ -75,6 +79,12 @@ export async function buildExit(conn: Reader, a: ExitCtx, qty: bigint = MAXQ): P
   }
   if (trade) {
     if (held.some((h) => !h.market.equals(a.market))) refresh();
+    // a user market: with a good price any close passes. Without one only what the LP can close as well does, and that needs no check
+    if (rc.isUserMarket(m) && a.feedProof) {
+      const f = await conn.getAccountInfo(a.feedProof.feed, "confirmed");
+      if (f && f.data.length === FEED_SIZE && rc.feedRefusal(parseFeed(f.data as Buffer), slot, m.markPrice, 0n) === null)
+        push({ op: "feedCheck" }, rc.feedCheck(a.program, { cfg: a.cfg, market: a.market, ...a.feedProof }), "RC FeedCheck (the price is young and near the mark)");
+    }
     push({ op: "trade", buys: !long, qty }, rc.trade(a.program, { ...a, marketId: m.marketId, takerPortfolio: a.holderPortfolio, takerOwner: a.holderOwner, takerBuys: !long, qty, reduceOnly: true, held }),
       `RC Trade reduce-only ${qty === MAXQ ? "everything" : `${long ? "sell" : "buy"} ${qty}`}`);
     return { steps, ixs, desc };
