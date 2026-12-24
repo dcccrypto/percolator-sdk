@@ -9,6 +9,7 @@ import {
 } from "../../src/index.js";
 
 import * as sdk from "../../src/index.js";
+import * as custodyAll from "../../src/companions/custody.js";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const key = (n: number) => new PublicKey(Uint8Array.from({ length: 32 }, () => n));
@@ -40,6 +41,23 @@ describe("add-on clients", () => {
     const problems = await companions.bufferTranche.trancheIdentityProblems(conn, { market, record: key(8), pool: key(9), imProg: key(10) } as never);
     expect(problems.join("; ")).toContain("the market account's owner is not the launcher's Core"); // the clause after the cfg was read
     expect(problems.join("; ")).not.toContain("does not parse");
+  });
+  it("a tranche view counts the tranche's own InsuranceModule receipt and nothing else at that key", async () => {
+    // until the first deposit the creator holds the receipt's key: a receipt of the creator's own there was shown as a first-loss junior that the program does not count
+    const C = sdk.core2, BT = companions.bufferTranche, [prog, cfgKey, im, core, pool, market, dex, rec] = [11, 12, 13, 14, 15, 16, 17, 18].map(key), pda = BT.deriveTranchePda(prog, cfgKey)[0];
+    const cfg = Buffer.alloc(BT.BT_CFG_SIZE), p = Buffer.alloc(C.INS_POOL_SIZE), m = Buffer.alloc(C.MARKET_SIZE);
+    cfg.writeUInt32LE(0x46435442, 0); cfg[5] = BT.BT_VERSION; [core, im, pool, market, dex, key(1), key(1), key(1), key(1), key(1), rec].forEach((x, i) => x.toBuffer().copy(cfg, 8 + 32 * i));
+    p.writeUInt32LE(C.MAGIC.INS_POOL, 0); p.writeBigUInt64LE(2_000n, 16); core.toBuffer().copy(p, 24); dex.toBuffer().copy(p, 56); p.writeBigUInt64LE(7n, 160);
+    m.writeUInt32LE(C.MAGIC.MARKET, 0); m.writeBigUInt64LE(7n, C.MktOff.marketId); dex.toBuffer().copy(m, C.MktOff.dex); m.writeBigUInt64LE(2_000n, C.MktOff.buffer);
+    const view = (owner: PublicKey, o: { by?: PublicKey; cfgOf?: PublicKey } = {}) => {
+      const r = Buffer.alloc(C.MODULE_INS_RECEIPT_SIZE); r.writeUInt32LE(C.MAGIC.INS_RECEIPT, 0); r.writeBigUInt64LE(1_000n, 8); pool.toBuffer().copy(r, 16); owner.toBuffer().copy(r, 48);
+      const at = new Map([[cfgKey, o.cfgOf ?? prog, cfg], [pool, im, p], [market, core, m], [rec, o.by ?? im, r]].map(([k, owner, data]) => [String(k), { owner, data }])), get = (k: PublicKey) => at.get(String(k)) ?? null;
+      const conn = { getAccountInfo: async (k: PublicKey) => get(k), getMultipleAccountsInfo: async (ks: PublicKey[]) => ks.map(get), getSlot: async () => 1 };
+      return new CompanionClient(conn as never, companionDeploymentFromJson({ bufferTranche: prog.toBase58() })).readBufferTranche(cfgKey);
+    };
+    expect(await view(pda)).toMatchObject({ V: 1_000n, poolState: { imShares: 1_000n } });
+    for (const t of [await view(key(20)), await view(pda, { by: key(21) })]) expect(t).toMatchObject({ V: 0n, juniorKept: 0n, juniorWithdrawable: 0n, imReceipt: null, poolState: { imShares: 0n } });
+    await expect(view(pda, { cfgOf: key(22) })).rejects.toThrow("not an account of the tranche program");
   });
   it("a deployment from the flat form and from a stack manifest; the client binds the program id", () => {
     const flat = companionDeploymentFromJson({ riskController: key(1).toBase58(), launcher: key(2).toBase58(), launcherCfgs: [key(3).toBase58()] });
@@ -82,6 +100,13 @@ describe("position NFT", () => {
       "PORTFOLIO_BYTES", "SIDE", "activeLegs", "close", "deriveCfgPda", "deriveCustodyPda", "deriveProgramData", "initConfig", "open", "parseCustodyCfg", "parseCustodyRec", "setMatcher", "trade", "twm", "withdraw"]);
     const names = [...Object.keys(sdk), ...Object.getOwnPropertyNames(CompanionClient.prototype), ...COMPANION_BOUND_FNS.positionCustody];
     expect(names.filter((n) => /sale|offer|gift|trustedMarket|verifyPosition|snapshotPosition|transferNow|transferPinned/i.test(n))).toEqual([]);
+    // by the function itself, so also under another name: whatever custody.ts has and `positionCustody` does not offer is nowhere in the package
+    const offered = new Set<unknown>(Object.values(custody)), withheld = new Set<unknown>(Object.values(custodyAll).filter((f) => typeof f === "function" && !offered.has(f)));
+    const reach = (o: object, at: string, seen = new Set<object>()): string[] => (seen.has(o) ? [] : (seen.add(o), Object.entries(o).flatMap(([n, x]) =>
+      withheld.has(x) ? [`${at}${n}`] : x !== null && (typeof x === "object" || typeof x === "function") ? reach(x, `${at}${n}.`, seen) : [])));
+    expect(withheld.size).toBeGreaterThan(15);
+    expect(withheld).toContain(custodyAll.transfer);
+    expect(reach(sdk, "")).toEqual([]);
     expect(COMPANION_OPS.positionCustody.filter((r) => r.builder === null).map((r) => r.name)).toEqual(["Transfer"]);
   });
   it("minting creates a 904 byte portfolio that signs", () => {

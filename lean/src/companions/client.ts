@@ -153,5 +153,5 @@ export class CompanionClient {
     return hits.map((h) => ({ address: h.pubkey, record: custody.parseCustodyRec(h.account.data) }));
   }
   /** Buffer-tranche live view (cfg + NAV read from IM and Core) and whether the books are in sync. */
-  readBufferTranche(cfg: PublicKey) { return bufferTranche.readTranche(this.conn, cfg); }
+  readBufferTranche(cfg: PublicKey) { return bufferTranche.readTranche(this.conn, cfg, need(this.programs.bufferTranche, "bufferTranche")); }
 }

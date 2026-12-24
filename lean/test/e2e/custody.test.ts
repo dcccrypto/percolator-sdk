@@ -35,7 +35,7 @@ async function minted() {
     const t = w.data(plan.holderTok);
     return { value: new PublicKey(t.subarray(32, 64)).equals(owner) ? [{ pubkey: plan.holderTok, account: { data: { parsed: { info: { mint: new PublicKey(t.subarray(0, 32)).toBase58(), state: t[108] === 2 ? "frozen" : "initialized", tokenAmount: { amount: t.readBigUInt64LE(64).toString(), decimals: 0 } } } } } }] : [] };
   } }) as unknown as Connection;
-  const held = (owner: PublicKey) => listHeldPositions(conn, program, owner, { percolator: w.programs.percolator, dex: w.dex.publicKey });
+  const held = (owner: PublicKey, pins = { percolator: w.programs.percolator, dex: w.dex.publicKey }) => listHeldPositions(conn, program, owner, pins);
   return { w, program, sol, holder, plan, as, held };
 }
 
@@ -44,19 +44,26 @@ describe.skipIf(!have)("a position NFT", () => {
     const x = await minted(), { w, plan, holder } = x;
     expect((await x.held(holder.publicKey)).map((p) => [p.rec, p.nftMint, p.holderTok, p.record.portfolio].map(String))).toEqual([[plan.rec, plan.nftMint, plan.holderTok, plan.portfolio].map(String)]);
     expect(await x.held(w.admin.publicKey)).toEqual([]);
+    // an NFT of another Core or another dex is not shown: its position is not one this app can act on
+    const [ours, another] = [{ percolator: w.programs.percolator, dex: w.dex.publicKey }, Keypair.generate().publicKey];
+    for (const pins of [{ ...ours, dex: another }, { ...ours, percolator: another }]) expect(await x.held(holder.publicKey, pins)).toEqual([]);
     const purse = w.tokenAccount(holder.publicKey, 1_000n * U), other = await w.trader(1_000n * U);
     w.send(await w.client.deposit({ portfolio: plan.portfolio, depositor: holder.publicKey, sourceToken: purse, amount: 1_000n * U }), [holder]).must();
     const trade = (side: 0 | 1) => V.trade(x.program, x.as(holder), { dex: w.dex.publicKey, custodyPortfolio: plan.portfolio, otherPortfolio: other.portfolio, otherOwner: other.kp.publicKey, side, orders: [{ market: x.sol.key, qty: U }] });
     w.send([trade(V.SIDE.CUSTODY_LONG)], [holder, other.kp]).must();
     expect(w.portfolio(plan.portfolio).legs.filter((l) => l.side !== 0)).toHaveLength(1);
+    const out = async (who: Keypair, amount: bigint) => wrapCoreWithdraw(x.program, x.as(who), await w.client.withdraw({ portfolio: plan.portfolio, owner: plan.custodyPda, destToken: purse, amount }), amount);
+    // money that the open position does not need can leave while it is open
+    w.send(await out(holder, 10n * U), [holder]).must();
+    expect(w.tokens(purse)).toBe(10n * U);
+    expect(w.portfolio(plan.portfolio).legs.filter((l) => l.side !== 0)).toHaveLength(1);
     w.send([trade(V.SIDE.CUSTODY_SHORT)], [holder, other.kp]).must();
     const left = w.portfolio(plan.portfolio).capital;
-    const out = async (who: Keypair, amount: bigint) => wrapCoreWithdraw(x.program, x.as(who), await w.client.withdraw({ portfolio: plan.portfolio, owner: plan.custodyPda, destToken: purse, amount }), amount);
     // another wallet that names the same accounts gets nothing
     const thief = Keypair.generate(); w.fund(thief.publicKey);
     expect(w.send(await out(thief, left), [thief])).toMatchObject({ ok: false, code: V.CERR.notHolder });
     w.send(await out(holder, left), [holder]).must();
-    expect(w.tokens(purse)).toBe(left);
+    expect(w.tokens(purse)).toBe(left + 10n * U);
     const close = (who: Keypair) => V.close(x.program, x.as(who), { portfolio: plan.portfolio, nftMint: plan.nftMint });
     expect(w.send([close(thief)], [thief]).ok).toBe(false);
     w.send([close(holder)], [holder]).must();

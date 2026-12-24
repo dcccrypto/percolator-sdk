@@ -22,7 +22,7 @@
  * refused by the program (1077) and leaves the shares.
  */
 import { PublicKey, TransactionInstruction, AccountMeta, Connection } from "@solana/web3.js";
-import { parseInsPool, parseModuleInsReceipt, deriveInsPool, parseMarket, parseDex } from "../core2/index.js";
+import { MAGIC, MODULE_INS_RECEIPT_SIZE, parseInsPool, parseModuleInsReceipt, deriveInsPool, parseMarket, parseDex } from "../core2/index.js";
 
 const w = (pubkey: PublicKey, isSigner = false): AccountMeta => ({ pubkey, isSigner, isWritable: true });
 const r = (pubkey: PublicKey, isSigner = false): AccountMeta => ({ pubkey, isSigner, isWritable: false });
@@ -365,15 +365,25 @@ function liveMarketOf(mi: { owner: PublicKey; data: Uint8Array } | null, pool: R
   try { if (mi && mi.owner.equals(pool.percolator)) { const m = parseMarket(Buffer.from(mi.data)); return m.marketId === pool.marketId ? m : null; } } catch { return null; }
   return null;
 }
+/** the InsuranceModule receipt at the tranche's receipt key, or null when it is not the tranche's own: the test of the program's `ownReceipt`. Until the first
+ *  deposit the creator holds that key and can put a receipt of their own, or any account, there; the program counts none of it */
+function ownReceiptOf(ri: { owner: PublicKey; data: Uint8Array } | null, prog: PublicKey, cfgKey: PublicKey, c: TrCfg): ReturnType<typeof parseModuleInsReceipt> | null {
+  if (!ri || !ri.owner.equals(c.imProg) || ri.data.length < MODULE_INS_RECEIPT_SIZE) return null;
+  const b = Buffer.from(ri.data).subarray(0, MODULE_INS_RECEIPT_SIZE);
+  if (b.readUInt32LE(0) !== MAGIC.INS_RECEIPT) return null;
+  const r = parseModuleInsReceipt(b);
+  return r.pool.equals(c.pool) && r.owner.equals(deriveTranchePda(prog, cfgKey)[0]) ? r : null;
+}
 /** Read the payout state in one RPC call (so from one slot), and `receipt` with it. Throws when an account is missing or is not the cfg's own. */
 async function readPayoutState(conn: Connection, e: TrEnv, receipt?: PublicKey): Promise<{ s: PayoutState; rec: ReturnType<typeof parseTrReceipt> | null }> {
   const [ci, pi, mi, ii, ri] = await conn.getMultipleAccountsInfo([e.cfg, e.pool, e.market, e.imReceipt, ...(receipt ? [receipt] : [])], "confirmed");
   if (!ci || !pi || !ii) throw new Error("payout check: the tranche cfg, its pool or its InsuranceModule receipt is missing");
+  if (!ci.owner.equals(e.prog)) throw new Error("payout check: the tranche cfg is not an account of the tranche program");
   const c = parseTrCfg(Buffer.from(ci.data));
   if (!c.pool.equals(e.pool) || !c.market.equals(e.market) || !c.imReceipt.equals(e.imReceipt)) throw new Error("payout check: the pool, market or InsuranceModule receipt is not the one in the tranche cfg");
-  const pool = parseInsPool(Buffer.from(pi.data)), m = liveMarketOf(mi, pool), ib = Buffer.from(ii.data);
+  const pool = parseInsPool(Buffer.from(pi.data)), m = liveMarketOf(mi, pool);
   const s: PayoutState = { led: { sv: c.sv, claim: c.claim, jv: c.jv, jclaim: c.jclaim }, hasSenior: hasRealSenior(c.seniorShares), seniorShares: c.seniorShares, gBps: c.seniorGainBps,
-    imShares: ib.readUInt32LE(0) !== 0 ? parseModuleInsReceipt(ib).shares : 0n, totalShares: pool.totalShares, buffer: m ? m.buffer : 0n };
+    imShares: ownReceiptOf(ii, e.prog, e.cfg, c)?.shares ?? 0n, totalShares: pool.totalShares, buffer: m ? m.buffer : 0n };
   if (!receipt) return { s, rec: null };
   if (!ri) throw new Error("payout check: the staker receipt is missing");
   const rec = parseTrReceipt(Buffer.from(ri.data));
@@ -393,9 +403,11 @@ export async function juniorWithdraw(conn: Connection, e: TrEnv, a: JuniorWithdr
   return juniorWithdrawOn((await readPayoutState(conn, e)).s, e, a).ix;
 }
 
-/** read-only view: cfg + the live NAV from IM + Core, and whether the books are in sync with it */
-export async function readTranche(conn: Connection, cfgKey: PublicKey) {
+/** read-only view: cfg + the live NAV from IM + Core, and whether the books are in sync with it. With `prog` it throws when the cfg is not an account of
+ *  that program; without it, compare `program` in the result yourself (`verifyTranche` checks it too) */
+export async function readTranche(conn: Connection, cfgKey: PublicKey, prog?: PublicKey) {
   const cfgI = await conn.getAccountInfo(cfgKey, "confirmed"); if (!cfgI) throw new Error("tranche cfg missing");
+  if (prog && !cfgI.owner.equals(prog)) throw new Error("tranche cfg: not an account of the tranche program");
   const cfg = parseTrCfg(Buffer.from(cfgI.data));
   const [pi, mi, ri, di] = await conn.getMultipleAccountsInfo([cfg.pool, cfg.market, cfg.imReceipt, cfg.dex], "confirmed");
   let allowFreeze: number | null = null, decimals: number | null = null;   // the dex's allowFreeze byte, and the quote mint's decimals as Core stored them
@@ -405,7 +417,7 @@ export async function readTranche(conn: Connection, cfgKey: PublicKey) {
   let mkt: ReturnType<typeof parseMarket> | null = null;
   try { if (mi && mi.owner.equals(pool.percolator)) mkt = parseMarket(Buffer.from(mi.data)); } catch { mkt = null; }
   const live = mkt !== null && mkt.marketId === pool.marketId;
-  const rec = ri && Buffer.from(ri.data).readUInt32LE(0) !== 0 ? parseModuleInsReceipt(Buffer.from(ri.data)) : null;
+  const rec = ownReceiptOf(ri, cfgI.owner, cfgKey, cfg);
   const V = rec && live ? liveNavOf(rec.shares, mkt!.buffer, pool.totalShares) : 0n;
   const gate = live ? gateOf(true, mkt!) : GATE.final;
   // shares in the pool that are neither the tranche's nor IM's dead shares: direct IM stakers. They are NEVER counted in the
@@ -413,8 +425,10 @@ export async function readTranche(conn: Connection, cfgKey: PublicKey) {
   const foreignShares = sub0(pool.totalShares, (rec?.shares ?? 0n) + (pool.totalShares > 0n ? IM_DEAD_SHARES : 0n));
   const now = BigInt(await conn.getSlot("confirmed"));
   const poolState: PoolState = { imShares: rec?.shares ?? 0n, totalShares: pool.totalShares, buffer: live ? mkt!.buffer : 0n };
-  return { cfg, pool, poolState, mkt, imReceipt: rec, decimals, V, inSync: cfg.sv + cfg.jv === V, foreignShares, gate, now, allowFreeze,
+  return { program: cfgI.owner, cfg, pool, poolState, mkt, imReceipt: rec, decimals, V, inSync: cfg.sv + cfg.jv === V, foreignShares, gate, now, allowFreeze,
     ...juniorNow(cfg, settledOf(cfg, V), gate, now),   // a closed market: V is 0, as the program reads it
+    // a market made again on another dex with the old number still counts for the books; the InsuranceModule refuses the pool's instructions there (127)
+    ...(live && !mkt!.dex.equals(pool.dex) ? { juniorWithdrawable: 0n } : {}),
     stakerExitsOpen: cfg.version >= 5 || cfg.exitMode === 0n || gate !== GATE.open };
 }
 
@@ -512,7 +526,7 @@ export function stakerQuoteOf(cfgKey: PublicKey, t: Awaited<ReturnType<typeof re
  *  disclosure with the live numbers. Show `quote.disclosure` to the staker; refuse if `quote.problems` is not empty. */
 export async function quoteStakerDeposit(conn: Connection, prog: PublicKey, cfgKey: PublicKey, expect: { percProg: PublicKey; imProg: PublicKey; launcherProg: PublicKey }) {
   const problems = await verifyTranche(conn, prog, cfgKey, expect);
-  return stakerQuoteOf(cfgKey, await readTranche(conn, cfgKey), problems);
+  return stakerQuoteOf(cfgKey, await readTranche(conn, cfgKey, prog), problems);
 }
 /** The lines a staker sees for one deposit amount (v7): the share price, the shares the program would mint, their value at that price,
  *  and the `minShares` the deposit will carry. `atoms` = the amount in quote-token atoms. */
