@@ -69,6 +69,8 @@ function settleOne(free: bigint, debtSum: bigint, q: Walked): { free: bigint; de
     q: { ...q, pool: paid.pool, trader: { ...paid.trader, cash: lock }, debt: a.unpayable },
   };
 }
+/** does a refresh leave a gain of this position unpaid? Core pays a market's gains all or not at all, by what the market has (depends on this market only) */
+export const keepsUnpaid = (l: Leg, m: Market): boolean => settleOne(0n, 0n, seen(l, m)).q.trader.unpaid !== 0n;
 const cutTooFar = (contracts: bigint, units: bigint) => (contracts === 0n ? units !== 0n : contracts * 1000n < units);
 
 export interface RefreshResult {

@@ -16,7 +16,7 @@ import { DEFAULT_PARAMS, initRoot, initSet, policyTagOf, post } from "../../src/
 const DIR = process.env.LEAN_ADDON_ELF_DIR ?? "", SO = { launcher: "launcher", feedRelay: "feed_relay", pushFeed: "push_feed", riskController: "risk_controller" } as const;
 export const haveAddons = haveElfs && existsSync(elf("insurance_module")) && Object.values(SO).every((n) => existsSync(join(DIR, `${n}.so`)));
 const L = companions.launcher, F = companions.feedRelay, P = companions.pushFeed, R = companions.riskController;
-const LOADER = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111"), T0 = 1_750_000_000n, S0 = 1_000n, COOL = 150n, DELAY = 4_500n;
+const LOADER = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111"), COOL = 150n, DELAY = 4_500n;
 
 export interface Launched {
   kind: "verified" | "user"; kp: Keypair; market: PublicKey; id: bigint; creator: Keypair; record: PublicKey;
@@ -31,9 +31,10 @@ export class LaunchWorld extends World {
   private readonly pyth = Keypair.generate().publicKey; private readonly receiver = Keypair.generate().publicKey;
   private readonly policy = Buffer.alloc(32, 7); private sources = 0;
 
-  constructor() {
+  /** `start`: the slot and the unix second it begins at */
+  constructor(private readonly start = { slot: 1_000n, time: 1_750_000_000n }) {
     super();
-    this.clock(S0);
+    this.clock(start.slot);
     this.addons = Object.fromEntries(Object.entries(SO).map(([k, file]) => [k, this.load(join(DIR, `${file}.so`))])) as Record<keyof typeof SO, PublicKey>;
     const { launcher, feedRelay, pushFeed } = this.addons, admin = this.admin.publicKey;
     for (const k of [this.registrar, this.protocol, this.feedAdmin, ...this.pushers]) this.fund(k.publicKey);
@@ -55,7 +56,7 @@ export class LaunchWorld extends World {
     this.svm.setAccount({ address: at(pd), programAddress: at(LOADER), data: d, executable: false, lamports: lamports(this.lamportsOf(pd)), space: BigInt(d.length) });
     return id;
   }
-  private clock(slot: bigint) { const c = this.svm.getClock(); c.slot = slot; c.unixTimestamp = T0 + ((slot - S0) * 2n) / 5n; this.svm.setClock(c); }
+  private clock(slot: bigint) { const c = this.svm.getClock(); c.slot = slot; c.unixTimestamp = this.start.time + ((slot - this.start.slot) * 2n) / 5n; this.svm.setClock(c); }
   override warp(slots: bigint) { this.clock(this.slot + slots); }
   get time() { return this.svm.getClock().unixTimestamp; }
   rent(n: number) { return Number(this.svm.minimumBalanceForRentExemption(BigInt(n))); }
@@ -72,6 +73,8 @@ export class LaunchWorld extends World {
       getProgramAccounts: async (p: PublicKey, o: unknown) => (await scan(p, o)).map((r) => ({ ...r, account: { ...r.account, owner: p } })),
     });
   }
+  /** the program that owns the Pyth price accounts here */
+  get sourceOwner() { return this.receiver; }
   launchDeployment(): CompanionDeployment { return { programs: this.addons, launcherCfgs: [this.lcfg.publicKey] }; }
 
   // ------------------------------------------------------------ prices

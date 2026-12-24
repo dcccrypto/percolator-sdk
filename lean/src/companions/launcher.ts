@@ -133,15 +133,20 @@ export function launchMarket(lp: PublicKey, a: {
   });
 }
 
-/** Op 2. Anybody may call it; everything the market accrued is paid out at once. */
+/** The shortest waits of the buffer pool of a launched market, in slots: InitLauncher and LaunchMarket refuse shorter ones (badParams). The
+ *  waits of a launcher are in its cfg (`parseLauncherCfg`: bufCooldown, bufDelay). */
+export const MIN_BUF_COOLDOWN = 150n, MIN_BUF_DELAY = 1500n;
+
+/** Op 2. Anybody may call it; everything the market accrued is paid out at once. `bufPool`: the market's `bufferAuth`. While nobody holds a
+ *  share of it (or it was not made yet) the buffer's part goes to the protocol. */
 export function distribute(lp: PublicKey, a: {
   cfg: PublicKey; record: PublicKey; percolator: PublicKey; dex: PublicKey; market: PublicKey; splitPda: PublicKey;
-  mint: PublicKey; dexVault: PublicKey; protocolTok: PublicKey; creatorTok: PublicKey; tokenProgram: PublicKey; bufTok: PublicKey;
+  mint: PublicKey; dexVault: PublicKey; protocolTok: PublicKey; creatorTok: PublicKey; tokenProgram: PublicKey; bufTok: PublicKey; bufPool: PublicKey;
 }) {
   return new TransactionInstruction({
     programId: lp,
     keys: [r(a.cfg), w(a.record), r(a.percolator), r(a.dex), w(a.market), r(a.splitPda), r(a.mint), w(a.dexVault),
-      w(a.protocolTok), w(a.creatorTok), r(a.tokenProgram), w(a.bufTok)],
+      w(a.protocolTok), w(a.creatorTok), r(a.tokenProgram), w(a.bufTok), r(a.bufPool)],
     data: Buffer.from([2]),
   });
 }

@@ -8,7 +8,7 @@ import { POS_SCALE, K_SCALE, SIDE, STATUS } from "./constants.js";
 import { min, excess, plus, mulDivCeil, mulDivFloor } from "./u64.js";
 import * as M from "./math.js";
 import { maxPriceOf, moveCounters } from "./oracle.js";
-import { attempt, sideOfMarket, simulateRefresh, termsOf, type Markets } from "./simulate.js";
+import { attempt, sideOfMarket, keepsUnpaid, simulateRefresh, termsOf, type Markets } from "./simulate.js";
 
 const PNL_DEN = POS_SCALE * K_SCALE;
 
@@ -115,10 +115,13 @@ export function liquidationPrice(p: Portfolio, markets: Markets, slot: bigint, m
   const m = marketOf(markets, market), leg = p.legs.find((l) => l.market.equals(market));
   if (!leg || leg.side === SIDE.FLAT || m.status !== STATUS.ACTIVE || m.markPrice === 0n) return null;
   const long = leg.side === SIDE.LONG;
-  const bad = (price: bigint): boolean => {
+  const at = (price: bigint): Market | null => {
     const moved = attempt(() => moveCounters(m, price, false, 0n));
-    if (!moved.ok) return true;
-    const next: Market = { ...m, kLong: moved.kLong, kShort: moved.kShort, markPrice: price, lastOracleSlot: slot };
+    return moved.ok ? { ...m, kLong: moved.kLong, kShort: moved.kShort, markPrice: price, lastOracleSlot: slot } : null;
+  };
+  const bad = (price: bigint): boolean => {
+    const next = at(price);
+    if (!next) return true;
     const all = new Map(markets).set(market.toBase58(), next);
     const r = simulateRefresh(p, all, slot);
     if (!r.ok) return true;
@@ -132,15 +135,29 @@ export function liquidationPrice(p: Portfolio, markets: Markets, slot: bigint, m
     return M.takeoverAllowed(r.portfolio.capital, r.portfolio.totalLockedMm, r.portfolio.totalMm, { lock: now.lockedMm, mm: now.cachedMm, unpaid: now.posPnl }, gains);
   };
   if (bad(m.markPrice)) return m.markPrice;
-  // long: the highest bad price below the mark; short: the lowest bad price above it
-  let ok = m.markPrice, no = long ? 1n : maxPriceOf(m);
-  if (no === ok || !bad(no)) return null;
-  while ((no > ok ? no - ok : ok - no) > 1n) {
-    const mid = (ok + no) / 2n;
-    if (bad(mid)) no = mid;
-    else ok = mid;
+  /** `no`: a price for which `f` holds, `ok`: one for which it does not; the first that holds between them */
+  const first = (f: (price: bigint) => boolean, ok: bigint, no: bigint): bigint => {
+    while ((no > ok ? no - ok : ok - no) > 1n) {
+      const mid = (ok + no) / 2n;
+      if (f(mid)) no = mid;
+      else ok = mid;
+    }
+    return no;
+  };
+  // against a long the price falls, against a short it rises
+  const end = long ? 1n : maxPriceOf(m), step = long ? -1n : 1n;
+  if (end === m.markPrice) return null;
+  // While the market cannot pay the position's gain, the account has to do without it. As the gain shrinks, the market can pay it, and the account may be well
+  // again: so there are two stretches, and in each one it only gets worse on the way
+  const paid = (price: bigint) => { const x = at(price); return !x || !keepsUnpaid(leg, x); };
+  let from = m.markPrice;
+  if (!paid(from) && paid(end)) {
+    const turn = first(paid, from, end), last = turn - step;
+    if (last !== from && bad(last)) return first(bad, from, last);
+    if (bad(turn)) return turn;
+    from = turn;
   }
-  return no;
+  return from !== end && bad(end) ? first(bad, from, end) : null;
 }
 
 export interface Withdrawable { amount: bigint; reason: string | null }

@@ -34,11 +34,9 @@ describe.skipIf(!haveElfs)("C health", () => {
         for (const l of p.legs) {
           if (l.side === SIDE.FLAT) continue;
           const m = mk.get(l.market.toBase58())!, x = h.legs.find((y) => y.market.equals(l.market))!, long = l.side === SIDE.LONG;
-          const take = () => w.send(S.takeoverIx(t.portfolio, S.whale, l.market, 1_000_000n * U), [S.whale.kp]);
-          // a whale on the other side may not take over (103): then only the refusal by health is looked at
-          const wl = w.portfolio(S.whale.portfolio).legs.some((y) => y.market.equals(l.market) && y.side !== SIDE.FLAT && y.side !== l.side);
+          const take = () => w.send(S.takeoverIx(t.portfolio, S.idle, l.market, 1_000_000n * U), [S.idle.kp]);
           // 2. takeover now
-          if (!wl && !h.broke) await S.apart(() => {
+          if (!h.broke) await S.apart(() => {
             const r = take();
             if (r.ok !== x.takeoverAllowed && m.status === STATUS.ACTIVE && r.code !== 103) say("takeover", `${at}: shown ${x.takeoverAllowed}, chain ${r.ok ? "ok" : r.code}`);
             c(r.ok ? "takeover yes" : "takeover no");
@@ -58,7 +56,6 @@ describe.skipIf(!haveElfs)("C health", () => {
             const s = take();
             return s.ok ? "taken" : s.code === 116 ? "" : `other ${s.code}`;
           });
-          if (wl) continue;
           const hit = (s: string) => s === "broke" || s === "taken";
           const between = L === null ? R.big(long ? 1n : m.markPrice, long ? m.markPrice : m.markPrice * 4n) : R.big(long ? L + 1n : m.markPrice, long ? m.markPrice : L - 1n);
           if (L === null) { const b = await badAt(between); if (hit(b)) say("L-null", `${at}: no liquidation price, but ${b} at ${between} (mark ${m.markPrice})`); continue; }

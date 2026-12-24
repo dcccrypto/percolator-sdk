@@ -15,7 +15,7 @@ export function rng(seed: number) {
   };
 }
 export class Story {
-  w = new World(); R: ReturnType<typeof rng>; people: Trader[] = []; ms: TestMarket[] = []; maker!: Trader; whale!: Trader; trend: number[] = [];
+  w = new World(); R: ReturnType<typeof rng>; people: Trader[] = []; ms: TestMarket[] = []; maker!: Trader; whale!: Trader; /** never has a position: its refresh changes nothing in a market */ idle!: Trader; trend: number[] = [];
   constructor(readonly seed: number) { this.R = rng(seed); }
   get core() { return this.w.programs.percolator; }
   async start(o: { winddown?: boolean } = {}) {
@@ -28,6 +28,7 @@ export class Story {
     for (const x of [80n, 150n, 500n, 3000n]) this.people.push(await w.trader(x * U));
     this.maker = (await w.addMaker((R.chance(0.3) ? 900n : 50_000n) * U, { maxFillQty: 25n * U, halfSpreadBps: BigInt(R.int(40)), impactBps: BigInt(R.int(5)) })).trader;
     this.whale = await w.trader(100_000_000n * U);
+    this.idle = await w.trader(100_000_000n * U);
     const v = await w.client.vaultAccounts(), pots = w.tokenAccount(w.admin.publicKey, 1_000_000n * U);
     const pay = (op: typeof depositInsurance, m: TestMarket, amount: bigint) => w.send([op(this.core, { ...v, market: m.key, depositor: w.admin.publicKey, sourceToken: pots, amount })], [w.admin]).must();
     for (const m of this.ms) {
@@ -106,7 +107,7 @@ export class Story {
   /** run `f` and put every account back as it was */
   async apart<T>(f: () => T | Promise<T>): Promise<T> {
     const w = this.w, slot = w.slot;
-    const keep = [...this.ms.map((m) => m.key), ...[...this.people, this.maker, this.whale].map((t) => t.portfolio)].map((k) => [k, w.data(k)] as const);
+    const keep = [...this.ms.map((m) => m.key), ...[...this.people, this.maker, this.whale, this.idle].map((t) => t.portfolio)].map((k) => [k, w.data(k)] as const);
     try { return await f(); } finally { for (const [k, d] of keep) w.setData(k, this.core, d); if (w.slot !== slot) w.svm.warpToSlot(slot); }
   }
   put(key: PublicKey, m: Partial<Pick<Market, "kLong" | "kShort" | "markPrice" | "lastOracleSlot">>) {

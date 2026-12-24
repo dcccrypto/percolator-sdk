@@ -1,9 +1,9 @@
 {
   "launcher.ts": {
     "branch": "sdkfix/longtail",
-    "commit": "0b6a042d96ab7b49a033321378b7cfc2dbdde2f2",
+    "commit": "168f5e508d798dbfb2b9595f18afa395cf3b1777",
     "uncommitted": false,
-    "sha256": "9f77dd86b146fde6fef57b657e14c6176d169ae4e0cb19382d7e9a651460dde6"
+    "sha256": "582a6c05d30262384f7f5776fab6fe291e702102e17d3afc4f19745e1ff40e90"
   },
   "feedrelay.ts": {
     "branch": "sdkfix/longtail",
