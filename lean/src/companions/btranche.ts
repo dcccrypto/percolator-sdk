@@ -17,7 +17,7 @@
  * more than 1 bp less than the credit (not on a re-seed, the first deposit or a deposit when the senior value is 0 and no real staker holds shares:
  * that re-seeds at price 1; with real stakers' shares left and the senior value 0 it refuses 1075); the staker path also prints the share price
  * and the minted value and sets `minShares` from the live quote.
- * v8 (lane rw/addons-c): the rewritten Core and InsuranceModule. This client speaks to v8 tranches only: new account sizes, the InsuranceModule's
+ * v8 (lane rw/addons-c): the rewritten Core and InsuranceModule. This client is for v8 tranches: new account sizes, the InsuranceModule's
  * new pool address and withdraw, launcher records of oracle class 1 (FeedRelay), the classic SPL Token program. A payout that rounds to 0 is
  * refused by the program (1077) and leaves the shares.
  */
@@ -84,7 +84,7 @@ export interface TrEnv {
   prog: PublicKey; cfg: PublicKey; staging: PublicKey; imReceipt: PublicKey; pool: PublicKey; dex: PublicKey; market: PublicKey;
   mint: PublicKey; dexVault: PublicKey; tokenProgram: PublicKey; imProg: PublicKey; percProg: PublicKey;
 }
-/** `dexW`: the InsuranceModule wants a writable dex for a deposit; a withdrawal only reads it */
+/** `dexW`: the InsuranceModule wants a writable dex for a deposit; a withdrawal reads it */
 const trailer = (e: TrEnv, pda: PublicKey, imRecSigner: boolean, dexW: boolean) => [
   w(e.staging), r(pda), w(e.imReceipt, imRecSigner), w(e.pool), dexW ? w(e.dex) : r(e.dex), w(e.market), r(e.mint), w(e.dexVault), r(e.tokenProgram), r(e.imProg), r(e.percProg),
 ];
@@ -228,16 +228,32 @@ export const MINT_SLIPPAGE_BPS = 50n;
 /** The senior books a deposit is priced against: the ledger after the program's own settle to the live NAV `V` (null: the cfg's books as stored). */
 export interface MintBooks { L: Led; seniorShares: bigint; decimals: number | null;
   /** the junior that stays (`juniorKept` of the settled books) and `juniorMinBps`, for the cushion rule (1069); absent: not checked */
-  cushion?: { kept: bigint; minBps: bigint } }
-export type MintRefusal = null | "zero-shares" | "wiped-out" | "deficit-open" | "price-guard" | "below-dead-shares" | "junior-cushion";
-/** What the program would mint for `credit` (taken as the deposited amount; the credit the program measures can differ by the InsuranceModule leg's rounding,
- *  up to one InsuranceModule share's value, give or take 1 atom, docs/btranche-design.md X11) and what a
- *  deposit would ask for: `minShares` = shares less `slippageBps`. Mirrors `handleDepositSenior`: a re-seed (the senior value is 0 and at most the 1000
+  cushion?: { kept: bigint; minBps: bigint };
+  /** the InsuranceModule pool of the deposit; absent: the credit is taken as the amount */
+  pool?: PoolState }
+/** the tranche's InsuranceModule shares, the pool's shares, and the market's buffer (0 when the market is not the pool's live Core market) */
+export interface PoolState { imShares: bigint; totalShares: bigint; buffer: bigint }
+export type MintRefusal = null | "zero-shares" | "wiped-out" | "deficit-open" | "price-guard" | "below-dead-shares" | "junior-cushion" | "pool-rounding";
+/** The credit the program measures for a deposit of `amount` (`depositIm`): the InsuranceModule mints floor(amount * totalShares / buffer) shares (its
+ *  first deposit: amount - 1000, and the pool then counts buffer + amount shares), and the credit is the live value of the tranche's receipt after it less
+ *  the live value before it. What the rounding takes off stays in the buffer and is shared by the pool's shares: the tranche's part of it is in the credit, the
+ *  part of the dead shares and of direct depositors is not. 0: the InsuranceModule or the program refuses. */
+export function creditOf(p: PoolState, amount: bigint): bigint {
+  const first = p.totalShares === 0n;
+  if (!first && p.buffer === 0n) return 0n;
+  const m = first ? sub0(amount, IM_DEAD_SHARES) : (amount * p.totalShares) / p.buffer;
+  if (m === 0n) return 0n;
+  return liveNavOf(p.imShares + m, p.buffer + amount, first ? p.buffer + amount : p.totalShares + m) - liveNavOf(p.imShares, p.buffer, p.totalShares);
+}
+/** What the program would mint for a deposit of `amount` on these books: the credit is `creditOf` (with no `pool` in the books: the amount), and what a
+ *  deposit would ask for: `minShares` = the shares `amount` would mint with no InsuranceModule rounding, less `slippageBps`. When that rounding alone
+ *  takes more than the slippage, the quote refuses (`pool-rounding`): the deposit would carry a `minShares` above what it mints (1079).
+ *  Mirrors `handleDepositSenior`: a re-seed (the senior value is 0 and at most the 1000
  *  dead shares exist: the first deposit, or after the last real staker of a wiped-out class has left) mints `credit - 1000` at price 1; senior value 0 with
  *  real stakers' shares left is refused (`wiped-out`, 1075); later deposits mint `seniorMint` and must pass `mintGuardOk`. Then (on each branch, re-seed
  *  included) the cushion: the senior value after the deposit must be at most floor(kept * 10000 / juniorMinBps) (`junior-cushion`, 1069). */
-export function mintQuote(b: MintBooks, credit: bigint, slippageBps: bigint = MINT_SLIPPAGE_BPS) {
-  const { L, seniorShares: ss } = b;
+export function mintQuote(b: MintBooks, amount: bigint, slippageBps: bigint = MINT_SLIPPAGE_BPS) {
+  const { L, seniorShares: ss } = b, credit = b.pool ? creditOf(b.pool, amount) : amount;
   const reseed = ss <= BT_DEAD_SHARES && L.sv === 0n;
   let shares = 0n, refusal: MintRefusal = null;
   if (reseed) { if (credit > BT_DEAD_SHARES) shares = credit - BT_DEAD_SHARES; else refusal = "below-dead-shares"; }
@@ -247,11 +263,13 @@ export function mintQuote(b: MintBooks, credit: bigint, slippageBps: bigint = MI
     shares = seniorMint(ss, L.sv, credit);
     if (shares === 0n) refusal = "zero-shares"; else if (!mintGuardOk(credit, ss, L.sv, shares)) refusal = "price-guard";
   }
-  if (refusal === null && b.cushion && b.cushion.minBps > 0n && L.sv + credit > (b.cushion.kept * 10_000n) / b.cushion.minBps) refusal = "junior-cushion";
   const value = reseed ? shares : ss === 0n ? 0n : (shares * L.sv) / ss;
-  const floorShares = (shares * (10_000n - slippageBps)) / 10_000n;
+  const full = shares === 0n ? 0n : reseed ? amount - BT_DEAD_SHARES : seniorMint(ss, L.sv, amount);   // the shares with no InsuranceModule rounding
+  const floorShares = (full * (10_000n - slippageBps)) / 10_000n;
   const minShares = shares > 0n && floorShares === 0n ? 1n : floorShares;   // 0 when the quote mints no shares (stakerDeposit refuses those unless the caller passes minShares)
-  return { reseed, shares, value, lossAtoms: credit > value ? credit - value : 0n, minShares, slippageBps, refusal,
+  if (refusal === null && shares < minShares) refusal = "pool-rounding";
+  if (refusal === null && b.cushion && b.cushion.minBps > 0n && L.sv + credit > (b.cushion.kept * 10_000n) / b.cushion.minBps) refusal = "junior-cushion";
+  return { reseed, shares, value, credit, lossAtoms: amount > value ? amount - value : 0n, minShares, slippageBps, refusal,
     priceE6: ss === 0n || L.sv === 0n ? null : (L.sv * 1_000_000n) / ss, books: b };
 }
 export const seniorRedeem = (x: bigint, SS: bigint, sv: bigint) => (x * sv) / SS;
@@ -394,7 +412,8 @@ export async function readTranche(conn: Connection, cfgKey: PublicKey) {
   // junior that stays (only jv is; theorem foreign_stakers_never_hurt: they can only add buffer while they stay) [CL-foreign].
   const foreignShares = sub0(pool.totalShares, (rec?.shares ?? 0n) + (pool.totalShares > 0n ? IM_DEAD_SHARES : 0n));
   const now = BigInt(await conn.getSlot("confirmed"));
-  return { cfg, pool, mkt, imReceipt: rec, decimals, V, inSync: cfg.sv + cfg.jv === V, foreignShares, gate, now, allowFreeze,
+  const poolState: PoolState = { imShares: rec?.shares ?? 0n, totalShares: pool.totalShares, buffer: live ? mkt!.buffer : 0n };
+  return { cfg, pool, poolState, mkt, imReceipt: rec, decimals, V, inSync: cfg.sv + cfg.jv === V, foreignShares, gate, now, allowFreeze,
     juniorWithdrawable: juniorWithdrawable(gate, cfg.jv, cfg.sv, cfg.seniorShares, cfg.juniorMinBps,
       cfg.version >= 5 ? { version: cfg.version, jPending: cfg.jPending, jUnlock: cfg.jUnlock, now, exitDelay: cfg.exitDelay, exitWindow: cfg.exitWindow } : undefined),
     juniorKept: cfg.version >= 5 ? juniorKept(cfg.jv, cfg.jPending) : cfg.jv,
@@ -442,7 +461,7 @@ export function trancheDisclosure(t: Awaited<ReturnType<typeof readTranche>>): s
     `Direct InsuranceModule depositors on this pool (${t.foreignShares} shares, instant exits) can leave ahead of a charge and raise the tranche's share of it; they are never counted in the junior.`,
   ];
   if (c.sv + c.jv !== t.V) {
-    const L = booksOf(c, t.V, t.decimals).L;
+    const L = booksOf(t).L;
     lines.splice(2, 0, `The stored books do not match the buffer now: the live value of the tranche's InsuranceModule receipt is ${U(t.V)} against ${U(c.sv + c.jv)} stored. Settled to the live value, the junior would be ${U(L.jv)} and the senior value ${U(L.sv)}; a deposit, an exit request, an exit completion, a junior withdrawal or a sync settles them when it lands, and a deposit is checked against the settled junior.`);
   }
   if (v6) {
@@ -471,10 +490,10 @@ export interface StakerQuote {
   /** v7: the books a deposit is priced against (the ledger settled to the live NAV), for `mintQuote` */
   books: MintBooks;
 }
-/** the books a deposit is priced against: the ledger settled to the live NAV `V`, and the junior that stays on those books for the cushion */
-function booksOf(c: Awaited<ReturnType<typeof readTranche>>["cfg"], V: bigint, decimals: number | null): MintBooks {
-  const L = settle(hasRealSenior(c.seniorShares), c.seniorGainBps, { sv: c.sv, claim: c.claim, jv: c.jv, jclaim: c.jclaim }, V);
-  return { L, seniorShares: c.seniorShares, decimals, cushion: { kept: c.version >= 5 ? juniorKept(L.jv, c.jPending) : L.jv, minBps: c.juniorMinBps } };
+/** the books a deposit is priced against: the ledger settled to the live NAV `V`, the junior that stays on those books for the cushion, and the pool */
+function booksOf(t: Awaited<ReturnType<typeof readTranche>>): MintBooks {
+  const c = t.cfg, L = settle(hasRealSenior(c.seniorShares), c.seniorGainBps, { sv: c.sv, claim: c.claim, jv: c.jv, jclaim: c.jclaim }, t.V);
+  return { L, seniorShares: c.seniorShares, decimals: t.decimals, pool: t.poolState, cushion: { kept: c.version >= 5 ? juniorKept(L.jv, c.jPending) : L.jv, minBps: c.juniorMinBps } };
 }
 /** Pure part of the quote (unit-testable): from a `readTranche` view and the `verifyTranche` problems. */
 export function stakerQuoteOf(cfgKey: PublicKey, t: Awaited<ReturnType<typeof readTranche>>, problems: string[]): StakerQuote {
@@ -482,7 +501,7 @@ export function stakerQuoteOf(cfgKey: PublicKey, t: Awaited<ReturnType<typeof re
   return { cfgKey, version: c.version, slot: t.now, problems, disclosure: trancheDisclosure(t), jv: c.jv, jPending: c.jPending, sv: c.sv,
     minJunior: c.version >= 5 ? juniorKept(c.jv, c.jPending) : c.jv, gate: t.gate,
     depositsBlocked: c.version >= 6 && releaseUsableAt(c, t.now),
-    books: booksOf(c, t.V, t.decimals) };
+    books: booksOf(t) };
 }
 /** THE STAKER PATH, step 1: verify the tranche against the cluster pins and the ids the app expects, read it, and render the
  *  disclosure with the live numbers. Show `quote.disclosure` to the staker; refuse if `quote.problems` is not empty. */
@@ -513,6 +532,8 @@ export function stakerDeposit(e: TrEnv, q: StakerQuote, a: { receipt: PublicKey;
   const slip = a.slippageBps ?? MINT_SLIPPAGE_BPS;
   if (slip < 0n || slip >= 10_000n) throw new Error("stakerDeposit: slippageBps must be in [0, 10000)");
   const mq = mintQuote(q.books, a.amount, slip);
+  if (mq.refusal === "pool-rounding" && a.minShares === undefined)
+    throw new Error(`stakerDeposit: the InsuranceModule rounds this amount down to full pool shares and would credit ${mq.credit} of ${a.amount} atoms, more than ${slip} bps less: deposit a larger amount, or pass minShares yourself`);
   if (mq.refusal === "price-guard" || mq.refusal === "zero-shares" || mq.refusal === "below-dead-shares" || mq.refusal === "wiped-out" || mq.refusal === "junior-cushion")
     throw new Error(`stakerDeposit: the program would refuse this deposit now (${mq.refusal}; share price ${mq.priceE6 === null ? "n/a" : fmtUnits(mq.priceE6, 6) + " atoms per share"}); see the deposit rule in the disclosure`);
   if (mq.refusal === "deficit-open" && a.minShares === undefined)

@@ -55,8 +55,8 @@
   },
   "btranche.ts": {
     "branch": "rw/addons-c",
-    "commit": "6dabfe386cf3264576bdbdb839c21c9c7c3c07c4",
+    "commit": "1135a5c4b8b8acc8456139d3b5555bed70a21ff4",
     "uncommitted": false,
-    "sha256": "0ed5ccb61719ad8a9c3c31847434a7cde68e40fbf62ba3a21ed76806a3c4bec1"
+    "sha256": "50a0c7ff72ed18436e9d82a9907154cbc6e34c1f755d5cf36206ea52f4c8ede3"
   }
 }
