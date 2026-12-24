@@ -2,6 +2,9 @@ import { describe, it, expect, vi, beforeAll } from "vitest";
 import { Keypair, Connection, TransactionInstruction, PublicKey, ComputeBudgetProgram } from "@solana/web3.js";
 import { simulateOrSend, buildIx, formatResult, TxResult } from "../src/runtime/tx.js";
 
+// Fixed-seed signer built once: Keypair.generate() per case is slow when many workers run.
+const TEST_SIGNER = Keypair.fromSeed(new Uint8Array(32).fill(7));
+
 const dummyIx = new TransactionInstruction({
   programId: PublicKey.unique(),
   keys: [],
@@ -36,13 +39,13 @@ describe("simulateOrSend", () => {
     await simulateOrSend({
       connection: makeMockConnection(),
       ix: dummyIx,
-      signers: [Keypair.generate()],
+      signers: [TEST_SIGNER],
       simulate: true,
     });
     await simulateOrSend({
       connection: makeMockConnection(),
       ix: dummyIx,
-      signers: [Keypair.generate()],
+      signers: [TEST_SIGNER],
       simulate: false,
     });
   });
@@ -52,7 +55,7 @@ describe("simulateOrSend", () => {
     const result = await simulateOrSend({
       connection: conn,
       ix: dummyIx,
-      signers: [Keypair.generate()],
+      signers: [TEST_SIGNER],
       simulate: true,
     });
     expect(result.signature).toBe("(simulated)");
@@ -67,7 +70,7 @@ describe("simulateOrSend", () => {
     const result = await simulateOrSend({
       connection: conn,
       ix: dummyIx,
-      signers: [Keypair.generate()],
+      signers: [TEST_SIGNER],
       simulate: true,
     });
     expect(result.signature).toBe("(simulated)");
@@ -82,7 +85,7 @@ describe("simulateOrSend", () => {
     const result = await simulateOrSend({
       connection: conn,
       ix: dummyIx,
-      signers: [Keypair.generate()],
+      signers: [TEST_SIGNER],
       simulate: false,
     });
     expect(result.signature).toBe("");
@@ -96,7 +99,7 @@ describe("simulateOrSend", () => {
       simulateOrSend({
         connection: conn,
         ix: dummyIx,
-        signers: [Keypair.generate()],
+        signers: [TEST_SIGNER],
       } as Parameters<typeof simulateOrSend>[0]),
     ).rejects.toThrow("simulate must be explicitly set");
 
@@ -127,7 +130,7 @@ describe("simulateOrSend", () => {
     const result = await simulateOrSend({
       connection: conn,
       ix: dummyIx,
-      signers: [Keypair.generate()],
+      signers: [TEST_SIGNER],
       simulate: false,
     });
     expect(result.signature).toBe("fakeSig123");
@@ -156,7 +159,7 @@ describe("simulateOrSend", () => {
     const result = await simulateOrSend({
       connection: conn,
       ix: dummyIx,
-      signers: [Keypair.generate()],
+      signers: [TEST_SIGNER],
       simulate: false,
     });
     expect(result.signature).toBe("fakeSig123");
@@ -181,7 +184,7 @@ describe("simulateOrSend", () => {
       const result = await simulateOrSend({
         connection: conn,
         ix: dummyIx,
-        signers: [Keypair.generate()],
+        signers: [TEST_SIGNER],
         simulate: false,
       });
       expect(result.signature).toBe("fakeSig123");
@@ -213,7 +216,7 @@ describe("simulateOrSend", () => {
       const result = await simulateOrSend({
         connection: conn,
         ix: dummyIx,
-        signers: [Keypair.generate()],
+        signers: [TEST_SIGNER],
         simulate: false,
         commitment: alias,
       });
@@ -237,7 +240,7 @@ describe("simulateOrSend", () => {
       const result = await simulateOrSend({
         connection: conn,
         ix: dummyIx,
-        signers: [Keypair.generate()],
+        signers: [TEST_SIGNER],
         simulate: false,
         commitment: alias,
       });
@@ -260,7 +263,7 @@ describe("simulateOrSend", () => {
       const result = await simulateOrSend({
         connection: conn,
         ix: dummyIx,
-        signers: [Keypair.generate()],
+        signers: [TEST_SIGNER],
         simulate: false,
         commitment: alias,
       });
@@ -281,7 +284,7 @@ describe("simulateOrSend", () => {
     const result = await simulateOrSend({
       connection: conn,
       ix: dummyIx,
-      signers: [Keypair.generate()],
+      signers: [TEST_SIGNER],
       simulate: false,
       commitment: "confirmed",
     });
@@ -305,7 +308,7 @@ describe("simulateOrSend", () => {
     const result = await simulateOrSend({
       connection: conn,
       ix: dummyIx,
-      signers: [Keypair.generate()],
+      signers: [TEST_SIGNER],
       simulate: false,
     });
     expect(result.slot).toBe(77);
@@ -322,7 +325,7 @@ describe("simulateOrSend", () => {
     const result = await simulateOrSend({
       connection: conn,
       ix: dummyIx,
-      signers: [Keypair.generate()],
+      signers: [TEST_SIGNER],
       simulate: false,
     });
     // The real signature must never be discarded just because confirmation timed out.
@@ -346,7 +349,7 @@ describe("simulateOrSend", () => {
     const result = await simulateOrSend({
       connection: conn,
       ix: dummyIx,
-      signers: [Keypair.generate()],
+      signers: [TEST_SIGNER],
       simulate: true,
     });
     expect(result.err).toContain("0x1");
@@ -373,7 +376,7 @@ describe("heap frame (#176)", () => {
 
   it("requests a 128KB heap frame by default (v17 wrapper requirement)", async () => {
     const { conn, get } = captureTx();
-    await simulateOrSend({ connection: conn, ix: dummyIx, signers: [Keypair.generate()], simulate: true });
+    await simulateOrSend({ connection: conn, ix: dummyIx, signers: [TEST_SIGNER], simulate: true });
     const hf = heapIx(get());
     expect(hf).toBeDefined();
     const bytes = new DataView(hf!.data.buffer, hf!.data.byteOffset + 1, 4).getUint32(0, true);
@@ -383,7 +386,7 @@ describe("heap frame (#176)", () => {
   it("omits the heap frame when heapFrameBytes is 0 (non-wrapper txs)", async () => {
     const { conn, get } = captureTx();
     await simulateOrSend({
-      connection: conn, ix: dummyIx, signers: [Keypair.generate()], simulate: true, heapFrameBytes: 0,
+      connection: conn, ix: dummyIx, signers: [TEST_SIGNER], simulate: true, heapFrameBytes: 0,
     });
     expect(heapIx(get())).toBeUndefined();
   });
@@ -392,7 +395,7 @@ describe("heap frame (#176)", () => {
     const conn = makeMockConnection();
     await expect(
       simulateOrSend({
-        connection: conn, ix: dummyIx, signers: [Keypair.generate()], simulate: true, heapFrameBytes: 1000,
+        connection: conn, ix: dummyIx, signers: [TEST_SIGNER], simulate: true, heapFrameBytes: 1000,
       }),
     ).rejects.toThrow(/heapFrameBytes/);
   });

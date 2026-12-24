@@ -43,6 +43,7 @@ import {
   stakeMetasV5,
 } from '../abi/v22-stake.js';
 import { deriveInsuranceUnitsV22 } from '../abi/v22-wire.js';
+import { betaGateCloseSlabMetaV22 } from './beta-gate-v22.js';
 
 /**
  * Guard: the stake program supports ONLY the classic SPL Token program (percolator-stake
@@ -2604,13 +2605,20 @@ export interface AdminCloseSlabAccounts {
    * CreatorFeePayee refuses Custom(137). Requires a stake build that forwards it (older builds drop it -> still 137).
    */
   auxAccounts?: readonly ({ pubkey: PublicKey } | PublicKey)[];
+  /**
+   * The wrapper is a `devnet,beta-gate` build: append `["beta_market", market]` (derived under `wrapperProgram`,
+   * read-only) as the LAST account, after `auxAccounts`. The wrapper's CloseSlab pops it off the end and refuses
+   * Custom(145) without it. Needs a stake that forwards the tail (#356+). Default false.
+   */
+  betaGate?: boolean;
 }
 
 /**
  * Account keys for AdminCloseSlab (tag 30) — d13b5a9 (unchanged since f9b9190) `process_admin_close_slab`, 10 accounts:
  *   [0] admin (s, w) · [1] pool (w) · [2] market (w) · [3] wrapper vault (w) ·
  *   [4] wrapper vault authority · [5] pool-PDA-owned token account (w) · [6] token program ·
- *   [7] collateral mint (w) · [8] pool vault (w) · [9] wrapper program · [10..] optional aux tail (w, prog #816).
+ *   [7] collateral mint (w) · [8] pool vault (w) · [9] wrapper program · [10..] optional aux tail (w, prog #816),
+ *   then on a beta-gate wrapper `["beta_market", market]` LAST (r).
  * Secondary-collateral markets are not supported.
  *
  * @param a  Named accounts.
@@ -2636,5 +2644,6 @@ export function adminCloseSlabAccounts(
     { pubkey: a.poolVault, isSigner: false, isWritable: true },
     { pubkey: a.wrapperProgram, isSigner: false, isWritable: false },
     ...(a.auxAccounts ?? []).map((x) => ({ pubkey: x instanceof PublicKey ? x : x.pubkey, isSigner: false, isWritable: true })),
+    ...(a.betaGate ? [betaGateCloseSlabMetaV22(a.wrapperProgram, a.market)] : []),
   ];
 }

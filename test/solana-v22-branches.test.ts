@@ -1,10 +1,15 @@
 /** Branch coverage for src/solana/v22.ts: guard/refusal branches and optional-field defaults. */
-import { Keypair, PublicKey, TransactionInstruction } from "@solana/web3.js";
+import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import { describe, expect, it } from "vitest";
 import * as B from "../src/solana/v22.js";
 import { deriveVaultLpExtP2b } from "../src/solana/p2b-earn.js";
 
-const pk = () => Keypair.generate().publicKey;
+// Unique keys without ed25519 keygen (~5 ms each under load, ~1.4 s cold) and with 28 leading zero bytes: web3.js
+// compileMessage base58-encodes every key to sort/dedupe, and that cost scales with the non-zero bytes. These tests assert
+// account lists, tags and refusals, none of which needs real keypairs or on-curve keys (PDAs are derived from them as before).
+const key = (i: number) => { const b = Buffer.alloc(32); b.writeUInt32BE(i, 28); return new PublicKey(b); };
+let nextKey = 1_000_000;
+const pk = () => key(nextKey++);
 const P = pk(), MARKET = pk(), LP = pk();
 const EXT = deriveVaultLpExtP2b(P, MARKET)[0];
 const m: B.MarketV22 = { programId: P, market: MARKET, registryDomain: 0, lpPortfolio: LP, vaultLpExt: EXT };
@@ -85,9 +90,7 @@ describe("classifyRedemptionSimulationV22", () => {
 // not import/transform cost, so the 5s default flaked (J-20261120-SDK-FLAKY-LAUNCHBUNDLETXV1). 60 is the smallest key count that overruns the serializer.
 const SLOW_COMPILE_MS = 60_000;
 describe("buildLaunchBundleV22 serialization failure", () => {
-  // Deterministic (no Keypair.generate: that is slow) unique keys.
-  const key = (i: number) => new PublicKey(Buffer.alloc(32, i + 1));
-  const mk = (tag: number, nKeys = 0) => new TransactionInstruction({ programId: P, data: Buffer.from([tag]), keys: Array.from({ length: nKeys }, (_, i) => ({ pubkey: key(i), isSigner: false, isWritable: false })) });
+  const mk = (tag: number, nKeys = 0) => new TransactionInstruction({ programId: P, data: Buffer.from([tag]), keys: Array.from({ length: nKeys }, (_, i) => ({ pubkey: key(i + 1), isSigner: false, isWritable: false })) });
   const build = (supportsV1: boolean, nKeys = 60) => B.buildLaunchBundleV22({ payer: key(200), market: m, createAccounts: [], createVaultLp: mk(74), initVaultLp: mk(94), initBondTranche: mk(107, nKeys), supportsV1 });
   const catchErr = (fn: () => unknown): B.LaunchBundleTooLargeError => {
     try { fn(); } catch (e) { return e as B.LaunchBundleTooLargeError; }

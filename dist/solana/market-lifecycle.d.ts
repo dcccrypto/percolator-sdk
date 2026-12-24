@@ -189,6 +189,12 @@ export interface CloseSlabAttemptArgs {
      * Omit (or pass []) on markets with an empty marker.
      */
     auxAccounts?: readonly (AccountMeta | PublicKey)[];
+    /**
+     * The wrapper is a `devnet,beta-gate` build: append `["beta_market", market]` (read-only) as the LAST CloseSlab
+     * account, after the aux tail. The wrapper pops it off the end and refuses Custom(145) without it (152 while the
+     * creation bond is unsettled: send BetaGateRelease first). Default false.
+     */
+    betaGate?: boolean;
 }
 /** One asset's creator-fee leg for {@link planCloseSlabAttempt}. */
 export interface CloseSlabCreatorFeeLegV22 {
@@ -216,7 +222,8 @@ export interface CloseSlabCreatorFeeLegV22 {
  *   1. tag 84 WithdrawProtocolFee(amount 0) — if a protocol fee is owed;
  *   2. tag 41 WithdrawInsurance(amount) — if a prior attempt re-credited the insurance budget;
  *   3. per creator-fee leg routed to a payee with a non-zero pot: create the payee ATA (idempotent) + tag 90 to it;
- *   4. tag 13 CloseSlab(authority_epoch), with the aux tail ({@link CloseSlabAttemptArgs.auxAccounts}) last.
+ *   4. tag 13 CloseSlab(authority_epoch), with the aux tail ({@link CloseSlabAttemptArgs.auxAccounts}) last, and on a
+ *      beta-gate wrapper ({@link CloseSlabAttemptArgs.betaGate}) `["beta_market", market]` after it.
  * After sending, check {@link isClosedMarketTombstone}; if it is false, re-read the owed
  * protocol fee and the re-credited insurance budget and plan the next attempt.
  *
