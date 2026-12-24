@@ -11,6 +11,7 @@ All notable changes to `@percolator/lean`. Each entry names the Core revision an
   - `insDeposit`: `minShares` is required (`0n` = any). `insWithdraw` / `poolWithdraw`: `minPayout` below 1 throws (the program refuses 0).
   - `openPosition` / `closePosition` / `previewTrade`: a `limitPrice` of 0 or less throws (a sell limit of 0 took any price). `propAmmUpdate`: `paused` is required.
 - `riskExit.buildExit`: on a price that is too old, a part that the pool cannot close by itself throws; only a whole exit winds the market down. `exitWithSplitFallback` takes `worthQty`, for sides that a liquidation has cut.
+- `riskExit.buildExit`, two limits of the program: a position that was opened between two traders, not against the pool, is refused (1031), at any size, while its close would make the pool's own position larger. It goes through when the pool holds the other side, or with another trader. No money is lost by the refusal. In a market that winds down every exit is a whole one: a part you ask for closes everything.
 - `longTailVault.lpExitHeadroom` has a new form, `({ vault, rcfg, market, lp, slot }) -> { junior, redeem }`. It now counts the RiskController's LP lock, the vault's floor and smallest junior, the LP's margin and Core's own withdrawal rule; the old one could show more than the program pays.
 
 ## Before the rewrite
