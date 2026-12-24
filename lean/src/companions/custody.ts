@@ -532,7 +532,7 @@ export async function verifyPosition(conn: Connection, program: PublicKey, rec: 
       if (m[MktOff.status] !== STATUS.ACTIVE) bad.push(`leg ${slot}: market ${mk.toBase58()} is not active (status ${m[MktOff.status]})`);
       // the value a buyer is shown stands on this price: when Core calls it too old it pays nothing out, and the next price can be far away
       const last = u64le(m, MktOff.lastOracleSlot), most = u64le(m, MktOff.maxStaleness), age = now > last ? now - last : 0n;
-      if (age > most) bad.push(`leg ${slot}: the price of market ${mk.toBase58()} is too old (${age} slots, at most ${most}): the value shown may be wrong, and nothing can be withdrawn until a new price comes`);
+      if (d[o + LegOff.side] !== 0 && age > most) bad.push(`leg ${slot}: the price of market ${mk.toBase58()} is too old (${age} slots, at most ${most}): the value shown may be wrong, and nothing can be withdrawn until a new price comes`);
       // council lean-custody-r5 finding 3: the insurance / buffer authorities (spec: R-4); a zero key is not flagged.
       const zero = (k: PublicKey) => k.equals(PublicKey.default);
       for (const [nm, off] of [["insurance", MktOff.insuranceAuth], ["buffer", MktOff.bufferAuth]] as const) {

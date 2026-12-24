@@ -55,15 +55,15 @@ describe("InsuranceModule builders", () => {
 
 /** LeanClient with its reads replaced: what it puts into the instruction is all that is looked at */
 function client() {
-  const market = key(), insPool = key(), maker = { portfolio: key(), ctx: key() };
+  const market = key(), dex = key(), insPool = key(), maker = { portfolio: key(), ctx: key() };
   const programs = { percolator: key(), oracleAdapter: key(), rewardModule: key(), insuranceModule: key(), propAmm: key() };
   const c = new LeanClient({} as Connection, {
-    cluster: "local", programs, dex: key(), quoteMint: key(), coreRules: "rewrite-v1", maker,
+    cluster: "local", programs, dex, quoteMint: key(), coreRules: "rewrite-v1", maker,
     markets: { SOL: { symbol: "SOL", market, marketId: 1n, maker, insPool } },
   } as unknown as LeanDeployment);
   const taker = key();
   const leg = { index: 0, market, marketId: 1n, side: SIDE.LONG, rawBasis: 5n * U };
-  const m = { status: STATUS.ACTIVE, marketId: 1n, markPrice: 100n * U, lastOracleSlot: 10n, maxStaleness: 100n, imBps: 1000n, mmBps: 500n,
+  const m = { dex, status: STATUS.ACTIVE, marketId: 1n, markPrice: 100n * U, lastOracleSlot: 10n, maxStaleness: 100n, imBps: 1000n, mmBps: 500n,
     oiLong: 5n * U, oiShort: 5n * U, rawBasisLong: 5n * U, rawBasisShort: 5n * U };
   Object.assign(c, {
     requirePortfolio: async (p: PublicKey) => ({ legs: p.equals(taker) ? [leg] : [] }),

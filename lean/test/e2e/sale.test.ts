@@ -15,7 +15,7 @@ const V = companions.positionCustody, LOADER = new PublicKey("BPFLoaderUpgradeab
 
 /** a seller with a long position in a market whose price key is his second key, and his signed offer at its full value. `holds` = what else that key holds there (or a third key, `other`);
  *  `before` runs before the offer is made */
-async function offered(o: { insurance?: boolean; other?: "insuranceAuth" | "bufferAuth"; before?: (w: World) => void } = {}) {
+async function offered(o: { insurance?: boolean; other?: "insuranceAuth" | "bufferAuth"; before?: (w: World) => void; price?: bigint } = {}) {
   const w = new World(), program = Keypair.generate().publicKey, at = (k: PublicKey) => address(k.toBase58());
   const official = w.addMarket("SOL"); // the deployment's own market
   const [seller, second, priceKey, buyer] = [0, 0, 0, 0].map(() => { const k = Keypair.generate(); w.fund(k.publicKey); return k; });
@@ -41,7 +41,7 @@ async function offered(o: { insurance?: boolean; other?: "insuranceAuth" | "buff
   w.send([createMintToInstruction(mint, quote(buyer.publicKey), w.admin.publicKey, 2_000n * U)], [w.admin]).must();
   o.before?.(w);
   const conn = w.connection();
-  const offer = await buildSaleOffer(conn, program, { rec: plan.rec, seller: seller.publicKey, sellerTok: plan.holderTok, buyer: buyer.publicKey, price: 1_000n * U, quoteMint: mint, quoteDecimals: 6 });
+  const offer = await buildSaleOffer(conn, program, { rec: plan.rec, seller: seller.publicKey, sellerTok: plan.holderTok, buyer: buyer.publicKey, price: o.price ?? 1_000n * U, quoteMint: mint, quoteDecimals: 6 });
   offer.tx.partialSign(seller);
   const text = encodeSaleOffer(offer.tx, offer.lastValidBlockHeight);
   const inspect = (trustedOracleAuths?: PublicKey[]) =>
@@ -81,6 +81,12 @@ describe.skipIf(!have)("the buyer of a position", () => {
     x.w.price(x.own, 100n * U);
     x.w.warp(x.w.market(x.own.key).maxStaleness); // the oldest that Core still takes
     expect(await x.verify(list)).toEqual([]);
+  });
+  it("is told when anybody may take the position over", async () => {
+    const at = async (usd: bigint, price: bigint) => { const x = await offered({ price, before: (w) => w.walkPrice(w.markets[1], usd * U) }); return x.inspect(await x.trusted(x.own)); };
+    expect(await at(86n, 200n * U)).toMatchObject({ ok: true, problems: [], warnings: [] });
+    expect((await at(84n, 150n * U)).problems).toEqual([expect.stringMatching(/anybody may take it over/)]);
+    expect((await at(79n, 0n)).problems.join()).toMatch(/owes more than it has/);
   });
   it("gets no trusted keys from a market that was closed and made again, or is on another dex", async () => {
     const w = new World(), core = w.programs.percolator, kp = Keypair.generate(), sol = w.addMarket("SOL", { maxStaleness: 10n }, PRICE, kp), conn = w.connection(), dex = w.dex.publicKey;

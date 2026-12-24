@@ -21,6 +21,8 @@ import {
 } from "@solana/spl-token";
 import * as custody from "./custody.js";
 import { loadMarkets } from "../core2/reads.js";
+import { parsePortfolio } from "../core2/accounts.js";
+import { portfolioHealth } from "../core2/health.js";
 
 const { CUSTODY_REC_SIZE, PORTFOLIO_BYTES, SALE_WINDOW_SLOTS } = custody;
 const NFT_MINT_OFFSET = 104; // CustodyRec.nftMint
@@ -281,6 +283,12 @@ export async function inspectSaleOffer(conn: Connection, program: PublicKey, tex
   view.value = sn.value; view.capital = sn.capital; view.locked = sn.totalLockedMm; view.legCount = sn.activeLegs;
 
   problems.push(...await custody.verifyPosition(conn, program, rec, { percolator: o.percolator, dex: o.dex, sellerTok: holderTok, seller, trustedOracleAuths: o.trustedOracleAuths ?? [] }));
+
+  if (sn.legs.length) {
+    const h = portfolioHealth(parsePortfolio(sn.data), await loadMarkets(conn, o.percolator, sn.legs.map((l) => l.market)), sn.slot);
+    if (h.state === "takeover" || h.state === "broke") problems.push(h.state === "broke" ? "the position owes more than it has: anybody may close it" : "the position is below its maintenance margin: anybody may take it over right now, and its holder pays the fee");
+    else if (h.state === "belowMaintenance") warnings.push("the position is below its maintenance margin");
+  }
 
   let commit: custody.SaleCommit | null = null;
   try { commit = custody.parseTransfer(op7.data, op7.acc.slice(12)); } catch (e) { problems.push((e as Error).message); }
