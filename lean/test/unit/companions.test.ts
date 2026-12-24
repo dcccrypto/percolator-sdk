@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { PublicKey } from "@solana/web3.js";
 import {
   COMPANION_BOUND_FNS, COMPANION_OPS, CompanionClient, classifyCompanionInstruction, companionDeploymentFromJson,
-  companions, decodeCompanionAccount, describeCompanionError,
+  companions, decodeCompanionAccount, describeCompanionError, freshMintNftAccounts, planMintNft,
 } from "../../src/index.js";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -59,5 +59,21 @@ describe("browser safety", () => {
     for (const f of files(`${root}src`).filter((f) => f.endsWith(".ts") && !f.endsWith("/node.ts"))) {
       expect(readFileSync(f, "utf8"), f).not.toMatch(/from "(node:|fs"|path"|crypto"|os"|child_process")/);
     }
+  });
+});
+
+describe("position NFT", () => {
+  const custody = companions.positionCustody;
+  it("the leg markets of a Transfer start at account 12 (what inspectSaleOffer reads)", () => {
+    const commit = { snapshot: Buffer.alloc(32, 1), deadlineSlot: 5n, maxValueDrop: 1n, maxMarkMove: 1n, legs: [{ market: key(20), k: 1n, status: 0, mark: 2n }] };
+    const ix = custody.transfer(key(1), { rec: key(2), holder: key(3), holderTok: key(4), percolator: key(5), custodyPda: key(6) }, { portfolio: key(7), nftMint: key(8), destTok: key(9), destOwner: key(10), commit });
+    expect(ix.keys.slice(12).map((k) => k.pubkey)).toEqual([key(20)]);
+    expect(custody.parseTransfer(ix.data, ix.keys.slice(12).map((k) => k.pubkey))).toEqual(commit);
+  });
+  it("minting creates a 904 byte portfolio that signs", () => {
+    const accounts = freshMintNftAccounts();
+    const plan = planMintNft({ program: key(1), core: key(2), dex: key(3), owner: key(4), accounts, rent: { rec: 1, portfolio: 1, mint: 1, token: 1 } });
+    expect(plan.open.signers.map((k) => k.publicKey)).toContainEqual(accounts.portfolio.publicKey);
+    expect(plan.open.instructions[0].data.readBigUInt64LE(12)).toBe(904n);
   });
 });

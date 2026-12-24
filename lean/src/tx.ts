@@ -25,3 +25,9 @@ export async function sendIxs(conn: Connection, payer: Keypair, ixs: Transaction
   if (res.value.err) throw new Error(`transaction ${sig} failed: ${JSON.stringify(res.value.err)}`);
   return sig;
 }
+
+/** a number of slots as words, at about 400 ms a slot */
+export const slotsToText = (slots: bigint): string => {
+  const s = Number(slots > 0n ? slots : 0n) * 0.4;
+  return s < 90 ? `${Math.ceil(s)} s` : s < 5400 ? `${Math.ceil(s / 60)} min` : s < 172_800 ? `${(s / 3600).toFixed(1)} h` : `${(s / 86_400).toFixed(1)} days`;
+};

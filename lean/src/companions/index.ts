@@ -20,3 +20,4 @@ export * from "./deployment.js";
 export * from "./bind.js";
 export * from "./client.js";
 export * from "./risk-read.js";
+export * from "./custody-nft.js";
