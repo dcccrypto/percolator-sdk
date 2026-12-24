@@ -18,7 +18,7 @@ import {
 
 export const ELF_DIR = process.env.LEAN_ELF_DIR ?? "";
 export const PROGRAMS = {
-  percolator: "percolator", oracleAdapter: "oracle_adapter", rewardModule: "reward_module",
+  percolator: "percolator", oracleAdapter: "oracle_adapter",
   insuranceModule: "insurance_module", propAmm: "propamm",
 } as const;
 export const elf = (name: string) => join(ELF_DIR, `${name}.so`);
@@ -122,7 +122,7 @@ export class World {
 
   // ------------------------------------------------------------ deployment and client
   deployment(): LeanDeployment {
-    const none = { adapterCfg: null, feed: null, rewardCfg: null, insPool: null, insCooldownSlots: 0n, insWithdrawDelaySlots: 0n, bufPool: null, bufCooldownSlots: 0n, bufWithdrawDelaySlots: 0n, maker: null };
+    const none = { adapterCfg: null, feed: null, insPool: null, insCooldownSlots: 0n, insWithdrawDelaySlots: 0n, bufPool: null, bufCooldownSlots: 0n, bufWithdrawDelaySlots: 0n, maker: null };
     return {
       cluster: "local", programs: this.programs, dex: this.dex.publicKey, quoteMint: this.mint.publicKey, coreRules: "rewrite-v1",
       maker: this.maker ? { portfolio: this.maker.trader.portfolio, ctx: this.maker.ctx.publicKey } : null,

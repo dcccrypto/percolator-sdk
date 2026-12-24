@@ -51,11 +51,11 @@ describe("account lists and data of the calls the app wires", () => {
 });
 
 describe("deploymentFromManifest", () => {
-  const ids = { percolator: core, oracleAdapter: a, rewardModule: b, insuranceModule: c, propAmm: d };
+  const ids = { percolator: core, oracleAdapter: a, insuranceModule: c, propAmm: d };
   const flat = { coreRules: "rewrite-v1", ...Object.fromEntries(Object.entries(ids).map(([k, v]) => [k, v.toBase58()])), dex: dex.toBase58(), usdc: mint.toBase58(), markets: {} };
   const stack = {
     schema: "percolator-lean-stack/1", network: "devnet", coreRules: "rewrite-v1", dex: dex.toBase58(), mint: mint.toBase58(),
-    programs: { percolator: { id: core.toBase58() }, oracle_adapter: { id: a.toBase58() }, reward_module: { id: b.toBase58() }, insurance_module: { id: c.toBase58() }, propamm: { id: d.toBase58() } },
+    programs: { percolator: { id: core.toBase58() }, oracle_adapter: { id: a.toBase58() }, insurance_module: { id: c.toBase58() }, propamm: { id: d.toBase58() } },
     legacy: { percolator: SystemProgram.programId.toBase58() },
   };
   it("reads the flat form and the stack manifest alike (never the legacy block)", () => {
@@ -67,6 +67,8 @@ describe("deploymentFromManifest", () => {
   });
   it("refuses other Core rules and a missing program", () => {
     expect(() => deploymentFromManifest({ ...flat, coreRules: "portfolio-v1" })).toThrow("rewrite-v1");
-    expect(() => deploymentFromManifest({ ...flat, propAmm: undefined })).toThrow("propAmm");
+    expect(() => deploymentFromManifest({ ...flat, insuranceModule: undefined })).toThrow("insuranceModule");
+    // a deployment may have no PropAmm, but then it names no maker
+    expect(() => deploymentFromManifest({ ...flat, propAmm: undefined, maker: { portfolio: a.toBase58(), ctx: b.toBase58() } })).toThrow("propAmm");
   });
 });

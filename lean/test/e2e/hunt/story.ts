@@ -62,9 +62,9 @@ export class Story {
     const { w, R, people, ms } = this, k = R.int(100), t = R.pick(people), i = R.int(3), m = ms[i], dex = w.dex.publicKey;
     if (k < 30) {
       const side = R.chance(0.5) ? "long" as const : "short" as const, qty = R.chance(0.1) ? BigInt(1 + R.int(99)) : R.chance(0.3) ? R.big(1n, 30n * U) : ((w.portfolio(t.portfolio).capital + 1n) * BigInt(20 + R.int(75)) * U) / (w.market(m.key).markPrice * (i === 2 ? 5n : 10n)) + 1n;
-      await w.client.openPosition({ portfolio: t.portfolio, taker: t.kp.publicKey, symbol: m.symbol, side, qty }).then((ixs) => w.send(ixs, [t.kp]), () => null);
+      await w.client.openPosition({ portfolio: t.portfolio, taker: t.kp.publicKey, symbol: m.symbol, side, qty, partial: true }).then((ixs) => w.send(ixs, [t.kp]), () => null);
     } else if (k < 36) {
-      await w.client.closePosition({ portfolio: t.portfolio, taker: t.kp.publicKey, symbol: m.symbol, qty: R.chance(0.5) ? undefined : R.big(1n, 10n * U) }).then((ixs) => w.send(ixs, [t.kp]), () => null);
+      await w.client.closePosition({ portfolio: t.portfolio, taker: t.kp.publicKey, symbol: m.symbol, partial: true, qty: R.chance(0.5) ? undefined : R.big(1n, 10n * U) }).then((ixs) => w.send(ixs, [t.kp]), () => null);
     } else if (k < 44) {
       const b = R.pick(people);
       if (b !== t) {

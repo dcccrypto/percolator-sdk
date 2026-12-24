@@ -63,7 +63,8 @@ export class LeanClient {
   constructor(readonly conn: Connection, readonly deployment: LeanDeployment) {}
 
   get programs() { return this.deployment.programs; }
-  private get keys(): CoreKeys { return { core: this.programs.percolator, dex: this.deployment.dex }; }
+  /** this deployment's Core and dex: what the add-on readers are given */
+  get coreKeys(): CoreKeys { return { core: this.programs.percolator, dex: this.deployment.dex }; }
   private ref(symbol: string): LeanMarketRef {
     const r = this.deployment.markets[symbol];
     if (!r) throw new Error(`unknown market symbol "${symbol}" (this deployment has: ${Object.keys(this.deployment.markets).join(", ")})`);
@@ -81,7 +82,7 @@ export class LeanClient {
    * from this; use it for figures of your own too, rather than several reads one after the other.
    */
   snapshot(portfolios: readonly PublicKey[], symbols: readonly string[] = []): Promise<Snapshot> {
-    return readSnapshot(this.conn, this.keys, { portfolios, markets: symbols.map((x) => this.wanted(x)) });
+    return readSnapshot(this.conn, this.coreKeys, { portfolios, markets: symbols.map((x) => this.wanted(x)) });
   }
   async getDex(): Promise<Dex> {
     const k = this.deployment.dex;
@@ -95,11 +96,11 @@ export class LeanClient {
   /** throws when the market is closed, or when another one was made at its address */
   async getMarket(symbol: string): Promise<MarketState> {
     const ref = this.ref(symbol), r = await readTogether(this.conn, [ref.market]);
-    return { symbol, ref, address: ref.market, market: checkedMarket(r.account(ref.market), this.wanted(symbol), this.keys) };
+    return { symbol, ref, address: ref.market, market: checkedMarket(r.account(ref.market), this.wanted(symbol), this.coreKeys) };
   }
   /** the manifest's markets by symbol. One that is closed is not in it. Throws when another market was made at an address of the manifest. */
   async getMarkets(): Promise<Record<string, MarketState>> {
-    const refs = Object.values(this.deployment.markets), all = await loadMarkets(this.conn, this.keys, refs.map((r) => this.wanted(r.symbol)));
+    const refs = Object.values(this.deployment.markets), all = await loadMarkets(this.conn, this.coreKeys, refs.map((r) => this.wanted(r.symbol)));
     return Object.fromEntries(refs.flatMap((ref): [string, MarketState][] => {
       const market = all.get(ref.market.toBase58());
       return market ? [[ref.symbol, { symbol: ref.symbol, ref, address: ref.market, market }]] : [];
@@ -107,7 +108,7 @@ export class LeanClient {
   }
   async getPortfolio(address: PublicKey): Promise<Portfolio | null> {
     const a = (await readTogether(this.conn, [address])).account(address);
-    return a ? checkedPortfolio(a, address, this.keys) : null;
+    return a ? checkedPortfolio(a, address, this.coreKeys) : null;
   }
   async requirePortfolio(address: PublicKey): Promise<Portfolio> {
     const p = await this.getPortfolio(address);
@@ -123,7 +124,7 @@ export class LeanClient {
    */
   async marketsFor(portfolios: readonly Portfolio[], extra: readonly PublicKey[] = []): Promise<Map<string, Market>> {
     const list = new Map([...portfolios.flatMap((p) => p.legs.map((l) => l.market)), ...extra].map((k) => [k.toBase58(), k]));
-    const markets = await loadMarkets(this.conn, this.keys, [...list.values()].map((market) => ({ market })));
+    const markets = await loadMarkets(this.conn, this.coreKeys, [...list.values()].map((market) => ({ market })));
     for (const p of portfolios) {
       const why = contradiction(p, markets);
       if (why) throw new Error(`the node's answers do not fit together (${why}): read again`);
@@ -228,7 +229,7 @@ export class LeanClient {
   }
   private async tradeContext(a: { portfolio: PublicKey; symbol: string }) {
     const maker = this.makerOf(a.symbol), w = this.wanted(a.symbol);
-    const s = await readSnapshot(this.conn, this.keys, { portfolios: [a.portfolio, maker.portfolio], markets: [w], also: [maker.ctx] });
+    const s = await readSnapshot(this.conn, this.coreKeys, { portfolios: [a.portfolio, maker.portfolio], markets: [w], also: [maker.ctx] });
     const makerPfl = s.portfolio(maker.portfolio);
     if (!makerPfl.matcherCtx.equals(maker.ctx)) throw new Error(`the maker ${maker.portfolio.toBase58()} does not take orders through the settings ${maker.ctx.toBase58()} at present`);
     return { maker, market: w.market, taker: s.portfolio(a.portfolio), makerPfl, ctx: this.ctxOf(s, maker), slot: s.slot, markets: s.markets, m: s.market(w.market) };
@@ -300,7 +301,7 @@ export class LeanClient {
   }
 
   // ------------------------------------------------------------ the pool behind a market (InsuranceModule)
-  private get poolPrograms(): PoolPrograms { return { ...this.keys, insuranceModule: this.programs.insuranceModule }; }
+  private get poolPrograms(): PoolPrograms { return { ...this.coreKeys, insuranceModule: this.programs.insuranceModule }; }
   /** The pool that the market names: money, shares, waiting times. A Launcher market has a `buffer` pool. */
   async getPool(a: { market: PublicKey; kind: PoolKind }): Promise<PoolView> { return (await readPool(this.conn, this.poolPrograms, a)).pool; }
   /** One holder's receipt with its pool: what it is worth, what is asked for, from which slot it can be taken. */

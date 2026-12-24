@@ -1,17 +1,14 @@
 /**
- * The other programs against their real ELFs: every builder of the OracleAdapter, the InsuranceModule, the Reward module and
+ * The other programs against their real ELFs: every builder of the OracleAdapter, the InsuranceModule and
  * the PropAmm, and every parser of their accounts.
  */
 import { describe, expect, it } from "vitest";
 import { Keypair } from "@solana/web3.js";
 import { World, haveElfs, U, PRICE } from "./world.js";
 import {
-  ADAPTER_CFG_SIZE, BID_RECEIPT_SIZE, EPOCH_STATE_SIZE, FEED_SIZE, FEED_TYPE, MAGIC, REWARD_CFG_SIZE,
-  adapterInit, adapterRecordAndCrank, createInsReceiptAccount, createMarketIxs, createProgramAccount, decodeAccount,
-  deriveInsPool, deriveOracleAuth, deriveRewardAuthority, insCancelWithdraw, insCloseReceipt, insDeposit, insForfeit,
-  insInitPool, insRequestWithdraw, insWithdraw, parseAdapterConfig, parseBidReceipt, parseEpochState, parseFeed,
-  parseInsPool, parseModuleInsReceipt, parseRewardCfg, propAmmUpdate, rewardClaimQuote, rewardInit, rewardSettleEpoch,
-  rewardStartEpoch, rewardSubmitBid, trade,
+  ADAPTER_CFG_SIZE, FEED_SIZE, FEED_TYPE, MAGIC, adapterInit, adapterRecordAndCrank, createInsReceiptAccount, createMarketIxs,
+  createProgramAccount, deriveInsPool, deriveOracleAuth, insCancelWithdraw, insCloseReceipt, insDeposit, insForfeit, insInitPool,
+  insRequestWithdraw, insWithdraw, parseAdapterConfig, parseFeed, parseInsPool, parseModuleInsReceipt, propAmmUpdate,
 } from "../../src/index.js";
 
 /** a custom feed account: "FEED", price at 8, confidence at 16, slot of publication at 24 */
@@ -119,53 +116,6 @@ describe.skipIf(!haveElfs)("InsuranceModule", () => {
       expect(w.exists(receipt.publicKey)).toBe(false);
     });
   }
-});
-
-describe.skipIf(!haveElfs)("Reward module", () => {
-  it("init, start, bid, settle, claim", async () => {
-    const w = new World(), reward = w.programs.rewardModule, core = w.programs.percolator;
-    const config = Keypair.generate(), authority = deriveRewardAuthority(reward, config.publicKey)[0];
-    const market = w.addMarket("AAA", { rewardRecipient: authority, tradeFeeBps: 20n });
-    const [ann, bob] = [await w.trader(100n * U), await w.trader(100n * U)];
-    w.send([trade(core, { dex: w.dex.publicKey, buyerPortfolio: ann.portfolio, sellerPortfolio: bob.portfolio, buyer: ann.kp.publicKey, seller: bob.kp.publicKey, orders: [{ market: market.key, qty: 2n * U }] })], [ann.kp, bob.kp]).must();
-    const fees = w.market(market.key).rewardAccrued;
-    expect(fees).toBeGreaterThan(0n);
-
-    const targetMint = w.newMint(), bidder = Keypair.generate();
-    w.fund(bidder.publicKey);
-    const quoteVault = w.tokenAccount(authority), escrow = w.tokenAccount(authority, 0n, targetMint);
-    const source = w.tokenAccount(bidder.publicKey, 100n * U, targetMint), paid = w.tokenAccount(bidder.publicKey);
-    const slots = 32n, rate = U, minRate = 300_000n;
-    w.send([
-      createProgramAccount({ payer: w.payer.publicKey, account: config.publicKey, programId: reward, space: REWARD_CFG_SIZE }),
-      rewardInit(reward, { config: config.publicKey, percolatorProgram: core, dex: w.dex.publicKey, market: market.key, quoteMint: w.mint.publicKey, quoteVault, targetMint, targetEscrow: escrow, epochSlots: slots, minBatch: 1_000n, rate, minRate }),
-    ], [config]).must();
-    const cfg = () => parseRewardCfg(w.data(config.publicKey));
-    expect([cfg().epochSlots, cfg().minBatch, cfg().rate, cfg().minRate, cfg().marketId]).toEqual([slots, 1_000n, rate, minRate, market.id]);
-    expect(cfg().market.equals(market.key) && cfg().targetMint.equals(targetMint) && cfg().targetEscrow.equals(escrow)).toBe(true);
-
-    const epoch = Keypair.generate(), receipt = Keypair.generate();
-    w.send([
-      createProgramAccount({ payer: w.payer.publicKey, account: epoch.publicKey, programId: reward, space: EPOCH_STATE_SIZE }),
-      rewardStartEpoch(reward, { config: config.publicKey, epoch: epoch.publicKey, dex: w.dex.publicKey, market: market.key, quoteMint: w.mint.publicKey, dexVault: w.vault, quoteVault, percolatorProgram: core }),
-    ], [epoch]).must();
-    const ep = () => parseEpochState(w.data(epoch.publicKey));
-    expect(ep().pot).toBe(fees);
-    expect(w.tokens(quoteVault)).toBe(fees);
-    w.send([
-      createProgramAccount({ payer: bidder.publicKey, account: receipt.publicKey, programId: reward, space: BID_RECEIPT_SIZE }),
-      rewardSubmitBid(reward, { config: config.publicKey, epoch: epoch.publicKey, receipt: receipt.publicKey, bidder: bidder.publicKey, source, escrow, mint: targetMint, amount: 10n * U, freshReceipt: true }),
-    ], [bidder, receipt]).must();
-    const bid = parseBidReceipt(w.data(receipt.publicKey));
-    expect([bid.amount, bid.epochId]).toEqual([10n * U, ep().epochId]);
-    expect(bid.bidder.equals(bidder.publicKey) && bid.epochAcc.equals(epoch.publicKey)).toBe(true);
-    w.warp(slots + 1n);
-    w.send([rewardSettleEpoch(reward, { config: config.publicKey, epoch: epoch.publicKey, escrow, targetMint })]).must();
-    expect(ep().settled).toBe(true);
-    w.send([rewardClaimQuote(reward, { config: config.publicKey, epoch: epoch.publicKey, receipt: receipt.publicKey, bidder: bidder.publicKey, quoteVault, bidderToken: paid, quoteMint: w.mint.publicKey })], [bidder]).must();
-    expect(w.tokens(paid)).toBe(ep().quotePaid);
-    for (const k of [config.publicKey, epoch.publicKey]) expect(decodeAccount(w.data(k))).not.toBeNull();
-  });
 });
 
 describe.skipIf(!haveElfs)("PropAmm", () => {

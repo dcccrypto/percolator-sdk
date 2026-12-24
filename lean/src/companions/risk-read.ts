@@ -42,12 +42,13 @@ export async function readRiskCfg(conn: Connection, a: CoreKeys & { riskProgram:
   return { address, cfg };
 }
 
+export type RiskPool = PoolKeys & { creator: PublicKey; record: PublicKey; riskCfg: RiskCfg };
 /**
  * The pool of a Launcher market, from the market's address alone: every account that `riskExit.buildTrade`, `buildExit` and `openGate` want, each checked
  * against the one that names it. Null when the market is not one of this Launcher's, or its creator has set up no pool. Keep the result: nothing in it
  * changes while the market lives (the builders check again).
  */
-export async function readRiskPool(conn: Connection, a: CoreKeys & { launcherProgram: PublicKey; launcherCfgs: readonly PublicKey[]; riskProgram: PublicKey; relayProgram: PublicKey; market: PublicKey }): Promise<(PoolKeys & { creator: PublicKey; record: PublicKey; riskCfg: RiskCfg }) | null> {
+export async function readRiskPool(conn: Connection, a: CoreKeys & { launcherProgram: PublicKey; launcherCfgs: readonly PublicKey[]; riskProgram: PublicKey; relayProgram: PublicKey; market: PublicKey }): Promise<RiskPool | null> {
   const by = await readMarketCreator(conn, a), at = by && (await readRiskCfg(conn, { ...a, creator: by.creator }));
   if (!by || !at) return null;
   const pool = { program: a.riskProgram, cfg: at.address, percolator: a.core, dex: a.dex, market: a.market, lpPortfolio: at.cfg.lpPortfolio, rcPda: deriveRcPda(a.riskProgram, at.address)[0], creator: by.creator, record: by.record, riskCfg: at.cfg };

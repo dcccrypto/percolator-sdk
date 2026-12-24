@@ -144,24 +144,13 @@ describe.skipIf(!haveElfs)("LeanClient's protections reach the program", () => {
     expect(w.portfolio(alice.portfolio).capital).toBe(h.equity);
   });
 
-  it("minShares and minPayout", async () => {
-    const w = new World(), module = w.programs.insuranceModule, market = Keypair.generate();
-    const pool = deriveInsPool(module, market.publicKey, 0n, 20n, 0)[0];
-    w.addMarket("SOL", { insuranceAuth: pool }, PRICE, market);
-    w.send([insInitPool(module, { payer: w.payer.publicKey, market: market.publicKey, dex: w.dex.publicKey, quoteMint: w.mint.publicKey, percolatorProgram: w.programs.percolator, cooldownSlots: 0n, withdrawDelaySlots: 20n })]).must();
-    const d = w.deployment(), client = new LeanClient(w.connection(), { ...d, markets: { SOL: { ...d.markets.SOL, insPool: pool } } });
-    const who = Keypair.generate(), receipt = Keypair.generate();
-    w.fund(who.publicKey);
-    const source = w.tokenAccount(who.publicKey, 100n * U), dest = w.tokenAccount(who.publicKey);
-    const at = { symbol: "SOL", kind: "insurance" as const, owner: who.publicKey, receipt: receipt.publicKey };
-    const deposit = (minShares: bigint) => client.poolDeposit({ ...at, freshReceipt: true, sourceToken: source, amount: 100n * U, minShares });
-    expect(w.send(await deposit(1_000n * U), [who, receipt]).ok).toBe(false);
-    w.send(await deposit(1n), [who, receipt]).must();
-    const shares = parseModuleInsReceipt(w.data(receipt.publicKey)).shares;
-    w.send(await client.poolRequestWithdraw({ ...at, shares }), [who]).must();
-    w.warp(21n);
-    const withdraw = (minPayout: bigint) => client.poolWithdraw({ ...at, destToken: dest, burnShares: shares, minPayout });
-    expect(w.send(await withdraw(1_000n * U), [who]).ok).toBe(false);
-    w.send(await withdraw(1n), [who]).must();
+  it("the limit, the side, the size and reduce-only of an order", async () => {
+    const { w, alice } = await trading(), c = w.client, a = { portfolio: alice.portfolio, taker: alice.kp.publicKey, symbol: "SOL" };
+    const last = (ixs: TransactionInstruction[]) => { const o = decodeMatcherOrders(ixs.at(-1)!)![0]; return [o.limit, o.buy, o.onlyReduce, o.qty]; };
+    expect(last(await c.openPosition({ ...a, side: "long", qty: U, limitPrice: 101n * U }))).toEqual([101n * U, true, false, U]);
+    expect(last(await c.openPosition({ ...a, side: "short", qty: U, limitPrice: 99n * U }))).toEqual([99n * U, false, false, U]);
+    w.send(await c.openPosition({ ...a, side: "long", qty: 5n * U }), [alice.kp]).must();
+    expect(last(await c.closePosition({ ...a, limitPrice: 98n * U }))).toEqual([98n * U, false, true, 5n * U]);
+    expect(last(await c.closePosition({ ...a, limitPrice: 98n * U, qty: 2n * U }))).toEqual([98n * U, false, true, 2n * U]);
   });
 });

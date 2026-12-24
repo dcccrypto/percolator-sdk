@@ -236,7 +236,7 @@ describe.skipIf(!haveElfs)("lifecycle", () => {
       const token = w.tokenAccount(who.kp.publicKey), has = w.portfolio(who.portfolio).capital;
       if (has > 0n) w.send(await w.client.withdraw({ portfolio: who.portfolio, owner: who.kp.publicKey, destToken: token }), [who.kp]).must();
       expect(w.tokens(token)).toBe(has);
-      w.send(w.client.closePortfolio({ portfolio: who.portfolio, owner: who.kp.publicKey }), [who.kp]).must();
+      w.send(await w.client.closePortfolio({ portfolio: who.portfolio, owner: who.kp.publicKey }), [who.kp]).must();
       expect(w.exists(who.portfolio)).toBe(false);
     }
     const v = await w.client.vaultAccounts();

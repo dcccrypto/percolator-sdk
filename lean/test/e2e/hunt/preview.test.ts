@@ -18,7 +18,9 @@ describe.skipIf(!haveElfs)("D preview", () => {
       const t = R.pick(S.people), m = R.pick(S.ms), at = `seed ${seed} step ${i} ${m.symbol}`, side = R.chance(0.5) ? "long" as const : "short" as const, who = { portfolio: t.portfolio, taker: t.kp.publicKey, symbol: m.symbol };
       const qty = R.chance(0.1) ? 1n : R.big(1n, 40n * U), maxSlippageBps = BigInt(R.pick([0, 10, 100]));
       // 1. a preview says what the built order does
-      const pre = await w.client.previewTrade({ portfolio: t.portfolio, symbol: m.symbol, side, qty, maxSlippageBps }).catch((e: Error) => e), ixs = await w.client.openPosition({ ...who, side, qty, maxSlippageBps }).catch((e: Error) => e);
+      const pre = await w.client.previewTrade({ portfolio: t.portfolio, symbol: m.symbol, side, qty, maxSlippageBps }).catch((e: Error) => e), ixs = await w.client.openPosition({ ...who, side, qty, maxSlippageBps, partial: true }).catch((e: Error) => e);
+      // more than the maker fills: the preview shows it, and the order is built only on request
+      if (!(pre instanceof Error) && pre.fillQty < qty && await w.client.openPosition({ ...who, side, qty, maxSlippageBps }).then(() => true, () => false)) say("part", `${at}: ${qty} asked, ${pre.fillQty} filled, built without partial`);
       if (pre instanceof Error !== ixs instanceof Error) say("build", `${at}: preview ${pre}, build ${ixs instanceof Error ? ixs.message : "ok"}`);
       if (!(pre instanceof Error) && !(ixs instanceof Error)) await S.apart(() => {
         const own = S.refreshIx(t.portfolio).length ? w.svm && w.send(S.refreshIx(t.portfolio)) : null;
@@ -47,7 +49,7 @@ describe.skipIf(!haveElfs)("D preview", () => {
       for (const x of await w.client.getPositions(t.portfolio)) {
         const leg = p.legs.find((l) => l.market.equals(x.market))!;
         if (x.closeSize === 0n) { c("dust"); continue; }
-        const cl = await w.client.closePosition({ ...who, symbol: x.symbol, limitPrice: leg.side === SIDE.LONG ? 1n : 10n ** 15n }).catch((e: Error) => e);
+        const cl = await w.client.closePosition({ ...who, symbol: x.symbol, partial: true, limitPrice: leg.side === SIDE.LONG ? 1n : 10n ** 15n }).catch((e: Error) => e);
         if (cl instanceof Error) { c(`close throws ${cl.message.slice(0, 50)}`); if (w.market(x.market).status === 0) say("close-throws", `${at}: ${cl.message}`); continue; }
         await S.apart(() => {
           const r = w.send(cl, [t.kp]), left = w.portfolio(t.portfolio).legs.find((l) => l.market.equals(x.market) && l.side !== SIDE.FLAT);

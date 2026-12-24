@@ -1,11 +1,12 @@
 /** CompanionClient: what has to be read from the chain to say whether a market is one of this deployment's Launcher. It never signs and never sends. */
 import { PublicKey, type Connection } from "@solana/web3.js";
 import { ADAPTER_CFG_SIZE } from "../core2/constants.js";
-import { readTogether, type ReadAccount } from "../core2/snapshot.js";
+import { readTogether, type CoreKeys, type ReadAccount } from "../core2/snapshot.js";
 import type { CompanionDeployment } from "./programs.js";
 import * as launcher from "./launcher.js";
 import { RELAY_CFG_SIZE } from "./feedrelay.js";
 import { recordsOf } from "./records.js";
+import { readRiskPool, type RiskPool } from "./risk-read.js";
 import { userMarketOf, type UserMarket } from "./user-market.js";
 
 /** the data, when the account is the program's and has the size */
@@ -70,5 +71,11 @@ export class CompanionClient {
       out.push({ address, record, verdict, kind: verdict.listable ? "verified" : u?.ok ? "user" : null, why: verdict.listable || u?.ok ? null : (u && !u.ok ? u.why : verdict.why) ?? null, user: u?.ok ? u.user : null });
     }
     return out;
+  }
+  /** The RiskController pool of a Launcher market with all accounts that an order names (`readRiskPool`); null when it has none. `core`: `LeanClient.coreKeys` */
+  getRiskPool(market: PublicKey, core: CoreKeys): Promise<RiskPool | null> {
+    const { launcher: launcherProgram, riskController: riskProgram, feedRelay: relayProgram } = this.programs;
+    if (!launcherProgram || !riskProgram || !relayProgram) throw new Error("the launcher, the risk controller or the feed relay is not part of this deployment");
+    return readRiskPool(this.conn, { ...core, launcherProgram, launcherCfgs: this.deployment.launcherCfgs, riskProgram, relayProgram, market });
   }
 }
