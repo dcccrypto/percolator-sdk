@@ -12,7 +12,7 @@ import type { CompanionName } from "./ops.js";
 import * as launcher from "./launcher.js";
 import * as betaGate from "./betagate.js";
 import * as feedRelay from "./feedrelay.js";
-import * as custody from "./custody-public.js";
+import * as custody from "./custody.js";
 import * as risk from "./risk.js";
 import * as bufferTranche from "./btranche.js";
 import * as longTailVault from "./ltv.js";
@@ -24,7 +24,8 @@ import { deriveRelayRoot } from "./feedrelay.js";
 const LAUNCHER_FNS = ["initLauncher", "launchMarket", "distribute", "activate", "registerFeed", "retireFeed", "unverify", "refreshFeed", "unverifyMark", "unverifyMarkDeviation", "deriveSplitPda", "deriveProgramData"] as const;
 const GATE_FNS = ["initGate", "grantPermit", "revokePermit", "setCaps", "setOpen", "renounce", "recordLaunch", "derivePermit"] as const;
 const RELAY_FNS = ["initRelay", "push", "setHalt", "crank", "initRoot", "registerSource", "retireSource", "deriveRelayPda"] as const;
-const CUSTODY_FNS = ["open", "initConfig", "withdraw", "trade", "twm", "setMatcher", "close", "deriveCustodyPda", "deriveCfgPda"] as const;
+// verifyPosition / snapshotPosition / transferNow / transferPinnedNow take (conn, program, ...): they are CompanionClient methods below, not bound here.
+const CUSTODY_FNS = ["open", "initConfig", "withdraw", "trade", "twm", "setMatcher", "transfer", "close", "deriveCustodyPda", "deriveCfgPda"] as const;
 const RISK_FNS = ["initRisk", "prepareCfg", "prepareCfgIxs", "trade", "crank", "report", "setDials", "lpWithdraw", "syncRec", "initRec", "deriveRiskCfg", "deriveRcPda", "deriveTakerRec"] as const;
 // BufferTranche: initTranche / depositSenior / depositJunior / sync / requestExit / completeExit / juniorWithdraw (and stakerDeposit) carry the program id inside their env argument (TrEnv), so they stay unbound.
 const LTV_FNS = ["initRoot", "prepareCfg", "prepareCfgIxs", "initVault", "depositSenior", "depositJunior", "requestRedeem", "cancelRedeem", "execRedeem", "withdrawJunior", "deriveLtvPda", "deriveLtvCfg"] as const;
@@ -140,6 +141,16 @@ export class CompanionClient {
     }
     return out;
   }
+  /** `positionCustody.snapshotPosition(conn, program, rec)` for this deployment: the position's pinned snapshot + legs. */
+  snapshotPosition(...a: Parameters<DropConnProgram<typeof custody.snapshotPosition>>) { return custody.snapshotPosition(this.conn, need(this.programs.positionCustody, "positionCustody"), ...a); }
+  /** `positionCustody.verifyPosition(conn, program, rec, ...)` for this deployment (what a buyer checks before paying). `seller` and `trustedOracleAuths`
+   *  (`trustedMarketAuths` of the manifest's markets) are needed: without the list every position with a leg is a problem. */
+  verifyPosition(rec: PublicKey, expect: Parameters<typeof custody.verifyPosition>[3] & { seller: PublicKey; trustedOracleAuths: PublicKey[] }) {
+    return custody.verifyPosition(this.conn, need(this.programs.positionCustody, "positionCustody"), rec, { ...expect, trustedOracleAuths: expect.trustedOracleAuths ?? [] });
+  }
+  /** `positionCustody.transferNow` / `transferPinnedNow` for this deployment. */
+  transferNow(...a: Parameters<DropConnProgram<typeof custody.transferNow>>) { return custody.transferNow(this.conn, need(this.programs.positionCustody, "positionCustody"), ...a); }
+  transferPinnedNow(...a: Parameters<DropConnProgram<typeof custody.transferPinnedNow>>) { return custody.transferPinnedNow(this.conn, need(this.programs.positionCustody, "positionCustody"), ...a); }
   /** `bufferTranche.verifyTranche` / `quoteStakerDeposit` for this deployment (problems list / staker quote). */
   verifyBufferTranche(...a: Parameters<DropConnProgram<typeof bufferTranche.verifyTranche>>) { return bufferTranche.verifyTranche(this.conn, need(this.programs.bufferTranche, "bufferTranche"), ...a); }
   quoteStakerDeposit(...a: Parameters<DropConnProgram<typeof bufferTranche.quoteStakerDeposit>>) { return bufferTranche.quoteStakerDeposit(this.conn, need(this.programs.bufferTranche, "bufferTranche"), ...a); }

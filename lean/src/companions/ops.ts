@@ -1,9 +1,9 @@
-/** Opcode tables of the add-on programs (byte 0 of the data) and the builder that encodes each; null = this package has none. */
+/** Opcode tables of the add-on programs (byte 0 of the data) and the builder that encodes each. */
 import type { PublicKey, TransactionInstruction } from "@solana/web3.js";
 
 export type CompanionName = "launcher" | "betaGate" | "feedRelay" | "positionCustody" | "riskController" | "bufferTranche" | "longTailVault";
-export interface OpRow { op: number; name: string; builder: string | null; /** who normally sends it */ role: "user" | "creator" | "authority" | "keeper" | "program CPI" | "permissionless" }
-const rows = (role: OpRow["role"], ...list: [number, string, string | null][]): OpRow[] => list.map(([op, name, builder]) => ({ op, name, builder, role }));
+export interface OpRow { op: number; name: string; builder: string; /** who normally sends it */ role: "user" | "creator" | "authority" | "keeper" | "program CPI" | "permissionless" }
+const rows = (role: OpRow["role"], ...list: [number, string, string][]): OpRow[] => list.map(([op, name, builder]) => ({ op, name, builder, role }));
 const sorted = (...lists: OpRow[][]) => lists.flat().sort((a, b) => a.op - b.op);
 
 export const COMPANION_OPS: Readonly<Record<CompanionName, readonly OpRow[]>> = {
@@ -23,7 +23,7 @@ export const COMPANION_OPS: Readonly<Record<CompanionName, readonly OpRow[]>> = 
     rows("keeper", [3, "Crank", "crank"]),
   ),
   positionCustody: sorted(
-    rows("user", [0, "Open", "open"], [1, "Withdraw", "withdraw"], [2, "Trade", "trade"], [3, "TradeWithMatcher", "twm"], [4, "SetMatcher", "setMatcher"], [5, "Close", "close"], [7, "Transfer", null]),
+    rows("user", [0, "Open", "open"], [1, "Withdraw", "withdraw"], [2, "Trade", "trade"], [3, "TradeWithMatcher", "twm"], [4, "SetMatcher", "setMatcher"], [5, "Close", "close"], [7, "Transfer", "transfer"]),
     rows("authority", [6, "InitConfig", "initConfig"]),
   ),
   // the receivers (InitReceiver, Split, Drain) are gone

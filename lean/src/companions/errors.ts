@@ -7,7 +7,7 @@
 import { LERR as LAUNCHER } from "./launcher.js";
 import { GERR } from "./betagate.js";
 import { RERR as RELAY } from "./feedrelay.js";
-import { CERR } from "./custody-public.js";
+import { CERR } from "./custody.js";
 import { RERR as RISK } from "./risk.js";
 import { BERR } from "./btranche.js";
 import { LERR as LTV } from "./ltv.js";
