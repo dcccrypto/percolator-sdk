@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 const OUT = resolve(dirname(fileURLToPath(import.meta.url)), "../src/companions");
 const PINS = join(OUT, "PINS.json");
 const FILES = [
-  "launcher.ts", "feedrelay.ts", "pushfeed.ts", "risk.ts", "risk-exit.ts", "risk-exit-fallback.ts",
+  "launcher.ts", "feedrelay.ts", "pushfeed.ts", "risk.ts", "risk-exit.ts", "risk-exit-fallback.ts", "orders.ts",
 ];
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 

@@ -10,6 +10,10 @@ PropAmm, Launcher, FeedRelay, PushFeed, RiskController with the open gate. The o
 **Not in this package**: BetaGate, BufferTranche, PositionCustody and position NFTs, LongTailVault, the Reward module, EarnTranche, PercolatorVault, OracleAmm, keeper helpers
 (`clearWorthless`), `COMPANION_OPS` and the instruction decoders. Their clients stay beside their programs. `companions.<add-on>` offers the names that `src/companions/public/` lists, no more.
 
+**Pools that take signed orders** (RiskController cfg version 8). New: `companions.poolOrders` (the trader's seat, the order that a trading key signs, what a wallet or a keeper sends),
+`companions.orderErrorText` for errors 1040 to 1054, and `parseRiskCfg` reads version 8. On such a pool `riskExit.buildTrade`, `orderIxs` and `openGate` throw, and `buildExit` throws where it
+would need the program's Trade. `orderIxs` now wants the pool's parsed cfg (`riskCfg`) for every pool. Version 7 pools work as before.
+
 **Reading**
 - One way to read: `readTogether` (accounts and the clock out of one call) and `readSnapshot` (portfolios with all of their markets). Every account is checked for its program, size,
   marker, dex and market number before its bytes mean anything; answers that contradict each other are read again and then refused.

@@ -11,6 +11,8 @@ const u64 = (b: Buffer, o: number, v: bigint) => b.writeBigUInt64LE(v, o);
 
 export const RC_CFG_SIZE = 472; // v9: one LP, the rewritten Core
 export const RC_CFG_VERSION = 7;
+/** a pool that trades only by priced orders (orders.ts): what InitRisk makes */
+export const RC_CFG_ORDERS = 8;
 export const RC_SEED = Buffer.from("plrc");
 export const REC_SEED = Buffer.from("plrt");
 export const CFG_SEED = Buffer.from("plrk");
@@ -310,7 +312,7 @@ export function lpWithdrawLocked(rcfg: Buffer, mktStatus: number): boolean {
 }
 
 export interface RiskCfg {
-  bump: number; venueMode: number; attMaxTier: number; version: number;
+  bump: number; venueMode: number; attMaxTier: number; /** 8: this pool trades only by priced orders (orders.ts); 7: an older pool, `trade` */ version: number;
   percolator: PublicKey; dex: PublicKey; market: PublicKey; lpPortfolio: PublicKey; riskAuth: PublicKey; lpAuth: PublicKey; riskKey: PublicKey;
   marketId: bigint; lambdaBps: bigint; kinkBps: bigint; utilMaxBps: bigint; spreadBps: bigint; lLaunch: bigint; lTier: bigint;
   thr: bigint[]; lev: bigint[]; epochSlots: bigint; minAgeSlots: bigint; t0Slot: bigint; ceilX100: bigint; ceilSlot: bigint;
@@ -321,7 +323,7 @@ export interface RiskCfg {
   padBps: bigint;
 }
 export function parseRiskCfg(b: Buffer): RiskCfg {
-  if (b.length !== RC_CFG_SIZE || b.readUInt32LE(0) !== 0x43524c50 || b.readUInt8(7) !== RC_CFG_VERSION) throw new Error("not a RiskCfg of this version");
+  if (b.length !== RC_CFG_SIZE || b.readUInt32LE(0) !== 0x43524c50 || (b.readUInt8(7) !== RC_CFG_VERSION && b.readUInt8(7) !== RC_CFG_ORDERS)) throw new Error("not a RiskCfg of this version");
   const pk = (o: number) => new PublicKey(b.subarray(o, o + 32)); const q = (o: number) => b.readBigUInt64LE(o);
   return {
     bump: b.readUInt8(4), venueMode: b.readUInt8(5), attMaxTier: b.readUInt8(6), version: b.readUInt8(7),

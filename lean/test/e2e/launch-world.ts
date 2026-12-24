@@ -14,7 +14,11 @@ import { initLauncher, registerFeed } from "../../src/companions/launcher.js";
 import { DEFAULT_PARAMS, initRoot, initSet, policyTagOf, post } from "../../src/companions/pushfeed.js";
 
 const DIR = process.env.LEAN_ADDON_ELF_DIR ?? "", SO = { launcher: "launcher", feedRelay: "feed_relay", pushFeed: "push_feed", riskController: "risk_controller" } as const;
-export const haveAddons = haveElfs && existsSync(elf("insurance_module")) && Object.values(SO).every((n) => existsSync(join(DIR, `${n}.so`)));
+const have = (dir: string) => dir !== "" && haveElfs && existsSync(elf("insurance_module")) && Object.values(SO).every((n) => existsSync(join(dir, `${n}.so`)));
+export const haveAddons = have(DIR);
+/** the add-on programs of pools that take signed orders (a RiskController that makes cfg version 8): their own folder, so both kinds are tested in one run */
+export const ORDERS_DIR = process.env.LEAN_ORDERS_ELF_DIR ?? "";
+export const haveOrders = have(ORDERS_DIR);
 const L = companions.launcher, F = companions.feedRelay, P = companions.pushFeed, R = companions.riskController;
 const LOADER = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111"), COOL = 150n, DELAY = 4_500n;
 
@@ -31,11 +35,11 @@ export class LaunchWorld extends World {
   private readonly pyth = Keypair.generate().publicKey; private readonly receiver = Keypair.generate().publicKey;
   private readonly policy = Buffer.alloc(32, 7); private sources = 0;
 
-  /** `start`: the slot and the unix second it begins at */
-  constructor(private readonly start = { slot: 1_000n, time: 1_750_000_000n }) {
+  /** `start`: the slot and the unix second it begins at. `dir`: the folder with the add-on programs */
+  constructor(private readonly start = { slot: 1_000n, time: 1_750_000_000n }, dir = DIR) {
     super();
     this.clock(start.slot);
-    this.addons = Object.fromEntries(Object.entries(SO).map(([k, file]) => [k, this.load(join(DIR, `${file}.so`))])) as Record<keyof typeof SO, PublicKey>;
+    this.addons = Object.fromEntries(Object.entries(SO).map(([k, file]) => [k, this.load(join(dir, `${file}.so`))])) as Record<keyof typeof SO, PublicKey>;
     const { launcher, feedRelay, pushFeed } = this.addons, admin = this.admin.publicKey;
     for (const k of [this.registrar, this.protocol, this.feedAdmin, ...this.pushers]) this.fund(k.publicKey);
     this.send(initRootIxs(feedRelay, { authority: admin, registrar: this.registrar.publicKey, pythPushProg: this.pyth, ownerPyth: this.receiver }), [this.admin]).must();

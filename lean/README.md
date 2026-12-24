@@ -81,6 +81,10 @@ if (process.argv[1]?.endsWith("quickstart.mjs")) {
 All money, prices and sizes are whole numbers (bigint) with six decimals. Nothing here signs or sends except `sendIxs`: every other function gives back
 instructions, and `signersOf(ixs)` names who must sign them.
 
+**Pools that take signed orders.** A pool whose `riskCfg.version` is 8 (`getRiskPool`) has no `buildTrade`: each trader has a seat, a key in the browser signs the order and price servers
+send it. `companions.poolOrders` has the seat, the order's bytes, and what the wallet sends itself (open, key, withdraw, close, and `askClose` when the servers are away);
+`companions.orderErrorText` says what a refusal means. The program's Trade, and so the example above, is for version 7 pools.
+
 ## What can go wrong, and how you see it
 
 - **Most refusals come before anything is sent.** The functions work an order, a deposit or a withdrawal out as the program would, from what the node shows now, and throw with the
@@ -147,5 +151,6 @@ A transaction lists ALL markets that a call touches, in ascending market number:
 ```
 pnpm lint && pnpm build && pnpm test                      # offline
 LEAN_ELF_DIR=<Core's *.so> LEAN_ADDON_ELF_DIR=<the add-ons' *.so> pnpm test:e2e
+                                                          # pools of signed orders: LEAN_ORDERS_ELF_DIR=<add-ons' *.so with that RiskController>
 pnpm release:dryrun                                       # pack, install, ESM / tsc / browser bundle smoke; never publishes
 ```
