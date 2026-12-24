@@ -25,7 +25,7 @@ export const wipedOut = (m: Pick<Market, "oiLong" | "oiShort" | "rawBasisLong" |
   ({ long: m.oiLong === 0n && m.rawBasisLong > 0n, short: m.oiShort === 0n && m.rawBasisShort > 0n });
 export async function clearWorthless(conn: Pick<Connection, "getAccountInfo">, a: { program: PublicKey; cfg: PublicKey; percolator: PublicKey; dex: PublicKey; market: PublicKey }, portfolio: PublicKey): Promise<TransactionInstruction[]> {
   const acc = await conn.getAccountInfo(portfolio, "confirmed"); if (!acc) throw new Error("no such portfolio");
-  const rec = rc.deriveTakerRec(a.program, a.cfg, portfolio)[0], hasRec = (await conn.getAccountInfo(rec, "confirmed")) !== null;
+  const rec = rc.deriveTakerRec(a.program, a.cfg, portfolio)[0], hasRec = rc.isRecord(a.program, await conn.getAccountInfo(rec, "confirmed"));
   return [refreshPortfolio(a.percolator, { dex: a.dex, portfolio, markets: marketsOf(parsePortfolio(Buffer.from(acc.data))).map((m) => m.market) }), clearDeadLeg(a.percolator, { market: a.market, portfolio }),
     ...(hasRec ? [rc.syncRec(a.program, { cfg: a.cfg, takerPortfolio: portfolio, market: a.market })] : [])];
 }

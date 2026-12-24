@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to `@percolator/lean`. Each entry names the Core revision and the companion commit the client is written for.
+All notable changes to `@percolator/lean`. Each entry names the Core revision the client is written for; `src/companions/PINS.json` names the commit of every add-on client.
 
 ## 0.2.0-beta.0 (unreleased, branch rw/core-rewrite)
 
@@ -12,6 +12,9 @@ All notable changes to `@percolator/lean`. Each entry names the Core revision an
   - `openPosition` / `closePosition` / `previewTrade`: a `limitPrice` of 0 or less throws (a sell limit of 0 took any price). `propAmmUpdate`: `paused` is required.
 - `riskExit.buildExit`: on a price that is too old, a part that the pool cannot close by itself throws; only a whole exit winds the market down. `exitWithSplitFallback` takes `worthQty`, for sides that a liquidation has cut.
 - `riskExit.buildExit`, two limits of the program: a position that was opened between two traders, not against the pool, is refused (1031), at any size, while its close would make the pool's own position larger. It goes through when the pool holds the other side, or with another trader. No money is lost by the refusal. In a market that winds down every exit is a whole one: a part you ask for closes everything.
+- Position NFT, a sale: `inspectSaleOffer` needs `trustedOracleAuths`. Without the list it called a position in a market whose price the seller sets with a second key a good buy. New: `trustedMarketAuths(conn, percolator, markets)` reads the list from the markets of your manifest.
+- RiskController: a stranger who sends lamports to the address of a holder's TakerRec no longer stops his exit, his first order or `clearWorthless` (1032). `buildTrade` and `buildExit` make the record first (`ExitStep` has a new `op: "record"`; the holder pays at most its rent, 0.0015 SOL). Who calls `orderIxs` himself passes `rec`, the account at `deriveTakerRec`.
+- `LeanClient`: a trade in a market that was closed and made again at the manifest's address throws; so does a portfolio, market or dex that is not an account of this deployment's Core. `portfolioHealth`: in a resolved market a gain counts as what ClaimResolved pays for it, no longer in full.
 - `longTailVault.lpExitHeadroom` has a new form, `({ vault, rcfg, market, lp, slot }) -> { junior, redeem }`. It now counts the RiskController's LP lock, the vault's floor and smallest junior, the LP's margin and Core's own withdrawal rule; the old one could show more than the program pays.
 
 ## Before the rewrite

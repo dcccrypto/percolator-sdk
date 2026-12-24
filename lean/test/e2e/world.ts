@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { LiteSVM, FailedTransactionMetadata } from "litesvm";
 import { address, getAddressDecoder, getTransactionDecoder, lamports } from "@solana/kit";
-import { Keypair, PublicKey, SystemProgram, type Connection, type TransactionInstruction } from "@solana/web3.js";
+import { Keypair, PublicKey, SystemProgram, type Connection, type Transaction, type TransactionInstruction } from "@solana/web3.js";
 import {
   TOKEN_PROGRAM_ID, createInitializeAccount3Instruction, createInitializeMint2Instruction, createMintToInstruction,
 } from "@solana/spl-token";
@@ -68,6 +68,9 @@ export class World {
     const tx = buildLegacyTx(ixs, { payer: this.payer.publicKey, blockhash: this.svm.latestBlockhash(), computeUnits: 1_400_000 });
     const all = [this.payer, ...signers.filter((k, i) => !k.publicKey.equals(this.payer.publicKey) && signers.findIndex((x) => x.publicKey.equals(k.publicKey)) === i)];
     tx.sign(...all);
+    return this.sendSigned(tx);
+  }
+  sendSigned(tx: Transaction): Sent & { must(): Sent } {
     const res = this.svm.sendTransaction(getTransactionDecoder().decode(tx.serialize()));
     this.svm.expireBlockhash();
     let sent: Sent;
@@ -76,7 +79,7 @@ export class World {
       sent = { ok: false, code: customErrorCode({ logs }), logs: `${res.toString()}\n${logs.join("\n")}`, units: res.meta().computeUnitsConsumed() };
     } else {
       sent = { ok: true, code: null, logs: res.logs().join("\n"), units: res.computeUnitsConsumed() };
-      for (const ix of ixs) if (ix.programId.equals(this.programs.percolator)) this.coreOps.add(ix.data[0]);
+      for (const ix of tx.instructions) if (ix.programId.equals(this.programs.percolator)) this.coreOps.add(ix.data[0]);
     }
     return Object.assign(sent, { must: () => { if (!sent.ok) throw new Error(`transaction failed: ${sent.logs}`); return sent; } });
   }
@@ -138,6 +141,10 @@ export class World {
       getAccountInfo: async (k: PublicKey) => info(k),
       getMultipleAccountsInfo: async (keys: PublicKey[]) => keys.map(info),
       getSlot: async () => Number(this.slot),
+      getMultipleAccountsInfoAndContext: async (keys: PublicKey[]) => ({ context: { slot: Number(this.slot) }, value: keys.map(info) }),
+      getBlockHeight: async () => 1_000,
+      getLatestBlockhash: async () => ({ blockhash: this.svm.latestBlockhash(), lastValidBlockHeight: 1_150 }),
+      getTokenAccountBalance: async (k: PublicKey) => ({ value: { amount: this.tokens(k).toString() } }),
       getMinimumBalanceForRentExemption: async (size: number) => Number(this.svm.minimumBalanceForRentExemption(BigInt(size))),
       getProgramAccounts: async (program: PublicKey, o: { filters: ({ dataSize: number } | { memcmp: { offset: number; bytes: string } })[] }) =>
         this.svm.getProgramAccounts(addr(program)).filter((a) => o.filters.every((f) => {
@@ -158,8 +165,7 @@ export class World {
       rewardRecipient: this.admin.publicKey, insuranceAuth: null, bufferAuth: null, rentTo: this.admin.publicKey, ...over,
     };
   }
-  addMarket(symbol: string, over: Partial<MarketTerms> = {}, price = PRICE, kp = Keypair.generate()): TestMarket {
-    const oracle = this.admin;
+  addMarket(symbol: string, over: Partial<MarketTerms> = {}, price = PRICE, kp = Keypair.generate(), oracle = this.admin): TestMarket {
     this.send(createMarketIxs(this.programs.percolator, {
       dex: this.dex.publicKey, payer: this.payer.publicKey, market: kp.publicKey, mint: this.mint.publicKey, oracleAuth: oracle.publicKey, terms: this.terms(over),
     }), [kp]).must();
