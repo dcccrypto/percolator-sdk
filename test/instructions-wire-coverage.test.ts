@@ -19,6 +19,11 @@ const I128_MAX = (1n << 127n) - 1n;
 
 const pk = (n: number) => new PublicKey(new Uint8Array(32).fill(n));
 
+// Warm-up at import: the first derivePythPriceUpdateAccount call pays a dynamic
+// import of web3.js plus the cold ed25519 on-curve path in findProgramAddressSync
+// (100+ ms alone, seconds under load). Pay it here, outside any test's clock.
+await ix.derivePythPriceUpdateAccount(new Uint8Array(32).fill(7), 0xffff);
+
 /** Independent LE cursor reader. */
 class Reader {
   private dv: DataView;

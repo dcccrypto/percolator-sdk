@@ -387,6 +387,78 @@ describe("Pyth enrichment", () => {
   });
 });
 
+// Enrichment must use the same pool set the demotion pass trusts. dexSources is
+// sorted by liquidity, so dexSources[0] can be a pool that was just demoted.
+describe("Pyth enrichment vs demoted DEX pools", () => {
+  beforeEach(() => vi.spyOn(console, "warn").mockImplementation(() => {}));
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const solPair = (price: string, usd: number, addr: string) =>
+    pair({ priceUsd: price, liquidity: { usd }, pairAddress: addr }, SOL_MINT);
+
+  it("Case A: deepest pool diverges, second pool agrees -> Pyth enriched from the agreeing pool", async () => {
+    stubFetch(
+      dexBody(solPair("110", 5_000_000, "deep-bad"), solPair("100.5", 2_000_000, "honest")),
+      jupV3(100, 1000, SOL_MINT),
+    );
+    const r = await resolvePrice(SOL_MINT);
+    expect(r.bestSource?.type).toBe("pyth");
+    expect(r.bestSource?.address).toBe(SOL_FEED);
+    expect(r.bestSource?.price).toBe(100.25);
+    expect(r.bestSource?.confidence).toBe(95);
+    expect(r.allSources.find((s) => s.address === "deep-bad")?.confidence).toBe(39);
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  it("Case A guard: every pool diverges from credible Jupiter -> Pyth still skipped", async () => {
+    stubFetch(
+      dexBody(solPair("110", 5_000_000, "a"), solPair("90", 2_000_000, "b")),
+      jupV3(100, 1000, SOL_MINT),
+    );
+    const r = await resolvePrice(SOL_MINT);
+    expect(r.allSources.some((s) => s.type === "pyth")).toBe(false);
+    expect(String((console.warn as any).mock.calls[0][0])).toContain("DEX (110)");
+    expect(r.bestSource?.type).toBe("jupiter");
+  });
+
+  it("Case A guard: zero-liquidity Jupiter demotes nothing, so the deepest pool is still the reference", async () => {
+    stubFetch(
+      dexBody(solPair("110", 5_000_000, "deep"), solPair("100.5", 2_000_000, "second")),
+      jupV3(100, 0, SOL_MINT),
+    );
+    const r = await resolvePrice(SOL_MINT);
+    expect(r.allSources.some((s) => s.type === "pyth")).toBe(false);
+    expect(r.bestSource?.address).toBe("deep");
+  });
+
+  it("Case B: zero-liquidity Jupiter still cross-checks enrichment (divergent -> skipped)", async () => {
+    stubFetch(dexBody(solPair("150", 2_000_000, "p")), jupV3(100, 0, SOL_MINT));
+    const r = await resolvePrice(SOL_MINT);
+    expect(r.allSources.some((s) => s.type === "pyth")).toBe(false);
+    expect(console.warn).toHaveBeenCalledOnce();
+  });
+
+  it("Case B: zero-liquidity Jupiter that agrees -> midpoint at full confidence", async () => {
+    stubFetch(dexBody(solPair("100", 2_000_000, "p")), jupV3(102, 0, SOL_MINT));
+    const r = await resolvePrice(SOL_MINT);
+    expect(r.bestSource?.type).toBe("pyth");
+    expect(r.bestSource?.price).toBe(101);
+    expect(r.bestSource?.confidence).toBe(95);
+  });
+
+  it("Case B: Jupiter absent, shallow single pool -> Pyth at that price, confidence capped to 50 (documented)", async () => {
+    stubFetch(dexBody(solPair("100", 5_000, "p")), "http500");
+    const r = await resolvePrice(SOL_MINT);
+    expect(r.bestSource?.type).toBe("pyth");
+    expect(r.bestSource?.price).toBe(100);
+    expect(r.bestSource?.confidence).toBe(50);
+    expect(r.allSources.map((s) => s.type)).toEqual(["pyth", "dex"]);
+  });
+});
+
 describe("non-finite prices are rejected", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
