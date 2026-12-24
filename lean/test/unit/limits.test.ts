@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { Keypair, PublicKey, type Connection } from "@solana/web3.js";
 import {
-  LeanClient, SIDE, STATUS, companions, decodeMatcherOrders, insDeposit, insWithdraw, type LeanDeployment,
+  LeanClient, SIDE, STATUS, companions, decodeMatcherOrders, insDeposit, insWithdraw, propAmmUpdate, type LeanDeployment,
 } from "../../src/index.js";
 
 const { riskController: rc, riskExit, longTailVault: ltv } = companions;
@@ -112,5 +112,13 @@ describe("lpExitHeadroom: what a vault's way out may take", () => {
   });
   it("is 0 while a holder record is open, unless the market is resolved", () => {
     expect(room({ rcfg: { ...(rcfg as object), rcShort: 1n } })).toEqual({ junior: 0n, redeem: 0n });
+  });
+});
+
+describe("PropAmm settings", () => {
+  it("an update that does not say whether the maker is paused throws", () => {
+    const a = { ctx: key(), owner: key(), halfSpreadBps: 1n, impactBps: 1n, maxFillQty: U };
+    expect(() => propAmmUpdate(key(), a as never)).toThrow(/paused/);
+    expect([true, false].map((paused) => propAmmUpdate(key(), { ...a, paused }).data[1])).toEqual([1, 0]);
   });
 });

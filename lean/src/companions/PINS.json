@@ -24,16 +24,16 @@
     "sha256": "88490b3d49023937b0086c9e1dfbf8adff2d5945fb64f578c8d7f1e90b2f0144"
   },
   "risk-exit.ts": {
-    "branch": "rw/addons-b-client",
-    "commit": "49bd2978d2991a280d607341ced1eb17c9fa1657",
+    "branch": "rw/addons",
+    "commit": "5beef9c0855ebb713d8ae76e958b5c4c85fc8e55",
     "uncommitted": false,
-    "sha256": "80a1443ff8b7d362303646a80e04335cd7846b91e63913a2d5ada0e176f3f6c7"
+    "sha256": "ce3d268c661ce6f1d35789207ddedb465b0406fd4457c97b11641f15e623113d"
   },
   "risk-exit-fallback.ts": {
-    "branch": "rw/addons-b-client",
-    "commit": "96d33d19641f00d19fd139ed253799f75fe2e843",
+    "branch": "rw/addons",
+    "commit": "5beef9c0855ebb713d8ae76e958b5c4c85fc8e55",
     "uncommitted": false,
-    "sha256": "f38c050016e73d691f32e129932934f4b677fb392b40095be897e5acf7e84d63"
+    "sha256": "15ce188db78884a985d64169bc46430a90c534a6774fa54fc233e3a154f79658"
   },
   "risk-keeper.ts": {
     "branch": "rw/addons-b-client",

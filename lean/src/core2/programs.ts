@@ -116,6 +116,9 @@ export function propAmmInit(propAmm: PublicKey, a: PropAmmSettings & { ctx: Publ
     { u64: a.halfSpreadBps }, { u64: a.impactBps }, { u64: a.maxFillQty },
     ...Array.from({ length: 8 }, (_, i): Field => ({ u64: a.marketIds[i] ?? 0n })));
 }
-export const propAmmUpdate = (propAmm: PublicKey, a: PropAmmSettings & { ctx: PublicKey; owner: PublicKey }) =>
-  make(propAmm, [w(a.ctx), s(a.owner)], { u8: PROPAMM_IX.Update }, { u8: a.paused ? 1 : 0 }, { u8: 0 }, { u8: 0 },
+/** writes all settings; `paused` has to be named, because leaving it out would start a paused maker again */
+export const propAmmUpdate = (propAmm: PublicKey, a: PropAmmSettings & { ctx: PublicKey; owner: PublicKey; paused: boolean }) => {
+  if (typeof a.paused !== "boolean") throw new Error("propAmmUpdate: name paused (true or false)");
+  return make(propAmm, [w(a.ctx), s(a.owner)], { u8: PROPAMM_IX.Update }, { u8: a.paused ? 1 : 0 }, { u8: 0 }, { u8: 0 },
     { u64: a.halfSpreadBps }, { u64: a.impactBps }, { u64: a.maxFillQty });
+};

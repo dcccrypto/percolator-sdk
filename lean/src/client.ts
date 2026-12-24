@@ -191,6 +191,7 @@ export class LeanClient {
     const buy = a.side === "long";
     const oldPrice = !(x.m.status === STATUS.ACTIVE && young(x.m.markPrice, x.slot, x.m.lastOracleSlot, x.m.maxStaleness));
     const [q] = propAmmQuote(x.ctx, [{ marketId: x.m.marketId, takerBuys: buy, qty: a.qty, mark: x.m.markPrice, bandBps: x.m.imBps - x.m.mmBps, oldPrice }]);
+    if (a.limitPrice !== undefined && a.limitPrice <= 0n) throw new RangeError(`limitPrice must be above 0, got ${a.limitPrice}: a sell limit of 0 takes any price`);
     const slip = (q.price * bps) / BPS_DEN;
     const limit = a.limitPrice ?? (buy ? q.price + slip : q.price - slip);
     return { quote: q, limit: limit > 0n ? limit : 1n, buy };

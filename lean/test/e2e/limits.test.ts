@@ -23,6 +23,14 @@ describe.skipIf(!haveElfs)("LeanClient's protections reach the program", () => {
     expect(size()).toBe(0n);
   });
 
+  it("a limit of 0 or less is refused, not read as any price", async () => {
+    const { w, who } = await trading();
+    for (const limitPrice of [0n, -5n]) for (const side of ["long", "short"] as const) {
+      await expect(w.client.openPosition({ ...who, side, qty: U, limitPrice })).rejects.toThrow(/limitPrice/);
+      await expect(w.client.previewTrade({ portfolio: who.portfolio, symbol: "SOL", side, qty: U, limitPrice })).rejects.toThrow(/limitPrice/);
+    }
+  });
+
   it("the limit of a close", async () => {
     const { w, alice, who, size } = await trading();
     w.send(await w.client.openPosition({ ...who, side: "long", qty: 10n * U }), [alice.kp]).must();

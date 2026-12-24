@@ -51,7 +51,8 @@ export async function buildTrade(conn: Reader, a: PoolKeys & { takerPortfolio: P
   return orderIxs({ ...a, marketId: m.marketId, taker });
 }
 
-/** Leave the market with `qty` contracts (default: everything). No steps = nothing to leave. The order is reduce-only and names no
+/** Leave the market with `qty` contracts (default: everything). No steps = nothing to leave. On an old price a part that the pool cannot
+ *  close by itself is refused here (throws): only a whole exit may wind the market down. The order is reduce-only and names no
  *  limit, so that leaving is not refused for a price; a close that no record covers pays at most the edge of Core's band. */
 export async function buildExit(conn: Reader, a: ExitCtx, qty: bigint = MAXQ): Promise<{ steps: ExitStep[]; ixs: TransactionInstruction[]; desc: string[] }> {
   const m = parseMarket(await read(conn, a.market)), H = parsePortfolio(await read(conn, a.holderPortfolio));
@@ -75,6 +76,8 @@ export async function buildExit(conn: Reader, a: ExitCtx, qty: bigint = MAXQ): P
       `RC Trade reduce-only ${qty === MAXQ ? "everything" : `${long ? "sell" : "buy"} ${qty}`}`);
     return { steps, ixs, desc };
   }
+  // From here on everything goes and, with an old price, the market ends for everybody: never as the answer to a wish to close a part
+  if (old && worth > 0n && qty < worth) throw new Error(`the price is too old and the pool cannot close ${qty} by itself: wait for a price, or close everything (that winds the market down)`);
   if (old && worth > 0n) push({ op: "windDown" }, startWindDown(a.percolator, { market: a.market }), "Core StartWindDown (the price is too old)");
   refresh();
   push({ op: "clear" }, clearDeadLeg(a.percolator, { market: a.market, portfolio: a.holderPortfolio }), "Core ClearPosition");

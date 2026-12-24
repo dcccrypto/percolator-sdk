@@ -22,6 +22,9 @@ export interface ExitDeps {
   build(qty: bigint): Promise<{ ixs: TransactionInstruction[] }>;
   send(ixs: TransactionInstruction[]): Promise<SendResult>;
   legQty(): Promise<bigint>;
+  /** the contracts that the leg is worth now (client/risk-exit.ts `worthOf`), from which the pieces are cut. Less than `legQty` on a side that a
+   *  liquidation has cut: without it every piece could be as large as the refused order there */
+  worthQty?(): Promise<bigint>;
 }
 export interface ExitStepLog { qty: "full" | bigint; landed: boolean; code: number | null }
 export interface ExitOutcome {
@@ -56,7 +59,7 @@ export async function exitWithSplitFallback(d: ExitDeps): Promise<ExitOutcome> {
     if (full.landed) { if ((await d.legQty()) === 0n) return done("flat"); continue; } // r6 #4: a landed close that left a rest goes round again (not "flat")
     if (!isHandOffRefusal(full.code)) return done("other");
     let progressed = false;
-    for (const q of splitLadder(leg)) {
+    for (const q of splitLadder(d.worthQty ? await d.worthQty() : leg)) {
       const r = await attempt(q); if (r === null) return done("nothing-to-exit");
       if (r.landed) { progressed = true; break; }
       if (!isHandOffRefusal(r.code)) return done("other");
