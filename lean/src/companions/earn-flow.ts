@@ -1,5 +1,5 @@
 /**
- * EarnTranche (cfg layout v6; program v10 on `portfolio-v1`, the program before v8 on `leg-v1`) at the level an app needs: find the tranches of a deployment and check them against the pins, price the two share classes
+ * EarnTranche (cfg layout v6; program v11 on `portfolio-v1`, the program before v8 on `leg-v1`) at the level an app needs: find the tranches of a deployment and check them against the pins, price the two share classes
  * from ONE batched read, see a wallet's shares and exit tickets, and build the user's transactions (deposit, request an exit, cancel it, launch the
  * batch, collect, close the batch).
  *
@@ -356,7 +356,8 @@ export interface DirectCollect {
 }
 
 type DirectView = Pick<TrancheView, "cfg" | "claim" | "senior" | "junior" | "vaultCapital" | "vaultTotalShares" | "receipt">;
-/** `directExit` for `x` of a ticket's tranche shares at the price of this read: the PV shares it burns and what they pay. null = the program refuses it
+/** `directExit` for `x` of a ticket's tranche shares at the price of this read: the PV shares it burns and what they pay. v11 pays the class value on the vault's paid capital, like a direct holder of the vault; profit the vault was not paid yet changes nothing (v10 paid less while there was some).
+ *  null = the program refuses it
  *  (nothing in the vault, 1017; a part that pays nothing, 1016; a higher-risk part that would break the cover, 1007, with `margin` kept on top of it). */
 export function directPayout(v: DirectView, cls: number, x: bigint, whole: boolean, margin = true): { pvShares: bigint; paid: bigint } | null {
   const p = cls === Class.senior ? v.senior : v.junior, T = v.vaultTotalShares, cap = v.vaultCapital, R = v.receipt?.shares ?? 0n;

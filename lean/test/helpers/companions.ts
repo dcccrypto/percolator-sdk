@@ -111,8 +111,8 @@ const SOURCES: Record<string, string> = (() => {
  * Such a fixture is NOT stale, so its byte-level replays keep running against the new client (they are what shows the claim is true).
  */
 const SAME_ENCODING: Record<string, readonly [string, string]> = {
-  // EarnTranche v8 client: error 1116 and optional minOut on completeExit / claimSettled; without minOut the bytes are unchanged
-  "earn-tranche/client/tranche.ts": ["1d7fe3d0eaca71d23cfda078b232b3cdcd3945431a16f0c2ac777f0b7d2dae16", "70b5b18d5b73b6d52a957600c41ba92c649cb8c1cbc94f1f5cdeb48d2e556e34"],
+  // EarnTranche v11 client: errors 1116 and 1117, optional minOut on completeExit / claimSettled (without it the bytes are unchanged), `stuckSlot` read from the cfg
+  "earn-tranche/client/tranche.ts": ["1d7fe3d0eaca71d23cfda078b232b3cdcd3945431a16f0c2ac777f0b7d2dae16", "8657102070c22e4af288fcd8d9291a57140e32d0bc98c056c578598b19e53fca"],
 };
 /** the source a fixture captured against `sha` stands for today */
 export const encodesAs = (path: string, sha: string): string => (SAME_ENCODING[path]?.[0] === sha ? SAME_ENCODING[path][1] : sha);

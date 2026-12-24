@@ -9,7 +9,7 @@
     "c6e5ca7c6d238fb7fba81e83146d76a1f6985977e81e6f3f1b918aad828d5842  feedrelay.ts",
     "f54b6114aeccce4718a9b5c8f0b1d60abe12267a5d1bba7d460de187f86f096c  custody.ts",
     "ec761c928d9aa9e6c8bf6aff88a2281d0ea504b4e7f38de8297acf0fceb98bc7  risk.ts",
-    "70b5b18d5b73b6d52a957600c41ba92c649cb8c1cbc94f1f5cdeb48d2e556e34  earn-tranche.ts",
+    "8657102070c22e4af288fcd8d9291a57140e32d0bc98c056c578598b19e53fca  earn-tranche.ts",
     "11c78c488d5b731e119dccc24c78eb3ff96f86ab1dd740b5f9f4069b3cb0918b  buffer-tranche.ts",
     "43239e23a0d41886322ae975d62e164bfcc0819ad4d60468bdafb57f87fa9528  long-tail-vault.ts",
     "1a23354aa70be7243d0f6ba98fdc4d8dd02751fba2d5610825411eb8200fceca  ltv-rc3.ts",
@@ -24,7 +24,7 @@
     "c6e5ca7c6d238fb7fba81e83146d76a1f6985977e81e6f3f1b918aad828d5842  client/feedrelay.ts",
     "f54b6114aeccce4718a9b5c8f0b1d60abe12267a5d1bba7d460de187f86f096c  client/custody.ts",
     "ec761c928d9aa9e6c8bf6aff88a2281d0ea504b4e7f38de8297acf0fceb98bc7  client/risk.ts",
-    "70b5b18d5b73b6d52a957600c41ba92c649cb8c1cbc94f1f5cdeb48d2e556e34  earn-tranche/client/tranche.ts",
+    "8657102070c22e4af288fcd8d9291a57140e32d0bc98c056c578598b19e53fca  earn-tranche/client/tranche.ts",
     "ce8911700096c1e13cadd631871814eb16fe5d4424acb89928b9aafe8914cc08  client/btranche.ts",
     "43239e23a0d41886322ae975d62e164bfcc0819ad4d60468bdafb57f87fa9528  client/ltv.ts",
     "1a23354aa70be7243d0f6ba98fdc4d8dd02751fba2d5610825411eb8200fceca  client/ltv-rc3.ts",
@@ -34,6 +34,6 @@
     "b5b7c9f45d58007ebc240ee165a0d1c07dbdce5cca1a55d9cc83e118fd01fad0  stake-buffer/client/stake.ts"
   ],
   "overrides": {
-    "earn-tranche.ts": "f0499d4beed12ee2f2d966a5503b63b4e5c3d616"
+    "earn-tranche.ts": "4d716b914d95fa45350fde8e9d5f25bb7dbdc581"
   }
 }

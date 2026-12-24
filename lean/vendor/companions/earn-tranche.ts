@@ -5,6 +5,9 @@
  * of that slot and queues the launched tickets' PV shares; Materialize gives a launched ticket its part of its group;
  * CompleteExit pays it from PV. If anyone settles the queue through upstream PV Op 9, the launched tickets become claims
  * on the settled cash (Sweep collects it into the pinned cashTok, ClaimSettled pays each ticket).
+ * v10: on a PV vault WITHOUT a withdraw delay (the only kind that takes deposits) there are no batches (LaunchBatch 1117): the ticket's
+ * owner signs CompleteExit `withdrawDelay` slots after the request and is paid the class value of that moment. The batch flow above is for
+ * the tranches that already sit on a vault with a delay.
  * The reviewed v5 ELF f2bd50d2 is driven by client/tranche-v5.ts (fail-first rows).
  * Account orders and data layouts mirror Companions/EarnTranche.lean (CfgOff, TktOff, PinsOff, handler docs).
  *
@@ -30,7 +33,7 @@ export const TERR = {
   delayActive: 1012, badDestination: 1013, supplyMismatch: 1014, navMismatch: 1015, exitTooSmall: 1016,
   lastPvShare: 1017, badTail: 1018, notPending: 1019, depositWindow: 1100, notEligible: 1101, notUpgradeAuth: 1102,
   badPins: 1103, batchOpen: 1104, noTickets: 1105, queueShort: 1106, launchWindow: 1107, notCancelable: 1108,
-  pvStateMismatch: 1109, extSettled: 1110, groupOpen: 1111, extNotFinal: 1112, notExt: 1113, notAligned: 1114, forfeitOpen: 1115, queuedVault: 1116,
+  pvStateMismatch: 1109, extSettled: 1110, groupOpen: 1111, extNotFinal: 1112, notExt: 1113, notAligned: 1114, forfeitOpen: 1115, queuedVault: 1116, noBatch: 1117,
 } as const;
 export const Class = { senior: 0, junior: 1 } as const;
 const BPF_UPGRADEABLE_LOADER = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
@@ -58,7 +61,7 @@ export function initPins(tp: PublicKey, a: { authority: PublicKey; percolator: P
 }
 
 /** op 0. v6: `cashTok` = a quote token account owned by the tranche PDA (e.g. its ATA, allowOwnerOffCurve), no delegate /
- *  close authority; `launchWindow < launchEvery`. */
+ *  close authority; v10: `launchWindow + the vault's lockup < launchEvery` (1005): deposits are taken only in the first `launchWindow` slots of a cycle (else 1100). */
 export function initTranche(tp: PublicKey, a: {
   cfg: PublicKey; percolator: PublicKey; dex: PublicKey; quoteMint: PublicKey; pvProgram: PublicKey; pvVault: PublicKey;
   pvReceipt: PublicKey; seniorMint: PublicKey; juniorMint: PublicKey; pda: PublicKey; pvPortfolio: PublicKey; bump: number;
@@ -114,7 +117,7 @@ export function cancelExit(tp: PublicKey, a: { cfg: PublicKey; ticket: PublicKey
     w(a.cfg), w(a.ticket), w(a.user, true), w(a.shareMint), w(a.userShareTok), r(TOKEN_PROGRAM_ID), r(a.pda)] });
 }
 
-/** op 6. `pvIx` = Toly's `pvRequestWithdraw(PV, { owner: pda, shares: <ignored>, ... })`. Needs a `sync(..., spot)` in the same slot. */
+/** op 6, only on a vault with a delay (v10: else 1117). `pvIx` = Toly's `pvRequestWithdraw(PV, { owner: pda, shares: <ignored>, ... })`. Needs a `sync(..., spot)` in the same slot. */
 export function launchBatch(tp: PublicKey, a: { cfg: PublicKey; pvProgram: PublicKey; pvIx: TransactionInstruction; pda: PublicKey; seniorMint: PublicKey; juniorMint: PublicKey }) {
   return new TransactionInstruction({ programId: tp, data: Buffer.from([6]), keys: [w(a.cfg), r(a.seniorMint), r(a.juniorMint), r(a.pvProgram), ...pvTail(a.pvIx, a.pda)] });
 }
@@ -125,7 +128,7 @@ export function closeBatch(tp: PublicKey, a: { cfg: PublicKey; pvProgram: Public
 }
 
 /** op 4. `pvIx` = Toly's `pvWithdraw(PV, VA, { owner: pda, destToken: <ticket owner's token account>, burnShares: <ignored>, ... })`.
- *  `maxShares` > 0: an owner partial (the owner signs: `ownerSigns`).
+ *  `maxShares` > 0: an owner partial (the owner signs: `ownerSigns`), in PV shares; on a vault without a delay (v10) the owner always signs and it counts tranche shares.
  *  v7: `minOut` (atoms): fail with 1009 rather than pay less. Sent with maxShares (0 = all). */
 export function completeExit(tp: PublicKey, a: { cfg: PublicKey; ticket: PublicKey; ownerWallet: PublicKey; shareMint: PublicKey; pvProgram: PublicKey; pvIx: TransactionInstruction; pda: PublicKey;
   maxShares?: bigint; minOut?: bigint; ownerSigns?: boolean }) {
@@ -147,7 +150,7 @@ export function materialize(tp: PublicKey, a: { cfg: PublicKey; ticket: PublicKe
 }
 
 /** op 9: pay a launched ticket its share of a batch settled by others (upstream Op 9). Anybody may send it once at least
- *  9_999/10_000 of what is owed is in cashTok, or a day (216_000 slots) after the settle was seen (else 1112). Before that only
+ *  9_999/10_000 of what is owed is in cashTok, or a week (1_512_000 slots) after the settle was seen (else 1112). Before that only
  *  the owner may: pass `minOut` (1009 below it) and let the owner sign. The owner then gives up what has not arrived yet. */
 export function claimSettled(tp: PublicKey, a: { cfg: PublicKey; ticket: PublicKey; ownerWallet: PublicKey; destTok: PublicKey; cashTok: PublicKey; pda: PublicKey; quoteMint: PublicKey; minOut?: bigint }) {
   const d = Buffer.alloc(a.minOut !== undefined ? 9 : 1); d.writeUInt8(9, 0);
@@ -175,6 +178,7 @@ export interface TrancheCfg {
   launchedOpen: bigint; recExp: bigint; pvQueued: bigint; exitCapExp: bigint;
   extActive: bigint; extOpen: bigint; extSharesRem: bigint; extCash: bigint; extCashRem: bigint; extCap: bigint; extSlot: bigint;
   jSkipSeq: bigint; cashTok: PublicKey; spotSlot: bigint; grpJFill: bigint; jBack: bigint;
+  /** v10: 0, or the slot since which every Sync(spot) saw profit in the vault that is not paid (after a day a batch may start all the same) */ stuckSlot: bigint;
 }
 export function parseCfg(b: Buffer): TrancheCfg {
   if (b.length !== TRANCHE_CFG_SIZE || b.readUInt32LE(0) !== 0x4e525445) throw new Error("not a TrancheCfg v6");
@@ -190,7 +194,7 @@ export function parseCfg(b: Buffer): TrancheCfg {
     grpS: { sh: u(544), pv: u(552), val: u(560) }, grpJ: { sh: u(568), pv: u(576), val: u(584) },
     launchedOpen: u(592), recExp: u(600), pvQueued: u(608), exitCapExp: u(616),
     extActive: u(624), extOpen: u(632), extSharesRem: u(640), extCash: u(648), extCashRem: u(656), extCap: u(664), extSlot: u(672),
-    jSkipSeq: u(680), cashTok: k(688), spotSlot: u(720), grpJFill: u(728), jBack: u(736),
+    jSkipSeq: u(680), cashTok: k(688), spotSlot: u(720), grpJFill: u(728), jBack: u(736), stuckSlot: u(744),
   };
 }
 /** v6: `state` 0 = escrowed (unlaunched, or launched and not materialised), 1 = materialised; `claim` = launch value. */

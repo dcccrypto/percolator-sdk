@@ -36,8 +36,7 @@ export const COMPANION_ERROR_BANDS: CompanionErrorBands = {
   /** spec band 960-979; the relay's source-identity rounds also use 980 notUpgradeAuth and 981 notPinnable (shared with PositionCustody) */
   feedRelay: { ranges: [[960, 979], [980, 981]], names: RELAY },
   positionCustody: { ranges: [[980, 999]], names: CERR },
-  // 1117 noBatch is new in EarnTranche v10 (a launch on a vault without a withdraw delay); the vendored client's table does not name it yet
-  earnTranche: { ranges: [[1000, 1019], [1100, 1117]], names: { ...TERR, noBatch: 1117 } },
+  earnTranche: { ranges: [[1000, 1019], [1100, 1117]], names: TERR },
   riskController: { ranges: [[1020, 1039]], names: RISK },
   longTailVault: { ranges: [[1040, 1059], [1120, 1127]], names: LTV },
   /** spec band is 1060-1079; BufferTranche v6 also uses 1080-1086 and 1088-1089 (BERR), so the band is read as 1060-1089 here.
