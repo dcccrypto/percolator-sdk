@@ -37,9 +37,9 @@
   },
   "risk-keeper.ts": {
     "branch": "rw/addons-b",
-    "commit": "96d33d19641f00d19fd139ed253799f75fe2e843",
+    "commit": "f8ba1051e58a3b27c59b7215ff183b0328a8b342",
     "uncommitted": false,
-    "sha256": "d28329e7e6d4c9dbb2ce2b9616cfb59d840e33cd7d55a787958ac36442a06231"
+    "sha256": "8015b255314fefd83b9954bf66d372b37af3c9f9ffc828f7cb1729e46d485913"
   },
   "ltv.ts": {
     "branch": "rw/addons-b",
@@ -49,14 +49,14 @@
   },
   "custody.ts": {
     "branch": "rw/addons-c",
-    "commit": "ea9bf1cb53a62f84c4335636b9ce819dde790eb8",
+    "commit": "742212369b19f8e5cff450b6da7b176a28aaeabb",
     "uncommitted": false,
-    "sha256": "50cae6fc3ef20b48657cf6dd632c987304a7890b2fa0f09ada4e799fb64817bb"
+    "sha256": "d7c9e2db3e6f5ea6135e4a4cd2f1222610b0cc117f4bf50582f322b11cbfb3a6"
   },
   "btranche.ts": {
     "branch": "rw/addons-c",
-    "commit": "ea9bf1cb53a62f84c4335636b9ce819dde790eb8",
+    "commit": "6dabfe386cf3264576bdbdb839c21c9c7c3c07c4",
     "uncommitted": false,
-    "sha256": "07fa12df56c3900cca9aad15f09440162f0fb54b2cf28c69c8ae038ee266d360"
+    "sha256": "0ed5ccb61719ad8a9c3c31847434a7cde68e40fbf62ba3a21ed76806a3c4bec1"
   }
 }

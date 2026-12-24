@@ -182,7 +182,7 @@ export function legRefreshOutcome(side: number, rawBasis: bigint, entryK: bigint
   }
   if (pp === 0n) return { claim: 0n, totalPosPnl: P, paidNow: true };
   const money = bk.realizedPool + bk.availIns;
-  return { claim: pp, totalPosPnl: P, paidNow: !bk.deferred && money <= U64_MAX && P <= money };
+  return { claim: pp, totalPosPnl: P, paidNow: !bk.deferred && money <= U64_MAX && pp <= P && P <= money };
 }
 const legsOf = (d: Buffer) => { const out: { slot: number; o: number }[] = [];
   for (let i = 0; i < MAX_LEGS; i++) { const o = PORTFOLIO_HEADER_SIZE + LEG_SIZE * i; if (d.length >= o + LEG_SIZE && d[o] !== 0) out.push({ slot: i, o }); } return out; };

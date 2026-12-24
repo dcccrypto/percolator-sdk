@@ -119,7 +119,7 @@ export async function trancheVerifyAccounts(conn: Connection, record: PublicKey)
   return { launcherCfg: lr.cfg, oracleCfg: lr.oracleCfg, legs: [o && o.data.length === RELAY_CFG_SIZE ? new PublicKey(o.data.subarray(72, 104)) : p2] };
 }
 /** The fields of the launcher's MarketRecord and config that a tranche reads (Companions/BufferTrancheLink.lean `LrecOff`, `LcfgOff`). */
-const LREC = { size: 272, magic: 0x524d4c50 } as const, LCFG = { size: 544, magic: 0x46434c50, version: 10 } as const, RELAY_CFG_SIZE = 352;
+const LREC = { size: 272, magic: 0x524d4c50 } as const, LCFG = { size: 544, magic: 0x46434c50, version: 11 } as const, RELAY_CFG_SIZE = 352;
 export function parseLauncherRecord(b: Buffer) {
   if (b.length !== LREC.size || b.readUInt32LE(0) !== LREC.magic) throw new Error("not a launcher MarketRecord");
   return { verified: b[5], oracleClass: b[6], oracleBump: b[7], cfg: pk(b, 8), market: pk(b, 40), creator: pk(b, 72), marketId: u64(b, 104), oracleCfg: pk(b, 176) };

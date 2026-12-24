@@ -28,6 +28,17 @@ describe("add-on clients", () => {
       expect(new Set(rows.map((r) => r.op)).size).toBe(rows.length);
     }
   });
+  it("a tranche check reads the launcher cfg of the launcher this package speaks to", async () => {
+    // version 10 was pinned here while the launcher wrote 11: every tranche was refused as "launcher cfg is missing or does not parse"
+    const [cfgKey, market, core] = [key(4), key(5), key(6)], record = Buffer.alloc(272), cfg = Buffer.alloc(544);
+    record.writeUInt32LE(0x524d4c50, 0); record[6] = 1; cfgKey.toBuffer().copy(record, 8); market.toBuffer().copy(record, 40);
+    cfg.writeUInt32LE(0x46434c50, 0); cfg[4] = companions.launcher.LAUNCHER_VERSION; core.toBuffer().copy(cfg, 8);
+    const accounts = new Map([[market.toBase58(), { owner: key(7), data: Buffer.alloc(424) }], [key(8).toBase58(), { owner: key(7), data: record }], [cfgKey.toBase58(), { owner: key(7), data: cfg }]]);
+    const conn = { getAccountInfo: async (k: PublicKey) => accounts.get(k.toBase58()) ?? null } as never;
+    const problems = await companions.bufferTranche.trancheIdentityProblems(conn, { market, record: key(8), pool: key(9), imProg: key(10) } as never);
+    expect(problems.join("; ")).toContain("the market account's owner is not the launcher's Core"); // the clause after the cfg was read
+    expect(problems.join("; ")).not.toContain("does not parse");
+  });
   it("a deployment from the flat form and from a stack manifest; the client binds the program id", () => {
     const flat = companionDeploymentFromJson({ riskController: key(1).toBase58(), launcher: key(2).toBase58(), launcherCfgs: [key(3).toBase58()] });
     const stack = companionDeploymentFromJson({ schema: "percolator-lean-stack/1", programs: { risk_controller: { id: key(1).toBase58() }, launcher: { id: key(2).toBase58() } }, singletons: { launcherCfg: key(3).toBase58() } });
