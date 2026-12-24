@@ -12,7 +12,7 @@ import {
 } from "@solana/spl-token";
 import {
   LeanClient, buildLegacyTx, createDexIxs, createMarketIxs, createPropAmmAccount, customErrorCode, deriveDexVault,
-  parseDex, parseMarket, parsePortfolio, propAmmInit, setPortfolioMatcher, updateOracle, fundingCfg,
+  parseDex, parseMarket, parsePortfolio, parsePropAmmCtx, propAmmInit, setPortfolioMatcher, updateOracle, fundingCfg,
   type LeanDeployment, type Market, type MarketTerms, type Portfolio, type PropAmmSettings,
 } from "../../src/index.js";
 
@@ -91,6 +91,7 @@ export class World {
   setData(k: PublicKey, owner: PublicKey, data: Uint8Array) {
     this.svm.setAccount({ address: addr(k), programAddress: addr(owner), data, executable: false, lamports: lamports(10_000_000n), space: BigInt(data.length) });
   }
+  makerCtx() { return parsePropAmmCtx(this.data(this.maker!.ctx.publicKey)); }
   dexState() { return parseDex(this.data(this.dex.publicKey)); }
   market(k: PublicKey): Market { return parseMarket(this.data(k)); }
   portfolio(k: PublicKey): Portfolio { return parsePortfolio(this.data(k)); }
@@ -158,12 +159,10 @@ export class World {
   }
   addMarket(symbol: string, over: Partial<MarketTerms> = {}, price = PRICE): TestMarket {
     const kp = Keypair.generate(), oracle = this.admin;
-    const id = this.dexState().nextMarketId;
     this.send(createMarketIxs(this.programs.percolator, {
       dex: this.dex.publicKey, payer: this.payer.publicKey, market: kp.publicKey, mint: this.mint.publicKey, oracleAuth: oracle.publicKey, terms: this.terms(over),
     }), [kp]).must();
     const m = { symbol, key: kp.publicKey, oracle, id: this.market(kp.publicKey).marketId };
-    void id;
     this.markets.push(m);
     this.price(m, price);
     return m;
