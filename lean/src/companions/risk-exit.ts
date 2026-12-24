@@ -3,12 +3,15 @@
  * of ONE transaction, without the compute budget.
  *
  * Leaving, by the state of the market (the program decides; this only picks the way):
- *   - ACTIVE, the position is worth at least one contract: the program's reduce-only Trade. One order closes everything, whatever
- *     the LP holds: Core lets the LP close, take over and drop dust in one fill, at the mark, for free.
+ *   - ACTIVE, the position is worth at least one contract: the program's reduce-only Trade, one order. If the holder's record covers what
+ *     goes (what was opened against the pool), it fills at the mark, for free, whatever the LP holds: Core lets the LP close, take over and
+ *     drop dust in one fill. A part held against other traders (P2P) is not in the record. An order that reaches into such a part is not
+ *     that free exit: the whole order gets the pool's spread (at most the edge of Core's band) and must pass the pool's size gate and LP
+ *     lock, so it can be refused (1031, 1035).
  *   - ACTIVE, the position is worth no contract (a liquidation has cut its side): Core ClearPosition, then SyncRec for the record.
  *   - ACTIVE, the price is too old: who only closes at the mark needs no young price, so the Trade still works while the LP can close
  *     as much itself. Otherwise Core StartWindDown (anybody may call it), then as below.
- *   - WINDDOWN: Core ClearPosition, then SyncRec. No counterparty is needed.
+ *   - WINDDOWN: no order. Core ClearPosition, then SyncRec. No counterparty is needed; the whole position goes (a smaller `qty` is ignored).
  * A Core RefreshPortfolio of the holder comes first wherever Core asks for settled positions: before ClearPosition, and before a Trade
  * if the portfolio has a place in another market.
  *
