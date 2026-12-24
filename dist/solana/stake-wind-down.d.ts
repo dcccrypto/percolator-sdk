@@ -193,6 +193,10 @@ export interface StakeWindDownArgs {
         authorityEpoch: bigint;
     };
     tokenProgram?: PublicKey;
+    /** The wrapper CloseSlab aux-PDA tail for tag 30 (`fetchCloseSlabAuxTailV22(...).metas`); see {@link AdminCloseSlabAccounts.auxAccounts}. */
+    auxAccounts?: AdminCloseSlabAccounts["auxAccounts"];
+    /** `devnet,beta-gate` wrapper: tag 30 ends with `["beta_market", market]`; see {@link AdminCloseSlabAccounts.betaGate}. */
+    betaGate?: boolean;
 }
 /**
  * afr4: whether asset 0's insurance fund is unitised (profile `p4_flags` bit 0), i.e. wrapper tag 41 needs the units ledger.
