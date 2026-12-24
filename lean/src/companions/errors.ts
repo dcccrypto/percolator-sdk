@@ -1,6 +1,6 @@
 /**
  * Custom-error bands of the add-on programs: launcher 900-919 (+1090-1099, 1130-1135), beta-gate 920-939, feed-relay 960-981,
- * position custody 980-999, risk controller 1020-1039, buffer tranche 1060-1090. FeedRelay and PositionCustody share 980-981, so a
+ * position custody 980-999, risk controller 1020-1039, long-tail vault 1040-1059 (+1120-1129), buffer tranche 1060-1090. FeedRelay and PositionCustody share 980-981, so a
  * code alone is ambiguous there and must be resolved by the failing program. Toly's own codes (Core 100-131, 200-820) are
  * described by `explainLeanError`.
  */
@@ -10,6 +10,7 @@ import { RERR as RELAY } from "./feedrelay.js";
 import { CERR } from "./custody.js";
 import { RERR as RISK } from "./risk.js";
 import { BERR } from "./btranche.js";
+import { LERR as LTV } from "./ltv.js";
 import { customErrorCode, leanErrorName } from "../core2/errors.js";
 import type { CompanionName } from "./ops.js";
 import type { CompanionDeployment } from "./deployment.js";
@@ -33,6 +34,7 @@ export const COMPANION_ERROR_BANDS: CompanionErrorBands = {
   feedRelay: { ranges: [[960, 979], [980, 981]], names: RELAY },
   positionCustody: { ranges: [[980, 999]], names: CERR },
   riskController: { ranges: [[1020, 1039]], names: RISK },
+  longTailVault: { ranges: [[1040, 1059], [1120, 1129]], names: LTV },
   /** spec band is 1060-1079; BufferTranche v6 also uses 1080-1086 and 1088-1089 (BERR), so the band is read as 1060-1089 here.
    *  v7 adds priceGuard 1090, which the Launcher also uses (oracleTerms): a refusal of 1090 is ambiguous unless the failing program is given. */
   bufferTranche: {

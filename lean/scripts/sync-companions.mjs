@@ -15,7 +15,7 @@ const PINS = join(OUT, "PINS.json");
 /** which tree each file comes from (index into the --copy arguments) */
 const FILES = {
   "launcher.ts": 0, "feedrelay.ts": 0, "betagate.ts": 0,
-  "risk.ts": 1, "risk-exit.ts": 1, "risk-exit-fallback.ts": 1, "risk-keeper.ts": 1,
+  "risk.ts": 1, "risk-exit.ts": 1, "risk-exit-fallback.ts": 1, "risk-keeper.ts": 1, "ltv.ts": 1,
   "custody.ts": 2, "btranche.ts": 2,
 };
 const sha = (b) => createHash("sha256").update(b).digest("hex");

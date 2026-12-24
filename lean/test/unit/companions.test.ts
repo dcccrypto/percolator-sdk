@@ -13,6 +13,7 @@ const key = (n: number) => new PublicKey(Uint8Array.from({ length: 32 }, () => n
 const modules = {
   launcher: companions.launcher, betaGate: companions.betaGate, feedRelay: companions.feedRelay,
   positionCustody: companions.positionCustody, riskController: companions.riskController, bufferTranche: companions.bufferTranche,
+  longTailVault: companions.longTailVault,
 } as const;
 
 describe("add-on clients", () => {

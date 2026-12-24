@@ -2,7 +2,12 @@
 
 All notable changes to `@percolator/lean`. Each entry names the Core revision and the companion commit the client is written for.
 
-## Unreleased
+## 0.2.0-beta.0 (unreleased, branch rw/core-rewrite)
+
+- Speaks only the rewritten Core (`coreRules: "rewrite-v1"`; Toly 78333d06 + percolator-lean rw/devnet-pin2). The vendored percolator-cli client and the older Core rules are gone from this branch.
+- New core layer `src/core2/`; `LeanClient` rebuilt on it; add-on clients for launcher, BetaGate, feed relay, risk controller, custody and buffer tranche. EarnTranche, LongTailVault, PercolatorVault and OracleAmm are gone.
+
+## Before the rewrite
 
 - EarnTranche v11 (`coreRules: "portfolio-v1"`, vault without a withdraw delay): no batches. `TrancheView.direct`, ticket status `set-aside`, `TicketRow.direct` (how much can be collected now, `maxShares` in tranche shares), `directCollect` / `directPayout`; no cover check at request; deposits only at the start of a round (1100). Settled batches are final after a week (was a day); `slotsToText` shows days from 48 h; error 1117 `noBatch`. A direct withdrawal pays the class value on the vault's paid capital; profit the vault was not paid yet is not part of it. `leg-v1` is unchanged.
 - Earn, owners who never collect: `TrancheView.launch.payFirst` / `.reason`, `overdue`, `readOpenTickets`, `planPayOwners`, `planSettleQueue`. A batch that somebody else settled no longer blocks the next one: whoever goes on pays its owners first. `closable` is also true while a settle is not on record yet.

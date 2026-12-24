@@ -1,7 +1,7 @@
 /** Opcode tables of the add-on programs (byte 0 of the data) and the builder that encodes each. */
 import type { PublicKey, TransactionInstruction } from "@solana/web3.js";
 
-export type CompanionName = "launcher" | "betaGate" | "feedRelay" | "positionCustody" | "riskController" | "bufferTranche";
+export type CompanionName = "launcher" | "betaGate" | "feedRelay" | "positionCustody" | "riskController" | "bufferTranche" | "longTailVault";
 export interface OpRow { op: number; name: string; builder: string; /** who normally sends it */ role: "user" | "creator" | "authority" | "keeper" | "program CPI" | "permissionless" }
 const rows = (role: OpRow["role"], ...list: [number, string, string][]): OpRow[] => list.map(([op, name, builder]) => ({ op, name, builder, role }));
 const sorted = (...lists: OpRow[][]) => lists.flat().sort((a, b) => a.op - b.op);
@@ -39,6 +39,12 @@ export const COMPANION_OPS: Readonly<Record<CompanionName, readonly OpRow[]>> = 
     rows("user", [1, "DepositSenior", "depositSenior"], [4, "RequestExit", "requestExit"], [5, "CompleteExit", "completeExit"], [6, "CancelExit", "cancelExit"], [10, "CloseReceipt", "closeReceipt"]),
     rows("permissionless", [3, "Sync", "sync"]),
     rows("authority", [11, "InitPins", "initPins"]),
+  ),
+  longTailVault: sorted(
+    rows("authority", [0, "InitVault", "initVault"], [7, "InitRoot", "initRoot"]),
+    rows("user", [1, "DepositSenior", "depositSenior"], [3, "RequestRedeem", "requestRedeem"], [4, "CancelRedeem", "cancelRedeem"], [5, "ExecRedeem", "execRedeem"]),
+    rows("creator", [2, "DepositJunior", "depositJunior"], [6, "WithdrawJunior", "withdrawJunior"]),
+    rows("permissionless", [8, "PrepareCfg", "prepareCfg"]),
   ),
 };
 

@@ -15,6 +15,7 @@ import * as feedRelay from "./feedrelay.js";
 import * as custody from "./custody.js";
 import * as risk from "./risk.js";
 import * as bufferTranche from "./btranche.js";
+import * as longTailVault from "./ltv.js";
 import * as riskExit from "./risk-exit.js";
 import * as riskKeeper from "./risk-keeper.js";
 import { deriveRelayRoot } from "./feedrelay.js";
@@ -27,8 +28,9 @@ const RELAY_FNS = ["initRelay", "push", "setHalt", "crank", "initRoot", "registe
 const CUSTODY_FNS = ["open", "initConfig", "withdraw", "trade", "twm", "setMatcher", "transfer", "close", "deriveCustodyPda", "deriveCfgPda"] as const;
 const RISK_FNS = ["initRisk", "prepareCfg", "prepareCfgIxs", "trade", "crank", "report", "setDials", "lpWithdraw", "syncRec", "initRec", "deriveRiskCfg", "deriveRcPda", "deriveTakerRec"] as const;
 // BufferTranche: initTranche / depositSenior / depositJunior / sync / requestExit / completeExit / juniorWithdraw (and stakerDeposit) carry the program id inside their env argument (TrEnv), so they stay unbound.
+const LTV_FNS = ["initRoot", "prepareCfg", "prepareCfgIxs", "initVault", "depositSenior", "depositJunior", "requestRedeem", "cancelRedeem", "execRedeem", "withdrawJunior", "deriveLtvPda", "deriveLtvCfg"] as const;
 const BT_FNS = ["cancelExit", "juniorNotice", "closeReceipt", "initPins", "deriveTranchePda", "derivePinsPda"] as const;
-export const COMPANION_BOUND_FNS = { launcher: LAUNCHER_FNS, betaGate: GATE_FNS, feedRelay: RELAY_FNS, positionCustody: CUSTODY_FNS, riskController: RISK_FNS, bufferTranche: BT_FNS } as const;
+export const COMPANION_BOUND_FNS = { launcher: LAUNCHER_FNS, betaGate: GATE_FNS, feedRelay: RELAY_FNS, positionCustody: CUSTODY_FNS, riskController: RISK_FNS, bufferTranche: BT_FNS, longTailVault: LTV_FNS } as const;
 
 /** `(conn, program, ...rest) => T` becomes `(...rest) => T` */
 type DropConnProgram<F> = F extends (c: Connection, p: PublicKey, ...r: infer R) => infer T ? (...r: R) => T : never;
@@ -61,6 +63,7 @@ export class CompanionClient {
   get feedRelay() { return bindProgram(feedRelay, need(this.programs.feedRelay, "feedRelay"), RELAY_FNS); }
   get positionCustody() { return bindProgram(custody, need(this.programs.positionCustody, "positionCustody"), CUSTODY_FNS); }
   get riskController() { return bindProgram(risk, need(this.programs.riskController, "riskController"), RISK_FNS); }
+  get longTailVault() { return bindProgram(longTailVault, need(this.programs.longTailVault, "longTailVault"), LTV_FNS); }
   get bufferTranche() { return bindProgram(bufferTranche, need(this.programs.bufferTranche, "bufferTranche"), BT_FNS); }
 
   /** Fetch + decode one account; null when absent, not owned by a companion of this deployment, or not a companion layout. */
@@ -83,6 +86,10 @@ export class CompanionClient {
   /** the FeedRelay root (canonical PDA ["frrt"] of the relay program unless given) */
   getRelayRoot(a: PublicKey = deriveRelayRoot(need(this.programs.feedRelay, "feedRelay"))[0]) { return this.readKind(a, "relayRoot"); }
   /** an RC TakerRec; `address` = `riskController.deriveTakerRec(cfg, takerPortfolio)[0]` */
+  getLtvCfg(a: PublicKey) { return this.readKind(a, "ltvCfg"); }
+  getLtvShare(a: PublicKey) { return this.readKind(a, "ltvShare"); }
+  /** the LongTailVault root (a fresh account of the program, not a PDA) */
+  getLtvRoot(a: PublicKey) { return this.readKind(a, "ltvRoot"); }
   getTakerRec(a: PublicKey) { return this.readKind(a, "takerRec"); }
   /** the BufferTranche pins singleton (derivePinsPda of the buffer-tranche program unless given) */
   getBufferTranchePins(a: PublicKey = bufferTranche.derivePinsPda(need(this.programs.bufferTranche, "bufferTranche"))[0]) { return this.readKind(a, "bufferTranchePins"); }

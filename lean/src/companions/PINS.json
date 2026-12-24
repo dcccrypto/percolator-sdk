@@ -41,6 +41,12 @@
     "uncommitted": false,
     "sha256": "d28329e7e6d4c9dbb2ce2b9616cfb59d840e33cd7d55a787958ac36442a06231"
   },
+  "ltv.ts": {
+    "branch": "rw/addons-b",
+    "commit": "5f014b925ba3fdd79e27bce0419341cdfc882bd8",
+    "uncommitted": false,
+    "sha256": "a4bbe93e841530c7a3df3025a02f08fbebc771145903e0b459c45775930a45d6"
+  },
   "custody.ts": {
     "branch": "rw/addons-c",
     "commit": "ea9bf1cb53a62f84c4335636b9ce819dde790eb8",

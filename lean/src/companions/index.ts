@@ -1,5 +1,5 @@
 /**
- * The add-on programs: Launcher, BetaGate, FeedRelay, PositionCustody, RiskController, BufferTranche. Their clients are
+ * The add-on programs: Launcher, BetaGate, FeedRelay, PositionCustody, RiskController, BufferTranche, LongTailVault. Their clients are
  * written next to the programs and copied here unchanged (PINS.json, scripts/sync-companions.mjs). Staking is Toly's
  * InsuranceModule: LeanClient.poolDeposit and friends.
  */
@@ -12,6 +12,7 @@ export * as riskExit from "./risk-exit.js";
 export * as riskExitFallback from "./risk-exit-fallback.js";
 export * as riskKeeper from "./risk-keeper.js";
 export * as bufferTranche from "./btranche.js";
+export * as longTailVault from "./ltv.js";
 export * from "./ops.js";
 export * from "./errors.js";
 export * from "./decode.js";

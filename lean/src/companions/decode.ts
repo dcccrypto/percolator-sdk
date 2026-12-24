@@ -5,6 +5,7 @@
  * only a tag, anyone can create an account with these bytes under their own program.
  */
 import type { PublicKey } from "@solana/web3.js";
+import { LTV_CFG_SIZE, SHARE_SIZE, ROOT_SIZE as LTV_ROOT_SIZE, parseLtvCfg, parseShare, parseRoot as parseLtvRoot } from "./ltv.js";
 import { LAUNCHER_CFG_SIZE, MARKET_RECORD_SIZE, FEED_REGISTRY_SIZE, parseLauncherCfg, parseMarketRecord, parseFeedRegistry } from "./launcher.js";
 import { GATE_CFG_SIZE, PERMIT_SIZE, parseGateCfg, parsePermit } from "./betagate.js";
 import { RELAY_CFG_SIZE, ROOT_SIZE as RELAY_ROOT_SIZE, parseRelayCfg, parseRelayRoot } from "./feedrelay.js";
@@ -26,6 +27,9 @@ export type CompanionAccount =
   | { kind: "custodyRecord"; data: Ret<typeof parseCustodyRec> }
   | { kind: "riskCfg"; data: Ret<typeof parseRiskCfg> }
   | { kind: "takerRec"; data: Ret<typeof parseTakerRec> }
+  | { kind: "ltvCfg"; data: Ret<typeof parseLtvCfg> }
+  | { kind: "ltvShare"; data: Ret<typeof parseShare> }
+  | { kind: "ltvRoot"; data: Ret<typeof parseLtvRoot> }
   | { kind: "bufferTrancheCfg"; data: Ret<typeof parseTrCfg> }
   | { kind: "bufferTrancheReceipt"; data: Ret<typeof parseTrReceipt> }
   | { kind: "bufferTranchePins"; data: Ret<typeof parsePins> };
@@ -46,6 +50,9 @@ export const COMPANION_LAYOUTS: readonly Layout[] = [
   { kind: "custodyRecord", companion: "positionCustody", magic: 0x53554350, sizes: [CUSTODY_REC_SIZE], parse: parseCustodyRec },
   { kind: "riskCfg", companion: "riskController", magic: 0x43524c50, sizes: [RC_CFG_SIZE], parse: parseRiskCfg },
   { kind: "takerRec", companion: "riskController", magic: 0x54524c50, sizes: [TAKER_REC_SIZE], parse: parseTakerRec },
+  { kind: "ltvCfg", companion: "longTailVault", magic: 0x56544c50, sizes: [LTV_CFG_SIZE], parse: parseLtvCfg },
+  { kind: "ltvShare", companion: "longTailVault", magic: 0x48534c50, sizes: [SHARE_SIZE], parse: parseShare },
+  { kind: "ltvRoot", companion: "longTailVault", magic: 0x52544c50, sizes: [LTV_ROOT_SIZE], parse: parseLtvRoot },
   { kind: "bufferTrancheCfg", companion: "bufferTranche", magic: 0x46435442, sizes: [BT_CFG_SIZE], parse: parseTrCfg },
   { kind: "bufferTrancheReceipt", companion: "bufferTranche", magic: 0x52525442, sizes: [BT_REC_SIZE], parse: parseTrReceipt },
   { kind: "bufferTranchePins", companion: "bufferTranche", magic: 0x4e495042, sizes: [BT_PINS_SIZE], parse: parsePins },

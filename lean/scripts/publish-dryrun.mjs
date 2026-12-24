@@ -152,8 +152,9 @@ try {
     nodeIn = [...new Set(importedBuiltins)];
   }
   check("browser bundle (esbuild --platform=browser) of the root entry resolves with no node built-ins", bb.code === 0 && nodeIn.length === 0, bb.code ? tail(bb.out) : nodeIn.join(", "));
-  const nb = bundle(`import * as n from "@percolator/lean/node"; console.log(Object.keys(n).length);`, "nodeentry", false);
-  check("negative control: ./node entry is NOT browser-bundleable (it uses node built-ins)", nb.code !== 0, nb.code === 0 ? "bundled fine, browser check is not discriminating" : "");
+  // the bundler must be able to fail: an entry that needs a node built-in does not bundle for the browser
+  const nb = bundle(`import { readFileSync } from "node:fs"; console.log(readFileSync);`, "nodeentry", false);
+  check("negative control: a node built-in is NOT browser-bundleable", nb.code !== 0, nb.code === 0 ? "bundled fine, browser check is not discriminating" : "");
 
   // 6. publint + attw (npx, not added to repo deps)
   if (NO_NPX) console.log("SKIP  publint / attw (--no-npx)");

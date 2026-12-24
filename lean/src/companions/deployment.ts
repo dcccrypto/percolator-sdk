@@ -1,6 +1,6 @@
 /**
  * Which add-on programs (and canonical config accounts) a deployment runs. Public keys only. Two shapes:
- *   flat:  { launcher, betaGate, feedRelay, positionCustody, riskController, bufferTranche, launcherCfgs: [..], gateCfg }
+ *   flat:  { launcher, betaGate, feedRelay, positionCustody, riskController, bufferTranche, longTailVault, launcherCfgs: [..], gateCfg }
  *   stack manifest (schema percolator-lean-stack/1): programs.<snake_name>.id, singletons.{launcherCfg, betaGateCfg}
  * Every program is optional. An unknown field of the flat shape is refused, so that a typo is not silent.
  */
@@ -17,7 +17,7 @@ export interface CompanionDeployment {
 const NAMES = Object.keys(COMPANION_OPS) as CompanionName[];
 const STACK_NAMES: Record<CompanionName, string> = {
   launcher: "launcher", betaGate: "betagate", feedRelay: "feed_relay", positionCustody: "position_custody",
-  riskController: "risk_controller", bufferTranche: "buffer_tranche",
+  riskController: "risk_controller", bufferTranche: "buffer_tranche", longTailVault: "long_tail_vault",
 };
 const pk = (v: unknown, where: string): PublicKey => {
   if (typeof v !== "string") throw new Error(`${where}: expected a base58 public key string`);
@@ -40,6 +40,8 @@ export function companionDeploymentFromJson(j: unknown): CompanionDeployment {
 function fromStack(o: Record<string, any>): CompanionDeployment {
   const programs: CompanionPrograms = {};
   for (const n of NAMES) if (o.programs?.[STACK_NAMES[n]]?.id !== undefined) programs[n] = pk(o.programs[STACK_NAMES[n]].id, `programs.${STACK_NAMES[n]}.id`);
-  const cfg = o.singletons?.launcherCfg, gate = o.singletons?.betaGateCfg;
-  return { programs, launcherCfgs: cfg ? [pk(cfg, "singletons.launcherCfg")] : [], gateCfg: gate ? pk(gate, "singletons.betaGateCfg") : null };
+  const gate = o.singletons?.betaGateCfg;
+  // every launcher cfg of the stack: a market record counts when its cfg is one of them
+  const launcherCfgs = ["launcherCfg", "launcherCfgDelay300"].filter((n) => o.singletons?.[n]).map((n) => pk(o.singletons[n], `singletons.${n}`));
+  return { programs, launcherCfgs, gateCfg: gate ? pk(gate, "singletons.betaGateCfg") : null };
 }
