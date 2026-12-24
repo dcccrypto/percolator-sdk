@@ -22,10 +22,9 @@ const MAX_UNPACKED = 4_000_000;  // bytes, unpacked
 // every file in the tarball must match one of these (exact string or RegExp); anything else fails the run
 const ALLOW = [
   "package.json", "README.md", "LICENSE", "NOTICE", "CHANGELOG.md",
-  "vendor/percolator-cli/LICENSE", "vendor/percolator-cli/UPSTREAM.json", "vendor/companions/UPSTREAM.json",
-  /^dist\/(src|vendor)\/.+\.(js|d\.ts)$/,
+  /^dist\/src\/.+\.(js|d\.ts)$/,
 ];
-const REQUIRED = ["package.json", "README.md", "LICENSE", "NOTICE", "vendor/percolator-cli/LICENSE", "dist/src/index.js", "dist/src/index.d.ts", "dist/src/node.js", "dist/src/node.d.ts"];
+const REQUIRED = ["package.json", "README.md", "LICENSE", "NOTICE", "dist/src/index.js", "dist/src/index.d.ts", "dist/src/node.js", "dist/src/node.d.ts"];
 const FORBIDDEN = [/\.map$/, /(^|\/)test(s)?\//, /(^|\/)node_modules\//, /(^|\/)\.env/, /\.(pem|key)$/, /keypair/i, /\.ts$(?<!\.d\.ts)/];
 const SECRET_RES = [
   ["github token", /\bgh[pousr]_[A-Za-z0-9]{30,}\b/], ["github pat", /\bgithub_pat_[A-Za-z0-9_]{30,}\b/], ["openai/anthropic style key", /\bsk-[A-Za-z0-9_-]{20,}/],
@@ -33,11 +32,10 @@ const SECRET_RES = [
   ["absolute user path", /(\/Users\/[A-Za-z0-9_.-]+\/|\/home\/[A-Za-z0-9_.-]+\/|[A-Z]:\\Users\\)/], ["keyed rpc url", /[?&](api[-_]?key|apikey|token)=[A-Za-z0-9_-]{8,}/i],
   ["keypair json (64 bytes)", /\[\s*(\d{1,3}\s*,\s*){63}\d{1,3}\s*\]/],
 ];
-const CONSUMER_TS = `import { LeanClient, deploymentFromManifest, codePinFromJson, DEFAULT_CODE_PIN, CompanionClient, companions, describeError, sendIxs } from "@percolator/lean";
+const CONSUMER_TS = `import { LeanClient, deploymentFromManifest, explainLeanError, sendIxs } from "@percolator/lean";
 import { PublicKey } from "@solana/web3.js";
 import * as node from "@percolator/lean/node";
-export const pin: string = DEFAULT_CODE_PIN.rev;
-export const fns = [LeanClient, deploymentFromManifest, codePinFromJson, CompanionClient, companions, describeError, sendIxs, PublicKey, node];
+export const fns = [LeanClient, deploymentFromManifest, explainLeanError, sendIxs, PublicKey, node];
 `;
 const BROWSER_ENTRY = `import * as lean from "@percolator/lean"; console.log(Object.keys(lean).length);`;
 
@@ -127,7 +125,7 @@ try {
   toolVersions.node = process.version;
 
   // 5. smoke tests
-  const esm = run("node", ["--input-type=module", "-e", `const m = await import("@percolator/lean"); const n = await import("@percolator/lean/node"); if (typeof m.LeanClient !== "function" || typeof m.CompanionClient !== "function" || typeof n.LeanClient !== "function" || !n.upstreamFull) process.exit(3); console.log(Object.keys(m).length, Object.keys(n).length);`], { cwd: proj });
+  const esm = run("node", ["--input-type=module", "-e", `const m = await import("@percolator/lean"); const n = await import("@percolator/lean/node"); if (typeof m.LeanClient !== "function" || typeof n.LeanClient !== "function") process.exit(3); console.log(Object.keys(m).length, Object.keys(n).length);`], { cwd: proj });
   check("ESM import: root and ./node", esm.code === 0, esm.code ? tail(esm.out) : esm.out.trim());
   const cjs = run("node", ["-e", `const m = require("@percolator/lean"); const n = require("@percolator/lean/node"); if (typeof m.LeanClient !== "function" || typeof n.LeanClient !== "function") process.exit(3); console.log(Object.keys(m).length);`], { cwd: proj, env: { ...process.env, NODE_OPTIONS: "--no-warnings" } });
   check(`CJS require (require(esm), node ${process.version}; engines ${tpkg.engines?.node})`, cjs.code === 0, cjs.code ? tail(cjs.out) : cjs.out.trim());
