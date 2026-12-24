@@ -5,7 +5,7 @@ import {
   companions, priceClasses, depositState, listTranches, readTrancheView, readUserEarn, ticketRow, earnCtxOf, planEarnDeposit, planRequestExit, planCancelExit, planLaunchBatch,
   planCompleteExit, planCloseBatch, planClaimSettled, minSharesFor, slotsToText, EarnClass,
   payUntilClosable,
-  readUnplacedTickets, planMaterialize, planCollectSettled, planSweep, recordSettle, settledCash, depositRefusal, exitRefusal, depositAccountRefusal, SHARE_ACCOUNT_GIVEN, USDC_ACCOUNT_GIVEN, DEPOSIT_CLOSED_IMPAIRED, EXITS_OPEN_TRADES, depositOutcome, minSharesNow, planGather, reachOf, TOO_SPREAD, readOpenTickets, planPayOwners, planSettleQueue, type OwnAccount, describeError, describeCompanionError, PROGRAM_SETS, type CoreRules,
+  readUnplacedTickets, planMaterialize, planCollectSettled, planSweep, recordSettle, settledCash, depositRefusal, exitRefusal, depositAccountRefusal, SHARE_ACCOUNT_GIVEN, USDC_ACCOUNT_GIVEN, DEPOSIT_CLOSED_IMPAIRED, EXITS_OPEN_TRADES, depositOutcome, minSharesNow, planGather, reachOf, directCollect, COLLECT_HELD_FOR_COVER, STARTED_BEFORE_UPDATE, isDirect, TOO_SPREAD, readOpenTickets, planPayOwners, planSettleQueue, type OwnAccount, describeError, describeCompanionError, PROGRAM_SETS, type CoreRules,
 } from "../../src/index.js";
 import { PvOff, PvRecOff } from "../../vendor/percolator-cli/lean/percolator-vault.js";
 
@@ -337,7 +337,7 @@ describe("program v8", () => {
   it.each([
     ["leg-v1", QUEUED, true], ["leg-v1", DIRECT, true], [undefined, QUEUED, true], ["portfolio-v1", DIRECT, true], ["portfolio-v1", QUEUED, false],
   ] as const)("deposits under %s on a vault with delay %s: open = %s", async (rules, delay, isOpen) => {
-    const d = (await read({ delay }, rules)).deposit;
+    const d = (await read({ delay, cfg: { window: 9n } }, rules)).deposit; // slot 1000 % 16 = 8: inside the v10 deposit window
     expect(d.open).toBe(isOpen);
     expect(d.reason).toBe(isOpen ? null : "This vault no longer takes deposits. You can still withdraw what you hold.");
   });
@@ -366,9 +366,10 @@ describe("program v8", () => {
   });
 
   it("a ticket worth 0 is ready and closable on an open batch; with a delay only when its snapshot cap is 0", async () => {
+    // a direct ticket (v10) is never launched; the others are
     const at = async (delay: bigint, capital: bigint, cap?: bigint, rules: CoreRules = "portfolio-v1") =>
-      ticketRow(k(), senior(), await read({ delay, capital, receipt: cap === undefined ? undefined : queuedReceipt(cap), cfg: open }, rules));
-    const direct = await at(DIRECT, 10n);
+      ticketRow(k(), senior(), await read({ delay, capital, receipt: cap === undefined ? undefined : queuedReceipt(cap), cfg: delay === DIRECT && rules === "portfolio-v1" ? {} : open }, rules));
+    const direct = await at(DIRECT, 1n);
     expect([direct.status.kind, direct.estimate, direct.closableEmpty]).toEqual(["ready", 0n, true]);
     expect((await at(DIRECT, 10n, undefined, "leg-v1")).closableEmpty).toBe(false); // the program before v8 refuses it
     expect((await at(DIRECT, 0n)).closableEmpty).toBe(false); // no capital at all: CompleteExit refuses (1003)
@@ -507,8 +508,8 @@ describe("a batch that someone else settled (PV Op 9)", () => {
       expect(v.settled!.strays.map((x) => x.key.toBase58())).toEqual([strays[0].toBase58()]);
     }
   });
-  it("a dip: less than owed is there. Not full; final only when a day has passed (slot > seen + 216,000)", async () => {
-    for (const [slot, final] of [[1000n, false], [990n + 216_000n, false], [990n + 216_001n, true]] as const)
+  it("a dip: less than owed is there. Not full; final only when a week has passed (slot > seen + 1,512,000); a day is not enough (v10)", async () => {
+    for (const [slot, final] of [[1000n, false], [990n + 216_001n, false], [990n + 1_512_000n, false], [990n + 1_512_001n, true]] as const)
       expect(st((await world({ cash: 114_000n, slot })).row)).toEqual(["settled", 120_000n, false, final]);
     expect((await world({ cash: 114_000n })).row.estimate).toBe(114_000n);
   });
@@ -516,7 +517,7 @@ describe("a batch that someone else settled (PV Op 9)", () => {
     expect(st((await world({ cash: 120_000n - 12n })).row).slice(2)).toEqual([true, true]); expect(st((await world({ cash: 120_000n - 13n })).row).slice(2)).toEqual([false, false]);
   });
   it("nothing there: not closable for nothing until it is final", async () => {
-    expect((await world({})).row.closableEmpty).toBe(false); const { row } = await world({ slot: 990n + 216_001n }); expect([row.estimate, row.closableEmpty]).toEqual([0n, true]);
+    expect((await world({})).row.closableEmpty).toBe(false); const { row } = await world({ slot: 990n + 1_512_001n }); expect([row.estimate, row.closableEmpty]).toEqual([0n, true]);
   });
   it("more money than owed is not promised, crumbs are not swept, the largest stray goes first", async () => {
     const { v, row, strays } = await world({ cash: 1n, stray: [50_000n, 90_000n, 3n, 4n] });
@@ -548,16 +549,16 @@ describe("a batch that someone else settled (PV Op 9)", () => {
     expect(await at({ stray: [50_000n, 40_000n], slot: 1003n })).toMatchObject({ s: [false, true, true], est: 50_000n, sweeps: [0] });
     expect(await at({ ext: 2n, cash: 70_000n, rem: 70_000n, got: 114_000n, stray: [50_000n] })).toMatchObject({ s: [true, true, true], est: 70_000n, sweeps: [] });
     expect(await at({ cash: 130_000n })).toMatchObject({ s: [true, true, true], est: 130_000n }); // it shares out all that is there
-    expect((await world({ cash: 114_000n })).row.status).toMatchObject({ full: false, final: false, payable: true, finalAfter: 990n + 216_000n });
+    expect((await world({ cash: 114_000n })).row.status).toMatchObject({ full: false, final: false, payable: true, finalAfter: 990n + 1_512_000n });
   });
   it("recordSettle: nothing to record without a receipt, without a queue, while it is still queued, or when it is recorded", () => {
     const c = { extActive: 0n, pvQueued: 5n, recExp: 9n, tktPv: 5n, exitCapExp: 7n, launchedOpen: 2n } as never, q = { shares: 4n, pendingWithdrawShares: 0n } as never;
     expect(recordSettle(c, q, 3n)).toMatchObject({ extActive: 1n, extOpen: 2n, extSharesRem: 5n, extCap: 7n, extSlot: 3n, recExp: 4n, tktPv: 0n, pvQueued: 0n });
     expect([recordSettle(c, null, 3n), recordSettle({ ...(c as object), pvQueued: 0n } as never, q, 3n), recordSettle(c, { shares: 9n, pendingWithdrawShares: 5n } as never, 3n), recordSettle({ ...(c as object), extActive: 1n } as never, q, 3n)]).toEqual([null, null, null, null]);
   });
-  it("the short window counts too: final after the later of a day and delay + exit window", () => {
-    const c = { extCap: 100n, extCashRem: 0n, extActive: 1n, extSlot: 10n, withdrawDelay: 300_000n, exitWindow: 5n, cashTok: CASH } as never;
-    expect(settledCash(c, true, [], 300_015n)).toMatchObject({ final: false, finalAfter: 300_015n }); expect(settledCash(c, true, [], 300_016n).final).toBe(true);
+  it("the short window counts too: final after the later of a week and delay + exit window", () => {
+    const c = { extCap: 100n, extCashRem: 0n, extActive: 1n, extSlot: 10n, withdrawDelay: 2_000_000n, exitWindow: 5n, cashTok: CASH } as never;
+    expect(settledCash(c, true, [], 2_000_015n)).toMatchObject({ final: false, finalAfter: 2_000_015n }); expect(settledCash(c, true, [], 2_000_016n).final).toBe(true);
   });
   it("collect = [sweep the strays, or record the settle; claim signed by the owner with a minimum]", async () => {
     const plan = async (o: S) => { const { v, row } = await world(o); return planCollectSettled(earnCtxOf(PROGRAM, v, QUOTE), { owner: user, ticket: row, settled: v.settled!, minOut: 118_800n }).instructions; }, ops = async (o: S) => (await plan(o)).filter((i) => i.programId.equals(PROGRAM)).map((i) => i.data[0]);
@@ -571,7 +572,7 @@ describe("a batch that someone else settled (PV Op 9)", () => {
 
 describe("what the vault takes now", () => {
   // seniorShares 600,000 worth C = 600,000; juniorShares (cfg 328) 1,400,000 worth 1,400,000; cover 10 % of C
-  const view = async (o: Parameters<typeof chain>[0] & { edit?: (b: Buffer) => void } = {}) => { const c = chain({ delay: 0n, ...o }), b = c.accts.get(CFG.toBase58())!.data; u64(b, 328, 1_400_000n); o.edit?.(b); return readTrancheView(c as never, PROGRAM, CFG, { ...expectPins, coreRules: "portfolio-v1" }); };
+  const view = async (o: Parameters<typeof chain>[0] & { edit?: (b: Buffer) => void } = {}) => { const c = chain({ delay: 0n, ...o }), b = c.accts.get(CFG.toBase58())!.data; u64(b, 328, 1_400_000n); o.edit?.(b); c.slot = 1008n; /* 1008 % 16 = 0: inside the deposit window */ return readTrancheView(c as never, PROGRAM, CFG, { ...expectPins, coreRules: "portfolio-v1" }); };
   it("open trades: no deposit, no request, no collect, with the reason; a flat vault: all of it", async () => {
     const v = await view({ legs: 1 }), ok = await view();
     expect([v.deposit.open, v.exits, exitRefusal(v, 0, 1n)]).toEqual([false, { open: false, reason: EXITS_OPEN_TRADES }, EXITS_OPEN_TRADES]);
@@ -595,9 +596,9 @@ describe("what the vault takes now", () => {
     expect(depositRefusal({ ...v, depositRoom: 19_999n }, 1, 20_000n)).toMatch(/room for less/); expect(v.depositRoom).toBeNull();
   });
   it("a higher-risk request has to leave the cover (1007), counting what is already set aside", async () => {
-    const v = await view(), none = await view({ capital: 600_000n }); // 1,400,000 shares worth 1,400,000, 60,000 has to stay
+    const v = await view({ delay: 6n }), none = await view({ delay: 6n, capital: 600_000n }); // 1,400,000 shares worth 1,400,000, 60,000 has to stay
     expect([exitRefusal(v, 1, 1_340_000n), exitRefusal(v, 0, 5n)]).toEqual([null, null]); expect(exitRefusal(v, 1, 1_340_001n)).toMatch(/Ask for fewer/);
-    const after = async (supply: bigint, pendJ: bigint) => { const c = chain({ delay: 0n }), b = c.accts.get(CFG.toBase58())!.data; u64(b, 328, 1_400_000n); u64(b, 504, pendJ); c.put(JMINT, TOKEN_PROGRAM_ID, mintBytes(supply)); return readTrancheView(c as never, PROGRAM, CFG, { ...expectPins, coreRules: "portfolio-v1" }); };
+    const after = async (supply: bigint, pendJ: bigint) => { const c = chain({ delay: 6n }), b = c.accts.get(CFG.toBase58())!.data; u64(b, 328, 1_400_000n); u64(b, 504, pendJ); c.put(JMINT, TOKEN_PROGRAM_ID, mintBytes(supply)); return readTrancheView(c as never, PROGRAM, CFG, { ...expectPins, coreRules: "portfolio-v1" }); };
     expect(exitRefusal(await after(1_399_000n - 340_001n, 340_001n), 1, 1_000_000n)).toMatch(/Ask for fewer/); expect(exitRefusal(await after(1_399_000n - 340_000n, 340_000n), 1, 1_000_000n)).toBeNull();
     // a holder burned 400,000 of the 1,400,000 at the token program (the cfg still says 1,400,000): the 1,000,000 left are worth 1,400,000, and 1,340,000 of value may go: 957,143 shares are worth 1,340,000 (rounded down), one more is too many
     const burnt = await after(999_000n, 0n); expect([burnt.cfg.juniorShares, burnt.junior.shares]).toEqual([1_400_000n, 1_000_000n]);
@@ -605,7 +606,7 @@ describe("what the vault takes now", () => {
   });
   it("higher-risk shares that cannot leave: one start takes note of it (then they can be cancelled), after that Start is off with the reason", async () => {
     // claim 600,000, cover 1,000 bps = 60,000. The value falls to 655,000: the higher-risk shares are worth 55,000, so none may leave
-    const at = async (cfg: CfgOpts, capital: bigint) => (await view({ cfg, capital })).launch;
+    const at = async (cfg: CfgOpts, capital: bigint) => (await view({ cfg, capital, delay: 6n })).launch;
     const first = await at({ pendJ: 200_000n }, 655_000n); expect([first.ticketsWaiting, first.reason]).toEqual([true, expect.stringMatching(/would take none of the higher-risk shares.*After it they can be cancelled/)]);
     const again = await at({ pendJ: 200_000n, skip: 9n }, 655_000n); expect([again.ticketsWaiting, again.reason]).toEqual([false, expect.stringMatching(/cannot leave now.*can be cancelled/)]);
     for (const [cfg, cap] of [[{ pendJ: 200_000n, skip: 9n }, 2_000_000n], [{ pendJ: 200_000n, skip: 9n, pendS: 5_000n }, 655_000n]] as [CfgOpts, bigint][]) { const l = await at(cfg, cap); expect([l.ticketsWaiting, l.reason]).toEqual([true, null]); } // room again; a lower-risk withdrawal goes
@@ -621,7 +622,7 @@ describe("what the vault takes now", () => {
     const half = { ...v, receipt: { ...v.receipt!, shares: 1_000n }, nav: 1_000_000n, claim: 600_000n, junior: { ...v.junior, value: 400_000n } }; expect(depositOutcome(half, 0, 25_500n).navPost).toBe((1_025n * 2_025_500n) / 2_025n); expect(() => minSharesNow(v, 0, 1n, 10_001n)).toThrow(/slippageBps/);
   });
   it("a batch can be started only without another one open (1010), with money in the vault, and with more in it than dust (1105)", async () => {
-    const w = async (cfg: CfgOpts, capital = 2_000_000n) => (await view({ cfg, capital })).launch.ticketsWaiting;
+    const w = async (cfg: CfgOpts, capital = 2_000_000n) => (await view({ cfg, capital, delay: 6n })).launch.ticketsWaiting;
     expect(await w({ pendS: 1_100n })).toBe(true); expect(await w({ pendS: 900n })).toBe(false); // one vault share is worth 1,000 atoms
     expect(await w({ pendS: 1_100n, batchActive: 1n, batchUnlock: 1100n })).toBe(false); expect(await w({ pendS: 1_100n }, 0n)).toBe(false);
     expect(await w({ pendJ: 1_100n })).toBe(true); expect(await w({ tktPv: 5n })).toBe(true); expect(await w({})).toBe(false);
@@ -667,7 +668,7 @@ describe("owners who never collect", () => {
   });
   it("while part of its money is missing nothing can be started, and the screen gets the time; nothing waits: nothing is said; open trades: not now", async () => {
     const { v } = await world({ pendS: 50_000n, cash: 60_000n }); expect(v.launch).toMatchObject({ ticketsWaiting: false, payFirst: false, reason: expect.stringMatching(/part of its money is missing.*in about/) });
-    expect((await world({ pendS: 50_000n, cash: 60_000n, slot: 990n + 216_001n })).v.launch.payFirst).toBe(true); expect((await world({})).v.launch).toMatchObject({ ticketsWaiting: false, payFirst: false, reason: null }); expect((await world({ pendS: 50_000n, legs: 1 })).v.launch.payFirst).toBe(false);
+    expect((await world({ pendS: 50_000n, cash: 60_000n, slot: 990n + 1_512_001n })).v.launch.payFirst).toBe(true); expect((await world({})).v.launch).toMatchObject({ ticketsWaiting: false, payFirst: false, reason: null }); expect((await world({ pendS: 50_000n, legs: 1 })).v.launch.payFirst).toBe(false);
   });
   it("a batch past its time that cannot be closed (1115): settled as a whole on the upgraded vault, paid one by one on today's, and neither while it can still be collected", async () => {
     const late = { settled: false, slot: 907n }; for (const [rules, how] of [["portfolio-v1", "settle"], ["leg-v1", "pay"]] as const) { const { v } = await world({ ...late, rules }); expect([v.closable, v.overdue, v.closeReason]).toEqual([false, how, expect.stringMatching(/price was fixed/)]); }
@@ -758,15 +759,15 @@ describe("what a ticket row offers", () => {
   };
   const open = { grpSeqS: 1n, grpS: { sh: 60_000n, pv: 120n, val: 60_000n }, batchActive: 1n, batchUnlock: 900n, tktPv: 120n }, sen = (no: bigint) => ticketBytes({ cls: 0, cfg: CFG, owner: k(), shares: 60_000n, no });
   it("closing for nothing: not from a vault with no capital (1003), and not without a delay on the program before v8", async () => {
-    // 120 of 2,000 PV shares on 10 atoms = 0
-    expect((await at({ cfg: open, capital: 10n }, sen(1n))).closableEmpty).toBe(true); expect((await at({ cfg: open, capital: 0n }, sen(1n))).closableEmpty).toBe(false);
+    // direct (v10): 60,000 of 600,000 lower-risk shares of a value of 1 atom = 0; a launched one, 120 of 2,000 PV shares on 10 atoms = 0
+    expect((await at({ capital: 1n }, sen(1n))).closableEmpty).toBe(true); expect((await at({ capital: 0n }, sen(1n))).closableEmpty).toBe(false);
     expect((await at({ cfg: open, capital: 10n, rules: "leg-v1" }, sen(1n))).closableEmpty).toBe(false);
   });
   it("a ready ticket is blocked while the vault holds open trades, unless there is nothing left to pay", async () => {
-    const c = chain({ delay: 0n, legs: 1, cfg: open }); c.slot = 1000n; const v = await readTrancheView(c as never, PROGRAM, CFG, { ...expectPins, coreRules: "portfolio-v1" }), row = ticketRow(k(), earn.parseTicket(sen(1n))!, v);
+    const c = chain({ delay: 6n, legs: 1, cfg: open }); c.slot = 1000n; const v = await readTrancheView(c as never, PROGRAM, CFG, { ...expectPins, coreRules: "portfolio-v1" }), row = ticketRow(k(), earn.parseTicket(sen(1n))!, v);
     expect([row.status.kind, row.blocked, row.closableEmpty, ticketRow(k(), earn.parseTicket(sen(1n))!, { ...v, vaultCapital: 10n }).closableEmpty]).toEqual(["ready", EXITS_OPEN_TRADES, false, false]);
     const dust = ticketRow(k(), earn.parseTicket(ticketBytes({ cls: 0, cfg: CFG, owner: k(), shares: 1n, no: 1n }))!, v); expect([dust.pvShares, dust.blocked, dust.closableEmpty]).toEqual([0n, null, true]);
-    expect((await at({ cfg: open }, sen(1n))).blocked).toBeNull();
+    expect((await at({ cfg: open, delay: 6n }, sen(1n))).blocked).toBeNull();
   });
   it("cancel: a waiting senior ticket, a junior one only after a batch passed it over (jSkipSeq), never in the slot of the request, never once launched", async () => {
     const jun = (no: bigint, req = 0n) => { const b = ticketBytes({ cls: 1, cfg: CFG, owner: k(), shares: 5n, no }); u64(b, 96, req); return b; }, skip = (n: bigint) => (b: Buffer) => u64(b, 680, n);
@@ -778,4 +779,98 @@ describe("what a ticket row offers", () => {
     expect((await at({ cfg, edit: (b) => u64(b, 728, 5_000n) }, t)).returning).toBe(995_000n); expect((await at({ cfg, edit: (b) => u64(b, 728, 1_000_000n) }, t)).returning).toBe(0n);
     expect((await at({ cfg }, sen(9n))).returning).toBe(0n);
   });
+});
+
+// ------------------------------------------------------------------------------------------------ program v10: a vault without a delay, no batches
+describe("program v10: direct tranches", () => {
+  const user = k();
+  // 2,000 vault shares over 2,000,000 atoms; lower-risk 600,000 shares worth 600,000; higher-risk 1,400,000 worth 1,400,000; cover 10 % = 60,000; wait 6 slots
+  interface O { capital?: bigint; delay?: bigint; rules?: CoreRules; slot?: bigint; legs?: number; cfg?: CfgOpts; lockup?: bigint; lastDeposit?: bigint }
+  async function world(o: O = {}) {
+    const c = chain({ delay: o.delay ?? 0n, capital: o.capital, legs: o.legs, cfg: o.cfg }); c.slot = o.slot ?? 1000n;
+    u64(c.accts.get(VAULT.toBase58())!.data, PvOff.lockupSlots, o.lockup ?? 0n); u64(c.accts.get(RECEIPT.toBase58())!.data, PvRecOff.lastDepositSlot, o.lastDeposit ?? 0n);
+    return readTrancheView(c as never, PROGRAM, CFG, { ...expectPins, coreRules: "rules" in o ? o.rules : "portfolio-v1" });
+  }
+  const tkt = (cls: number, shares: bigint, req = 900n, no = 1n) => { const b = ticketBytes({ cls, cfg: CFG, owner: user, shares, no }); u64(b, 96, req); return earn.parseTicket(b)!; };
+
+  it("direct = portfolio-v1 and a vault without a delay, nothing else", async () => {
+    expect([(await world()).direct, (await world({ delay: 6n })).direct, (await world({ rules: "leg-v1" })).direct, (await world({ rules: undefined })).direct]).toEqual([true, false, false, false]);
+    expect([isDirect("portfolio-v1", 0n), isDirect("portfolio-v1", 1n), isDirect("leg-v1", 0n), isDirect(undefined, 0n)]).toEqual([true, false, false, false]);
+  });
+  it("no cover check when a higher-risk withdrawal is asked for; still one on a vault with a delay and on leg-v1", async () => {
+    expect(exitRefusal(await world(), 1, 1_390_000n)).toBeNull();
+    for (const o of [{ delay: 6n }, { rules: "leg-v1" as const }]) expect(exitRefusal(await world(o), 1, 1_390_000n)).toMatch(/Ask for fewer/);
+  });
+  it("set aside until the request's slot + the tranche's delay, then ready; no batch, no deadline", async () => {
+    const t = tkt(0, 60_000n, 998n);
+    const early = ticketRow(k(), t, await world({ slot: 1003n }));
+    expect([early.status, early.estimate, early.launched, early.collectBySlot, early.pvShares, early.closableEmpty]).toEqual([{ kind: "set-aside", readySlot: 1004n, slotsLeft: 1n }, 60_000n, false, null, 0n, false]);
+    expect(ticketRow(k(), t, await world({ slot: 1004n })).status).toEqual({ kind: "ready" });
+  });
+  it("after a deposit the vault pays nothing for its lockup (501): ready only then; a ticket worth 0 needs no payment", async () => {
+    const t = tkt(0, 60_000n, 990n);
+    expect(ticketRow(k(), t, await world({ lockup: 10n, lastDeposit: 995n })).status).toEqual({ kind: "set-aside", readySlot: 1005n, slotsLeft: 5n });
+    expect(ticketRow(k(), t, await world({ lockup: 10n, lastDeposit: 990n })).status.kind).toBe("ready");
+    expect(ticketRow(k(), t, await world({ capital: 1n, lockup: 10n, lastDeposit: 995n })).status.kind).toBe("ready");
+  });
+  it("pays the class value of the tranche shares in whole vault shares, at the price after the claim bump", async () => {
+    const paid = async (shares: bigint, capital?: bigint) => ticketRow(k(), tkt(0, shares), await world({ capital })).direct;
+    expect(await paid(60_000n)).toEqual({ collectShares: 60_000n, collectEstimate: 60_000n, held: null });
+    expect((await paid(60_500n))!.collectEstimate).toBe(60_000n); // 60.5 vault shares of 1,000 atoms: 60
+    // gain 200,000: claim 618,000; 60,000 shares are worth 61,800 = 56 vault shares of 1,100 atoms
+    expect((await paid(60_000n, 2_200_000n))!.collectEstimate).toBe(61_600n);
+  });
+  it("collect data: [4, maxShares in TRANCHE shares, minOut], signed by the owner, no batch or materialize step", async () => {
+    const v = await world(), row = ticketRow(k(), tkt(1, 1_390_000n), v), p = planCompleteExit(earnCtxOf(PROGRAM, v, QUOTE), { owner: user, ticket: row, maxShares: row.direct!.collectShares, minOut: 1_300_000n });
+    const ix = p.instructions.filter((i) => i.programId.equals(PROGRAM));
+    expect([ix.length, ix[0]!.data.length, ix[0]!.data[0], ix[0]!.data.readBigUInt64LE(1), ix[0]!.data.readBigUInt64LE(9), ix[0]!.keys[2]!.isSigner]).toEqual([1, 17, 4, 1_339_999n, 1_300_000n, true]);
+  });
+  it("a higher-risk ticket is collected as far as the cover lets it, with a margin; what the program would take, checked by its own rule", async () => {
+    // 60,000 + margin (6 + 2) has to stay higher-risk: at most 1,339 of the 2,000 vault shares may be burned -> 1,339,999 tranche shares pay 1,339,000
+    const v = await world(), row = ticketRow(k(), tkt(1, 1_390_000n), v);
+    expect([row.status.kind, row.estimate, row.direct]).toEqual(["ready", 1_390_000n, { collectShares: 1_339_999n, collectEstimate: 1_339_000n, held: null }]);
+    // `directExit` from EarnTranche.lean, for a claim of 600,000 and no unpaid profit: cover after the payment
+    const covered = (x: bigint) => { const q = (((x * 1_400_000n) / 1_400_000n) * 2_000n) / 2_000_000n, paid = (q * 2_000_000n) / 2_000n, nav = ((2_000n - q) * (2_000_000n - paid)) / (2_000n - q); return nav - 600_000n >= 60_000n; };
+    expect([covered(row.direct!.collectShares), covered(1_390_000n), covered(1_341_000n)]).toEqual([true, false, false]);
+    expect(ticketRow(k(), tkt(1, 100_000n), v).direct).toEqual({ collectShares: 100_000n, collectEstimate: 100_000n, held: null }); // a small one goes whole
+    expect(ticketRow(k(), tkt(0, 500_000n), v).direct!.collectShares).toBe(500_000n); // lower-risk ones have no cover to keep
+  });
+  it("nothing fits: held with the reason and still cancelable; a higher-risk ticket worth 0 is not closable under the cover", async () => {
+    for (const capital of [655_000n, 600_000n]) {
+      const row = ticketRow(k(), tkt(1, 100_000n), await world({ capital, cfg: { skip: 9n } }));
+      expect([row.status.kind, row.direct, row.closableEmpty, row.cancelable, row.blocked]).toEqual(["ready", { collectShares: 0n, collectEstimate: 0n, held: COLLECT_HELD_FOR_COVER }, false, true, null]);
+    }
+    expect(directCollect(await world({ capital: 655_000n }), 0, 1_000n).held).toBeNull();
+  });
+  it("cancel: both classes, while set aside and when ready, not in the request's own slot", async () => {
+    const v = await world({ cfg: { skip: 1n } });
+    for (const [cls, req, ok] of [[0, 900n, true], [1, 900n, true], [0, 999n, true], [1, 999n, true], [0, 1000n, false], [1, 1000n, false]] as const) expect(ticketRow(k(), tkt(cls, 5_000n, req), v).cancelable).toBe(ok);
+  });
+  it("no batch is ever offered (1117): nothing waits, nothing to start or close, whatever the cfg still says", async () => {
+    for (const cfg of [{ pendS: 50_000n }, { batchActive: 1n, batchUnlock: 900n }, { tktPv: 5n }] as CfgOpts[]) {
+      const v = await world({ cfg });
+      expect([v.launch.ticketsWaiting, v.launch.reason, v.launch.payFirst, v.closable, v.closeReason, v.overdue]).toEqual([false, null, false, false, null, null]);
+    }
+    const old = await world({ cfg: { pendS: 50_000n }, rules: "leg-v1" }); expect(old.launch.ticketsWaiting).toBe(true);
+    expect((await world({ cfg: { batchActive: 1n, batchUnlock: 900n }, rules: "leg-v1" })).closable).toBe(true);
+    expect([describeError(1117, "earnTranche"), describeCompanionError(1117)?.companion]).toEqual(["earnTranche.noBatch", "earnTranche"]);
+  });
+  it("deposits only in the first launchWindow slots of every round (1100), with the time they open again; an open batch does not matter", async () => {
+    const at = async (slot: bigint, cfg?: CfgOpts, rules: CoreRules = "portfolio-v1") => (await world({ slot, cfg, rules, lockup: 100n })).deposit;
+    expect([(await at(1008n)).open, (await at(1015n)).open, (await at(1016n)).open]).toEqual([true, true, false]);
+    expect((await at(1000n)).reason).toBe("Deposits are taken for a short time at the start of each round. They open again in about 4 s.");
+    expect((await at(1000n, { every: 9_000n, window: 100n })).reason).toMatch(/open again in about 54 min\.$/); // 1,000 % 9,000: 8,000 slots to go
+    const busy = { batchActive: 1n, batchUnlock: 1010n };
+    expect((await at(1008n, busy)).open).toBe(true);
+    expect((await at(1000n, undefined, "leg-v1")).open).toBe(true); expect((await at(1008n, busy, "leg-v1")).reason).toMatch(/batch is being paid out/);
+  });
+  it("a ticket that a batch had already converted (v8/v9) is not offered for collection: the program refuses it", async () => {
+    const v = await world({ cfg: { grpSeqS: 1n, grpS: { sh: 60_000n, pv: 120n, val: 60_000n }, tktPv: 120n } }), r = ticketRow(k(), tkt(0, 60_000n), v);
+    expect([r.launched, r.blocked, r.cancelable, r.closableEmpty, r.direct]).toEqual([true, STARTED_BEFORE_UPDATE, false, false, null]);
+  });
+  it("open trades: held back as before", async () => {
+    const r = ticketRow(k(), tkt(0, 60_000n), await world({ legs: 1 }));
+    expect([r.blocked, r.closableEmpty]).toEqual([EXITS_OPEN_TRADES, false]);
+  });
+  it("days from 48 h up", () => expect([slotsToText(431_999n), slotsToText(432_000n), slotsToText(1_512_000n)]).toEqual(["48.0 h", "2.0 days", "7.0 days"]));
 });
