@@ -45,6 +45,9 @@
     "lint": "tsc --noEmit -p tsconfig.json",
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "test": "vitest run --config vitest.config.ts",
+    "test:e2e": "vitest run --config vitest.e2e.config.ts",
+    "vendor:check": "node scripts/sync-companions.mjs",
+    "sync:companions": "node scripts/sync-companions.mjs --copy",
     "release:dryrun": "node scripts/publish-dryrun.mjs",
     "docs:api": "typedoc",
     "prepublishOnly": "node scripts/prepublish-guard.mjs"

@@ -1,0 +1,85 @@
+/**
+ * Transactions of Companions.RiskController for a holder: open (or change) a position, and leave a market. Both return the instructions
+ * of ONE transaction, without the compute budget.
+ *
+ * Leaving, by the state of the market (the program decides; this only picks the way):
+ *   - ACTIVE, the position is worth at least one contract: the program's reduce-only Trade. One order closes everything, whatever
+ *     the LP holds: Core lets the LP close, take over and drop dust in one fill, at the mark, for free.
+ *   - ACTIVE, the position is worth no contract (a liquidation has cut its side): Core ClearPosition, then SyncRec for the record.
+ *   - ACTIVE, the price is too old: who only closes at the mark needs no young price, so the Trade still works while the LP can close
+ *     as much itself. Otherwise Core StartWindDown (anybody may call it), then as below.
+ *   - WINDDOWN: Core ClearPosition, then SyncRec. No counterparty is needed.
+ * A Core RefreshPortfolio of the holder comes first wherever Core asks for settled positions: before ClearPosition, and before a Trade
+ * if the portfolio has a place in another market.
+ *
+ * `EXIT_WINDOW_TEXT` is the wording for users. It promises little on purpose; what the risk window is, and what happens past it,
+ * is written in docs/risk-spec-2.11.md only.
+ */
+import { Connection, PublicKey, TransactionInstruction } from "@solana/web3.js";
+import { clearDeadLeg, marketsOf, parseMarket, parsePortfolio, refreshPortfolio, startWindDown, type Leg, type Market, type Portfolio } from "../core2/index.js";
+import * as rc from "./risk.js";
+
+export type Reader = Pick<Connection, "getAccountInfo" | "getSlot">;
+export type PoolKeys = { program: PublicKey; cfg: PublicKey; percolator: PublicKey; dex: PublicKey; market: PublicKey; lpPortfolio: PublicKey; rcPda: PublicKey };
+export type ExitCtx = PoolKeys & { holderPortfolio: PublicKey; holderOwner: PublicKey; slot?: bigint };
+export type ExitStep = { op: "refresh" } | { op: "trade"; buys: boolean; qty: bigint } | { op: "windDown" } | { op: "clear" } | { op: "syncRec" };
+export const MAXQ = rc.U64_MAX;
+
+export const EXIT_WINDOW_TEXT =
+  "While the pool is inside its risk window and your own position is solvent, you can close your whole position with no " +
+  "deposit from anyone. Outside the window, for example in extreme moves, you may have to wait, trade peer-to-peer, or use wind-down.";
+
+const read = async (conn: Reader, k: PublicKey) => { const i = await conn.getAccountInfo(k, "confirmed"); if (!i) throw new Error(`missing account ${k.toBase58()}`); return i.data as Buffer; };
+const openLeg = (p: Portfolio, market: PublicKey): Leg | undefined => p.legs.find((l) => l.market.equals(market) && l.side !== 0);
+/** contracts a position is worth, rounded down: the most its holder can trade away */
+export const worthOf = (m: Market, l: Leg | undefined): bigint =>
+  !l ? 0n : l.sideName === "long" ? rc.closeCap(l.rawBasis, m.oiLong, m.rawBasisLong) : rc.closeCap(l.rawBasis, m.oiShort, m.rawBasisShort);
+export const priceIsOld = (m: Market, slot: bigint): boolean => slot > m.lastOracleSlot && slot - m.lastOracleSlot > m.maxStaleness;
+
+/** An order against the pool, with the refresh that a taker with other markets needs. */
+export function orderIxs(a: PoolKeys & { marketId: bigint; taker: Portfolio; takerPortfolio: PublicKey; takerOwner: PublicKey; buys: boolean; qty: bigint; limitPx?: bigint; reduceOnly?: boolean }): TransactionInstruction[] {
+  const held = marketsOf(a.taker), others = held.some((h) => !h.market.equals(a.market));
+  return [
+    ...(others ? [refreshPortfolio(a.percolator, { dex: a.dex, portfolio: a.takerPortfolio, markets: held.map((h) => h.market) })] : []),
+    rc.trade(a.program, { cfg: a.cfg, percolator: a.percolator, dex: a.dex, market: a.market, marketId: a.marketId, lpPortfolio: a.lpPortfolio, rcPda: a.rcPda,
+      takerPortfolio: a.takerPortfolio, takerOwner: a.takerOwner, takerBuys: a.buys, qty: a.qty, limitPx: a.limitPx, reduceOnly: a.reduceOnly, held }),
+  ];
+}
+/** The same, reading the market and the taker. */
+export async function buildTrade(conn: Reader, a: PoolKeys & { takerPortfolio: PublicKey; takerOwner: PublicKey; buys: boolean; qty: bigint; limitPx?: bigint; reduceOnly?: boolean }) {
+  const m = parseMarket(await read(conn, a.market)), taker = parsePortfolio(await read(conn, a.takerPortfolio));
+  return orderIxs({ ...a, marketId: m.marketId, taker });
+}
+
+/** Leave the market with `qty` contracts (default: everything). No steps = nothing to leave. */
+export async function buildExit(conn: Reader, a: ExitCtx, qty: bigint = MAXQ): Promise<{ steps: ExitStep[]; ixs: TransactionInstruction[]; desc: string[] }> {
+  const m = parseMarket(await read(conn, a.market)), H = parsePortfolio(await read(conn, a.holderPortfolio));
+  const slot = a.slot ?? BigInt(await conn.getSlot("confirmed"));
+  const steps: ExitStep[] = [], ixs: TransactionInstruction[] = [], desc: string[] = [];
+  const push = (st: ExitStep, ix: TransactionInstruction, d: string) => { steps.push(st); ixs.push(ix); desc.push(d); };
+  const leg = openLeg(H, a.market);
+  if (!leg) return { steps, ixs, desc };
+  if (m.status > 1) throw new Error(`market is ${m.statusName}`); // no position can be open there
+  const held = marketsOf(H), long = leg.sideName === "long", worth = worthOf(m, leg);
+  const refresh = () => push({ op: "refresh" }, refreshPortfolio(a.percolator, { dex: a.dex, portfolio: a.holderPortfolio, markets: held.map((h) => h.market) }), "Core RefreshPortfolio of the holder");
+  const old = m.status === 0 && priceIsOld(m, slot);
+  let trade = m.status === 0 && worth > 0n;
+  if (trade && old) { // only if the LP can close the same amount
+    const lp = openLeg(parsePortfolio(await read(conn, a.lpPortfolio)), a.market);
+    trade = !!lp && lp.side !== leg.side && worthOf(m, lp) >= (qty < worth ? qty : worth);
+  }
+  if (trade) {
+    if (held.some((h) => !h.market.equals(a.market))) refresh();
+    push({ op: "trade", buys: !long, qty }, rc.trade(a.program, { ...a, marketId: m.marketId, takerPortfolio: a.holderPortfolio, takerOwner: a.holderOwner, takerBuys: !long, qty, reduceOnly: true, held }),
+      `RC Trade reduce-only ${qty === MAXQ ? "everything" : `${long ? "sell" : "buy"} ${qty}`}`);
+    return { steps, ixs, desc };
+  }
+  if (old && worth > 0n) push({ op: "windDown" }, startWindDown(a.percolator, { market: a.market }), "Core StartWindDown (the price is too old)");
+  refresh();
+  push({ op: "clear" }, clearDeadLeg(a.percolator, { market: a.market, portfolio: a.holderPortfolio }), "Core ClearPosition");
+  if (await conn.getAccountInfo(rc.deriveTakerRec(a.program, a.cfg, a.holderPortfolio)[0], "confirmed"))
+    push({ op: "syncRec" }, rc.syncRec(a.program, { cfg: a.cfg, takerPortfolio: a.holderPortfolio, market: a.market }), "RC SyncRec (the record follows)");
+  return { steps, ixs, desc };
+}
+/** Everything: `buildExit` with qty u64::MAX. */
+export const buildFullExit = (conn: Reader, a: ExitCtx) => buildExit(conn, a, MAXQ);
