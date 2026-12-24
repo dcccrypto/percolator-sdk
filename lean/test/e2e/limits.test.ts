@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Keypair, type TransactionInstruction } from "@solana/web3.js";
 import { World, haveElfs, U, PRICE } from "./world.js";
 import {
-  LeanClient, LegOff, MAX_PRICE, MktOff, PflOff, SIDE, STATUS, closeMarket, decodeMatcherOrders, deriveInsPool, insInitPool, parseModuleInsReceipt, propAmmUpdate, resolveMarket, startWindDown,
+  LeanClient, LegOff, MAX_PRICE, MktOff, PflOff, SIDE, STATUS, closeMarket, createDexIxs, createMarketIxs, decodeMatcherOrders, deriveInsPool, insInitPool, parseModuleInsReceipt, propAmmUpdate, resolveMarket, startWindDown,
 } from "../../src/index.js";
 
 async function trading() {
@@ -100,6 +100,19 @@ describe.skipIf(!haveElfs)("LeanClient's protections reach the program", () => {
     w.addMarket("SOL2", { tradeFeeBps: 100n }, PRICE, kp);
     await expect(client.openPosition(order)).rejects.toThrow(/closed and made again/);
     await expect(client.previewTrade(order)).rejects.toThrow(/closed and made again/);
+  });
+
+  it("a market that was made again on another dex is not shown and not traded, though its number is the same", async () => {
+    const w = new World(), kp = Keypair.generate(), core = w.programs.percolator, old = w.addMarket("SOL", { maxStaleness: 10n }, PRICE, kp), dex2 = Keypair.generate(), thief = Keypair.generate();
+    await w.addMaker(10_000n * U);
+    const alice = await w.trader(1_000n * U), client = w.client, order = { portfolio: alice.portfolio, taker: alice.kp.publicKey, symbol: "SOL", side: "long" as const, qty: U };
+    w.fund(thief.publicKey); w.warp(30n);
+    w.send([startWindDown(core, { market: old.key }), resolveMarket(core, { market: old.key }), closeMarket(core, { market: old.key, rentTo: w.admin.publicKey })]).must();
+    w.send(createDexIxs(core, { dex: dex2.publicKey, payer: w.payer.publicKey, mint: w.mint.publicKey }), [dex2]).must();
+    w.send(createMarketIxs(core, { dex: dex2.publicKey, payer: w.payer.publicKey, market: kp.publicKey, mint: w.mint.publicKey, oracleAuth: thief.publicKey, terms: w.terms() }), [kp]).must();
+    w.price({ ...old, oracle: thief }, 7n * U);
+    expect(w.market(kp.publicKey).marketId).toBe(old.id);
+    for (const f of [() => client.getMarket("SOL"), () => client.getMarkets(), () => client.previewTrade(order), () => client.openPosition(order)]) await expect(f()).rejects.toThrow(/belongs to another dex/);
   });
 
   it("an account that only looks like a portfolio, a market or a dex is not shown", async () => {

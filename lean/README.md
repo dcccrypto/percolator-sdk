@@ -5,8 +5,8 @@ InsuranceModule, Reward module, PropAmm, and the add-ons Launcher, BetaGate, Fee
 BufferTranche and LongTailVault. The older Core rules are served by the SDK on the main branch, not by this one.
 
 > Beta. Not audited. Nothing here has run on mainnet. This package's world tests run Core, OracleAdapter, InsuranceModule,
-> Reward and PropAmm against the real program builds (LiteSVM). The add-on clients are tested next to their programs
-> (percolator-lean `companions/e2e`), not here, and CI here runs only the offline tests.
+> Reward and PropAmm against the real program builds (LiteSVM), and the sale of a position NFT against PositionCustody. The other add-on
+> clients are tested next to their programs (percolator-lean `companions/e2e`), and CI here runs only the offline tests.
 
 ```
 npm install @percolator/lean@beta @solana/web3.js
@@ -43,7 +43,7 @@ An order against a RiskController pool that opens or grows a position names its 
 `companions.riskExit.buildTrade(conn, { ...pool, takerPortfolio, takerOwner, buys, qty, limitPx })`. Without `limitPx` it throws.
 
 Before a wallet buys a position NFT, `companions.inspectSaleOffer` has to know whom the buyer trusts to set prices:
-`trustedOracleAuths: await companions.trustedMarketAuths(conn, percolator, <the markets of your manifest>)`. A position in any other market is a
+`trustedOracleAuths: await companions.trustedMarketAuths(conn, { percolator, dex }, Object.values(deployment.markets))`. It throws when one of them was closed and made again. A position in any other market is a
 problem: whoever sets that market's price can take what the buyer paid. Show `problems`, and do not let him sign while there are any.
 
 A transaction lists ALL markets that a call touches, in ascending market number: `marketsOf`, `openMarketsOf`,

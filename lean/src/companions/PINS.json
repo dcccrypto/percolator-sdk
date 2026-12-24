@@ -49,9 +49,9 @@
   },
   "custody.ts": {
     "branch": "rw/addons",
-    "commit": "a0edd6410ac069060634304b4c5a631f0b3aa887",
+    "commit": "04854ee94dbc7fcde3cff82728d43ff2dc2f0144",
     "uncommitted": false,
-    "sha256": "01ade5f3e4fbc937e21c5ff48c80c58d6e795a08a7ec5262757a6731705cf658"
+    "sha256": "b98d3384bad20a3d295f5806be9fdce3f20111ce6c6b680d15f4bab0a0875484"
   },
   "btranche.ts": {
     "branch": "rw/addons",

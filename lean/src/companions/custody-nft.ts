@@ -231,9 +231,15 @@ export interface SaleOfferView {
   blocksLeft: number | null;
 }
 
-/** The price, insurance and buffer keys of the given markets, for `inspectSaleOffer`. Give it only markets you trust: those of your own manifest, never those of the offer. */
-export async function trustedMarketAuths(conn: Connection, percolator: PublicKey, markets: readonly PublicKey[]): Promise<PublicKey[]> {
-  const all = await loadMarkets(conn, percolator, markets), keys = new Map<string, PublicKey>();
+/** The price, insurance and buffer keys of the given markets, for `inspectSaleOffer`. Give it only markets you trust: those of your own manifest (address and number, `Object.values(deployment.markets)`),
+ *  never those of the offer. Throws when the market at an address is not that one: a closed market's address can be made again with somebody else's price key. */
+export async function trustedMarketAuths(conn: Connection, o: { percolator: PublicKey; dex: PublicKey }, markets: readonly { market: PublicKey; marketId: bigint }[]): Promise<PublicKey[]> {
+  const all = await loadMarkets(conn, o.percolator, markets.map((x) => x.market)), keys = new Map<string, PublicKey>();
+  for (const { market, marketId } of markets) {
+    const m = all.get(market.toBase58())!;
+    if (!m.dex.equals(o.dex)) throw new Error(`market ${market.toBase58()} belongs to another dex (${m.dex.toBase58()})`);
+    if (m.marketId !== marketId) throw new Error(`market ${market.toBase58()} has number ${m.marketId}, the manifest says ${marketId}: it was closed and made again`);
+  }
   for (const m of all.values()) for (const k of [m.oracleAuth, m.insuranceAuth, m.bufferAuth]) if (k && !k.equals(PublicKey.default)) keys.set(k.toBase58(), k);
   return [...keys.values()];
 }

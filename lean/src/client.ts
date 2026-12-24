@@ -93,6 +93,7 @@ export class LeanClient {
   async getMarkets(): Promise<Record<string, MarketState>> {
     const refs = Object.values(this.deployment.markets);
     const all = await loadMarkets(this.conn, this.programs.percolator, refs.map((r) => r.market));
+    for (const r of refs) this.ourDex(all.get(r.market.toBase58())!.dex, `market ${r.symbol}`, r.market);
     return Object.fromEntries(refs.map((ref) => [ref.symbol, { symbol: ref.symbol, ref, address: ref.market, market: all.get(ref.market.toBase58())! }]));
   }
   async getPortfolio(address: PublicKey): Promise<Portfolio | null> {
@@ -200,7 +201,8 @@ export class LeanClient {
     ]);
     const markets = await this.marketsFor([taker, makerPfl], [market]);
     const m = markets.get(market.toBase58())!, id = this.ref(a.symbol).marketId;
-    // a closed market's address can be made again with other terms and another price key
+    // a closed market's address can be made again with other terms and another price key, and on another dex with the same number
+    this.ourDex(m.dex, `market ${a.symbol}`, market);
     if (m.marketId !== id) throw new Error(`market ${a.symbol} at ${market.toBase58()} has number ${m.marketId}, the manifest says ${id}: it was closed and made again`);
     return { maker, market, taker, makerPfl, ctx, slot, markets, m };
   }
