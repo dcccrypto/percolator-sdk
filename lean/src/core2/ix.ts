@@ -5,7 +5,7 @@
 import { PublicKey, SystemProgram, TransactionInstruction, SYSVAR_INSTRUCTIONS_PUBKEY, type AccountMeta } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { pack, type Field } from "./bytes.js";
-import { IX, MAX_LEGS } from "./constants.js";
+import { IX, MAX_FUND_8H_BPS, MAX_LEGS } from "./constants.js";
 import { deriveDexVault } from "./pda.js";
 
 const r = (pubkey: PublicKey): AccountMeta => ({ pubkey, isSigner: false, isWritable: false });
@@ -32,8 +32,13 @@ export interface MarketTerms {
   /** who gets the market account's lamports when it is closed; required */
   rentTo: PublicKey;
 }
-export const fundingCfg = (capBpsPer8h: bigint, premiumDecaySlots = 0n): bigint =>
-  capBpsPer8h === 0n ? 0n : (premiumDecaySlots << 48n) | (capBpsPer8h << 32n);
+/** `capBpsPer8h`: 0 (no funding) to MAX_FUND_8H_BPS; `premiumDecaySlots`: 0 (none) to 65,535 */
+export const fundingCfg = (capBpsPer8h: bigint, premiumDecaySlots = 0n): bigint => {
+  if (capBpsPer8h < 0n || capBpsPer8h > MAX_FUND_8H_BPS) throw new RangeError(`fundingCfg: the cap is 0 to ${MAX_FUND_8H_BPS} bps in 8 h, got ${capBpsPer8h}`);
+  if (premiumDecaySlots < 0n || premiumDecaySlots > 0xffffn) throw new RangeError(`fundingCfg: the premium decays in 0 to 65535 slots, got ${premiumDecaySlots}`);
+  if (capBpsPer8h === 0n && premiumDecaySlots !== 0n) throw new RangeError("fundingCfg: a premium without funding (cap 0) does nothing");
+  return (premiumDecaySlots << 48n) | (capBpsPer8h << 32n);
+};
 
 export const createMarket = (core: PublicKey, a: { dex: PublicKey; market: PublicKey; mint: PublicKey; oracleAuth: PublicKey; terms: MarketTerms }) => {
   const t = a.terms;
@@ -118,6 +123,7 @@ export function decodeMatcherOrders(ix: TransactionInstruction): Required<Matche
 export const takeover = (core: PublicKey, a: { dex: PublicKey; loserPortfolio: PublicKey; takerPortfolio: PublicKey; taker: PublicKey; markets: readonly PublicKey[]; market: PublicKey; contracts: bigint }) => {
   if (a.contracts <= 0n) throw new RangeError("takeover: contracts must be above 0");
   if (!a.markets.some((m) => m.equals(a.market))) throw new Error("takeover: the market asked for is not in the list");
+  if (new Set(a.markets.map((m) => m.toBase58())).size !== a.markets.length) throw new Error("takeover: a market is in the list twice");
   return make(core, [r(a.dex), w(a.loserPortfolio), w(a.takerPortfolio), s(a.taker), ...a.markets.map(w)],
     { u8: IX.Takeover }, ...a.markets.map((m): Field => ({ u64: m.equals(a.market) ? a.contracts : 0n })));
 };

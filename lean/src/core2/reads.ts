@@ -1,9 +1,8 @@
 /** Reads over RPC: program account scans, and the market map the math wants. */
-import { PublicKey, type Connection, type GetProgramAccountsFilter } from "@solana/web3.js";
-import {
-  parseMarket, parsePortfolio, parseModuleInsReceipt, type Market, type Portfolio, type ModuleInsReceipt,
-} from "./accounts.js";
-import { MAGIC, MARKET_SIZE, MODULE_INS_RECEIPT_SIZE, PORTFOLIO_SIZE } from "./constants.js";
+import type { PublicKey, Connection, GetProgramAccountsFilter } from "@solana/web3.js";
+import { parseModuleInsReceipt, parsePortfolio, type Market, type ModuleInsReceipt, type Portfolio } from "./accounts.js";
+import { MAGIC, MODULE_INS_RECEIPT_SIZE, PORTFOLIO_SIZE } from "./constants.js";
+import { MAX_ONE_READ, checkedMarket, readTogether, type CoreKeys, type Reader, type WantedMarket } from "./snapshot.js";
 
 export interface Row<T> { address: PublicKey; data: T }
 
@@ -22,24 +21,17 @@ async function scan<T>(conn: Connection, program: PublicKey, size: number, magic
 }
 export const discoverPortfolios = (conn: Connection, core: PublicKey, o: { dex?: PublicKey; owner?: PublicKey } = {}): Promise<Row<Portfolio>[]> =>
   scan(conn, core, PORTFOLIO_SIZE, MAGIC.PORTFOLIO, [...(o.dex ? [at(8, o.dex)] : []), ...(o.owner ? [at(40, o.owner)] : [])], parsePortfolio);
-export const discoverMarkets = (conn: Connection, core: PublicKey, o: { dex?: PublicKey } = {}): Promise<Row<Market>[]> =>
-  scan(conn, core, MARKET_SIZE, MAGIC.MARKET, o.dex ? [at(16, o.dex)] : [], parseMarket);
-export const discoverModuleInsReceipts = (conn: Connection, module: PublicKey, o: { pool?: PublicKey; owner?: PublicKey } = {}): Promise<Row<ModuleInsReceipt>[]> =>
-  scan(conn, module, MODULE_INS_RECEIPT_SIZE, MAGIC.INS_RECEIPT, [...(o.pool ? [at(16, o.pool)] : []), ...(o.owner ? [at(48, o.owner)] : [])], parseModuleInsReceipt);
 
-/** the markets named by `addresses`, keyed by base58 address. Throws when one is not a market of `core`. */
-export async function loadMarkets(conn: Connection, core: PublicKey, addresses: readonly PublicKey[]): Promise<Map<string, Market>> {
-  const list = [...new Map(addresses.map((a) => [a.toBase58(), a])).values()];
+/** receipts of the InsuranceModule, by pool and holder */
+export const discoverReceipts = (conn: Connection, insuranceModule: PublicKey, o: { pool?: PublicKey; owner?: PublicKey }): Promise<Row<ModuleInsReceipt>[]> =>
+  scan(conn, insuranceModule, MODULE_INS_RECEIPT_SIZE, MAGIC.INS_RECEIPT, [...(o.pool ? [at(16, o.pool)] : []), ...(o.owner ? [at(48, o.owner)] : [])], parseModuleInsReceipt);
+
+/** Markets by address (base58), each one checked. One that is closed is left out: any stranger can close an empty market with an old price. */
+export async function loadMarkets(conn: Reader, k: CoreKeys, wanted: readonly WantedMarket[]): Promise<Map<string, Market>> {
   const out = new Map<string, Market>();
-  for (let i = 0; i < list.length; i += 100) {
-    const part = list.slice(i, i + 100);
-    const infos = await conn.getMultipleAccountsInfo(part, "confirmed");
-    infos.forEach((info, j) => {
-      const k = part[j].toBase58();
-      if (!info) throw new Error(`market ${k}: account not found`);
-      if (!info.owner.equals(core)) throw new Error(`market ${k}: not an account of the Core ${core.toBase58()}`);
-      out.set(k, parseMarket(info.data));
-    });
+  for (let i = 0; i < wanted.length; i += MAX_ONE_READ) {
+    const part = wanted.slice(i, i + MAX_ONE_READ), r = await readTogether(conn, part.map((w) => w.market));
+    for (const w of part) if (r.account(w.market)) out.set(w.market.toBase58(), checkedMarket(r.account(w.market), w, k));
   }
   return out;
 }

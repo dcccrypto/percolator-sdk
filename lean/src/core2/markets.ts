@@ -18,6 +18,7 @@ export function sortMarkets(list: readonly MarketKey[]): MarketKey[] {
   const seen = new Map<string, MarketKey>();
   for (const x of list) {
     const k = x.market.toBase58(), had = seen.get(k);
+    if (x.marketId <= 0n) throw new RangeError(`market ${k}: number ${x.marketId}; numbers start at 1`);
     if (had && had.marketId !== x.marketId) throw new Error(`market ${k}: two different market numbers (${had.marketId}, ${x.marketId}); read the accounts again`);
     seen.set(k, { market: x.market, marketId: x.marketId });
   }

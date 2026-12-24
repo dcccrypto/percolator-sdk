@@ -31,8 +31,8 @@ export const SIDE_NAMES = ["flat", "long", "short"] as const;
 /** account markers (first 4 bytes, little endian) */
 export const MAGIC = {
   DEX: 0x58454450, MARKET: 0x50544b4d, PORTFOLIO: 0x4f4c4650, CLOSED: 0x44454144, MRET: 0x5445524d,
-  ADAPTER: 0x5044414f, FEED: 0x44454546, INS_POOL: 0x50534e49, INS_RECEIPT: 0x52534e49, REWARD: 0x4d574552,
-  EPOCH: 0x48435045, BID: 0x52444942,
+  ADAPTER: 0x5044414f, FEED: 0x44454546, INS_POOL: 0x50534e49, INS_RECEIPT: 0x52534e49,
+ 
 } as const;
 
 /** Core operation numbers (the first data byte) */
@@ -52,9 +52,6 @@ export const ADAPTER_CFG_SIZE = 472;
 export const FEED_SIZE = 32;
 export const INS_POOL_SIZE = 168;
 export const MODULE_INS_RECEIPT_SIZE = 128;
-export const REWARD_CFG_SIZE = 368;
-export const EPOCH_STATE_SIZE = 96;
-export const BID_RECEIPT_SIZE = 120;
 export const PROPAMM_CTX_SIZE = 272;
 export const MINT_SIZE = 82;
 

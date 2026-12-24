@@ -1,5 +1,5 @@
 /**
- * Parsers of every account of the rewritten Core and of the Insurance, Reward, OracleAdapter and PropAmm programs, from
+ * Parsers of every account of the rewritten Core and of the Insurance, OracleAdapter and PropAmm programs, from
  * Percolator/Records.lean and the Records.lean beside each program. Input: the raw bytes (Buffer or Uint8Array).
  * A parser throws on a wrong size or marker.
  */
@@ -7,7 +7,7 @@ import { PublicKey } from "@solana/web3.js";
 import { u8, u16, u32, u64, pk, isZero, expectAccount } from "./bytes.js";
 import {
   MAGIC, DEX_SIZE, MARKET_SIZE, PORTFOLIO_SIZE, PORTFOLIO_HEADER_SIZE, LEG_SIZE, MAX_LEGS, ADAPTER_CFG_SIZE, FEED_SIZE,
-  INS_POOL_SIZE, MODULE_INS_RECEIPT_SIZE, REWARD_CFG_SIZE, EPOCH_STATE_SIZE, BID_RECEIPT_SIZE, PROPAMM_CTX_SIZE,
+  INS_POOL_SIZE, MODULE_INS_RECEIPT_SIZE, PROPAMM_CTX_SIZE,
   DexOff, MktOff, PflOff, LegOff, AdapterOff, STATUS_NAMES, SIDE_NAMES,
 } from "./constants.js";
 
@@ -85,9 +85,11 @@ export interface Portfolio {
   legs: Leg[];
 }
 export function parseLeg(b: Uint8Array, index: number): Leg {
+  if (!Number.isInteger(index) || index < 0 || index >= MAX_LEGS) throw new RangeError(`a portfolio has no place ${index}`);
   const at = PORTFOLIO_HEADER_SIZE + index * LEG_SIZE, side = u8(b, at + LegOff.side);
+  if (side >= SIDE_NAMES.length) throw new Error(`Portfolio: place ${index} has side ${side}`);
   return {
-    index, side, sideName: SIDE_NAMES[side] ?? "flat", marketId: u64(b, at + LegOff.marketId), market: pk(b, at + LegOff.market),
+    index, side, sideName: SIDE_NAMES[side], marketId: u64(b, at + LegOff.marketId), market: pk(b, at + LegOff.market),
     rawBasis: u64(b, at + LegOff.rawBasis), entryK: u64(b, at + LegOff.entryK), posPnl: u64(b, at + LegOff.posPnl),
     cachedMm: u64(b, at + LegOff.cachedMm), cachedIm: u64(b, at + LegOff.cachedIm), lockedMm: u64(b, at + LegOff.lockedMm),
   };
@@ -167,41 +169,6 @@ export function parseModuleInsReceipt(b: Uint8Array): ModuleInsReceipt {
   };
 }
 
-export interface RewardCfg {
-  pdaBump: number; quoteDecimals: number; targetDecimals: number; percolator: PublicKey; dex: PublicKey; market: PublicKey;
-  quoteMint: PublicKey; quoteVault: PublicKey; targetMint: PublicKey; targetEscrow: PublicKey; targetTokProg: PublicKey;
-  activeEpochAcc: PublicKey; epochSlots: bigint; minBatch: bigint; rate: bigint; activeEpochId: bigint; activeQuote: bigint;
-  rollover: bigint; pendingClaims: bigint; marketId: bigint; minRate: bigint;
-}
-export function parseRewardCfg(b: Uint8Array): RewardCfg {
-  expectAccount(b, MAGIC.REWARD, REWARD_CFG_SIZE, "RewardCfg");
-  return {
-    pdaBump: u8(b, 4), quoteDecimals: u8(b, 6), targetDecimals: u8(b, 7), percolator: pk(b, 8), dex: pk(b, 40),
-    market: pk(b, 72), quoteMint: pk(b, 104), quoteVault: pk(b, 136), targetMint: pk(b, 168), targetEscrow: pk(b, 200),
-    targetTokProg: pk(b, 232), activeEpochAcc: pk(b, 264), epochSlots: u64(b, 296), minBatch: u64(b, 304),
-    rate: u64(b, 312), activeEpochId: u64(b, 320), activeQuote: u64(b, 328), rollover: u64(b, 336),
-    pendingClaims: u64(b, 344), marketId: u64(b, 352), minRate: u64(b, 360),
-  };
-}
-
-export interface EpochState {
-  settled: boolean; cfg: PublicKey; epochId: bigint; pot: bigint; virtBids: bigint; totalBids: bigint; quotePaid: bigint;
-  startSlot: bigint; endSlot: bigint;
-}
-export function parseEpochState(b: Uint8Array): EpochState {
-  expectAccount(b, MAGIC.EPOCH, EPOCH_STATE_SIZE, "EpochState");
-  return {
-    settled: u8(b, 4) !== 0, cfg: pk(b, 8), epochId: u64(b, 40), pot: u64(b, 48), virtBids: u64(b, 56),
-    totalBids: u64(b, 64), quotePaid: u64(b, 72), startSlot: u64(b, 80), endSlot: u64(b, 88),
-  };
-}
-
-export interface BidReceipt { cfg: PublicKey; epochAcc: PublicKey; bidder: PublicKey; epochId: bigint; amount: bigint }
-export function parseBidReceipt(b: Uint8Array): BidReceipt {
-  expectAccount(b, MAGIC.BID, BID_RECEIPT_SIZE, "BidReceipt");
-  return { cfg: pk(b, 8), epochAcc: pk(b, 40), bidder: pk(b, 72), epochId: u64(b, 104), amount: u64(b, 112) };
-}
-
 export interface PropAmmCtx {
   /** number of the last request answered */
   seq: bigint;
@@ -220,8 +187,7 @@ export function parsePropAmmCtx(b: Uint8Array): PropAmmCtx {
 export type DecodedAccount =
   | { kind: "dex"; data: Dex } | { kind: "market"; data: Market } | { kind: "portfolio"; data: Portfolio }
   | { kind: "adapterCfg"; data: AdapterConfig } | { kind: "feed"; data: Feed } | { kind: "insPool"; data: InsPool }
-  | { kind: "insReceipt"; data: ModuleInsReceipt } | { kind: "rewardCfg"; data: RewardCfg }
-  | { kind: "epochState"; data: EpochState } | { kind: "bidReceipt"; data: BidReceipt }
+  | { kind: "insReceipt"; data: ModuleInsReceipt }
   | { kind: "propAmmCtx"; data: PropAmmCtx };
 export type AccountKind = DecodedAccount["kind"];
 
@@ -236,9 +202,6 @@ export function decodeAccount(b: Uint8Array): DecodedAccount | null {
   if (is(MAGIC.FEED, FEED_SIZE)) return { kind: "feed", data: parseFeed(b) };
   if (is(MAGIC.INS_POOL, INS_POOL_SIZE)) return { kind: "insPool", data: parseInsPool(b) };
   if (is(MAGIC.INS_RECEIPT, MODULE_INS_RECEIPT_SIZE)) return { kind: "insReceipt", data: parseModuleInsReceipt(b) };
-  if (is(MAGIC.REWARD, REWARD_CFG_SIZE)) return { kind: "rewardCfg", data: parseRewardCfg(b) };
-  if (is(MAGIC.EPOCH, EPOCH_STATE_SIZE)) return { kind: "epochState", data: parseEpochState(b) };
-  if (is(MAGIC.BID, BID_RECEIPT_SIZE)) return { kind: "bidReceipt", data: parseBidReceipt(b) };
   if (is(MAGIC.MRET, PROPAMM_CTX_SIZE)) return { kind: "propAmmCtx", data: parsePropAmmCtx(b) };
   return null;
 }

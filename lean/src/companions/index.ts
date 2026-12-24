@@ -1,23 +1,15 @@
 /**
- * The add-on programs: Launcher, BetaGate, FeedRelay, PositionCustody, RiskController, BufferTranche, LongTailVault. Their clients are
- * written next to the programs and copied here unchanged (PINS.json, scripts/sync-companions.mjs); of custody, a part is exported. Staking is Toly's
- * InsuranceModule: LeanClient.poolDeposit and friends.
+ * The add-on programs: Launcher, FeedRelay, PushFeed, RiskController. Their clients are written next to the programs and
+ * copied here unchanged (PINS.json, scripts/sync-companions.mjs); `public/` lists the names of each that this package offers.
  */
-export * as launcher from "./launcher.js";
-export * as betaGate from "./betagate.js";
-export * as feedRelay from "./feedrelay.js";
-export * as positionCustody from "./custody-public.js";
-export * as riskController from "./risk.js";
-export * as riskExit from "./risk-exit.js";
-export * as riskExitFallback from "./risk-exit-fallback.js";
-export * as riskKeeper from "./risk-keeper.js";
-export * as bufferTranche from "./btranche.js";
-export * as longTailVault from "./ltv.js";
-export * from "./ops.js";
+export * as launcher from "./public/launcher.js";
+export * as feedRelay from "./public/feedrelay.js";
+export * as pushFeed from "./public/pushfeed.js";
+export * as riskController from "./public/risk.js";
+export * as riskExit from "./public/risk-exit.js";
+export * as riskExitFallback from "./public/risk-exit-fallback.js";
+export * from "./programs.js";
 export * from "./errors.js";
-export * from "./decode.js";
-export * from "./deployment.js";
-export * from "./bind.js";
 export * from "./client.js";
 export * from "./risk-read.js";
-export * from "./custody-nft.js";
+export type { UserMarket } from "./user-market.js";

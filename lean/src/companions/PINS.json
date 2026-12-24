@@ -1,62 +1,38 @@
 {
   "launcher.ts": {
-    "branch": "rw/addons",
-    "commit": "4cb7f09afd6a1d54ff62a6d31cfde4dc21d5977b",
+    "branch": "sdkfix/longtail",
+    "commit": "0b6a042d96ab7b49a033321378b7cfc2dbdde2f2",
     "uncommitted": false,
-    "sha256": "a6736e2c5e7c4ed53a2e91d7bb7c63182b75d458d0910c8a881ca562858d5054"
+    "sha256": "9f77dd86b146fde6fef57b657e14c6176d169ae4e0cb19382d7e9a651460dde6"
   },
   "feedrelay.ts": {
-    "branch": "rw/addons",
-    "commit": "4cb7f09afd6a1d54ff62a6d31cfde4dc21d5977b",
+    "branch": "sdkfix/longtail",
+    "commit": "c1fc64dc857c7962f19f7aac29b901018b3103f7",
     "uncommitted": false,
-    "sha256": "e90aba6cf69ee209b4989d174b0d4977dc4889d8441e68ff85d6d3447a642a95"
+    "sha256": "689dba7d9ad35904ec802e307c5cd66b2b7aaca278b381a879f59a9290ac06a4"
   },
-  "betagate.ts": {
-    "branch": "rw/addons",
-    "commit": "ff9d3f46bb4aef0dec87078e30e6491842c21f40",
+  "pushfeed.ts": {
+    "branch": "sdkfix/longtail",
+    "commit": "c1fc64dc857c7962f19f7aac29b901018b3103f7",
     "uncommitted": false,
-    "sha256": "db6e7fc5d7517381a6226355ece9a90cc5dc5b5b546f039751bb39ed718cb367"
+    "sha256": "92c565e7032cda390faf0e2f4fe6a26e63978bc0e34d26eb80506ca1be931a84"
   },
   "risk.ts": {
-    "branch": "rw/addons",
-    "commit": "a0edd6410ac069060634304b4c5a631f0b3aa887",
+    "branch": "sdkfix/longtail",
+    "commit": "f427c30004c0b747c59f0c887bb5c5b267a9115c",
     "uncommitted": false,
-    "sha256": "fea65191a79dd3f682850c767b0dc7554efff666f7b897c2078900cf0a592f81"
+    "sha256": "09860d15c2f4c2f6f26922c013aa267899f4fa2785488ace540b3e674273e865"
   },
   "risk-exit.ts": {
-    "branch": "rw/addons",
-    "commit": "a0edd6410ac069060634304b4c5a631f0b3aa887",
+    "branch": "sdkfix/longtail",
+    "commit": "c1fc64dc857c7962f19f7aac29b901018b3103f7",
     "uncommitted": false,
-    "sha256": "14a37fd04089b2fc3a4bdafd31aae80cfe2baeed6a6294b92216caa0da5795f2"
+    "sha256": "343b830da21e99e8777db7ac8d068773998d489beaf6ed91ca12cb900d3123e8"
   },
   "risk-exit-fallback.ts": {
-    "branch": "rw/addons",
-    "commit": "5beef9c0855ebb713d8ae76e958b5c4c85fc8e55",
+    "branch": "sdkfix/longtail",
+    "commit": "0b6a042d96ab7b49a033321378b7cfc2dbdde2f2",
     "uncommitted": false,
-    "sha256": "15ce188db78884a985d64169bc46430a90c534a6774fa54fc233e3a154f79658"
-  },
-  "risk-keeper.ts": {
-    "branch": "rw/addons",
-    "commit": "a0edd6410ac069060634304b4c5a631f0b3aa887",
-    "uncommitted": false,
-    "sha256": "18718c5a98b173e648c02d698b221cc3c20c096184170d52ac53b1d8145d4800"
-  },
-  "ltv.ts": {
-    "branch": "rw/addons",
-    "commit": "49bd2978d2991a280d607341ced1eb17c9fa1657",
-    "uncommitted": false,
-    "sha256": "1ac03b5d4ae02cbf7cdd9703cc719b3f1932ebbd5c3a93d734fb900cddd4166a"
-  },
-  "custody.ts": {
-    "branch": "rw/addons",
-    "commit": "c7ef24ebcd9c2670d1f8b9fb06cbdd532a3261ff",
-    "uncommitted": false,
-    "sha256": "2b70bcf84a874c8aac0d1c22975005d58a92d0e9216254e84f0fe353a469897a"
-  },
-  "btranche.ts": {
-    "branch": "rw/addons",
-    "commit": "4f7145cd34e60e9b751e0f3b04c3122cf5abeff6",
-    "uncommitted": false,
-    "sha256": "b26c80f6c059203741be106397cceabc32fc3c03b35d7cb79ef18b3891457785"
+    "sha256": "337f3c310169544b0ba16552e3057cae149d17117376190db6f49e2bea010830"
   }
 }

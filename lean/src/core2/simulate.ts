@@ -5,7 +5,7 @@
  */
 import { PublicKey } from "@solana/web3.js";
 import type { Leg, Market, Portfolio, PropAmmCtx } from "./accounts.js";
-import { MAX_LEGS, MAX_PRICE, POS_SCALE, SIDE, SIDE_NAMES, STATUS } from "./constants.js";
+import { BPS_DEN, MAX_LEGS, MAX_PASSED_MARKETS, MAX_PRICE, POS_SCALE, U64_MAX, SIDE, SIDE_NAMES, STATUS } from "./constants.js";
 import { passedMarkets, sortMarkets, type MarketKey } from "./markets.js";
 import { need, add, sub, min, max, excess, plus, MOST, mulDivFloor, mulDivCeil, Refused } from "./u64.js";
 import * as M from "./math.js";
@@ -167,6 +167,8 @@ export interface QuoteRow { marketId: bigint; takerBuys: boolean; qty: bigint; m
 export function propAmmQuote(ctx: PropAmmCtx, rows: readonly QuoteRow[]): { price: bigint; qty: bigint }[] {
   need(!ctx.paused, 200);
   need(rows.length >= 1 && rows.length <= 8, null, "badRequest");
+  // settings that no quote can be made from
+  need(ctx.halfSpreadBps <= BPS_DEN && ctx.maxFillQty > 0n && (ctx.impactBps === 0n || ctx.maxFillQty <= (U64_MAX - ctx.halfSpreadBps) / ctx.impactBps), 103);
   return rows.map((r) => {
     need(!r.oldPrice, 106);
     need(r.qty > 0n && r.mark > 0n && r.mark <= MAX_PRICE && r.bandBps <= 10_000n, 103);
@@ -201,26 +203,33 @@ export interface TradeResult {
   fills: { market: PublicKey; price: bigint; qty: bigint }[];
 }
 function tradeRun(pa: Portfolio, pb: Portfolio, markets: Markets, slot: bigint, orders: readonly TradeOrderSim[], matcher: PropAmmCtx | null, at: { m?: PublicKey }): TradeResult {
+  need(!pa.owner.equals(pb.owner), null, "both sides have one owner");
+  need(pa.dex.equals(pb.dex), null, "the portfolios are of two dexes");
+  need(matcher === null || !pb.matcherCtx.equals(PublicKey.default), null, "the maker takes no orders");
+  need(new Set(orders.map((o) => key(o.market))).size === orders.length, null, "a market is ordered twice");
+  need(new Set([...pa.legs, ...pb.legs, ...orders].map((x) => key(x.market))).size <= MAX_PASSED_MARKETS, null, "too many markets for one call");
   const extra = orders.map((o) => ({ market: o.market, marketId: get(markets, o.market).marketId }));
   const passed = passedMarkets([pa, pb], extra);
   const orderOf = (k: PublicKey) => orders.find((o) => o.market.equals(k));
   const A = tableOf(pa), B = tableOf(pb);
   const traded = passed.filter((x) => (orderOf(x.market)?.qty ?? 0n) > 0n);
   need(matcher === null || traded.length <= 8, null, "moreThanEightTradedMarkets");
-  let staleA = false, staleB = false;
+  /** a market with an old price in which the side has or gets a position */
+  let staleA: PublicKey | undefined, staleB: PublicKey | undefined;
   for (const x of passed) {
     const m = get(markets, x.market), qty = orderOf(x.market)?.qty ?? 0n;
     at.m = x.market;
     const la = find(A, x.market) < 0 ? undefined : A[find(A, x.market)], lb = find(B, x.market) < 0 ? undefined : B[find(B, x.market)];
     if (matcher) checkUpToDate(m, lb, pb.capital);
     if (staleMarket(m, slot)) {
-      if (qty > 0n || (la && la.side !== SIDE.FLAT)) staleA = true;
-      if (qty > 0n || (lb && lb.side !== SIDE.FLAT)) staleB = true;
+      if (qty > 0n || (la && la.side !== SIDE.FLAT)) staleA ??= x.market;
+      if (qty > 0n || (lb && lb.side !== SIDE.FLAT)) staleB ??= x.market;
     }
     if (qty === 0n) { checkUpToDate(m, la, pa.capital); if (!matcher) checkUpToDate(m, lb, pb.capital); }
   }
   let quotes: { price: bigint; qty: bigint }[] = [];
-  if (matcher && traded.length) {
+  at.m = undefined;
+  if (matcher) {
     const rows = traded.map((x): QuoteRow => {
       const m = get(markets, x.market), o = orderOf(x.market)!;
       at.m = x.market;
@@ -275,8 +284,16 @@ function tradeRun(pa: Portfolio, pb: Portfolio, markets: Markets, slot: bigint, 
   for (const x of traded) { fa = top(A, fa, x.market); fb = top(B, fb, x.market); }
   const done = (p: Portfolio, t: Table, free: bigint) => header(p, free, t.filter((l): l is Leg => l !== undefined));
   const a = done(pa, A, fa), b = done(pb, B, fb);
-  M.purseCheck({ free: fa, locked: a.totalLockedMm, allMm: a.totalMm, allIm: a.totalIm, sum: sa }, !staleA, 0n);
-  M.purseCheck({ free: fb, locked: b.totalLockedMm, allMm: b.totalMm, allIm: b.totalIm, sum: sb }, !staleB, 0n);
+  // a refusal here is about one side's whole account: it says whose, and for an old price in which market, which need not be the one traded
+  const check = (who: string, p: M.Purse, old: PublicKey | undefined) => {
+    try { M.purseCheck(p, !old, 0n); } catch (e) {
+      if (!(e instanceof Refused)) throw e;
+      at.m = e.code === 106 ? old : undefined;
+      throw new Refused(e.code, `${e.reason} (${who})`);
+    }
+  };
+  check(matcher ? "taker" : "buyer", { free: fa, locked: a.totalLockedMm, allMm: a.totalMm, allIm: a.totalIm, sum: sa }, staleA);
+  check(matcher ? "maker" : "seller", { free: fb, locked: b.totalLockedMm, allMm: b.totalMm, allIm: b.totalIm, sum: sb }, staleB);
   return { a, b, markets: out, fills };
 }
 /** Op 11: two signers. Both portfolios must already be up to date in the markets that are not traded. */

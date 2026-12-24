@@ -4,10 +4,10 @@
  */
 import type { PublicKey } from "@solana/web3.js";
 import type { Leg, Market, Portfolio } from "./accounts.js";
-import { MAX_PRICE, POS_SCALE, K_SCALE, SIDE, STATUS } from "./constants.js";
+import { POS_SCALE, K_SCALE, SIDE, STATUS } from "./constants.js";
 import { min, excess, plus, mulDivCeil, mulDivFloor, MOST } from "./u64.js";
 import * as M from "./math.js";
-import { moveCounters } from "./oracle.js";
+import { maxPriceOf, moveCounters } from "./oracle.js";
 import { attempt, sideOfMarket, simulateRefresh, termsOf, type Markets } from "./simulate.js";
 
 const PNL_DEN = POS_SCALE * K_SCALE;
@@ -42,8 +42,9 @@ export interface LegHealth {
   unsettledPnl: bigint;
   /** booked gain not paid yet, at face value (a resolved market pays `claimable` of it) */
   unpaid: bigint;
-  /** both together; on a resolved market a gain counts as what ClaimResolved pays for it */
+  /** both together; on a resolved market a gain counts as what ClaimResolved pays for it, on a tombstoned one as nothing */
   pnl: bigint;
+  /** `size` to `pnl` and `locked` are as stored now; `free`, `locked` and `state` of the whole account are as a refresh would leave them */
   maintenanceMargin: bigint; initialMargin: bigint; locked: bigint;
   status: number; priceIsYoung: boolean;
   /** somebody may take this position over now (Op 15) */
@@ -84,14 +85,14 @@ export function portfolioHealth(p: Portfolio, markets: Markets, slot: bigint): P
     const size = legEffQty(m, l);
     const set = M.setMargins(termsOf(m), side, { cash: 0n, units: l.side === SIDE.FLAT ? 0n : l.rawBasis, entryK: 0n, unpaid: 0n, im: 0n, mm: 0n });
     const open = unsettledPnl(m, l), face = open + l.posPnl;
-    const pnl = m.status === STATUS.RESOLVED && face > 0n ? claimable(m, face) : face;
+    const pnl = face <= 0n || m.status <= STATUS.WINDDOWN ? face : m.status === STATUS.RESOLVED ? claimable(m, face) : 0n;
     equity += pnl;
     mmAll += set.mm; imAll += set.im;
     const now = after.legs.find((x) => x.market.equals(l.market));
     const active = m.status === STATUS.ACTIVE, young = isYoung(m, slot);
     const eligible = broke
       ? false
-      : !!now && now.side !== SIDE.FLAT && active && young &&
+      : !!now && now.side !== SIDE.FLAT && active && young && M.worth(side, now.rawBasis) > 0n &&
         M.takeoverAllowed(after.capital, after.totalLockedMm, after.totalMm, { lock: now.lockedMm, mm: now.cachedMm, unpaid: now.posPnl }, gains);
     return {
       market: l.market, marketId: l.marketId, side: l.side === SIDE.LONG ? "long" : l.side === SIDE.SHORT ? "short" : "flat",
@@ -106,21 +107,23 @@ export function portfolioHealth(p: Portfolio, markets: Markets, slot: bigint): P
 
 /**
  * The first price of `market` (other prices as they are, no funding) at which the position could be taken over or the
- * portfolio would be broke. Null: no such price (or no position there). The present price, if that is already so.
+ * portfolio would be broke. Null: no such price, no position there, or a market that is not ACTIVE (its price does not move any more).
+ * The present price, if that is already so.
  */
 export function liquidationPrice(p: Portfolio, markets: Markets, slot: bigint, market: PublicKey): bigint | null {
   const m = marketOf(markets, market), leg = p.legs.find((l) => l.market.equals(market));
-  if (!leg || leg.side === SIDE.FLAT) return null;
+  if (!leg || leg.side === SIDE.FLAT || m.status !== STATUS.ACTIVE || m.markPrice === 0n) return null;
   const long = leg.side === SIDE.LONG;
   const bad = (price: bigint): boolean => {
     const moved = attempt(() => moveCounters(m, price, false, 0n));
     if (!moved.ok) return true;
-    const next: Market = { ...m, kLong: moved.kLong, kShort: moved.kShort, markPrice: price, lastOracleSlot: slot, status: STATUS.ACTIVE };
+    const next: Market = { ...m, kLong: moved.kLong, kShort: moved.kShort, markPrice: price, lastOracleSlot: slot };
     const all = new Map(markets).set(market.toBase58(), next);
     const r = simulateRefresh(p, all, slot);
     if (!r.ok) return true;
     const now = r.portfolio.legs.find((x) => x.market.equals(market));
     if (!now || now.side === SIDE.FLAT) return true;
+    if (M.worth(sideOfMarket(next, now.side), now.rawBasis) === 0n) return false;
     const gains = r.portfolio.legs.reduce((s, l) => {
       const x = marketOf(r.markets, l.market);
       return x.status === STATUS.ACTIVE && isYoung(x, slot) ? plus(s, l.posPnl) : s;
@@ -129,8 +132,8 @@ export function liquidationPrice(p: Portfolio, markets: Markets, slot: bigint, m
   };
   if (bad(m.markPrice)) return m.markPrice;
   // long: the highest bad price below the mark; short: the lowest bad price above it
-  let ok = m.markPrice, no = long ? 1n : min(MAX_PRICE, m.markPrice * 1000n);
-  if (!bad(no)) return null;
+  let ok = m.markPrice, no = long ? 1n : maxPriceOf(m);
+  if (no === ok || !bad(no)) return null;
   while ((no > ok ? no - ok : ok - no) > 1n) {
     const mid = (ok + no) / 2n;
     if (bad(mid)) no = mid;
@@ -169,7 +172,7 @@ export function marketActions(m: Market, slot: bigint): MarketActions {
 }
 /** may ClearDeadLeg (Op 13) drop this position? */
 export function canClearPosition(m: Market, leg: Leg): boolean {
-  if (m.status > STATUS.WINDDOWN || leg.side === SIDE.FLAT) return false;
+  if (m.status > STATUS.WINDDOWN || leg.side === SIDE.FLAT || leg.marketId !== m.marketId) return false;
   const side = sideOfMarket(m, leg.side);
   return leg.entryK === side.k && (m.status === STATUS.WINDDOWN || M.worth(side, leg.rawBasis) === 0n);
 }
