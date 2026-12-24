@@ -1,5 +1,5 @@
 /**
- * EarnTranche (cfg layout v6; program v8) at the level an app needs: find the tranches of a deployment and check them against the pins, price the two share classes
+ * EarnTranche (cfg layout v6; program v10 on `portfolio-v1`, the program before v8 on `leg-v1`) at the level an app needs: find the tranches of a deployment and check them against the pins, price the two share classes
  * from ONE batched read, see a wallet's shares and exit tickets, and build the user's transactions (deposit, request an exit, cancel it, launch the
  * batch, collect, close the batch).
  *
@@ -9,8 +9,10 @@
  * not a guess: senior value = min(NAV, C), junior value = NAV - senior value, NAV = the PV shares not owned by open tickets valued at PV's live price.
  *
  * Two kinds of tranche, told apart by the PV vault's withdraw delay:
- *   - delay > 0 (made before program v7): a launched batch waits in PV's queue and pays min(live, snapshot). Program v8 takes no deposit (1116).
+ *   - delay > 0 (made before program v7): a launched batch waits in PV's queue and pays min(live, snapshot). Program v8+ takes no deposit (1116).
  *   - delay = 0: nothing is ever queued in PV; the wait is the tranche's own `withdrawDelay`, and only the owner can collect, at the live value.
+ *     On `portfolio-v1` (v10) such a tranche is DIRECT (`TrancheView.direct`): there is no batch (1117), every ticket is collected by itself
+ *     (`planCompleteExit`, `maxShares` in TRANCHE shares), and deposits are taken only in the first `launchWindow` slots of every `launchEvery` (1100).
  *
  * Limits of this layer, stated where they bite:
  *   - a tranche whose PV vault holds OPEN LEGS needs live oracle updates + leg refreshes before every move (Percolator `LeanClient.vault*`
@@ -89,6 +91,13 @@ export interface DepositState { open: boolean; reason: string | null }
 export const DEPOSIT_CLOSED_IMPAIRED = "This vault is worth less than its lower-risk shares should be worth. It takes no deposits until it has recovered.";
 export const EXITS_OPEN_TRADES = "The vault behind this Earn vault holds open trades. Withdrawals cannot be requested, started or collected here until those trades are closed. What you hold stays yours.";
 export const DEPOSIT_CLOSED_QUEUED_VAULT = "This vault no longer takes deposits. You can still withdraw what you hold.";
+/** v10: a tranche on `portfolio-v1` whose vault has no withdraw delay pays every ticket by itself, without batches */
+export const isDirect = (coreRules: CoreRules | undefined, withdrawDelay: bigint): boolean => coreRules === "portfolio-v1" && withdrawDelay === 0n;
+/** v10 (1100): deposits are taken at the start of every round only; `slots` = until the next one starts */
+export const depositsReopenText = (slots: bigint): string => `Deposits are taken for a short time at the start of each round. They open again in about ${slotsToText(slots)}.`;
+export const COLLECT_HELD_FOR_COVER = "These higher-risk shares cannot be collected now: they have to stay to protect the lower-risk shares. They stay set aside, and you can cancel.";
+export const COLLECT_NOTHING_NOW = "This cannot be collected now. It stays set aside, and you can cancel.";
+export const STARTED_BEFORE_UPDATE = "This withdrawal was started before the program was updated and cannot be collected here. It is still recorded.";
 export function depositState(a: { problems: string[]; receiptReady: boolean; vaultLegs: number; cfg: earn.TrancheCfg; lockup: bigint; slot: bigint; withdrawDelay?: bigint; coreRules?: CoreRules; nav?: bigint; claim?: bigint }): DepositState {
   if (a.problems.length) return { open: false, reason: `This tranche does not match this deployment: ${a.problems[0]}` };
   // the upgraded stack (`portfolio-v1`) ships EarnTranche v8, which refuses (1116) a deposit on a PV vault with a withdraw delay; today's program takes it
@@ -96,18 +105,25 @@ export function depositState(a: { problems: string[]; receiptReady: boolean; vau
   if (!a.receiptReady) return { open: false, reason: "The tranche has not been opened yet: its first deposit is made by its creator." };
   if (a.vaultLegs > 0) return { open: false, reason: "The vault behind this tranche holds open trades, which need live price updates before every deposit: not supported here yet." };
   if (a.nav !== undefined && a.claim !== undefined && a.nav < a.claim) return { open: false, reason: DEPOSIT_CLOSED_IMPAIRED }; // 1006, both classes
-  // EarnTranche: "Deposits are refused while a batch is open and slot + lockup >= U" (U = the batch's unlock slot)
-  if (a.cfg.batchActive === 1n && a.slot + a.lockup >= a.cfg.batchUnlock) return { open: false, reason: "A withdrawal batch is being paid out; deposits reopen once it is closed." };
+  if (a.coreRules === "portfolio-v1") {
+    // v10 (`depositWindow`, 1100): a deposit restarts the vault's lockup for every withdrawal, so it is taken early in the round only
+    const every = a.cfg.launchEvery || 1n, m = a.slot % every;
+    if (m >= a.cfg.launchWindow) return { open: false, reason: depositsReopenText(every - m) };
+  } else if (a.cfg.batchActive === 1n && a.slot + a.lockup >= a.cfg.batchUnlock) {
+    // the program before v8: "Deposits are refused while a batch is open and slot + lockup >= U" (U = the batch's unlock slot)
+    return { open: false, reason: "A withdrawal batch is being paid out; deposits reopen once it is closed." };
+  }
   return { open: true, reason: null };
 }
 const MIN_DEPOSIT = 10_000n;
 /** Why the program would refuse this withdrawal request now, in plain words; null = it takes it. */
-export function exitRefusal(v: Pick<TrancheView, "exits" | "cfg" | "nav" | "junior" | "senior" | "vaultCapital" | "vaultTotalShares">, cls: number, shares: bigint): string | null {
+export function exitRefusal(v: Pick<TrancheView, "exits" | "cfg" | "nav" | "junior" | "senior" | "vaultCapital" | "vaultTotalShares"> & Partial<Pick<TrancheView, "direct">>, cls: number, shares: bigint): string | null {
   if (!v.exits.open) return v.exits.reason ?? "Withdrawals are closed.";
   // a batch takes whole shares of the vault behind it, rounded down. Not a program rule: it would close the withdrawal for that much less, down to nothing
   const p = cls === Class.senior ? v.senior : v.junior, worth = p.shares === 0n ? 0n : (shares * p.value) / p.shares, T = v.vaultTotalShares, lost = v.vaultCapital === 0n || T === 0n ? 0n : worth - (((worth * T) / v.vaultCapital) * v.vaultCapital) / T;
   if (lost >= 10_000n && lost * 100n > worth) return `The vault behind this one pays in steps of about $${(Number(v.vaultCapital / T) / 1e6).toFixed(2)}, and this withdrawal would lose about $${(Number(lost) / 1e6).toFixed(2)} to that. Choose another amount.`;
-  if (cls === Class.senior) return null;
+  // v10, direct: the cover is checked when a ticket is paid (`directCollect`), not when it is asked for
+  if (cls === Class.senior || v.direct) return null;
   // `juniorRequestCover` (1007): if every higher-risk share already asked for, and these, left at today's price, the rest still has to be worth `juniorMinBps` of the lower-risk claim
   // the share count is the live one (`resyncSupply` runs first): any holder can burn shares at the token program, the cfg's number is then too high
   const c = v.cfg, all = v.junior.shares, out = c.pendJ + shares, vj = v.nav - mn(v.nav, c.seniorClaim);
@@ -152,7 +168,7 @@ export function depositRefusal(v: DepositInput & Pick<TrancheView, "deposit" | "
 /** ~400 ms slots */
 export const slotsToText = (slots: bigint): string => {
   const s = Number(slots > 0n ? slots : 0n) * 0.4;
-  return s < 90 ? `${Math.ceil(s)} s` : s < 5400 ? `${Math.ceil(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
+  return s < 90 ? `${Math.ceil(s)} s` : s < 5400 ? `${Math.ceil(s / 60)} min` : s < 172_800 ? `${(s / 3600).toFixed(1)} h` : `${(s / 86_400).toFixed(1)} days`;
 };
 
 export interface TrancheView extends Pricing {
@@ -166,7 +182,9 @@ export interface TrancheView extends Pricing {
   /** a batch that someone else settled at the PV vault (its Op 9, on a vault with a delay): what its tickets can be paid from; null without one */
   settled: SettledCash | null;
   coreRules: CoreRules;
-  /** LaunchBatch: is the scheduled window open, and is there a batch to start (tickets waiting, incl. uncollected ones of a closed batch, and no other batch open) / CloseBatch is allowed */
+  /** v10 (`isDirect`): no batches; every withdrawal is collected by itself */
+  direct: boolean;
+  /** LaunchBatch (a direct tranche has none: nothing waits, nothing to close; `windowOpen` / `opensInSlots` are then the deposit window): is the scheduled window open, and is there a batch to start (tickets waiting, incl. uncollected ones of a closed batch, and no other batch open) / CloseBatch is allowed */
   launch: { windowOpen: boolean; ticketsWaiting: boolean; opensInSlots: bigint;
     /** the withdrawals of the last batch, which somebody else settled, have to be paid to their owners first (`readOpenTickets`, `planPayOwners`): anybody can do that now */ payFirst: boolean;
     /** withdrawals wait, but no batch can be started now, or it would take none of them: why, in plain words */ reason: string | null };
@@ -193,8 +211,8 @@ export interface SettledCash {
   /** after this slot it is final whatever has come in */
   finalAfter: bigint;
 }
-/** EarnTranche `EXT_SWEEP_SLOTS`: about a day */
-const EXT_SWEEP_SLOTS = 216_000n;
+/** EarnTranche `EXT_LONG_SLOTS` (v10): a week */
+const EXT_LONG_SLOTS = 1_512_000n;
 /** The cfg as the program will have it after its next look at the receipt, when the PV vault's queue was settled by someone else and that is not recorded yet; null when there is nothing to record. */
 export function recordSettle(c: earn.TrancheCfg, rec: PvReceipt | null, slot: bigint): earn.TrancheCfg | null {
   if (!rec || c.extActive !== 0n || c.pvQueued === 0n || rec.pendingWithdrawShares !== 0n) return null;
@@ -202,7 +220,7 @@ export function recordSettle(c: earn.TrancheCfg, rec: PvReceipt | null, slot: bi
   return { ...c, extActive: 1n, extOpen: c.launchedOpen, extSharesRem: c.pvQueued, extCash: 0n, extCashRem: 0n, extCap: c.exitCapExp, extSlot: slot, tktPv: 0n, recExp: rec.shares, pvQueued: 0n, exitCapExp: 0n,
     batchActive: 0n, batchEligible: 0n, batchPv: 0n, launchedOpen: 0n };
 }
-/** `c` = the cfg with the settle recorded, `accounts` = every quote account of the tranche PDA (pure). The rules differ by program: `portfolio-v1` = v8 (`extFinal`), `leg-v1` = the program before it (`creditCash`). */
+/** `c` = the cfg with the settle recorded, `accounts` = every quote account of the tranche PDA (pure). The rules differ by program: `portfolio-v1` = v10 (`extFinal`), `leg-v1` = the program before it (`creditCash`). */
 export function settledCash(c: earn.TrancheCfg, recorded: boolean, accounts: readonly { key: PublicKey; amount: bigint }[], slot: bigint, coreRules: CoreRules = "portfolio-v1"): SettledCash {
   const owed = c.extCap, strays = accounts.filter((a) => !a.key.equals(c.cashTok) && a.amount > 0n).sort((a, b) => (a.amount > b.amount ? -1 : a.amount < b.amount ? 1 : 0));
   if (coreRules === "leg-v1") {
@@ -223,7 +241,7 @@ export function settledCash(c: earn.TrancheCfg, recorded: boolean, accounts: rea
   let n = 0, all = inTok; while (n < strays.length && all < owed) all += strays[n++].amount;
   strays.length = n;
   const top = mn(all, owed), cash = top > c.extCashRem ? top : c.extCashRem;
-  const short = c.extSlot + c.withdrawDelay + c.exitWindow, day = c.extSlot + EXT_SWEEP_SLOTS, finalAfter = short > day ? short : day;
+  const short = c.extSlot + c.withdrawDelay + c.exitWindow, week = c.extSlot + EXT_LONG_SLOTS, finalAfter = short > week ? short : week;
   return { recorded, owed, cash, strays, final: c.extActive === 2n || cash >= owed - owed / 10_000n || slot > finalAfter, finalAfter };
 }
 
@@ -257,7 +275,7 @@ export async function readTrancheView(conn: Connection, program: PublicKey, addr
     cfg: cfgNow, totalShares: vault.totalShares, withdrawDelay: vault.withdrawDelaySlots, vaultCapital: capital, receipt,
     seniorSupply: supply(Buffer.from(sI.data)), juniorSupply: supply(Buffer.from(jI.data)),
   });
-  const every = cfgNow.launchEvery || 1n, m = slot % every;
+  const every = cfgNow.launchEvery || 1n, m = slot % every, direct = isDirect(expect.coreRules, vault.withdrawDelaySlots);
   const windowOpen = m < cfgNow.launchWindow;
   // `launchSenior`: a lower-risk group worth less than one vault share is not launched, and a batch with nothing in it is refused (1105); a higher-risk group alone is at least noted (`jSkipSeq`: its owners may cancel)
   const sGroup = p.senior.shares > 0n && capital > 0n ? ((cfgNow.pendS * p.senior.value) / p.senior.shares) * vault.totalShares / capital : 0n;
@@ -278,16 +296,16 @@ export async function readTrancheView(conn: Connection, program: PublicKey, addr
   const noRoom = waiting && sGroup === 0n && cfgNow.pendJ > 0n && (capital === 0n || p.junior.shares === 0n || (((roomJ * vj) / p.junior.shares) * vault.totalShares) / capital === 0n), noted = cfgNow.jSkipSeq >= cfgNow.ticketSeq;
   const overdue = cfgNow.batchActive !== 1n || early || closeReason === null || legs > 0 ? null : expect.coreRules === "portfolio-v1" ? "settle" : forfeits ? "pay" : null;
   return {
-    ...p, address, cfg: cfgNow, pda, problems, slot, settled, coreRules: expect.coreRules ?? "leg-v1",
+    ...p, address, cfg: cfgNow, pda, problems, slot, settled, coreRules: expect.coreRules ?? "leg-v1", direct,
     vaultTotalShares: vault.totalShares, vaultCapital: capital, vaultLegs: legs, withdrawDelay: vault.withdrawDelaySlots, lockup: vault.lockupSlots, receipt,
     deposit: depositState({ problems, receiptReady: !!receipt, vaultLegs: legs, cfg: cfgNow, lockup: vault.lockupSlots, slot, withdrawDelay: vault.withdrawDelaySlots, coreRules: expect.coreRules, nav: p.nav, claim: p.claim }),
     depositRoom: vault.depositCap === 0n ? null : vault.depositCap > capital ? vault.depositCap - capital : 0n,
     exits: legs > 0 ? { open: false, reason: EXITS_OPEN_TRADES } : { open: true, reason: null },
-    launch: { windowOpen, ticketsWaiting: (settled === null && waiting && !(noRoom && noted && !riding)) || payFirst, opensInSlots: windowOpen ? 0n : every - m, payFirst,
+    launch: direct ? { windowOpen, ticketsWaiting: false, opensInSlots: windowOpen ? 0n : every - m, payFirst: false, reason: null } : { windowOpen, ticketsWaiting: (settled === null && waiting && !(noRoom && noted && !riding)) || payFirst, opensInSlots: windowOpen ? 0n : every - m, payFirst,
       reason: settled && !settled.final && enough ? `Somebody else had the last batch paid out, and part of its money is missing. The next batch can start when it has arrived, or in about ${slotsToText(settled.finalAfter + 1n - slot)}.`
         : settled === null && noRoom ? (noted ? "The higher-risk shares that wait cannot leave now: what stays has to protect the lower-risk shares. A batch can take them when the value has risen. Until then they can be cancelled." : "A batch started now would take none of the higher-risk shares that wait: what stays has to protect the lower-risk shares. After it they can be cancelled.") : null },
     // a batch that the vault has paid out, which the tranche has not taken note of yet: the day after which it is final starts only then (CloseBatch does it, at any time)
-    closable: (cfgNow.batchActive === 1n && closeReason === null) || (settled !== null && !settled.recorded), overdue, closeReason,
+    closable: !direct && ((cfgNow.batchActive === 1n && closeReason === null) || (settled !== null && !settled.recorded)), overdue: direct ? null : overdue, closeReason: direct ? null : closeReason,
   };
 }
 /** `posPnl` in a leg of a Core portfolio (104 B): a gain or loss that is booked but not paid */
@@ -299,42 +317,101 @@ const readU64 = (b: Uint8Array, o: number): bigint => new DataView(b.buffer, b.b
 export type TicketStatus =
   /** escrowed, not launched yet: can be cancelled; ridden into the next batch by LaunchBatch */
   | { kind: "waiting" }
+  /** direct tranche: the owner can collect from `readySlot` on (the tranche's delay, and the vault's lockup after a deposit) */
+  | { kind: "set-aside"; readySlot: bigint; slotsLeft: bigint }
   /** launched: PV pays it after the batch unlock slot */
   | { kind: "queued"; unlockSlot: bigint; slotsLeft: bigint }
   /** launched, but its batch was closed before it was collected: it rides in the next LaunchBatch */
   | { kind: "next-batch" }
-  /** PV pays it now (CompleteExit) */
+  /** it can be collected now (CompleteExit); on a direct tranche see `TicketRow.direct` for how much of it */
   | { kind: "ready" }
   /** the batch was settled by someone else (PV Op 9): the ticket is a claim on the settled cash (ClaimSettled). `owed` = its part of what the batch is owed, `estimate` = its part of what is there.
    *  `full` = all of it (but 1/10,000) is there. Not full: collecting now gives up the rest for good. `payable` = the program lets the owner collect now: always once `final`, before that only on `portfolio-v1` */
   | { kind: "settled"; owed: bigint; full: boolean; final: boolean; finalAfter: bigint; payable: boolean };
 export interface TicketRow {
   address: PublicKey; ticket: earn.Ticket; launched: boolean; status: TicketStatus; /** best estimate of what it pays, quote atoms */ estimate: bigint;
-  /** PV shares the ticket holds (0 while waiting): what a partial collect (`maxShares`) is measured in */
+  /** PV shares the ticket holds (0 while waiting, and on a direct tranche): what a partial collect (`maxShares`) is measured in, except on a direct tranche */
   pvShares: bigint;
   /** the program accepts a whole collect that pays 0 and closes the ticket (status "ready", or "settled" and final) */
   closableEmpty: boolean;
   /** why this ticket cannot be collected (or cancelled) here now: the vault holds open trades; null = nothing in the way */
   blocked: string | null;
-  /** the program accepts CancelExit: not launched, and a junior ticket only after a batch has passed it over (1108 before) */
+  /** the program accepts CancelExit: not launched, and a junior ticket only after a batch has passed it over, or asked for on a direct tranche (1108 before) */
   cancelable: boolean;
   /** a junior ticket whose group was launched only in part: this many of its shares come back to the owner when it is collected */
   returning: bigint;
   /** the open batch can be closed after this slot (unlock + exit window), and an uncollected ticket then rides the next one; null without an open batch */
   collectBySlot: bigint | null;
+  /** an unlaunched ticket of a direct tranche, else null */
+  direct: DirectCollect | null;
+}
+/** What of a direct ticket can be collected at today's price. `maxShares` of `planCompleteExit` counts TRANCHE shares here; `ticket.shares - collectShares` stays set aside. */
+export interface DirectCollect {
+  /** tranche shares that can be collected: all of the ticket's, the part that keeps the cover (higher-risk tickets), or 0 */
+  collectShares: bigint;
+  /** quote atoms they pay */
+  collectEstimate: bigint;
+  /** why nothing can be collected; null when something can */
+  held: string | null;
+}
+
+type DirectView = Pick<TrancheView, "cfg" | "claim" | "senior" | "junior" | "vaultCapital" | "vaultTotalShares" | "receipt">;
+/** `directExit` for `x` of a ticket's tranche shares at the price of this read: the PV shares it burns and what they pay. null = the program refuses it
+ *  (nothing in the vault, 1017; a part that pays nothing, 1016; a higher-risk part that would break the cover, 1007, with `margin` kept on top of it). */
+export function directPayout(v: DirectView, cls: number, x: bigint, whole: boolean, margin = true): { pvShares: bigint; paid: bigint } | null {
+  const p = cls === Class.senior ? v.senior : v.junior, T = v.vaultTotalShares, cap = v.vaultCapital, R = v.receipt?.shares ?? 0n;
+  if (x <= 0n || x >= p.shares || T === 0n || cap === 0n) return null;
+  const q = (((x * p.value) / p.shares) * T) / cap, paid = (q * cap) / T;
+  if (q >= R || (paid === 0n && !whole)) return null;
+  if (cls !== Class.senior) {
+    const navPost = model.ancNav(false, R - q, v.cfg.tktPv, cap - paid, T - q, 0n, 0n), need = model.ceilBps(v.claim, v.cfg.juniorMinBps);
+    // the margin: the program rounds the vault's value down again after the payment, and the price moves until the transaction lands
+    const slack = margin && need > 0n ? need / 10_000n + 2n : 0n;
+    if (navPost - mn(navPost, v.claim) < need + slack) return null;
+  }
+  return { pvShares: q, paid };
+}
+/** The most of a direct ticket of `shares` that can be collected now. */
+export function directCollect(v: DirectView, cls: number, shares: bigint): DirectCollect {
+  const all = directPayout(v, cls, shares, true);
+  if (all) return { collectShares: shares, collectEstimate: all.paid, held: null };
+  let lo = 0n;
+  if (cls !== Class.senior) {
+    // the cover only gets weaker with more shares: the largest part that keeps it (`lo` is only ever a part that was checked)
+    for (let l = 1n, h = shares - 1n; l <= h; ) {
+      const mid = (l + h) / 2n, r = directPayout(v, cls, mid, true);
+      if (r) { lo = mid; l = mid + 1n; } else h = mid - 1n;
+    }
+  }
+  const part = lo > 0n ? directPayout(v, cls, lo, false) : null;
+  if (part) return { collectShares: lo, collectEstimate: part.paid, held: null };
+  return { collectShares: 0n, collectEstimate: 0n, held: cls === Class.senior ? COLLECT_NOTHING_NOW : COLLECT_HELD_FOR_COVER };
 }
 
 /** Status + estimate of one ticket from the cfg, the pricing and the PV totals (pure). */
-export function ticketRow(address: PublicKey, t: earn.Ticket, v: Pick<TrancheView, "cfg" | "slot" | "senior" | "junior" | "vaultCapital" | "vaultTotalShares" | "withdrawDelay" | "receipt"> & Partial<Pick<TrancheView, "settled" | "coreRules" | "exits">>): TicketRow {
+export function ticketRow(address: PublicKey, t: earn.Ticket, v: Pick<TrancheView, "cfg" | "slot" | "senior" | "junior" | "vaultCapital" | "vaultTotalShares" | "withdrawDelay" | "receipt"> & Partial<Pick<TrancheView, "settled" | "coreRules" | "exits" | "claim" | "lockup">>): TicketRow {
   const c = v.cfg, launched = earn.isLaunched(c, t);
   const cls = t.cls === Class.senior ? v.senior : v.junior;
   const cancelable = !launched && v.slot > t.requestSlot && (t.cls === Class.senior || t.ticketNo <= c.jSkipSeq);
   const returning = !launched || t.cls === Class.senior ? 0n : t.state === 1 ? t.back : c.grpJ.sh === 0n ? 0n : t.shares - model.mat(t.shares, c.grpJ.sh, c.grpJFill);
-  const base = { address, ticket: t, launched, pvShares: 0n, closableEmpty: false, blocked: null, cancelable, returning, collectBySlot: null };
+  const base = { address, ticket: t, launched, pvShares: 0n, closableEmpty: false, blocked: null, cancelable, returning, collectBySlot: null, direct: null };
+  const direct = isDirect(v.coreRules, v.withdrawDelay);
+  if (direct && !launched) {
+    const d = directCollect({ ...v, claim: v.claim ?? c.seniorClaim }, t.cls, t.shares);
+    // the whole ticket's value now, whether or not all of it may leave
+    const T = v.vaultTotalShares, value = cls.shares === 0n ? 0n : (t.shares * cls.value) / cls.shares, estimate = v.vaultCapital === 0n || T === 0n ? 0n : (((value * T) / v.vaultCapital) * v.vaultCapital) / T;
+    // the vault pays nothing within its lockup after a deposit (501); a ticket worth 0 is closed without a payment
+    const own = t.requestSlot + c.withdrawDelay, lock = estimate === 0n ? 0n : (v.receipt?.lastDepositSlot ?? 0n) + (v.lockup ?? 0n), readySlot = own > lock ? own : lock;
+    const status: TicketStatus = v.slot >= readySlot ? { kind: "ready" } : { kind: "set-aside", readySlot, slotsLeft: readySlot - v.slot };
+    const blocked = v.exits && !v.exits.open ? v.exits.reason : null;
+    return { ...base, status, estimate, direct: d, blocked, closableEmpty: status.kind === "ready" && blocked === null && estimate === 0n && d.collectShares === t.shares };
+  }
   if (!launched) return { ...base, status: { kind: "waiting" }, estimate: cls.shares === 0n ? 0n : (t.shares * cls.value) / cls.shares };
   const g = t.cls === Class.senior ? c.grpS : c.grpJ;
   const pvShares = t.state === 1 ? t.pvShares : model.mat(t.shares, g.sh, g.pv);
   const live = v.vaultTotalShares === 0n ? 0n : (pvShares * v.vaultCapital) / v.vaultTotalShares;
+  // v10 pays a direct ticket from its tranche shares only: one that a batch of v8/v9 had already converted is refused (1101)
+  if (direct) return { ...base, pvShares, estimate: live, cancelable: false, status: { kind: "ready" }, blocked: STARTED_BEFORE_UPDATE };
   if (c.extActive !== 0n) {
     const st = v.settled ?? settledCash(c, true, [], v.slot, v.coreRules), part = (x: bigint) => (c.extSharesRem === 0n ? x : (pvShares * x) / c.extSharesRem);
     const estimate = part(st.cash), owed = part(st.owed);
@@ -612,7 +689,7 @@ export function planLaunchBatch(c: EarnCtx): EarnPlan {
 /** the owner collects a launched ticket: [junior share ATA, Materialize when the ticket got only part of its group, the owner's quote account if it is gone, CompleteExit (owner signs)].
  *  The quote account is made by the idempotent instruction every time: whether its address holds an account says nothing, because anybody can send SOL to it. Not with `destTok`, which has to exist.
  *  `minOut` (quote atoms): the program refuses (1009) to pay less (ignored by the program before v7).
- *  `maxShares` (PV shares, `TicketRow.pvShares`): collect only that part; 0 or absent = all. */
+ *  `maxShares`: collect only that part; 0 or absent = all. PV shares (`TicketRow.pvShares`), except on a direct tranche, where it counts TRANCHE shares (`TicketRow.direct.collectShares`). */
 export function planCompleteExit(c: EarnCtx, a: { owner: PublicKey; ticket: TicketRow; destTok?: PublicKey; minOut?: bigint; maxShares?: bigint } & Into): EarnPlan {
   if ((a.minOut ?? 0n) < 0n || (a.maxShares ?? 0n) < 0n) throw new RangeError("minOut and maxShares must be >= 0");
   const t = a.ticket.ticket, cls = t.cls, owner = a.owner;
