@@ -1,0 +1,62 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync, readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { PublicKey } from "@solana/web3.js";
+import {
+  COMPANION_BOUND_FNS, COMPANION_OPS, CompanionClient, classifyCompanionInstruction, companionDeploymentFromJson,
+  companions, decodeCompanionAccount, describeCompanionError,
+} from "../../src/index.js";
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const key = (n: number) => new PublicKey(Uint8Array.from({ length: 32 }, () => n));
+const modules = {
+  launcher: companions.launcher, betaGate: companions.betaGate, feedRelay: companions.feedRelay,
+  positionCustody: companions.positionCustody, riskController: companions.riskController, bufferTranche: companions.bufferTranche,
+} as const;
+
+describe("add-on clients", () => {
+  it("are the pinned copies", () => {
+    expect(execFileSync("node", ["scripts/sync-companions.mjs"], { cwd: root, encoding: "utf8" })).toContain("match PINS.json");
+  });
+  it("every op row and every bound name is a builder of its client", () => {
+    for (const [name, rows] of Object.entries(COMPANION_OPS)) {
+      const mod = modules[name as keyof typeof modules] as Record<string, unknown>;
+      for (const r of rows) expect(typeof mod[r.builder], `${name}.${r.builder}`).toBe("function");
+      for (const f of COMPANION_BOUND_FNS[name as keyof typeof modules]) expect(typeof mod[f], `${name}.${f}`).toBe("function");
+      expect(new Set(rows.map((r) => r.op)).size).toBe(rows.length);
+    }
+  });
+  it("a deployment from the flat form and from a stack manifest; the client binds the program id", () => {
+    const flat = companionDeploymentFromJson({ riskController: key(1).toBase58(), launcher: key(2).toBase58(), launcherCfgs: [key(3).toBase58()] });
+    const stack = companionDeploymentFromJson({ schema: "percolator-lean-stack/1", programs: { risk_controller: { id: key(1).toBase58() }, launcher: { id: key(2).toBase58() } }, singletons: { launcherCfg: key(3).toBase58() } });
+    expect(stack).toEqual(flat);
+    expect(() => companionDeploymentFromJson({ earnTranche: key(1).toBase58() })).toThrow("unknown field");
+    const client = new CompanionClient({} as never, flat);
+    const ix = client.riskController.crank({ cfg: key(4), market: key(5), lpPortfolio: key(6) });
+    expect(ix.programId).toEqual(key(1));
+    expect(classifyCompanionInstruction(ix, flat.programs)).toEqual({ companion: "riskController", op: 2, name: "Crank" });
+    expect(() => client.feedRelay).toThrow("not part of this deployment");
+  });
+  it("RiskController Trade: the other markets ascending, pos = how many come before", () => {
+    const rc = companions.riskController;
+    const ix = rc.trade(key(1), { cfg: key(2), percolator: key(3), dex: key(4), market: key(5), marketId: 7n, lpPortfolio: key(6), rcPda: key(7), takerPortfolio: key(8), takerOwner: key(9), takerBuys: true, qty: 1n, held: [{ market: key(11), marketId: 9n }, { market: key(5), marketId: 7n }, { market: key(10), marketId: 3n }] });
+    expect(ix.data[2]).toBe(1);
+    expect(ix.keys.slice(10).map((k) => k.pubkey)).toEqual([key(10), key(11)]);
+    expect(rc.deriveRiskCfg(key(1), key(5), key(9))[0]).not.toEqual(rc.deriveRiskCfg(key(1), key(5), key(8))[0]);
+  });
+  it("errors by band; unknown bytes are no account", () => {
+    expect(describeCompanionError(1035)).toMatchObject({ companion: "riskController", name: "lpLock" });
+    expect(describeCompanionError(980)?.companion).toBeNull();
+    expect(decodeCompanionAccount(new Uint8Array(472))).toBeNull();
+  });
+});
+
+describe("browser safety", () => {
+  it("nothing outside node.ts imports a node module", () => {
+    const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${dir}/${e.name}`) : [`${dir}/${e.name}`]));
+    for (const f of files(`${root}src`).filter((f) => f.endsWith(".ts") && !f.endsWith("/node.ts"))) {
+      expect(readFileSync(f, "utf8"), f).not.toMatch(/from "(node:|fs"|path"|crypto"|os"|child_process")/);
+    }
+  });
+});
