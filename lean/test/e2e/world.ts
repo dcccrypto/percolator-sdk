@@ -138,6 +138,7 @@ export class World {
       getAccountInfo: async (k: PublicKey) => info(k),
       getMultipleAccountsInfo: async (keys: PublicKey[]) => keys.map(info),
       getSlot: async () => Number(this.slot),
+      getMinimumBalanceForRentExemption: async (size: number) => Number(this.svm.minimumBalanceForRentExemption(BigInt(size))),
       getProgramAccounts: async (program: PublicKey, o: { filters: ({ dataSize: number } | { memcmp: { offset: number; bytes: string } })[] }) =>
         this.svm.getProgramAccounts(addr(program)).filter((a) => o.filters.every((f) => {
           if ("dataSize" in f) return a.data.length === f.dataSize;

@@ -12,7 +12,7 @@ import {
   depositCollateral, withdrawCollateral, refreshPortfolio, liquidatePortfolio, tradeWithMatcher, takeover, claimResolved,
   closeAccount, clearDeadLeg, startWindDown, resolveMarket, initPortfolio, type VaultAccounts, type MatcherOrder,
 } from "./core2/ix.js";
-import { createProgramAccount, rentExempt } from "./core2/create.js";
+import { createProgramAccount } from "./core2/create.js";
 import { marketsOf, openMarketsOf, passedMarkets } from "./core2/markets.js";
 import { discoverPortfolios, loadMarkets, type Row } from "./core2/reads.js";
 import { insDeposit, insWithdraw, insRequestWithdraw, insCancelWithdraw, insCloseReceipt, type PoolKindNo } from "./core2/programs.js";
@@ -124,10 +124,11 @@ export class LeanClient {
   }
 
   // ------------------------------------------------------------ accounts and money
-  /** `portfolio` is a fresh keypair's public key: it signs */
+  /** `portfolio` is a fresh keypair's public key: it signs. The rent is what the chain asks, unless `rentLamports` is given. */
   async createPortfolio(a: { owner: PublicKey; portfolio: PublicKey; payer?: PublicKey; rentLamports?: number }): Promise<TransactionInstruction[]> {
+    const lamports = a.rentLamports ?? (await this.conn.getMinimumBalanceForRentExemption(PORTFOLIO_SIZE));
     return [
-      createProgramAccount({ payer: a.payer ?? a.owner, account: a.portfolio, programId: this.programs.percolator, space: PORTFOLIO_SIZE, lamports: a.rentLamports ?? rentExempt(PORTFOLIO_SIZE) }),
+      createProgramAccount({ payer: a.payer ?? a.owner, account: a.portfolio, programId: this.programs.percolator, space: PORTFOLIO_SIZE, lamports }),
       initPortfolio(this.programs.percolator, { dex: this.deployment.dex, portfolio: a.portfolio, owner: a.owner }),
     ];
   }
