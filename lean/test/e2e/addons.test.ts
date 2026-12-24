@@ -5,6 +5,8 @@ import { U, PRICE } from "./world.js";
 import { LaunchWorld, haveAddons, type Launched } from "./launch-world.js";
 import { CompanionClient, MktOff, closeMarket, companions, readMarketCreator, readRiskCfg, readRiskPool, resolveMarket, startWindDown, type CompanionDeployment } from "../../src/index.js";
 import { ROOT_RENT, initRootIxs, parseRelayRoot } from "../../src/companions/feedrelay.js";
+import { userMarketOf } from "../../src/companions/user-market.js";
+import { recordsOf } from "../../src/companions/records.js";
 
 const L = companions.launcher, F = companions.feedRelay, R = companions.riskController;
 const KINDS = ["verified", "user"] as const;
@@ -37,6 +39,7 @@ function remake(w: LaunchWorld, x: Launched) {
   return w.addMarket("AGAIN", {}, PRICE, x.kp);
 }
 const patch = (w: LaunchWorld, k: PublicKey, f: (d: Buffer) => void) => { const d = w.data(k); f(d); w.setData(k, w.programs.percolator, d); };
+const patch2 = (w: LaunchWorld, k: PublicKey, owner: PublicKey, f: (d: Buffer) => void) => { const d = w.data(k); f(d); w.setData(k, owner, d); };
 const creatorArgs = (w: LaunchWorld, x: Launched) => ({ core: w.programs.percolator, dex: w.dex.publicKey, launcherProgram: w.addons.launcher, launcherCfgs: [w.lcfg.publicKey], market: x.market });
 const poolArgs = (w: LaunchWorld, x: Launched) => ({ ...creatorArgs(w, x), riskProgram: w.addons.riskController, relayProgram: w.addons.feedRelay });
 const cfgArgs = (w: LaunchWorld, x: Launched) => ({ core: w.programs.percolator, dex: w.dex.publicKey, riskProgram: w.addons.riskController, market: x.market, creator: x.creator.publicKey });
@@ -145,5 +148,90 @@ describe.skipIf(!haveAddons)("a new FeedRelay", () => {
     w.send(initRootIxs(relay, { authority: w.admin.publicKey, registrar: key(), pythPushProg: key(), ownerPyth: key() }, known ? sent : 0n), [w.admin]).must();
     expect(parseRelayRoot(w.data(root)).entries).toEqual([]);
     expect(w.lamportsOf(root)).toBe(known ? ROOT_RENT : ROOT_RENT + sent);
+  });
+});
+
+describe.skipIf(!haveAddons)("a user market is one of ours only when every account says so", () => {
+  /** what userMarketOf is given for a real user market; each row changes one thing */
+  async function given() {
+    const w = new LaunchWorld(), x = w.userMarket(), c = w.connection();
+    const read = async (k: PublicKey) => { const a = (await c.getAccountInfo(k))!; return { address: k, owner: a.owner, lamports: a.lamports, data: Buffer.from(a.data) }; };
+    const source = await read(x.source);
+    return {
+      address: x.record, record: L.parseMarketRecord(w.data(x.record)), launcher: w.addons.launcher, launcherCfgs: [w.lcfg.publicKey], cfg: L.parseLauncherCfg(w.data(w.lcfg.publicKey)),
+      market: { address: x.market, account: await read(x.market) }, relay: await read(x.relayCfg), feed: source,
+    };
+  }
+  type Given = Awaited<ReturnType<typeof given>>;
+  const flip = (b: Buffer, at: number) => { b[at] ^= 1; };
+  const rows: [string, (a: Given) => void, RegExp][] = [
+    ["its price is not the relay's", (a) => { a.record = { ...a.record, oracleClass: 0 }; }, /does not come from the feed relay/],
+    ["the market is another program's", (a) => { a.market.account.owner = key(); }, /closed/],
+    ["the market is of another dex", (a) => flip(a.market.account.data, MktOff.dex), /earlier market/],
+    ["the record names another market number", (a) => { a.record = { ...a.record, marketId: a.record.marketId + 1n }; }, /earlier market/],
+    ["the record names another market", (a) => { a.record = { ...a.record, market: key() }; }, /earlier market/],
+    ["the fees go elsewhere", (a) => flip(a.market.account.data, MktOff.rewardRecipient), /pay its fees/],
+    ["the margin is below that of a user market", (a) => { a.market.account.data.writeBigUInt64LE(100n, MktOff.imBps); }, /terms/],
+    ["the relay reads another kind of source", (a) => { a.relay.data[5] = 1; }, /not the one of this market/],
+    ["the relay is for another market", (a) => flip(a.relay.data, 232), /not the one of this market/],
+    ["the relay is for another market number", (a) => flip(a.relay.data, 264), /not the one of this market/],
+    ["the market is priced by somebody else", (a) => flip(a.market.account.data, MktOff.oracleAuth), /not the one of this market/],
+  ];
+  for (const [name, change, why] of rows) it(`not when ${name}`, async () => {
+    const a = await given();
+    expect(userMarketOf(a).ok).toBe(true);
+    change(a);
+    expect(userMarketOf(a)).toMatchObject({ ok: false, why: expect.stringMatching(why) });
+  });
+  it("a halted relay is told as halted", async () => {
+    const a = await given(); a.relay.data[7] = 1;
+    expect(userMarketOf(a)).toMatchObject({ ok: true, user: { halted: true } });
+  });
+  for (const [name, change] of [
+    ["at another address", (a: Given) => { a.feed.address = key(); }], ["of another program", (a: Given) => { a.feed.owner = key(); }], ["that is no feed", (a: Given) => { a.feed.data.fill(0); }],
+  ] as const) it(`a price account ${name} gives no price`, async () => {
+    const a = await given(); change(a);
+    expect(userMarketOf(a)).toMatchObject({ ok: true, user: { feed: { price: null } } });
+  });
+});
+
+describe.skipIf(!haveAddons)("a node that lists or holds something else", () => {
+  /** a node whose list of records is `rows`, whatever the chain holds */
+  const listing = (w: LaunchWorld, rows: PublicKey[]) => Object.assign(w.connection(), { getProgramAccounts: async () => rows.map((pubkey) => ({ pubkey, account: {} })) }) as unknown as Connection;
+  it("a record that is closed meanwhile is left out", async () => {
+    const w = new LaunchWorld(), x = w.verified();
+    expect(await new CompanionClient(listing(w, [key()]), w.launchDeployment()).findMarketRecord(x.market)).toEqual([]);
+  });
+  it("a record account of another program names no creator", async () => {
+    const w = new LaunchWorld(), x = w.verified();
+    w.setData(x.record, key(), w.data(x.record));
+    expect(await readMarketCreator(listing(w, [x.record]), creatorArgs(w, x))).toBeNull();
+  });
+  for (const [what, at] of [["market", 40], ["market number", 104]] as const) it(`a record of another ${what} names no creator`, async () => {
+    const w = new LaunchWorld(), x = w.verified();
+    patch2(w, x.record, w.addons.launcher, (d) => { d[at] ^= 1; });
+    expect(await readMarketCreator(listing(w, [x.record]), creatorArgs(w, x))).toBeNull();
+  });
+  it("a cfg account of another program is no pool", async () => {
+    const w = new LaunchWorld(), x = w.verified();
+    w.setData(x.keys.cfg, key(), w.data(x.keys.cfg));
+    expect(await readRiskCfg(w.connection(), cfgArgs(w, x))).toBeNull();
+  });
+  it("a cfg bound to another Core is refused", async () => {
+    const w = new LaunchWorld(), x = w.verified();
+    patch2(w, x.keys.cfg, x.keys.program, (d) => { d[8] ^= 1; });
+    await expect(readRiskCfg(w.connection(), cfgArgs(w, x))).rejects.toThrow(/bound to Core/);
+  });
+  it("a relay account that InitRelay has not written leaves the pool without a price proof", async () => {
+    const w = new LaunchWorld(), x = w.userMarket();
+    w.setData(x.relayCfg, w.addons.feedRelay, Buffer.alloc(F.RELAY_CFG_SIZE));
+    expect((await readRiskPool(w.connection(), poolArgs(w, x)))!.feedProof).toBeUndefined();
+  });
+  it("only records of the Launcher for that market are listed", async () => {
+    const w = new LaunchWorld(), x = w.verified(), y = w.verified(), lp = w.addons.launcher, record = w.data(x.record);
+    const unmarked = Buffer.from(record); unmarked[0] ^= 1;
+    w.setData(key(), lp, unmarked); w.setData(key(), lp, Buffer.concat([record, Buffer.alloc(1)]));
+    expect((await recordsOf(w.connection(), lp, x.market)).map(String)).toEqual([String(x.record)]);
+    expect((await recordsOf(w.connection(), lp, y.market)).map(String)).toEqual([String(y.record)]);
   });
 });

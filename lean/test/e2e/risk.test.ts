@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { Keypair, PublicKey, SystemProgram, type TransactionInstruction } from "@solana/web3.js";
 import { U, PRICE, type Trader } from "./world.js";
 import { LaunchWorld, haveAddons, type Launched } from "./launch-world.js";
-import { MktOff, PflOff, closeMarket, companions, readRiskCfg, resolveMarket, startWindDown, trade } from "../../src/index.js";
+import { LegOff, MktOff, PflOff, closeMarket, companions, readRiskCfg, resolveMarket, startWindDown, trade } from "../../src/index.js";
 import { setHalt } from "../../src/companions/feedrelay.js";
 import { lowerCap } from "../../src/companions/pushfeed.js";
 
@@ -284,5 +284,94 @@ describe("the LP lock (CORE-20)", () => {
     expect(() => rc.lpWithdrawLocked(b.subarray(0, 464), 0)).toThrow();
     b[7]--;
     expect(() => rc.lpWithdrawLocked(b, 0)).toThrow();
+  });
+});
+
+describe.skipIf(!haveAddons)("the price accounts that openGate takes", () => {
+  const gate = (w: LaunchWorld, x: Launched, feedProof = x.keys.feedProof!) => riskExit.openGate(w.connection(), { ...x.keys, feedProof });
+  /** the same account with other bytes or another owner */
+  const change = async (w: LaunchWorld, k: PublicKey, f: (d: Buffer) => Buffer | void, owner?: PublicKey) => {
+    const a = (await w.connection().getAccountInfo(k))!, d = Buffer.from(a.data);
+    w.setData(k, owner ?? a.owner, f(d) ?? d);
+  };
+  it("no account at relayCfg", async () => {
+    const w = new LaunchWorld(), x = w.userMarket();
+    await expect(gate(w, x, { ...x.keys.feedProof!, relayCfg: key() })).rejects.toThrow(/no relay account/);
+  });
+  it("a copy of the relay at another address is not this market's", async () => {
+    const w = new LaunchWorld(), x = w.userMarket(), copy = key();
+    w.setData(copy, w.addons.feedRelay, w.data(x.relayCfg));
+    await expect(gate(w, x, { ...x.keys.feedProof!, relayCfg: copy })).rejects.toThrow(/not the relay of this market/);
+  });
+  for (const [name, f, why] of [["another market", (d: Buffer) => { d[232] ^= 1; }, /not the relay of this market/], ["another kind of source", (d: Buffer) => { d[5] = 1; }, /not of the kind/]] as const) it(`a relay for ${name}`, async () => {
+    const w = new LaunchWorld(), x = w.userMarket();
+    await change(w, x.relayCfg, f);
+    await expect(gate(w, x)).rejects.toThrow(why);
+  });
+  it("the bytes of a feed under another program are no price", async () => {
+    const w = new LaunchWorld(), x = w.userMarket();
+    await change(w, x.source, () => {}, key());
+    expect((await gate(w, x)).refusal).toBe("no-price");
+  });
+  it("a feed of another size", async () => {
+    const w = new LaunchWorld(), x = w.userMarket();
+    await change(w, x.source, (d) => Buffer.concat([d, Buffer.alloc(1)]));
+    await expect(gate(w, x)).rejects.toThrow(/not of the kind/);
+  });
+  it("a price of a slot that has not come yet is not fresh", async () => {
+    const w = new LaunchWorld(), x = w.userMarket();
+    await change(w, x.source, (d) => { d.writeBigUInt64LE(w.slot + 1_000n, 24); });
+    expect((await gate(w, x)).refusal).toBe("old");
+  });
+  it("a Pyth price older than the program takes is old, though the relay would allow that age", async () => {
+    const w = new LaunchWorld(), x = w.verified();
+    await change(w, x.relayCfg, (d) => { d.writeBigUInt64LE(1_000n, 200); });
+    w.warp(120n); // 48 s
+    expect((await gate(w, x)).refusal).toBe("old");
+  });
+});
+
+describe.skipIf(!haveAddons)("what buildExit does not send", () => {
+  it("an exit of 0", async () => {
+    const w = new LaunchWorld(), x = w.verified(), [a] = await people(w, 1);
+    await open(w, x, a, true, 10n * U);
+    await expect(exit(w, x, a, 0n)).rejects.toThrow(/qty must be above 0/);
+  });
+  for (const [name, other] of [["is on the same side", 20n], ["is smaller than the position", 7n]] as const) it(`no trade on an old price when the pool ${name}`, async () => {
+    const w = new LaunchWorld(), x = w.verified(), [a, b] = await people(w, 2);
+    await open(w, x, a, true, 10n * U); await open(w, x, b, false, other * U);
+    age(w, x);
+    expect(ops(await exit(w, x, a))).toBe("windDown+refresh+clear+syncRec");
+  });
+  it("no trade on an old price when the pool owes more than it has", async () => {
+    const w = new LaunchWorld(), x = w.verified(), [a] = await people(w, 1);
+    await open(w, x, a, true, 10n * U);
+    age(w, x);
+    expect(ops(await exit(w, x, a))).toBe("trade");
+    const lp = x.keys.lpPortfolio;
+    patch(w, lp, (d) => {
+      d.writeBigUInt64LE(0n, PflOff.capital); d.writeBigUInt64LE(0n, PflOff.totalLockedMm);
+      d.writeBigUInt64LE(w.market(x.market).kShort + 10n ** 12n, PflOff.headerSize + LegOff.entryK);
+    });
+    expect(ops(await exit(w, x, a))).toBe("windDown+refresh+clear+syncRec");
+  });
+  /** a position held against another trader: no record covers it */
+  async function uncovered() {
+    const w = new LaunchWorld(), x = w.verified(), [a, b] = await people(w, 2);
+    p2p(w, x.market, a, b, 5n * U);
+    return { w, x, a };
+  }
+  it("a close that no record covers is not built without the price accounts", async () => {
+    const { w, x, a } = await uncovered();
+    await expect(exit(w, x, a, undefined, { feedProof: undefined })).rejects.toThrow(/needs the market's price accounts/);
+  });
+  it("nor while the pool would refuse the price", async () => {
+    const { w, x, a } = await uncovered();
+    w.send([setHalt(w.addons.feedRelay, { cfg: x.relayCfg, guardian: w.protocol.publicKey, halt: true })], [w.protocol]).must();
+    await expect(exit(w, x, a)).rejects.toThrow(/only at a good price: the market's price is halted/);
+  });
+  it("and it carries the holder's worst price", async () => {
+    const { w, x, a } = await uncovered();
+    expect((await exit(w, x, a, undefined, { limitPx: 123n })).ixs.at(-1)!.data.readBigUInt64LE(16)).toBe(123n);
   });
 });

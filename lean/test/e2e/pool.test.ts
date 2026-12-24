@@ -4,6 +4,8 @@ import { Keypair, type PublicKey } from "@solana/web3.js";
 import {
   MktOff, closeMarket, createInsReceiptAccount, deriveInsPool, insCloseReceipt, insDeposit, insInitPool, insRequestWithdraw, insWithdraw, parseInsPool, parseModuleInsReceipt, resolveMarket, startWindDown, type PoolKind,
 } from "../../src/index.js";
+import { SystemProgram } from "@solana/web3.js";
+import { discoverReceipts } from "../../src/index.js";
 import { PRICE, U, World, haveElfs } from "./world.js";
 
 interface Holder { kp: Keypair; token: PublicKey; receipt: Keypair }
@@ -153,5 +155,116 @@ describe.skipIf(!haveElfs)("the pool behind a market", () => {
       expect(parseInsPool(w.data(p.pool)).totalShares).toBeGreaterThanOrEqual(0n);
     }
     expect(landed).toBeGreaterThan(rounds * 10); expect(refused).toBeGreaterThan(rounds * 3);
+  });
+});
+
+/** a pool of the given kind with one holder who has 100 in it */
+async function held(kind: PoolKind = "buffer", cooldown = 0n, delay = 0n) {
+  const p = pooled(kind, cooldown, delay), h = holder(p.w);
+  (await put(p, h, 100n * U)).must();
+  return { p, h, w: p.w, c: p.w.client };
+}
+const patchData = (w: World, k: PublicKey, f: (d: Buffer) => void, owner = w.programs.insuranceModule) => { const d = w.data(k); f(d); w.setData(k, owner, d); };
+const nobody = () => Keypair.generate().publicKey;
+
+describe.skipIf(!haveElfs)("what the pool client refuses", () => {
+  it("a slippage outside 0 to 10000 bps", async () => {
+    const { p, c } = await held();
+    for (const bps of [-1n, 10_001n]) await expect(c.previewPoolDeposit({ ...p.at, amount: U, maxSlippageBps: bps })).rejects.toThrow(/maxSlippageBps/);
+  });
+  it("the fewest shares taken is never 0, which the program would read as any", async () => {
+    const { p, c } = await held();
+    expect((await c.previewPoolDeposit({ ...p.at, amount: U, maxSlippageBps: 10_000n })).minShares).toBe(1n);
+  });
+  it("a deposit of 0", async () => {
+    const { p, c } = await held();
+    await expect(c.previewPoolDeposit({ ...p.at, amount: 0n })).rejects.toThrow(/amount must be above 0/);
+  });
+  it("an account of the module that is longer than a pool is none", async () => {
+    const { p, w, c } = await held();
+    w.setData(p.pool, w.programs.insuranceModule, Buffer.concat([w.data(p.pool), Buffer.alloc(1)]));
+    await expect(c.getPool(p.at)).rejects.toThrow(/is not a pool/);
+  });
+  for (const [what, at] of [["Core", 24], ["dex", 56]] as const) it(`a pool of another ${what}`, async () => {
+    const { p, w, c } = await held();
+    patchData(w, p.pool, (d) => nobody().toBuffer().copy(d, at));
+    await expect(c.getPool(p.at)).rejects.toThrow(/another Core or dex/);
+  });
+  it("a kind of pool that does not exist", async () => {
+    const { p, h, w, c } = await held("insurance");
+    patchData(w, p.pool, (d) => { d[5] = 2; });
+    await expect(c.getStake(h.receipt.publicKey)).rejects.toThrow(/not at the address of a pool/);
+  });
+  it("a market that names its insurance pool as its buffer pool", async () => {
+    const { p, w, c } = await held("insurance");
+    patchData(w, p.market, (d) => p.pool.toBuffer().copy(d, MktOff.bufferAuth), w.programs.percolator);
+    await expect(c.getPool({ market: p.market, kind: "buffer" })).rejects.toThrow(/is not the buffer pool/);
+  });
+  it("a market that names the pool of another market", async () => {
+    const { p, w, c } = await held(), other = pooled("buffer", 0n, 0n, w, Keypair.generate(), "B");
+    patchData(w, p.market, (d) => other.pool.toBuffer().copy(d, MktOff.bufferAuth), w.programs.percolator);
+    await expect(c.getPool(p.at)).rejects.toThrow(/is not the buffer pool/);
+  });
+  it("a closed market's address that holds somebody's lamports again: the market is closed", async () => {
+    const { p, h, w, c } = await held();
+    w.setData(p.market, SystemProgram.programId, Buffer.alloc(0));
+    expect((await c.getStake(h.receipt.publicKey)).pool.closed).toBe("the market is closed");
+  });
+  it("another market at the address has nothing to do with the shares", async () => {
+    const { p, h, w, c } = await held();
+    patchData(w, p.market, (d) => d.writeBigUInt64LE(99n, MktOff.marketId), w.programs.percolator);
+    const s = await c.getStake(h.receipt.publicKey);
+    expect([s.pool.closed, s.pool.money, s.worth]).toEqual(["the market is closed", 0n, 0n]);
+  });
+  it("a pool without a cooldown gives no slot to wait for", async () => {
+    const { h, c } = await held();
+    expect((await c.getStake(h.receipt.publicKey)).cooldownUntil).toBe(0n);
+  });
+  it("what shares are worth is rounded down, as the program pays it", async () => {
+    const { p, h, c } = await held();
+    setMoney(p, 150n * U + 1n);
+    expect((await c.getStake(h.receipt.publicKey)).worth).toBe((99_999_000n * (150n * U + 1n)) / (100n * U));
+  });
+  it("an amount that is worth less than one share", async () => {
+    const { p, c } = await held();
+    setMoney(p, 200n * U);
+    await expect(c.previewPoolDeposit({ ...p.at, amount: 1n })).rejects.toThrow(/less than one share/);
+  });
+  it("a receipt without shares pays nothing", async () => {
+    const { h, w, c } = await held(), take = { ...own(h), destToken: h.token };
+    w.send(await c.poolWithdraw(take), [h.kp]).must();
+    await expect(c.poolWithdraw(take)).rejects.toThrow(/holds no shares/);
+  });
+  it("a withdrawal of 0 shares, or of more than the receipt holds", async () => {
+    const { h, c } = await held(), take = { ...own(h), destToken: h.token };
+    await expect(c.poolWithdraw({ ...take, shares: 0n })).rejects.toThrow(/shares must be above 0/);
+    await expect(c.poolWithdraw({ ...take, shares: 100n * U })).rejects.toThrow(/holds 99999000 shares, not/);
+  });
+  it("shares behind which there is no money are not withdrawn", async () => {
+    const { p, h, c } = await held();
+    setMoney(p, 0n);
+    await expect(c.poolWithdraw({ ...own(h), destToken: h.token })).rejects.toThrow(/worth nothing/);
+  });
+  it("a deposit that takes 0 shares as the least", async () => {
+    const { p, h } = await held();
+    await expect(put(p, h, U, { minShares: 0n })).rejects.toThrow(/minShares must be above 0/);
+  });
+  it("a deposit into a receipt of another pool", async () => {
+    const { p, h, w, c } = await held(), other = pooled("buffer", 0n, 0n, w, Keypair.generate(), "B");
+    await expect(c.poolDeposit({ ...other.at, owner: h.kp.publicKey, sourceToken: h.token, receipt: h.receipt.publicKey, amount: U })).rejects.toThrow(/another pool or holder/);
+    expect(p.market).not.toEqual(other.market);
+  });
+  it("a request for 0 shares", async () => {
+    const { h, c } = await held("buffer", 0n, 5n);
+    await expect(c.poolRequestWithdraw({ ...own(h), shares: 0n })).rejects.toThrow(/shares must be above 0/);
+  });
+  it("another holder's receipt is not cancelled, withdrawn or closed", async () => {
+    const { h, c } = await held(), theirs = { receipt: h.receipt.publicKey, owner: nobody() };
+    for (const f of [() => c.poolCancelRequest(theirs), () => c.poolWithdraw({ ...theirs, destToken: h.token }), () => c.poolClose(theirs)]) await expect(f()).rejects.toThrow(/belongs to/);
+  });
+  for (const [what, ask] of [["pool", { pool: nobody() }], ["owner", { owner: nobody() }]] as const) it(`a list of receipts with one of another ${what} is refused`, async () => {
+    const { h, w } = await held(), module = w.programs.insuranceModule;
+    const lying = { getProgramAccounts: async () => [{ pubkey: h.receipt.publicKey, account: { owner: module, data: w.data(h.receipt.publicKey) } }] };
+    await expect(discoverReceipts(lying as never, module, ask)).rejects.toThrow(new RegExp(`another ${what}`));
   });
 });

@@ -102,6 +102,14 @@ describe("the add-ons of a stack manifest", () => {
     expect(() => companionsFromManifest(manifest({ push_feed: { id: "x" } }))).toThrow(/push_feed/);
     for (const m of [null, {}, { schema: "other/1" }]) expect(() => companionsFromManifest(m)).toThrow(/not a stack manifest/);
   });
+  it("an id that is not text is not a key, though a number would make one", () => {
+    expect(() => companionsFromManifest(manifest({ push_feed: { id: 5 } }))).toThrow(/push_feed/);
+  });
+  it("a client without all three programs of a pool says so", () => {
+    for (const programs of [{ riskController: key(1), feedRelay: key(2) }, { launcher: key(1), feedRelay: key(2) }, { launcher: key(1), riskController: key(2) }]) {
+      expect(() => new CompanionClient({} as never, { programs, launcherCfgs: [] }).getRiskPool(key(3), { core: key(4), dex: key(5) })).toThrow(/not part of this deployment/);
+    }
+  });
   it("a client without the launcher says so", async () => {
     await expect(new CompanionClient({} as never, { programs: {}, launcherCfgs: [] }).findMarketRecord(key(1))).rejects.toThrow(/not part of this deployment/);
   });

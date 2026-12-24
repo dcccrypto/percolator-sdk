@@ -75,3 +75,14 @@ describe("pool", () => {
     expect([e !== null, e2 !== null]).toEqual([true, true]);
   });
 });
+describe("a holder's receipts", () => {
+  it("only those of this Core and dex, and of the market and kind that are asked for", async () => {
+    const p = pooled("buffer", 0n), q = pooled("insurance", 0n, 20n, p.w, Keypair.generate(), "OTHER"), { w } = p, h = holder(w); (await put(p, h, 5n * U)).must();
+    const second = { ...h, receipt: Keypair.generate() }; (await put(q, second, 6n * U)).must();
+    const owner = h.kp.publicKey, found = async (o: object, c = w.client) => (await c.findStakes({ owner, ...o })).map((s) => s.pool.kind).sort();
+    expect(await found({})).toEqual(["buffer", "insurance"]);
+    expect([await found({ market: p.market }), await found({ market: q.market }), await found({ kind: "buffer" }), await found({ kind: "insurance" }), await found({ market: p.market, kind: "insurance" })]).toEqual([["buffer"], ["insurance"], ["buffer"], ["insurance"], []]);
+    const d = w.deployment(), other = Keypair.generate().publicKey, client = (x: object) => new (w.client.constructor as new (...x: unknown[]) => typeof w.client)(w.connection(), { ...d, ...x });
+    expect([await found({}, client({ dex: other })), await found({}, client({ programs: { ...d.programs, percolator: other } }))]).toEqual([[], []]);
+  });
+});

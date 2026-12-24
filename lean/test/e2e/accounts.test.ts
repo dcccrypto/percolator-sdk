@@ -6,6 +6,7 @@ import {
   LeanClient, LegOff, MAX_PRICE, MktOff, PflOff, SIDE, STATUS, buildLegacyTx, closeMarket, discoverPortfolios, legacySize, loadMarkets,
   passedMarkets, realizeFlatLegs, resolveMarket, setPortfolioMatcher, startWindDown, trade, type LeanMarketRef,
 } from "../../src/index.js";
+import { SystemInstruction } from "@solana/web3.js";
 import { decodeMatcherOrders } from "../orders.js";
 
 const key = () => Keypair.generate().publicKey;
@@ -163,5 +164,153 @@ describe.skipIf(!haveElfs)("what the trade is refused for", () => {
     const p = await w.client.previewTrade({ ...order, side: "short", qty: 100n * U });
     expect(p.result).toMatchObject({ ok: false, code: 107 });
     expect(w.send(await w.unjudged.openPosition({ ...order, side: "short", qty: 100n * U }), [alice.kp])).toMatchObject({ ok: false, code: 107 });
+  });
+});
+
+/** a place of a closed position that still holds a gain, written into the portfolio */
+const flatPlace = (w: World, portfolio: PublicKey, m: { key: PublicKey; id: bigint }, gain = 50n * U) => patched(w, portfolio, (d) => {
+  const o = PflOff.headerSize; d[o] = 1; d[o + LegOff.side] = SIDE.FLAT; d.writeBigUInt64LE(m.id, o + LegOff.marketId); m.key.toBuffer().copy(d, o + LegOff.market); d.writeBigUInt64LE(gain, o + LegOff.posPnl);
+});
+
+describe.skipIf(!haveElfs)("what the client refuses on its own", () => {
+  it("a symbol that the manifest does not have is named", async () => {
+    const { w } = await trading();
+    await expect(w.client.getMarket("NOPE")).rejects.toThrow(/unknown market symbol "NOPE"/);
+  });
+  it("a portfolio that does not exist is said to be not found", async () => {
+    const { w } = await trading();
+    await expect(w.client.requirePortfolio(key())).rejects.toThrow(/portfolio .* not found/);
+  });
+  it("marketsFor refuses a portfolio that was read at another moment than its markets", async () => {
+    const { w, alice, order } = await trading();
+    w.send(await w.client.openPosition(order), [alice.kp]).must();
+    const p = w.portfolio(alice.portfolio);
+    await expect(w.client.marketsFor([{ ...p, legs: p.legs.map((l) => ({ ...l, marketId: 99n })) }])).rejects.toThrow(/do not fit together/);
+  });
+  it("marketsFor does not leave out a market that was asked for by address", async () => {
+    const { w } = await trading();
+    await expect(w.client.marketsFor([], [key()])).rejects.toThrow(/account not found/);
+  });
+  it("a closed market is not among the markets", async () => {
+    const w = new World(), core = w.programs.percolator; w.addMarket("A"); const b = w.addMarket("B", { maxStaleness: 10n });
+    w.warp(30n);
+    w.send([startWindDown(core, { market: b.key }), resolveMarket(core, { market: b.key }), closeMarket(core, { market: b.key, rentTo: w.admin.publicKey })]).must();
+    expect(Object.keys(await w.client.getMarkets())).toEqual(["A"]);
+  });
+  it("a place without a position is not shown as one", async () => {
+    const { w, sol, alice } = await trading();
+    flatPlace(w, alice.portfolio, sol);
+    expect(await w.client.getPositions(alice.portfolio)).toEqual([]);
+  });
+  it("the close size of a position on a cut side is what its own side allows", async () => {
+    const { w, sol, alice, order } = await trading();
+    w.send(await w.client.openPosition({ ...order, qty: 50n * U }), [alice.kp]).must();
+    patched(w, sol.key, (d) => { d.writeBigUInt64LE(25n * U, MktOff.oiLong); });
+    expect((await w.client.getPositions(alice.portfolio)).map((x) => [x.size, x.closeSize])).toEqual([[25n * U, 25n * U]]);
+  });
+  it("a deployment without a PropAmm says so, and one without a maker too", async () => {
+    const { w, order } = await trading(), d = w.deployment();
+    await expect(new LeanClient(w.connection(), { ...d, programs: { ...d.programs, propAmm: null } }).openPosition(order)).rejects.toThrow(/no PropAmm/);
+    const none = new LeanClient(w.connection(), { ...d, maker: null });
+    await expect(none.openPosition(order)).rejects.toThrow(/no maker for SOL/);
+    await expect(none.getMakerCtx()).rejects.toThrow(/deployment has no maker/);
+  });
+  it("a slippage outside 0 to 10000 bps", async () => {
+    const { w, order } = await trading();
+    for (const maxSlippageBps of [-1n, 10_001n]) await expect(w.client.previewTrade({ ...order, maxSlippageBps })).rejects.toThrow(/maxSlippageBps/);
+  });
+  it("a quantity of 0 or less", async () => {
+    const { w, order } = await trading();
+    for (const qty of [0n, -1n]) await expect(w.client.openPosition({ ...order, qty })).rejects.toThrow(/qty must be above 0/);
+  });
+  it("a market whose price is old: no order is built (106)", async () => {
+    const { w, order } = await trading();
+    w.warp(1_000n);
+    await expect(w.client.openPosition(order)).rejects.toMatchObject({ code: 106 });
+  });
+  it("nothing is free: withdraw says so instead of building a withdrawal of 0", async () => {
+    const { w } = await trading(), poor = await w.trader(0n);
+    await expect(w.client.withdraw({ portfolio: poor.portfolio, owner: poor.kp.publicKey, destToken: poor.token })).rejects.toThrow(/nothing can be withdrawn: nothing is free/);
+  });
+  it("a withdrawal is not given the markets of places without a position", async () => {
+    const { w, sol, alice } = await trading();
+    flatPlace(w, alice.portfolio, sol, 0n);
+    expect((await w.client.withdraw({ portfolio: alice.portfolio, owner: alice.kp.publicKey, destToken: alice.token, amount: 1n })).at(-1)!.keys.length).toBe(7);
+  });
+  it("an account with a place in a market is not closed", async () => {
+    const { w, alice, order } = await trading();
+    w.send(await w.client.openPosition(order), [alice.kp]).must();
+    await expect(w.client.closePortfolio({ portfolio: alice.portfolio, owner: alice.kp.publicKey, destToken: alice.token })).rejects.toThrow(/still has places in 1 market/);
+  });
+  it("an account with money is not closed without a place for the money", async () => {
+    const { w, alice } = await trading();
+    await expect(w.client.closePortfolio({ portfolio: alice.portfolio, owner: alice.kp.publicKey })).rejects.toThrow(/name destToken/);
+  });
+  it("a place without a position is nothing to close", async () => {
+    const { w, sol, alice, order } = await trading();
+    flatPlace(w, alice.portfolio, sol);
+    await expect(w.client.closePosition(order)).rejects.toThrow(/no open SOL position/);
+  });
+  it("a position that no trade can reduce is said to be too small", async () => {
+    const { w, sol, alice, order } = await trading();
+    w.send(await w.client.openPosition(order), [alice.kp]).must();
+    patched(w, sol.key, (d) => { d.writeBigUInt64LE(0n, MktOff.oiLong); });
+    await expect(w.client.closePosition(order)).rejects.toThrow(/too small to trade/);
+  });
+  it("a claim in a market in which the portfolio has no place", async () => {
+    const { w, sol, alice } = await trading();
+    await expect(w.client.claimResolved({ portfolio: alice.portfolio, market: sol.key })).rejects.toThrow(/no place in that market/);
+  });
+  it("realizeFlatLegs builds nothing while every place holds a position", async () => {
+    const { w, alice, order } = await trading();
+    w.send(await w.client.openPosition(order), [alice.kp]).must();
+    expect(await realizeFlatLegs(w.connection(), alice.portfolio, { percolator: w.programs.percolator })).toEqual([]);
+  });
+  it("a takeover is given the markets of both portfolios", async () => {
+    const { w, sol, alice } = await trading(), other = w.addMarket("B"), bob = await w.trader(1_000n * U);
+    flatPlace(w, alice.portfolio, sol); flatPlace(w, bob.portfolio, other);
+    const ix = (await w.client.takeover({ loser: alice.portfolio, takerPortfolio: bob.portfolio, taker: bob.kp.publicKey, market: sol.key, contracts: 1n })).at(-1)!;
+    expect(ix.keys.slice(4).map((k) => k.pubkey.toBase58())).toEqual([sol.key, other.key].map(String));
+  });
+  it("the rent that the caller names is the rent of the new account", async () => {
+    const { w, alice } = await trading();
+    const [make] = await w.client.createPortfolio({ owner: alice.kp.publicKey, portfolio: key(), rentLamports: 123_456 });
+    expect(SystemInstruction.decodeCreateAccount(make).lamports).toBe(123_456);
+  });
+  it("a preview says whose account is refused: the taker's", async () => {
+    const { w, order } = await trading(), small = await w.trader(100n * U);
+    const p = await w.client.previewTrade({ ...order, portfolio: small.portfolio, qty: 50n * U });
+    expect(p.result).toMatchObject({ ok: false, code: 107, reason: expect.stringMatching(/\(taker\)$/) });
+  });
+  for (const who of ["taker", "maker"] as const) it(`a preview says whose refresh is refused: the ${who}'s`, async () => {
+    const w = new World(), sol = w.addMarket("SOL"), alice = await w.trader((who === "taker" ? 200n : 10_000n) * U), maker = await w.addMaker((who === "maker" ? 200n : 1_000_000n) * U);
+    const order = { portfolio: alice.portfolio, taker: alice.kp.publicKey, symbol: "SOL", side: "long" as const, qty: 15n * U };
+    w.send(await w.client.openPosition(order), [alice.kp]).must();
+    w.walkPrice(sol, (who === "taker" ? 80n : 120n) * U);
+    expect((await w.client.previewTrade(order)).result, maker.ctx.publicKey.toBase58()).toMatchObject({ ok: false, code: 107, reason: expect.stringContaining(`(${who})`) });
+  });
+  it("a portfolio that was not asked for is not in the snapshot", async () => {
+    const { w, alice } = await trading(), s = await w.client.snapshot([alice.portfolio]);
+    expect(() => s.portfolio(key())).toThrow(/was not read/);
+  });
+  it("a place in a market that is not there: the node's answers do not fit together", async () => {
+    const { w, alice } = await trading();
+    flatPlace(w, alice.portfolio, { key: key(), id: 9n });
+    await expect(w.client.getPositions(alice.portfolio)).rejects.toThrow(/do not fit together/);
+  });
+  it("a node that is behind for two reads is read again, not given up on", async () => {
+    const { w, sol, alice, order } = await trading(), before = w.data(sol.key);
+    w.send(await w.client.openPosition(order), [alice.kp]).must();
+    const real = w.connection(), many = real.getMultipleAccountsInfo.bind(real); let n = 0;
+    const lagging = Object.assign(real, { getMultipleAccountsInfo: async (ks: PublicKey[]) => {
+      const out = await many(ks); n++;
+      return n === 2 || n === 3 ? out.map((a, i) => (a && ks[i].equals(sol.key) ? { ...a, data: before } : a)) : out;
+    } });
+    expect((await new LeanClient(lagging, w.deployment()).getPositions(alice.portfolio)).length).toBe(1);
+  });
+  it("more markets than one call of the node takes are all read", async () => {
+    const { w, sol } = await trading(), data = w.data(sol.key), copies = Array.from({ length: 150 }, key);
+    for (const k of copies) w.setData(k, w.programs.percolator, data);
+    expect((await loadMarkets(w.connection(), { core: w.programs.percolator, dex: w.dex.publicKey }, copies.map((market) => ({ market })))).size).toBe(150);
   });
 });

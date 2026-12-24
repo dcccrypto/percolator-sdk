@@ -26,8 +26,8 @@ describe("client", () => {
   it("C2 the market winds down: closing says what to do, and does not blame the age of the price", async () => {
     const { w, ms, a, go } = await table(); (await go("long", 1n * U)).must(); w.warp(300n); w.send([startWindDown(w.programs.percolator, { market: ms[0].key })]).must(); const c = w.client;
     const e = await why(() => c.closePosition({ portfolio: a.portfolio, taker: a.kp.publicKey, symbol: "M0" })), o = await c.previewTrade({ portfolio: a.portfolio, symbol: "M0", side: "short", qty: U }).then((x) => JSON.stringify(x.result, (_, v) => typeof v === "bigint" ? `${v}` : v), (x) => String(x));
-    const refresh = w.send([...(await c.refresh({ portfolio: a.portfolio })), ...c.clearDeadLeg({ portfolio: a.portfolio, market: ms[0].key })]); console.log("C2", { e, o, wayOut: refresh.ok });
-    expect(e).not.toMatch(/oracleStale/);
+    const refresh = w.send([...(await c.refresh({ portfolio: a.portfolio })), ...c.clearDeadLeg({ portfolio: a.portfolio, market: ms[0].key })]); console.log("C2", { e, o, wayOut: refresh.ok }); const wayOutOk = refresh.ok;
+    expect(e).not.toMatch(/oracleStale/); expect(e).toMatch(/is ending and takes no more orders.*clearDeadLeg/); expect(wayOutOk).toBe(true);
   });
   it("C3 the price got old between the click and the block: the text has words", async () => {
     const { w, a, ms } = await table(), ixs = await w.client.openPosition({ portfolio: a.portfolio, taker: a.kp.publicKey, symbol: "M0", side: "long", qty: U }); w.warp(300n);

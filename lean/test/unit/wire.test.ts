@@ -1,11 +1,17 @@
 /** Bytes, numbers and texts at the edges: what the SDK writes and reads there is what the programs mean, or it throws. */
+import { isHandOffRefusal } from "../../src/companions/risk-exit-fallback.js";
 import { describe, expect, it } from "vitest";
-import { Keypair } from "@solana/web3.js";
+import { Keypair, TransactionInstruction, type PublicKey } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import {
   FEED_SIZE, MAGIC, PORTFOLIO_SIZE, PflOff, adapterRecord, customErrorCode, deploymentFromManifest, explainLeanError,
   fundingCfg, leanErrorName, parseFeed, parseLeg, slotsToText, sortMarkets, takeover, tradeWithMatcher,
+  buildLegacyTx, contradiction, legacySize, readSlotMs, readTogether, sendIxs, signersOf,
 } from "../../src/index.js";
+import { DEFAULT_PARAMS, ROOT_SIZE as PUSH_ROOT, SET_SIZE, FEED_SIZE as PUSH_FEED, initFeed, initSet, limitPrice, parseFeed as parsePushFeed, parseRoot as parsePushRoot, parseSet, post } from "../../src/companions/pushfeed.js";
+import { ROOT_SIZE as RELAY_ROOT, initRelay, parseRelayRoot, pricePlan } from "../../src/companions/feedrelay.js";
+import { FEED_REGISTRY_SIZE, activate, parseFeedRegistry, pythPriceE6 } from "../../src/companions/launcher.js";
+import { REC_SIZE, assertCfgBound, openRefusal, parseTakerRec, recordFirst } from "../../src/companions/risk.js";
 import { isZero, pack } from "../../src/core2/bytes.js";
 
 const key = () => Keypair.generate().publicKey;
@@ -107,5 +113,118 @@ describe("the manifest's numbers", () => {
   it("a number may be written as text, and a pool without a delay has none", () => {
     expect(read({ marketId: "7", insCooldownSlots: 5 })).toMatchObject({ marketId: 7n, insCooldownSlots: 5n, bufWithdrawDelaySlots: 0n });
     expect(() => read({ marketId: 1, insWithdrawDelaySlots: -1 })).toThrow(/insWithdrawDelaySlots/);
+  });
+});
+
+describe("transaction plumbing", () => {
+  const signer = key(), ix = (isSigner: boolean) => new TransactionInstruction({ programId: key(), keys: [{ pubkey: signer, isSigner, isWritable: false }], data: Buffer.alloc(0) });
+  it("signersOf names the keys that must sign, and no other", () => {
+    expect([signersOf([ix(false)]), signersOf([ix(true), ix(false), ix(true)])]).toEqual([[], [signer]]);
+  });
+  it("a key that signs in one instruction signs the whole transaction: its size has the signature", () => {
+    expect(legacySize([ix(true), ix(false)], key())).toBe(legacySize([ix(false), ix(true)], key()));
+  });
+  it("a transaction asks for 1,000,000 compute units unless told otherwise", () => {
+    const tx = buildLegacyTx([ix(false)], { payer: key(), blockhash: key().toBase58() });
+    expect(tx.instructions[0].data.readUInt32LE(1)).toBe(1_000_000);
+  });
+  it("a transaction that failed on the chain throws", async () => {
+    const conn = { getLatestBlockhash: async () => ({ blockhash: key().toBase58(), lastValidBlockHeight: 1 }), sendRawTransaction: async () => "sig", confirmTransaction: async () => ({ value: { err: { InstructionError: [0, { Custom: 107 }] } } }) };
+    await expect(sendIxs(conn as never, Keypair.generate(), [ix(false)])).rejects.toThrow(/transaction sig failed/);
+  });
+  const samples = (numSlots: number, samplePeriodSecs: number) => ({ getRecentPerformanceSamples: async () => [{ numSlots, samplePeriodSecs }] }) as never;
+  it("the time of a slot is the node's seconds over its slots", async () => { expect(await readSlotMs(samples(150, 60))).toBe(400); });
+  it("a node without samples gives no time of a slot", async () => {
+    for (const [n, secs] of [[0, 60], [150, 0]]) await expect(readSlotMs(samples(n, secs))).rejects.toThrow(/no samples/);
+  });
+});
+
+describe("one read", () => {
+  const node = (clock: boolean) => ({ getMultipleAccountsInfo: async (ks: PublicKey[]) => ks.map((_, i) => (clock && i === ks.length - 1 ? { data: Buffer.alloc(40), owner: key(), lamports: 1, executable: false } : null)) }) as never;
+  it("takes at most 99 accounts", async () => { await expect(readTogether(node(true), Array.from({ length: 100 }, key))).rejects.toThrow(/at most 99/); });
+  it("without the clock is not used", async () => { await expect(readTogether(node(false), [key()])).rejects.toThrow(/did not give the clock/); });
+  it("does not answer for an account that was not asked for", async () => {
+    const r = await readTogether(node(true), [key()]);
+    expect(() => r.account(key())).toThrow(/was not read/);
+  });
+});
+
+describe("a portfolio and markets that cannot be of one moment", () => {
+  const k = key(), leg = { market: k, marketId: 3n, side: 1, rawBasis: 10n } as never;
+  const why = (m: object | null) => contradiction({ legs: [leg] }, new Map(m ? [[k.toBase58(), { marketId: 3n, status: 0, rawBasisLong: 10n, rawBasisShort: 0n, ...m } as never]] : []));
+  it("are told apart from ones that fit", () => {
+    expect(why({})).toBeNull();
+    expect(why(null)).toMatch(/not found/);
+    expect(why({ marketId: 4n })).toMatch(/has number 4/);
+    expect(why({ status: 2, statusName: "Resolved" })).toMatch(/is Resolved, but/);
+    expect(why({ rawBasisLong: 9n })).toMatch(/does not hold/);
+  });
+});
+
+describe("the add-on accounts", () => {
+  const account = (size: number, ...words: [number, number][]) => { const b = Buffer.alloc(size); for (const [at, v] of words) b.writeUInt32LE(v, at); return b; };
+  it("an account without PushFeed's marker is not read as a root, a set or a feed", () => {
+    expect(() => parsePushRoot(account(PUSH_ROOT))).toThrow(/not a PushFeed root/);
+    expect(() => parseSet(account(SET_SIZE))).toThrow(/not a PushFeed pusher set/);
+    expect(() => parsePushFeed(account(PUSH_FEED, [0, 0x32524650]))).toThrow(/not a PushFeed feed/);
+  });
+  it("a policy hash of another length, too many keys, or an empty or too long batch is not built", () => {
+    const k = key();
+    expect(() => initFeed(k, { feed: k, set: k, admin: k, unitExp: 0, policyHash: Buffer.alloc(33), capUsd: 1n })).toThrow(/32 bytes/);
+    expect(() => initSet(k, { set: k, admin: k, params: DEFAULT_PARAMS, keys: Array.from({ length: 9 }, key) })).toThrow(/at most 8/);
+    for (const n of [0, 29]) expect(() => post(k, { pusher: k, set: k, keyIdx: 0, entries: Array.from({ length: n }, () => ({ feed: k, price: 1n, conf: 0n, pubTime: 0n, policyTag: 0 })) }), String(n)).toThrow(/1 to 28/);
+  });
+  it("the limited price starts only from 10,000 and then moves at most a tenth in one step, both ways", () => {
+    expect([limitPrice(0n, 9_999n, 1n), limitPrice(0n, 10_000n, 1n)]).toEqual([0n, 10_000n]);
+    expect([limitPrice(15_000n, 99_000n, 1_000_000n), limitPrice(15_000n, 1n, 150n)]).toEqual([16_500n, 13_500n]);
+  });
+  it("a relay's plan is near when the halved rate leaves no room at all", () => { expect(pricePlan(100_000_000n, 1_000_000n, 0n, 0n, 0n, true).near).toBe(true); });
+  it("a relay with a feed id of another length is not set up", () => {
+    const k = key();
+    expect(() => initRelay(k, { cfg: k, percolator: k, source: k, guardian: k, feedOrMarket: k, params: { sourceType: 1, mode: 1, maxSourceAge: 1n, maxConfBps: 1n, feedId: Buffer.alloc(31) } })).toThrow(/feedId must be 32/);
+  });
+  it("a root that counts more entries than it has room for is refused by its count", () => {
+    const b = account(RELAY_ROOT, [0, 0x54525246], [8, 57]);
+    expect(() => parseRelayRoot(b)).toThrow(/relay root count 57/);
+  });
+  it("a feed registry that counts more feeds than fit is none", () => {
+    expect(() => parseFeedRegistry(account(FEED_REGISTRY_SIZE, [0, 0x52464c50], [8, 1_000]))).toThrow(/more than fit/);
+  });
+  it("activate takes one or two legs", () => {
+    const k = key(), a = { cfg: k, record: k, market: k, adapterCfg: k, bufPool: k, registry: k };
+    for (const n of [0, 3]) expect(() => activate(k, { ...a, legs: Array.from({ length: n }, () => ({ feed: k, idx: 0 })) }), String(n)).toThrow(/1 or 2 legs/);
+  });
+  it("a Pyth price is shown only within the exponents and the highest price that are read on the chain", () => {
+    const at = (price: bigint, expo: number) => { const b = Buffer.alloc(133); b[40] = 1; b.writeBigInt64LE(price, 73); b.writeInt32LE(expo, 89); return pythPriceE6(b); };
+    expect([at(100n, 0), at(10n ** 18n, -19), at(1n, 7), at(2n, 6)]).toEqual([100_000_000n, null, null, null]);
+  });
+});
+
+describe("what the RiskController client refuses before the program does", () => {
+  const cfg = { percolator: key(), dex: key(), market: key(), marketId: 3n }, want = { ...cfg };
+  it("a cfg of another Core, dex, market or market number is not bound", () => {
+    expect(() => assertCfgBound(cfg as never, want)).not.toThrow();
+    for (const [over, why] of [[{ percolator: key() }, /bound to Core/], [{ dex: key() }, /bound to dex/], [{ market: key() }, /bound to market/], [{ marketId: 4n }, /market number 3/]] as const) {
+      expect(() => assertCfgBound(cfg as never, { ...want, ...over })).toThrow(why);
+    }
+  });
+  it("the check is not made with a part left out", () => {
+    for (const k of ["dex", "market", "marketId"] as const) expect(() => assertCfgBound(cfg as never, { ...want, [k]: undefined } as never), k).toThrow(/name percolator/);
+  });
+  it("without a price there is no opening", () => { expect(openRefusal({ price: 0n, old: false, halted: false }, 100n, 30n)).toBe("no-price"); });
+  it("an address without lamports needs no record first", () => {
+    expect(recordFirst(key(), { cfg: key(), payer: key(), takerPortfolio: key() }, { owner: key(), lamports: 0 })).toEqual([]);
+  });
+  it("bytes that are no record are not read as one", () => { expect(() => parseTakerRec(Buffer.alloc(REC_SIZE))).toThrow(/not a TakerRec/); });
+});
+
+describe("whose number it is", () => {
+  it("the OracleAdapter, the InsuranceModule and a maker refuse with Core's numbers too", () => {
+    const id = key().toBase58();
+    for (const kind of ["adapter", "insurance", "matcher"] as const) expect(explainLeanError({ [id]: kind }, [`Program ${id} failed: custom program error: 0x66`])).toMatchObject({ kind, code: 102, name: "unauthorized" });
+    expect(explainLeanError({ [id]: "adapter" }, [`Program ${id} failed: custom program error: 0x12c`]).name).toBe("feedStale");
+  });
+  it("which refusals of a pool a smaller order can pass", () => {
+    expect([107, 108, 1031, 1035, 1027, 1034, null].map(isHandOffRefusal)).toEqual([true, true, true, true, false, false, false]);
   });
 });

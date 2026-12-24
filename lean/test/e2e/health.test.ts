@@ -4,7 +4,7 @@ import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { World, haveElfs, U, PRICE, type TestMarket, type Trader } from "./world.js";
 import {
   LegOff, MktOff, PflOff, SIDE, STATUS, U64_MAX, canClearPosition, clearDeadLeg, liquidatePortfolio, liquidationPrice, moveCounters, portfolioHealth,
-  priceBounds, refreshPortfolio, startWindDown, takeover, trade, updateOracle, withdrawable, type Portfolio,
+  priceBounds, refreshPortfolio, MAX_PRICE, maxPriceOf, startWindDown, takeover, trade, updateOracle, withdrawable, type Portfolio,
 } from "../../src/index.js";
 
 const patched = (w: World, m: TestMarket | Trader, over: Record<number, bigint>) => {
@@ -71,12 +71,24 @@ describe.skipIf(!haveElfs)("the figures of a portfolio", () => {
     });
     const h = await w.client.getHealth(alice.portfolio);
     expect([h.legs[0].takeoverAllowed, h.state]).toEqual([false, "belowMaintenance"]);
+    expect(await w.client.getLiquidationPrice(alice.portfolio, "SOL"), "no price makes dust takeable").toBeNull();
     expect(w.send([takeover(w.programs.percolator, { dex: w.dex.publicKey, loserPortfolio: alice.portfolio, takerPortfolio: bob.portfolio, taker: bob.kp.publicKey, markets: [m.key], market: m.key, contracts: 1n })], [bob.kp]).code).toBe(103);
   });
   it("a gain in a market that is gone is worth nothing", async () => {
     const w = new World(), m = w.addMarket("SOL"), alice = await w.trader(U);
     const h = portfolioHealth(flat(w.portfolio(alice.portfolio), m, 100n, 500n), new Map([[m.key.toBase58(), { ...w.market(m.key), status: STATUS.TOMBSTONED }]]), w.slot);
     expect([h.legs[0].pnl, h.equity]).toEqual([0n, 100n]);
+  });
+  it("a gain in a market that is gone is worth nothing though it was resolved with a full ratio", async () => {
+    const w = new World(), m = w.addMarket("SOL"), alice = await w.trader(U);
+    const h = portfolioHealth(flat(w.portfolio(alice.portfolio), m, 100n, 500n), new Map([[m.key.toBase58(), { ...w.market(m.key), status: STATUS.TOMBSTONED, resolvedNum: 1n, resolvedDen: 1n }]]), w.slot);
+    expect([h.legs[0].pnl, h.equity]).toEqual([0n, 100n]);
+  });
+  it("a loss in a resolved market counts in full, not at the ratio of the gains", async () => {
+    const w = new World(), m = w.addMarket("SOL"), alice = await w.trader(U), market = { ...w.market(m.key), status: STATUS.RESOLVED, resolvedNum: 1n, resolvedDen: 4n };
+    const p = flat(w.portfolio(alice.portfolio), m, 1_000n, 0n), legs = [{ ...p.legs[0], side: SIDE.LONG, sideName: "long" as const, rawBasis: 10n * U, entryK: market.kLong + 100_000n }];
+    market.oiLong = market.rawBasisLong = 10n * U;
+    expect(portfolioHealth({ ...p, legs }, new Map([[m.key.toBase58(), market]]), w.slot).legs[0].pnl).toBe(-100n);
   });
   it("free + locked + what is still unpaid is the equity: a gain that a refresh pays is not counted twice", async () => {
     const w = new World(), m = w.addMarket("SOL"), alice = await w.trader(1_000n * U), bob = await w.trader(1_000n * U);
@@ -131,4 +143,10 @@ describe.skipIf(!haveElfs)("clearing and withdrawing", () => {
     expect((await take(amount + 1n)).ok).toBe(false);
     (await take(amount)).must();
   });
+});
+
+describe("the highest price there is", () => {
+  const m = (oi: bigint, markPrice: bigint) => ({ oiLong: oi, oiShort: 0n, markPrice }) as never;
+  it("with no open contracts it is Core's limit", () => { expect(maxPriceOf(m(0n, 5n))).toBe(MAX_PRICE); });
+  it("it is never below the present mark", () => { expect(maxPriceOf(m(10n ** 18n, 500n * U))).toBe(500n * U); });
 });

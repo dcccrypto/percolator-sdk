@@ -30,3 +30,13 @@ it("half of the pool's own cover is gone: the crowd fee makes a verified market 
   for (const t of ts) { const mark = w.mark(x), r = w.send(await order(w, x, t, true, 5n * U, (mark * 101n) / 100n), [t.kp]); out.push(r.ok ? "ok" : String(r.code)); w.tick(x, PRICE); }
   say("CROWD at mark+1 %", out);
 });
+it("no order given: the larger side counts, also after a liquidation has cut one", async () => {
+  const w = new LaunchWorld(), x = w.userMarket({ capUsd: 2_000n * U }), [a, b] = await people(w, 2); p2p(w, x.market, a, b, 19n * U);
+  for (let i = 0; i < 60 && w.mark(x) < (PRICE * 108n) / 100n; i++) w.tick(x, (PRICE * 108n) / 100n, 40n);
+  const whole = w.data(x.market); expect((await gate(w, x)).refusal).toBe("cap");
+  for (const at of [320, 328]) { const d = Buffer.from(whole); d.writeBigUInt64LE(1n, at); w.setData(x.market, x.keys.percolator, d); expect((await gate(w, x)).refusal, String(at)).toBe("cap"); }
+});
+it("the most a pool may ask is its spread and its highest crowd fee", async () => {
+  const w = new LaunchWorld(), x = w.verified(), d = w.data(x.keys.cfg); d.writeBigUInt64LE(70n, 256); d.writeBigUInt64LE(25n, 264); w.setData(x.keys.cfg, x.keys.program, d);
+  expect((await gate(w, x)).maxCostBps).toBe(95n);
+});

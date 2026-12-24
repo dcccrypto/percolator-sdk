@@ -7,7 +7,7 @@ add-ons Launcher, FeedRelay, PushFeed and RiskController. The older Core rules a
 > CI runs only the offline ones.
 
 ```
-npm install @percolator/lean@beta @solana/web3.js @solana/spl-token
+npm install @percolator/lean@beta @solana/web3.js@1 @solana/spl-token@0.3
 ```
 
 ESM only, Node >= 20.19, browser safe (a browser bundle needs a `buffer` polyfill).
@@ -75,6 +75,9 @@ if (process.argv[1]?.endsWith("quickstart.mjs")) {
 }
 ```
 
+**Other orders.** Sell short with `buys: false`; `limitPx` is then the least you take: `gate.mark * (10_000n - gate.maxCostBps - 100n) / 10_000n`. Close a part with
+`buildExit(connection, keys, qty)`. Closing a short is a purchase, so there `limitPx` is the most you pay.
+
 All money, prices and sizes are whole numbers (bigint) with six decimals. Nothing here signs or sends except `sendIxs`: every other function gives back
 instructions, and `signersOf(ixs)` names who must sign them.
 
@@ -100,11 +103,26 @@ Every market of the Launcher has a `buffer` pool. It pays first when a loser can
 can lose it.
 
 ```js
-const quote = await client.previewPoolDeposit({ market, kind: "buffer", amount });          // { shares, minShares, .. }
-await client.poolDeposit({ ...quote, owner, sourceToken, receipt });                         // a new receipt is a fresh key pair and signs
-const stake = await client.getStake(receipt);                                               // worth, request, cooldownUntil
-await client.poolRequestWithdraw({ receipt, owner });                                        // then wait pool.withdrawDelaySlots
-await client.poolWithdraw({ receipt, owner, destToken });
+// Puts 5 USDC into the pool behind a market and asks for it back. Called with what quickstart.mjs sets up: the connection, the client and the wallet.
+import { Keypair } from "@solana/web3.js";
+import { getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { readSlotMs, sendIxs, slotsToText } from "@percolator/lean";
+
+export async function stake(connection, client, wallet, symbol, log = console.log) {
+  const owner = wallet.publicKey, usdc = getAssociatedTokenAddressSync(client.deployment.quoteMint, owner), send = (ixs, ...signers) => sendIxs(connection, wallet, ixs, signers);
+  const { address: market } = await client.getMarket(symbol);
+
+  // what it gives now ({ shares, minShares, worth, .. }), and the same order signed. The receipt is a new account that signs once; its address is what you keep
+  const quote = await client.previewPoolDeposit({ market, kind: "buffer", amount: 5_000_000n }), receipt = Keypair.generate();
+  await send(await client.poolDeposit({ ...quote, owner, sourceToken: usdc, receipt: receipt.publicKey }), receipt);
+  const [mine] = await client.findStakes({ owner, market }); // finds it again without its address
+
+  // out: ask, wait, take. The wait begins when you ask, and the last deposit has a waiting time of its own
+  await send(await client.poolRequestWithdraw({ receipt: mine.address, owner }));
+  const { worth, request, cooldownUntil, pool } = await client.getStake(mine.address), until = request.unlockSlot > cooldownUntil ? request.unlockSlot : cooldownUntil;
+  log(`worth ${Number(worth) / 1e6} USDC, to be taken in ${slotsToText(until - pool.slot, await readSlotMs(connection))}`);
+  return mine.address; // then: send(await client.poolWithdraw({ receipt, owner, destToken: usdc })), and poolClose({ receipt, owner }) for the rent
+}
 ```
 
 What is asked for can never pay more than it was worth when it was asked, and pays less after a loss. `slotsToText(slots, await readSlotMs(connection))` turns a wait into words.

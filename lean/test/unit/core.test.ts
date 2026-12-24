@@ -72,4 +72,16 @@ describe("deploymentFromManifest", () => {
     // a deployment may have no PropAmm, but then it names no maker
     expect(() => deploymentFromManifest({ ...flat, propAmm: undefined, maker: { portfolio: a.toBase58(), ctx: b.toBase58() } })).toThrow("propAmm");
   });
+  it("a key that is missing is told apart from one that is not a key", () => {
+    expect(() => deploymentFromManifest({ ...flat, dex: undefined })).toThrow(/missing public key field "dex"/);
+    expect(() => deploymentFromManifest({ ...flat, dex: "no" })).toThrow(/field "dex" is not a public key/);
+  });
+  it("a market without a feed of its own has the one of pythOracle", () => {
+    const dep = deploymentFromManifest({ ...flat, markets: { SOL: { market: m1.toBase58(), marketId: 1 } }, pythOracle: { markets: { SOL: { priceFeedAccount: m2.toBase58() } } } });
+    expect(dep.markets.SOL.feed).toEqual(m2);
+  });
+  it("a maker named by one market alone needs the PropAmm too", () => {
+    const markets = { SOL: { market: m1.toBase58(), marketId: 1, maker: { portfolio: a.toBase58(), ctx: b.toBase58() } } };
+    expect(() => deploymentFromManifest({ ...flat, propAmm: undefined, markets })).toThrow(/propAmm/);
+  });
 });

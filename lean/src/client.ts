@@ -11,6 +11,7 @@ import {
   closeAccount, clearDeadLeg, startWindDown, resolveMarket, initPortfolio, type VaultAccounts, type MatcherOrder,
 } from "./core2/ix.js";
 import { errorHelp } from "./core2/errors.js";
+import { Refused } from "./core2/u64.js";
 import { createProgramAccount } from "./core2/create.js";
 import { marketsOf, openMarketsOf, passedMarkets } from "./core2/markets.js";
 import { discoverPortfolios, loadMarkets, type Row } from "./core2/reads.js";
@@ -243,7 +244,7 @@ export class LeanClient {
     if (x.m.status !== STATUS.ACTIVE) throw new Error(`the market ${a.symbol} is ending and takes no more orders. A position in it leaves with refresh() and clearDeadLeg() in one transaction`);
     const buy = a.side === "long";
     const oldPrice = !(young(x.m.markPrice, x.slot, x.m.lastOracleSlot, x.m.maxStaleness));
-    if (oldPrice) throw new Error(`the last price of ${a.symbol} is too old for an order (oracleStale, 106): its price has to be updated first`);
+    if (oldPrice) throw new Refused(106, `the last price of ${a.symbol} is too old for an order, it has to be updated first`);
     const [q] = propAmmQuote(x.ctx, [{ marketId: x.m.marketId, takerBuys: buy, qty: a.qty, mark: x.m.markPrice, bandBps: x.m.imBps - x.m.mmBps, oldPrice: false }]);
     const slip = (q.price * bps) / BPS_DEN; // rounded down: never more than the user agreed to
     const limit = a.limitPrice ?? (buy ? q.price + slip : q.price - slip);

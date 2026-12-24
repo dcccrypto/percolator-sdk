@@ -3,7 +3,7 @@
  * getMultipleAccountsInfo call, which is one state of the chain. Every account is checked (program that owns it, size and marker, dex,
  * market number) before its bytes mean anything. Answers that contradict each other are read again, and refused if they stay so.
  */
-import { PublicKey, SYSVAR_CLOCK_PUBKEY, type Connection } from "@solana/web3.js";
+import { PublicKey, SYSVAR_CLOCK_PUBKEY, type Connection, type GetProgramAccountsFilter } from "@solana/web3.js";
 import { parseMarket, parsePortfolio, type Market, type Portfolio } from "./accounts.js";
 import { i64, u64 } from "./bytes.js";
 import { SIDE, STATUS } from "./constants.js";
@@ -30,6 +30,17 @@ export async function readTogether(conn: Reader, keys: readonly PublicKey[]): Pr
     const r = await readOnce(conn, keys), floor = floors.get(conn) ?? 0n;
     if (r.slot >= floor) return r;
     if (i === LAG_TRIES) throw new Error(`the node is behind: it answers for slot ${r.slot}, the last transaction is in slot ${floor}. Read again later`);
+    await pause();
+  }
+}
+/** A list of a program's accounts, under the same rule: a node that is behind says so (-32016) and is asked again. */
+export async function listAccounts(conn: Pick<Connection, "getProgramAccounts">, program: PublicKey, filters: GetProgramAccountsFilter[]): ReturnType<Connection["getProgramAccounts"]> {
+  for (let i = 1; ; i++) {
+    const floor = floors.get(conn);
+    try { return await conn.getProgramAccounts(program, { commitment: "confirmed", filters, ...(floor ? { minContextSlot: Number(floor) } : {}) }); } catch (e) {
+      const behind = (e as { code?: unknown })?.code === -32016 || /minimum context slot/i.test(String((e as Error)?.message));
+      if (!floor || !behind || i === LAG_TRIES) throw e;
+    }
     await pause();
   }
 }

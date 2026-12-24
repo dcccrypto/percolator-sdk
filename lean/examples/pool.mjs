@@ -1,0 +1,20 @@
+// Puts 5 USDC into the pool behind a market and asks for it back. Called with what quickstart.mjs sets up: the connection, the client and the wallet.
+import { Keypair } from "@solana/web3.js";
+import { getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { readSlotMs, sendIxs, slotsToText } from "@percolator/lean";
+
+export async function stake(connection, client, wallet, symbol, log = console.log) {
+  const owner = wallet.publicKey, usdc = getAssociatedTokenAddressSync(client.deployment.quoteMint, owner), send = (ixs, ...signers) => sendIxs(connection, wallet, ixs, signers);
+  const { address: market } = await client.getMarket(symbol);
+
+  // what it gives now ({ shares, minShares, worth, .. }), and the same order signed. The receipt is a new account that signs once; its address is what you keep
+  const quote = await client.previewPoolDeposit({ market, kind: "buffer", amount: 5_000_000n }), receipt = Keypair.generate();
+  await send(await client.poolDeposit({ ...quote, owner, sourceToken: usdc, receipt: receipt.publicKey }), receipt);
+  const [mine] = await client.findStakes({ owner, market }); // finds it again without its address
+
+  // out: ask, wait, take. The wait begins when you ask, and the last deposit has a waiting time of its own
+  await send(await client.poolRequestWithdraw({ receipt: mine.address, owner }));
+  const { worth, request, cooldownUntil, pool } = await client.getStake(mine.address), until = request.unlockSlot > cooldownUntil ? request.unlockSlot : cooldownUntil;
+  log(`worth ${Number(worth) / 1e6} USDC, to be taken in ${slotsToText(until - pool.slot, await readSlotMs(connection))}`);
+  return mine.address; // then: send(await client.poolWithdraw({ receipt, owner, destToken: usdc })), and poolClose({ receipt, owner }) for the rent
+}

@@ -32,7 +32,7 @@ describe("gate against the program", () => {
     w.send([startWindDown(w.programs.percolator, { market: x.market })]).must();
     w.post(x, PRICE);
     const o = { takerPortfolio: a.portfolio, buys: true, qty: U }, g = await gate(w, x, o), r = w.send(await order(w, x, a, true, U), [a.kp]);
-    console.log(k, "winddown gate", g.refusal, "program", r.code);
+    expect(g.refusal).toBe("ended");
     expect(g.refusal === null).toBe(r.ok);
   });
   for (const k of KINDS) it(`${k}: nobody cranked for longer than maxStaleness, the source is alive`, async () => {
@@ -40,7 +40,7 @@ describe("gate against the program", () => {
     w.warp(w.market(x.market).maxStaleness + 10n); w.post(x, PRICE);
     const o = { takerPortfolio: a.portfolio, buys: true, qty: U }, g = await gate(w, x, o), r = w.send(await order(w, x, a, true, U), [a.kp]);
     const r2 = w.send(await order(w, x, a, true, U, rc.NO_LIMIT, { first: [w.crankIx(x)] }), [a.kp]);
-    console.log(k, "stale mark gate", g.refusal, "program", r.code, "with a crank first", r2.ok, r2.code);
+    expect([g.refusal, r2.ok]).toEqual(["asleep", true]);
     expect(g.refusal === null).toBe(r.ok);
   });
   it("user: open interest is over the cap, asked without an order", async () => {
