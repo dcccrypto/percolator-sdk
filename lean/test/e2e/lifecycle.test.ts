@@ -130,8 +130,8 @@ describe.skipIf(!haveElfs)("lifecycle", () => {
     const token = w.tokenAccount(alice.kp.publicKey);
     const max = withdrawable(w.portfolio(alice.portfolio), mk(), w.slot);
     expect(max.amount > 0n).toBe(true);
-    const tooMuch = w.send(await w.client.withdraw({ portfolio: alice.portfolio, owner: alice.kp.publicKey, destToken: token, amount: max.amount + 1n }), [alice.kp]);
-    expect(tooMuch.ok).toBe(false);
+    expect(w.send(w.withdrawAnyway(alice, token, max.amount + 1n), [alice.kp]).ok).toBe(false);
+    await expect(w.client.withdraw({ portfolio: alice.portfolio, owner: alice.kp.publicKey, destToken: token, amount: max.amount + 1n })).rejects.toThrow(`at most ${max.amount} can be withdrawn now`);
     w.send(await w.client.withdraw({ portfolio: alice.portfolio, owner: alice.kp.publicKey, destToken: token }), [alice.kp]).must();
     expect(w.tokens(token)).toBe(max.amount);
     expect(withdrawable(w.portfolio(alice.portfolio), mk(), w.slot).amount).toBe(0n);
@@ -167,7 +167,8 @@ describe.skipIf(!haveElfs)("lifecycle", () => {
     w.price(sol, w.market(sol.key).markPrice);
     w.price(btc, 49_000n * U);
     await open(eve, "SOL", "long", 9n * U);
-    const early = w.send(await w.client.liquidate({ portfolio: eve.portfolio }));
+    await expect(w.client.liquidate({ portfolio: eve.portfolio })).rejects.toThrow(/can pay what it owes/);
+    const early = w.send(w.liquidateAnyway(eve.portfolio));
     expect([early.ok, early.code]).toEqual([false, 116]);
     expect(explainLeanError({ [core().toBase58()]: "core" }, early.logs.split("\n")).code).toBe(116);
     w.walkPrice(sol, 85n * U);
@@ -236,7 +237,7 @@ describe.skipIf(!haveElfs)("lifecycle", () => {
       const token = w.tokenAccount(who.kp.publicKey), has = w.portfolio(who.portfolio).capital;
       if (has > 0n) w.send(await w.client.withdraw({ portfolio: who.portfolio, owner: who.kp.publicKey, destToken: token }), [who.kp]).must();
       expect(w.tokens(token)).toBe(has);
-      w.send(w.client.closePortfolio({ portfolio: who.portfolio, owner: who.kp.publicKey }), [who.kp]).must();
+      w.send(await w.client.closePortfolio({ portfolio: who.portfolio, owner: who.kp.publicKey }), [who.kp]).must();
       expect(w.exists(who.portfolio)).toBe(false);
     }
     const v = await w.client.vaultAccounts();

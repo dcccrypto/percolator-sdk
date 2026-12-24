@@ -15,6 +15,3 @@ export function deriveInsPool(module: PublicKey, market: PublicKey, cooldownSlot
   return PublicKey.findProgramAddressSync(
     [tag(poolKind === 1 ? "bufp" : "insp"), market.toBytes(), pack({ u64: cooldownSlots }), pack({ u64: withdrawDelaySlots })], module);
 }
-/** the reward authority of a reward config: ["rewm", config] */
-export const deriveRewardAuthority = (rewardProgram: PublicKey, cfg: PublicKey): [PublicKey, number] =>
-  PublicKey.findProgramAddressSync([tag("rewm"), cfg.toBytes()], rewardProgram);

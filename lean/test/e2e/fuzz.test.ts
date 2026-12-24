@@ -188,7 +188,7 @@ async function story(seed: number) {
       const t = R.pick(everyone), p = w.portfolio(t.portfolio);
       if (!p.legs.length) return;
       const e = simulateLiquidate(p, mk(), w.slot);
-      run("liquidate", e.ok ? { ok: true, portfolios: [[t.portfolio, e.portfolio]], markets: e.markets } : e, await w.client.liquidate({ portfolio: t.portfolio }));
+      run("liquidate", e.ok ? { ok: true, portfolios: [[t.portfolio, e.portfolio]], markets: e.markets } : e, w.liquidateAnyway(t.portfolio));
     }],
     [10, () => {
       // whoever is below maintenance, else anybody
@@ -211,7 +211,7 @@ async function story(seed: number) {
     [7, async () => {
       const t = R.pick(everyone), p = w.portfolio(t.portfolio), all = mk(), max = withdrawable(p, all, w.slot).amount;
       const token = w.tokenAccount(t.kp.publicKey);
-      const over = await w.client.withdraw({ portfolio: t.portfolio, owner: t.kp.publicKey, destToken: token, amount: max + 1n });
+      const over = w.withdrawAnyway(t, token, max + 1n);
       expect(w.send(over, [t.kp]).ok, `seed ${seed}: more than withdrawable went out`).toBe(false);
       if (max === 0n) return;
       const amount = R.chance(0.5) ? max : R.big(1n, max);

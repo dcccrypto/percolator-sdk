@@ -11,14 +11,14 @@ import {
   TOKEN_PROGRAM_ID, createInitializeAccount3Instruction, createInitializeMint2Instruction, createMintToInstruction,
 } from "@solana/spl-token";
 import {
-  LeanClient, buildLegacyTx, createDexIxs, createMarketIxs, createPropAmmAccount, customErrorCode, deriveDexVault,
+  LeanClient, buildLegacyTx, createDexIxs, createMarketIxs, createPropAmmAccount, customErrorCode, deriveDexVault, liquidatePortfolio, marketsOf, openMarketsOf, refreshPortfolio, withdrawCollateral,
   parseDex, parseMarket, parsePortfolio, parsePropAmmCtx, propAmmInit, setPortfolioMatcher, updateOracle, fundingCfg,
   type LeanDeployment, type Market, type MarketTerms, type Portfolio, type PropAmmSettings,
 } from "../../src/index.js";
 
 export const ELF_DIR = process.env.LEAN_ELF_DIR ?? "";
 export const PROGRAMS = {
-  percolator: "percolator", oracleAdapter: "oracle_adapter", rewardModule: "reward_module",
+  percolator: "percolator", oracleAdapter: "oracle_adapter",
   insuranceModule: "insurance_module", propAmm: "propamm",
 } as const;
 export const elf = (name: string) => join(ELF_DIR, `${name}.so`);
@@ -122,7 +122,7 @@ export class World {
 
   // ------------------------------------------------------------ deployment and client
   deployment(): LeanDeployment {
-    const none = { adapterCfg: null, feed: null, rewardCfg: null, insPool: null, insCooldownSlots: 0n, insWithdrawDelaySlots: 0n, bufPool: null, bufCooldownSlots: 0n, bufWithdrawDelaySlots: 0n, maker: null };
+    const none = { adapterCfg: null, feed: null, insPool: null, insCooldownSlots: 0n, insWithdrawDelaySlots: 0n, bufPool: null, bufCooldownSlots: 0n, bufWithdrawDelaySlots: 0n, maker: null };
     return {
       cluster: "local", programs: this.programs, dex: this.dex.publicKey, quoteMint: this.mint.publicKey, coreRules: "rewrite-v1",
       maker: this.maker ? { portfolio: this.maker.trader.portfolio, ctx: this.maker.ctx.publicKey } : null,
@@ -130,6 +130,16 @@ export class World {
     };
   }
   get client(): LeanClient { return new LeanClient(this.connection(), this.deployment()); }
+  /** the client without its own judgement of an order; and a withdrawal and a liquidation without it: to ask the program */
+  get unjudged(): LeanClient { return Object.assign(this.client, { tried: () => ({ ok: true }) }); }
+  withdrawAnyway(t: Pick<Trader, "kp" | "portfolio">, destToken: PublicKey, amount: bigint): TransactionInstruction[] {
+    const core = this.programs.percolator, at = { dex: this.dex.publicKey, portfolio: t.portfolio }, p = this.portfolio(t.portfolio), keys = (l: { market: PublicKey }[]) => l.map((x) => x.market);
+    return [...(p.legs.length ? [refreshPortfolio(core, { ...at, markets: keys(marketsOf(p)) })] : []),
+      withdrawCollateral(core, { ...at, mint: this.mint.publicKey, vault: this.vault, owner: t.kp.publicKey, destToken, amount, markets: keys(openMarketsOf(p)) })];
+  }
+  liquidateAnyway(portfolio: PublicKey): TransactionInstruction[] {
+    return [liquidatePortfolio(this.programs.percolator, { dex: this.dex.publicKey, portfolio, markets: marketsOf(this.portfolio(portfolio)).map((x) => x.market) })];
+  }
 
   connection(): Connection {
     const info = (k: PublicKey) => {
@@ -153,7 +163,7 @@ export class World {
           // a pubkey is 32 bytes; the only shorter filter is the 4 byte marker
           const n = f.memcmp.bytes.length > 8 ? 32 : 4;
           return n === 32 ? base58(part.slice(0, 32)) === f.memcmp.bytes : decode58(f.memcmp.bytes).every((x, i) => part[i] === x);
-        })).map((a) => ({ pubkey: new PublicKey(a.address), account: { data: Buffer.from(a.data) } })),
+        })).map((a) => ({ pubkey: new PublicKey(a.address), account: { data: Buffer.from(a.data), owner: program } })),
     } as unknown as Connection;
   }
 

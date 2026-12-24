@@ -7,6 +7,7 @@ export * from "./markets.js";
 export * from "./ix.js";
 export * from "./programs.js";
 export * from "./create.js";
+export * from "./snapshot.js";
 export * from "./reads.js";
 export * from "./oracle.js";
 export * from "./simulate.js";

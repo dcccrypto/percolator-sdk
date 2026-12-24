@@ -1,9 +1,15 @@
 /** The price move of Op 4 (Percolator/Core/Impl/NewPrice.lean): the clamp, funding in index units, and the premium. */
 import type { Market } from "./accounts.js";
 import { BPS_DEN, FUND_DEN_K, K_SCALE, MAX_MKT_NOTIONAL, MAX_PRICE, POS_SCALE, PREM_ZERO, SLOTS_PER_8H, STATUS } from "./constants.js";
-import { add, sub, mul, min, mulDivCeil, mulDivFloor, need } from "./u64.js";
+import { add, sub, mul, min, max, mulDivCeil, mulDivFloor, need } from "./u64.js";
 
 const nobody = (m: Market) => m.oiLong === 0n && m.oiShort === 0n && m.rawBasisLong === 0n && m.rawBasisShort === 0n;
+
+/** no update can set a higher price: Core's limit, and the largest value that one side may have (else 114) */
+export function maxPriceOf(m: Market): bigint {
+  const most = m.oiLong > m.oiShort ? m.oiLong : m.oiShort;
+  return most === 0n ? MAX_PRICE : max(m.markPrice, min(MAX_PRICE, (MAX_MKT_NOTIONAL * POS_SCALE) / most));
+}
 
 /** how far the price may move in an update at `slot`, and the largest funding (index units) that goes with `price` */
 export function priceBounds(m: Market, price: bigint, slot: bigint): { minPrice: bigint; maxPrice: bigint; maxFunding: bigint } {
@@ -20,14 +26,8 @@ export function priceBounds(m: Market, price: bigint, slot: bigint): { minPrice:
   }
   return {
     minPrice: m.markPrice > budget ? m.markPrice - budget : 1n,
-    maxPrice: min(m.markPrice + budget, MAX_PRICE), maxFunding,
+    maxPrice: min(m.markPrice + budget, maxPriceOf(m)), maxFunding,
   };
-}
-
-/** the price closest to `target` that one update at `slot` may set: what a keeper sends */
-export function clampPrice(m: Market, target: bigint, slot: bigint): bigint {
-  const b = priceBounds(m, m.markPrice, slot);
-  return target < b.minPrice ? b.minPrice : target > b.maxPrice ? b.maxPrice : target;
 }
 
 /** funding as index units for one update: `bpsPer8h` of the price, over `dt` slots */

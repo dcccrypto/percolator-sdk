@@ -4,11 +4,11 @@
  */
 import type { PublicKey } from "@solana/web3.js";
 import type { Leg, Market, Portfolio } from "./accounts.js";
-import { MAX_PRICE, POS_SCALE, K_SCALE, SIDE, STATUS } from "./constants.js";
-import { min, excess, plus, mulDivCeil, mulDivFloor, MOST } from "./u64.js";
+import { POS_SCALE, K_SCALE, SIDE, STATUS } from "./constants.js";
+import { min, excess, plus, mulDivCeil, mulDivFloor } from "./u64.js";
 import * as M from "./math.js";
-import { moveCounters } from "./oracle.js";
-import { attempt, sideOfMarket, simulateRefresh, termsOf, type Markets } from "./simulate.js";
+import { maxPriceOf, moveCounters } from "./oracle.js";
+import { attempt, sideOfMarket, keepsUnpaid, simulateRefresh, termsOf, type Markets } from "./simulate.js";
 
 const PNL_DEN = POS_SCALE * K_SCALE;
 
@@ -40,10 +40,12 @@ export interface LegHealth {
   /** contracts shown (rounded up) and the most a trade can close (rounded down) */
   size: bigint; closeSize: bigint; notional: bigint;
   unsettledPnl: bigint;
-  /** booked gain not paid yet, at face value (a resolved market pays `claimable` of it) */
+  /** the gain that a refresh leaves unpaid, at face value (a resolved market pays `claimable` of it) */
   unpaid: bigint;
-  /** both together; on a resolved market a gain counts as what ClaimResolved pays for it */
+  /** profit and loss of the position, booked and not booked; on a resolved market a gain counts as what ClaimResolved pays for it, on a tombstoned one as nothing */
   pnl: bigint;
+  /** `unpaid` and `locked`, like `free`, `locked` and `state` of the whole account, are as a refresh would leave them (as stored, if it is refused): added up they
+   *  count nothing twice. The rest is as stored now */
   maintenanceMargin: bigint; initialMargin: bigint; locked: bigint;
   status: number; priceIsYoung: boolean;
   /** somebody may take this position over now (Op 15) */
@@ -51,7 +53,7 @@ export interface LegHealth {
 }
 export interface PortfolioHealth {
   legs: LegHealth[];
-  /** free + locked + the `pnl` of every position; can be negative. Gains that the market has not paid (`unpaid`, `unsettledPnl`) are in it, although they
+  /** the account's money as it is stored plus the `pnl` of every position; can be negative. Gains that the market has not paid (`unpaid`, `unsettledPnl`) are in it, although they
    *  open nothing and cannot be taken out, and a market that winds down may pay less of them: show `withdrawable` as what can be taken out */
   equity: bigint;
   maintenanceMargin: bigint; initialMargin: bigint;
@@ -84,20 +86,20 @@ export function portfolioHealth(p: Portfolio, markets: Markets, slot: bigint): P
     const size = legEffQty(m, l);
     const set = M.setMargins(termsOf(m), side, { cash: 0n, units: l.side === SIDE.FLAT ? 0n : l.rawBasis, entryK: 0n, unpaid: 0n, im: 0n, mm: 0n });
     const open = unsettledPnl(m, l), face = open + l.posPnl;
-    const pnl = m.status === STATUS.RESOLVED && face > 0n ? claimable(m, face) : face;
+    const pnl = face <= 0n || m.status <= STATUS.WINDDOWN ? face : m.status === STATUS.RESOLVED ? claimable(m, face) : 0n;
     equity += pnl;
     mmAll += set.mm; imAll += set.im;
     const now = after.legs.find((x) => x.market.equals(l.market));
     const active = m.status === STATUS.ACTIVE, young = isYoung(m, slot);
     const eligible = broke
       ? false
-      : !!now && now.side !== SIDE.FLAT && active && young &&
+      : !!now && now.side !== SIDE.FLAT && active && young && M.worth(side, now.rawBasis) > 0n &&
         M.takeoverAllowed(after.capital, after.totalLockedMm, after.totalMm, { lock: now.lockedMm, mm: now.cachedMm, unpaid: now.posPnl }, gains);
     return {
       market: l.market, marketId: l.marketId, side: l.side === SIDE.LONG ? "long" : l.side === SIDE.SHORT ? "short" : "flat",
       size, closeSize: l.side === SIDE.FLAT ? 0n : legCloseCapU64(l.rawBasis, totals(m, l.side).contracts, totals(m, l.side).units),
-      notional: legNotional(m, l), unsettledPnl: open, unpaid: l.posPnl, pnl,
-      maintenanceMargin: set.mm, initialMargin: set.im, locked: l.lockedMm, status: m.status, priceIsYoung: young, takeoverAllowed: eligible,
+      notional: legNotional(m, l), unsettledPnl: open, unpaid: now?.posPnl ?? 0n, pnl,
+      maintenanceMargin: set.mm, initialMargin: set.im, locked: now?.lockedMm ?? 0n, status: m.status, priceIsYoung: young, takeoverAllowed: eligible,
     };
   });
   const state = broke ? "broke" : legs.some((l) => l.takeoverAllowed) ? "takeover" : after.totalLockedMm + after.capital < after.totalMm ? "belowMaintenance" : "healthy";
@@ -106,21 +108,26 @@ export function portfolioHealth(p: Portfolio, markets: Markets, slot: bigint): P
 
 /**
  * The first price of `market` (other prices as they are, no funding) at which the position could be taken over or the
- * portfolio would be broke. Null: no such price (or no position there). The present price, if that is already so.
+ * portfolio would be broke. Null: no such price, no position there, or a market that is not ACTIVE (its price does not move any more).
+ * The present price, if that is already so.
  */
 export function liquidationPrice(p: Portfolio, markets: Markets, slot: bigint, market: PublicKey): bigint | null {
   const m = marketOf(markets, market), leg = p.legs.find((l) => l.market.equals(market));
-  if (!leg || leg.side === SIDE.FLAT) return null;
+  if (!leg || leg.side === SIDE.FLAT || m.status !== STATUS.ACTIVE || m.markPrice === 0n) return null;
   const long = leg.side === SIDE.LONG;
-  const bad = (price: bigint): boolean => {
+  const at = (price: bigint): Market | null => {
     const moved = attempt(() => moveCounters(m, price, false, 0n));
-    if (!moved.ok) return true;
-    const next: Market = { ...m, kLong: moved.kLong, kShort: moved.kShort, markPrice: price, lastOracleSlot: slot, status: STATUS.ACTIVE };
+    return moved.ok ? { ...m, kLong: moved.kLong, kShort: moved.kShort, markPrice: price, lastOracleSlot: slot } : null;
+  };
+  const bad = (price: bigint): boolean => {
+    const next = at(price);
+    if (!next) return true;
     const all = new Map(markets).set(market.toBase58(), next);
     const r = simulateRefresh(p, all, slot);
     if (!r.ok) return true;
     const now = r.portfolio.legs.find((x) => x.market.equals(market));
     if (!now || now.side === SIDE.FLAT) return true;
+    if (M.worth(sideOfMarket(next, now.side), now.rawBasis) === 0n) return false;
     const gains = r.portfolio.legs.reduce((s, l) => {
       const x = marketOf(r.markets, l.market);
       return x.status === STATUS.ACTIVE && isYoung(x, slot) ? plus(s, l.posPnl) : s;
@@ -128,15 +135,29 @@ export function liquidationPrice(p: Portfolio, markets: Markets, slot: bigint, m
     return M.takeoverAllowed(r.portfolio.capital, r.portfolio.totalLockedMm, r.portfolio.totalMm, { lock: now.lockedMm, mm: now.cachedMm, unpaid: now.posPnl }, gains);
   };
   if (bad(m.markPrice)) return m.markPrice;
-  // long: the highest bad price below the mark; short: the lowest bad price above it
-  let ok = m.markPrice, no = long ? 1n : min(MAX_PRICE, m.markPrice * 1000n);
-  if (!bad(no)) return null;
-  while ((no > ok ? no - ok : ok - no) > 1n) {
-    const mid = (ok + no) / 2n;
-    if (bad(mid)) no = mid;
-    else ok = mid;
+  /** `no`: a price for which `f` holds, `ok`: one for which it does not; the first that holds between them */
+  const first = (f: (price: bigint) => boolean, ok: bigint, no: bigint): bigint => {
+    while ((no > ok ? no - ok : ok - no) > 1n) {
+      const mid = (ok + no) / 2n;
+      if (f(mid)) no = mid;
+      else ok = mid;
+    }
+    return no;
+  };
+  // against a long the price falls, against a short it rises
+  const end = long ? 1n : maxPriceOf(m), step = long ? -1n : 1n;
+  if (end === m.markPrice) return null;
+  // While the market cannot pay the position's gain, the account has to do without it. As the gain shrinks, the market can pay it, and the account may be well
+  // again: so there are two stretches, and in each one it only gets worse on the way
+  const paid = (price: bigint) => { const x = at(price); return !x || !keepsUnpaid(leg, x); };
+  let from = m.markPrice;
+  if (!paid(from) && paid(end)) {
+    const turn = first(paid, from, end), last = turn - step;
+    if (last !== from && bad(last)) return first(bad, from, last);
+    if (bad(turn)) return turn;
+    from = turn;
   }
-  return no;
+  return from !== end && bad(end) ? first(bad, from, end) : null;
 }
 
 export interface Withdrawable { amount: bigint; reason: string | null }
@@ -151,7 +172,7 @@ export function withdrawable(p: Portfolio, markets: Markets, slot: bigint): With
     if (l.lockedMm < l.cachedMm) return { amount: 0n, reason: "a position does not have its full maintenance margin locked" };
   }
   const q = r.portfolio;
-  const amount = min(q.capital, excess(min(MOST, q.capital + q.totalLockedMm), q.totalIm));
+  const amount = min(q.capital, excess(q.capital + q.totalLockedMm, q.totalIm));
   return { amount, reason: amount === 0n ? "nothing is free above the initial margin" : null };
 }
 
@@ -169,7 +190,7 @@ export function marketActions(m: Market, slot: bigint): MarketActions {
 }
 /** may ClearDeadLeg (Op 13) drop this position? */
 export function canClearPosition(m: Market, leg: Leg): boolean {
-  if (m.status > STATUS.WINDDOWN || leg.side === SIDE.FLAT) return false;
+  if (m.status > STATUS.WINDDOWN || leg.side === SIDE.FLAT || leg.marketId !== m.marketId) return false;
   const side = sideOfMarket(m, leg.side);
   return leg.entryK === side.k && (m.status === STATUS.WINDDOWN || M.worth(side, leg.rawBasis) === 0n);
 }

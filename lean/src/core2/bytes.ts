@@ -8,7 +8,10 @@ export const u32 = (b: Uint8Array, o: number): number => view(b).getUint32(o, tr
 export const u64 = (b: Uint8Array, o: number): bigint => view(b).getBigUint64(o, true);
 export const i64 = (b: Uint8Array, o: number): bigint => view(b).getBigInt64(o, true);
 export const pk = (b: Uint8Array, o: number): PublicKey => new PublicKey(b.slice(o, o + 32));
-export const isZero = (b: Uint8Array, o: number, n = 32): boolean => b.subarray(o, o + n).every((x) => x === 0);
+export const isZero = (b: Uint8Array, o: number, n = 32): boolean => {
+  if (o < 0 || o + n > b.length) throw new RangeError(`bytes ${o}..${o + n} of ${b.length}`);
+  return b.subarray(o, o + n).every((x) => x === 0);
+};
 
 export function expectAccount(b: Uint8Array, magic: number, size: number, what: string): void {
   if (b.length !== size) throw new Error(`${what}: account has ${b.length} bytes, expected ${size}`);
@@ -25,7 +28,10 @@ export function pack(...fields: Field[]): Buffer {
       if (!Number.isInteger(f.u8) || f.u8 < 0 || f.u8 > 255) throw new RangeError(`not a byte: ${f.u8}`);
       return Uint8Array.of(f.u8);
     }
-    if ("u16" in f) { const a = new Uint8Array(2); view(a).setUint16(0, f.u16, true); return a; }
+    if ("u16" in f) {
+      if (!Number.isInteger(f.u16) || f.u16 < 0 || f.u16 > 0xffff) throw new RangeError(`not a u16: ${f.u16}`);
+      const a = new Uint8Array(2); view(a).setUint16(0, f.u16, true); return a;
+    }
     if ("u64" in f) {
       if (typeof f.u64 !== "bigint" || f.u64 < 0n || f.u64 >= 1n << 64n) throw new RangeError(`not a u64: ${String(f.u64)}`);
       const a = new Uint8Array(8); view(a).setBigUint64(0, f.u64, true); return a;

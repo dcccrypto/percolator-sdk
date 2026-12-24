@@ -3,9 +3,12 @@
  * Account orders and data layouts mirror Companions/FeedRelay.lean (CfgOff, InitIx).
  */
 import { PublicKey, TransactionInstruction, AccountMeta, SystemProgram } from "@solana/web3.js";
+import { pack } from "../core2/bytes.js";
 
 const w = (pubkey: PublicKey, isSigner = false): AccountMeta => ({ pubkey, isSigner, isWritable: true });
 const r = (pubkey: PublicKey, isSigner = false): AccountMeta => ({ pubkey, isSigner, isWritable: false });
+/** a u16 as two bytes of `pack`, so that it gets the same range check as a u8: a RangeError instead of a value cut to fit */
+const le16 = (v: number) => [{ u8: v % 256 }, { u8: Math.floor(v / 256) }] as const;
 
 export const RELAY_CFG_SIZE = 352;
 /** cfg version written by InitRelay (2 = identity-pinned source, fix round 3; 3 = Pyth-only, fix round 5); Push / SetHalt / Crank refuse any other
@@ -69,9 +72,10 @@ export function pricePlan(oldP: bigint, dist: bigint, maxAllowed: bigint, pCap: 
   const holdCap = (oldP * HOLD_DIST_BPS + 9_999n) / 10_000n, half = maxAllowed / 2n, lc = holdCap < half ? holdCap : half;
   const r0 = reserveOf(unitsCeil(pCap), unitsCeil(owedWhole), maxAllowed), reserve = dist > maxAllowed + lc ? 0n : (r0 < maxAllowed + lc - dist ? r0 : maxAllowed + lc - dist);
   const room = maxAllowed > reserve ? maxAllowed - reserve : 0n, thr = halved ? room : (holdCap < room ? holdCap : room);
-  // `near` includes the far tracking hold (`farTrack`) when the caller passes Core's full clamp `maxFull`
+  // `near` includes the far tracking hold (`farTrack`) when the caller passes Core's full clamp `maxFull`, and the slot with no room at
+  // all: at the halved rate with `maxAllowed` 0 the program holds before it plans (FeedRelay.lean `handleCrank`; non-empty market)
   const far = maxFull !== undefined && farTrack(oldP, dist, maxAllowed, maxFull, halved, dist >= thr);
-  return { reserve, room, lagBudget: lc, holdThreshold: thr, trackLim: dist >= thr, step: dist < room ? dist : room, near: dist < holdCap || far };
+  return { reserve, room, lagBudget: lc, holdThreshold: thr, trackLim: dist >= thr, step: dist < room ? dist : room, near: (halved && maxAllowed === 0n) || dist < holdCap || far };
 }
 /** Funding regimes: the branches of this function, by `G = fundingGapSlots`, `holdSlots` and `maxStaleness`.
  *  Allow-listed facts: spec §Funding-claim allow-list.
@@ -102,18 +106,30 @@ export const SOURCE_PYTH_V2 = 1;
 /** Chainlink / Switchboard: refused by RegisterSource and InitRelay (notPinnable 981) since fix round 4, like launcher v8. Kept only so tests can name them. */
 export const SOURCE_CHAINLINK = 2;
 export const SOURCE_SWITCHBOARD = 3;
-/** The source type the relay (and launcher v8) accepts. */
+/** A feed of our PushFeed program: tokens without a Pyth feed ("user markets"). Not in the root's list; the root names the program and the pusher set (`setPush`). */
+export const SOURCE_PUSH = 4;
+/** What a relay with `SOURCE_PUSH` asks of its market (Lean `userTermsU`) and of its own numbers. `maxMoveBps` is also the marker by which the RiskController knows such a market. */
+export const USER_MARKET = { maxMoveBps: 90n, minImBps: 2000n, minMmBps: 1000n, minStaleness: 1500n, maxStaleness: 9000n, maxFund8hBps: 100n,
+  relay: { sourceType: SOURCE_PUSH, mode: 1, maxSourceAge: 150n, maxConfBps: 200n, ewmaAlphaBps: 0n, ewmaMaxDevBps: 0n } } as const;
+export const userTermsOk = (t: { maxMoveBps: bigint; imBps: bigint; mmBps: bigint; maxStaleness: bigint; fundingCfg: bigint }): boolean =>
+  t.maxMoveBps === USER_MARKET.maxMoveBps && t.imBps >= USER_MARKET.minImBps && t.mmBps >= USER_MARKET.minMmBps && t.maxStaleness >= USER_MARKET.minStaleness &&
+  t.maxStaleness <= USER_MARKET.maxStaleness && ((t.fundingCfg >> 32n) & 0xffffn) <= USER_MARKET.maxFund8hBps;
+/** The largest `maxOi` (contract atoms) that a market may have at the feed's limited price and cap. */
+export const userMaxOi = (capUsd: bigint, limPrice: bigint): bigint => (limPrice === 0n ? 0n : (capUsd * 1_000_000n) / limPrice);
+/** The source type that RegisterSource, Push and the launcher's Activate accept. */
 export const relayAcceptsType = (t: number): boolean => t === SOURCE_PYTH_V2;
 /** Relay root (fix round 3): canonical PDA ["frrt"] of the relay program, 10,048 B, up to 56 source entries of 176 B. */
 export const ROOT_SEED = Buffer.from("frrt");
 export const ROOT_SIZE = 10_048;
 export const ROOT_MAX = 56;
+/** (128 + 10,048) * 3480 * 2: the rent-exempt minimum of the relay root (FeedRelay.lean `ROOT_RENT`). */
+export const ROOT_RENT = 70_824_960n;
 export const deriveRelayRoot = (relayProgram: PublicKey): [PublicKey, number] => PublicKey.findProgramAddressSync([ROOT_SEED], relayProgram);
 const BPF_UPGRADEABLE = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
 export const programDataOf = (prog: PublicKey): PublicKey => PublicKey.findProgramAddressSync([prog.toBuffer()], BPF_UPGRADEABLE)[0];
 /** Pyth push-oracle price-feed PDA [shard u16 LE, feed_id] (Toly percolator-cli src/lean/pyth.ts:62-66; same as client/launcher.ts). */
 export function derivePushFeed(pushProg: PublicKey, shard: number, feedId: Buffer): [PublicKey, number] {
-  const sh = Buffer.alloc(2); sh.writeUInt16LE(shard, 0);
+  const sh = pack(...le16(shard));
   return PublicKey.findProgramAddressSync([sh, feedId], pushProg);
 }
 export const RERR = {
@@ -124,6 +140,7 @@ export const RERR = {
   notRegistrar: 974, badRoot: 975, notRegistered: 976, sourceRetired: 977, sourceDrift: 978, notPushFeed: 979, notUpgradeAuth: 980,
   // fix round 4 (Chainlink / Switchboard cannot be pinned: Pyth push feeds only, like launcher v8)
   notPinnable: 981,
+  /** user markets (source type 4) */ userTerms: 982, oiCap: 983,
 } as const;
 /** Toly's OracleAdapter error codes (Oracle/Impl/Formats.lean); `parseOracleFeed` raises 300, 302, 304 and 305 (301 is the adapter crank's own, not raised through the relay). */
 export const OERR = { feedStale: 300, feedWideConf: 301, feedMismatch: 302, badFeedFormat: 304, badFeedId: 305 } as const;
@@ -140,26 +157,21 @@ export interface InitRelayParams {
   rootIdx?: number;
 }
 
-/** Op 0. mode 0: `feedOrMarket` is the fresh 32 B FEED (signs); mode 1: the Core market whose oracleAuth is the relay PDA.
+/** Op 0. mode 0: `feedOrMarket` is the fresh 32 B FEED (signs, writable); mode 1: the Core market whose oracleAuth is the relay PDA (read only).
+ *  `params.pdaBump` defaults to that PDA's bump.
  *  v2: account 5 is the relay root (derived from the program id unless given); `params.rootIdx` is the source's root entry. */
 export function initRelay(rp: PublicKey, a: {
   cfg: PublicKey; percolator: PublicKey; source: PublicKey; guardian: PublicKey; feedOrMarket: PublicKey; params: InitRelayParams; root?: PublicKey;
 }) {
-  const p = a.params, d = Buffer.alloc(96);
-  d.writeUInt8(0, 0);
-  d.writeUInt8(p.sourceType, 1);
-  d.writeUInt8(p.mode, 2);
-  d.writeUInt8(p.pdaBump ?? 0, 3);
-  d.writeBigUInt64LE(p.maxSourceAge, 8);
-  d.writeBigUInt64LE(p.maxConfBps, 16);
-  if (p.feedId) { if (p.feedId.length !== 32) throw new Error("feedId must be 32 bytes"); p.feedId.copy(d, 24); }
-  d.writeBigUInt64LE(p.ewmaAlphaBps ?? 0n, 56);
-  d.writeBigUInt64LE(p.ewmaMaxDevBps ?? 0n, 64);
-  d.writeBigUInt64LE(p.multBps ?? 0n, 72);
-  d.writeBigUInt64LE(p.minFundDt ?? DEFAULT_MIN_FUND_DT, 80);
-  d.writeUInt8(p.rootIdx ?? 0, 88);
+  const p = a.params;
+  if (p.feedId && p.feedId.length !== 32) throw new Error("feedId must be 32 bytes");
+  // mode 1: the program checks the bump against PDA ["frly", cfg], the market's oracleAuth
+  const bump = p.pdaBump ?? (p.mode === 1 ? deriveRelayPda(rp, a.cfg)[1] : 0);
+  const d = pack({ u8: 0 }, { u8: p.sourceType }, { u8: p.mode }, { u8: bump }, { zero: 4 }, { u64: p.maxSourceAge }, { u64: p.maxConfBps },
+    { bytes: p.feedId ?? new Uint8Array(32) }, { u64: p.ewmaAlphaBps ?? 0n }, { u64: p.ewmaMaxDevBps ?? 0n }, { u64: p.multBps ?? 0n },
+    { u64: p.minFundDt ?? DEFAULT_MIN_FUND_DT }, { u8: p.rootIdx ?? 0 }, { zero: 7 });
   return new TransactionInstruction({ programId: rp,
-    keys: [w(a.cfg, true), r(a.percolator), r(a.source), r(a.guardian), w(a.feedOrMarket, p.mode === 0), r(a.root ?? deriveRelayRoot(rp)[0])], data: d });
+    keys: [w(a.cfg, true), r(a.percolator), r(a.source), r(a.guardian), p.mode === 0 ? w(a.feedOrMarket, true) : r(a.feedOrMarket), r(a.root ?? deriveRelayRoot(rp)[0])], data: d });
 }
 
 /** Op 1 (mode 0, permissionless). v2: account 3 is the relay root. */
@@ -184,8 +196,9 @@ export function crank(rp: PublicKey, a: { cfg: PublicKey; market: PublicKey; sou
     keys: [w(a.cfg), w(a.market), r(a.source), r(a.relayPda), r(a.percolator), r(a.root ?? deriveRelayRoot(rp)[0])], data: Buffer.from([3]) });
 }
 
-/** Op 4 (InitRoot): creates THE relay root PDA ["frrt"] (an address that already holds lamports: Allocate in one call, Assign and initialise in the next); `authority` must be the relay program's upgrade authority and sign.
- *  A zero owner disables that source type; a zero `pythPushProg` disables Pyth. */
+/** Op 4 (InitRoot; `ownerChainlink` and `ownerSwitchboard` are today `pushProg` and `pushSet`): creates THE relay root PDA ["frrt"] (an address that already holds lamports: Allocate in one call, Assign and initialise in the next); `authority` must be the relay program's upgrade authority and sign.
+ *  A zero owner disables that source type; a zero `pythPushProg` disables Pyth. To create it, send `initRootIxs`: one `initRoot` alone does
+ *  not do it when somebody has sent lamports to the address. */
 export function initRoot(rp: PublicKey, a: { authority: PublicKey; registrar: PublicKey; pythPushProg?: PublicKey; ownerPyth?: PublicKey; ownerChainlink?: PublicKey; ownerSwitchboard?: PublicKey; root?: PublicKey; programData?: PublicKey }) {
   const d = Buffer.alloc(168); d.writeUInt8(4, 0);
   a.registrar.toBuffer().copy(d, 8);
@@ -196,25 +209,40 @@ export function initRoot(rp: PublicKey, a: { authority: PublicKey; registrar: Pu
   return new TransactionInstruction({ programId: rp, keys: [w(a.root ?? deriveRelayRoot(rp)[0]), w(a.authority, true), r(SystemProgram.programId), r(rp), r(a.programData ?? programDataOf(rp))], data: d });
 }
 
+/** The relay root in one transaction, also when the address already holds lamports (anybody can send some there): the authority brings it to
+ *  `ROOT_RENT`, then two `initRoot` calls (Allocate; Assign and initialise). `rootLamports` = what the address holds now, if known: only the
+ *  rest is transferred. With the default 0 the full rent is transferred, so it also lands when lamports arrive before it does. */
+export function initRootIxs(rp: PublicKey, a: Parameters<typeof initRoot>[1], rootLamports = 0n): TransactionInstruction[] {
+  const ix = initRoot(rp, a), missing = ROOT_RENT - rootLamports;
+  return [...(missing > 0n ? [SystemProgram.transfer({ fromPubkey: a.authority, toPubkey: a.root ?? deriveRelayRoot(rp)[0], lamports: Number(missing) })] : []), ix, ix];
+}
+
 /** Op 5 (RegisterSource): the registrar adds one exact source account. Pyth: `shard` + `bump` of its push-oracle PDA. */
 export function registerSource(rp: PublicKey, a: { registrar: PublicKey; source: PublicKey; sourceType: number; shard?: number; bump?: number; root?: PublicKey }) {
-  const d = Buffer.alloc(5); d.writeUInt8(5, 0); d.writeUInt8(a.sourceType, 1); d.writeUInt16LE(a.shard ?? 0, 2); d.writeUInt8(a.bump ?? 0, 4);
+  const d = pack({ u8: 5 }, { u8: a.sourceType }, ...le16(a.shard ?? 0), { u8: a.bump ?? 0 });
   return new TransactionInstruction({ programId: rp, keys: [w(a.root ?? deriveRelayRoot(rp)[0]), r(a.registrar, true), r(a.source)], data: d });
 }
 
 /** Op 6 (RetireSource): the registrar retires root entry `idx` for good. */
 export function retireSource(rp: PublicKey, a: { registrar: PublicKey; idx: number; root?: PublicKey }) {
-  return new TransactionInstruction({ programId: rp, keys: [w(a.root ?? deriveRelayRoot(rp)[0]), r(a.registrar, true)], data: Buffer.from([6, a.idx]) });
+  return new TransactionInstruction({ programId: rp, keys: [w(a.root ?? deriveRelayRoot(rp)[0]), r(a.registrar, true)], data: pack({ u8: 6 }, { u8: a.idx }) });
+}
+
+/** Op 7 (SetPush): the registrar names the PushFeed program and the pusher set for new relays of source type 4. Existing relays keep theirs. */
+export function setPush(rp: PublicKey, a: { registrar: PublicKey; pushProg: PublicKey; pushSet: PublicKey; root?: PublicKey }) {
+  const d = pack({ u8: 7 }, { zero: 7 }, { key: a.pushProg }, { key: a.pushSet });
+  return new TransactionInstruction({ programId: rp, keys: [w(a.root ?? deriveRelayRoot(rp)[0]), r(a.registrar, true)], data: d });
 }
 
 /** Relay root (RootOff / EntOff in FeedRelay.lean). */
 export function parseRelayRoot(b: Buffer) {
   if (b.length !== ROOT_SIZE || b.readUInt32LE(0) !== 0x54525246) throw new Error("not a relay root");
   const count = Number(b.readBigUInt64LE(8));
+  if (count > ROOT_MAX) throw new Error(`relay root count ${count} out of range (at most ${ROOT_MAX})`);
   const entries = Array.from({ length: count }, (_, i) => { const e = 192 + i * 176;
     return { feedAccount: pk(b, e), feedOwner: pk(b, e + 32), feedId: b.subarray(e + 64, e + 96), ctl1: b.subarray(e + 96, e + 128), ctl2: b.subarray(e + 128, e + 160),
       feedType: b[e + 160], status: b[e + 161], shard: b.readUInt16LE(e + 162), regSlot: b.readBigUInt64LE(e + 168) }; });
-  return { version: b[4], bump: b[5], count, registrar: pk(b, 16), pythPushProg: pk(b, 48), ownerPyth: pk(b, 80), ownerChainlink: pk(b, 112), ownerSwitchboard: pk(b, 144), entries };
+  return { version: b[4], bump: b[5], count, registrar: pk(b, 16), pythPushProg: pk(b, 48), ownerPyth: pk(b, 80), ownerChainlink: pk(b, 112), ownerSwitchboard: pk(b, 144), /** the same bytes, as they are used */ pushProg: pk(b, 112), pushSet: pk(b, 144), entries };
 }
 
 const u64 = (b: Buffer, o: number) => b.readBigUInt64LE(o);

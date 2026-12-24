@@ -4,24 +4,27 @@
  */
 import { PublicKey, type Connection, type TransactionInstruction } from "@solana/web3.js";
 import type { LeanDeployment, LeanMakerRef, LeanMarketRef } from "./deployment.js";
-import {
-  parseDex, parseMarket, parsePortfolio, parsePropAmmCtx, parseInsPool, type Dex, type Market, type Portfolio, type Leg, type PropAmmCtx, type InsPool,
-} from "./core2/accounts.js";
-import { BPS_DEN, MODULE_INS_RECEIPT_SIZE, PORTFOLIO_SIZE, SIDE, STATUS } from "./core2/constants.js";
+import { parseDex, parsePortfolio, parsePropAmmCtx, type Dex, type Market, type Portfolio, type Leg, type PropAmmCtx } from "./core2/accounts.js";
+import { BPS_DEN, MAX_PRICE, MODULE_INS_RECEIPT_SIZE, PORTFOLIO_SIZE, SIDE, STATUS } from "./core2/constants.js";
 import {
   depositCollateral, withdrawCollateral, refreshPortfolio, liquidatePortfolio, tradeWithMatcher, takeover, claimResolved,
   closeAccount, clearDeadLeg, startWindDown, resolveMarket, initPortfolio, type VaultAccounts, type MatcherOrder,
 } from "./core2/ix.js";
+import { errorHelp } from "./core2/errors.js";
 import { createProgramAccount } from "./core2/create.js";
 import { marketsOf, openMarketsOf, passedMarkets } from "./core2/markets.js";
 import { discoverPortfolios, loadMarkets, type Row } from "./core2/reads.js";
-import { insDeposit, insWithdraw, insRequestWithdraw, insCancelWithdraw, insCloseReceipt, type PoolKindNo } from "./core2/programs.js";
+import {
+  checkedMarket, checkedPortfolio, contradiction, ownedData, readSnapshot, readTogether, type CoreKeys, type Snapshot, type WantedMarket,
+} from "./core2/snapshot.js";
 import { young } from "./core2/math.js";
-import { propAmmQuote, simulateRefresh, simulateTradeWithPropAmm, type TradeResult, type Result } from "./core2/simulate.js";
+import { propAmmQuote, simulateLiquidate, simulateRefresh, simulateTradeWithPropAmm, type TradeResult, type Result } from "./core2/simulate.js";
 import { legCloseCapU64, legEffQty, legNotional, unsettledPnl, portfolioHealth, liquidationPrice, withdrawable, type PortfolioHealth, type Withdrawable } from "./core2/health.js";
-
-export type PoolKindName = "insurance" | "buffer";
-const poolKindOf = (k: PoolKindName): PoolKindNo => (k === "buffer" ? 1 : 0);
+import { legacySize, MAX_TX_BYTES } from "./tx.js";
+import {
+  findStakes, poolCancelIxs, poolCloseIxs, poolDepositIxs, poolRequestIxs, poolWithdrawIxs, quoteDeposit, readPool, readStake,
+  type DepositQuote, type PoolDepositArgs, type PoolKind, type PoolPrograms, type PoolView, type StakeView,
+} from "./pool.js";
 
 export interface MarketState { symbol: string; ref: LeanMarketRef; address: PublicKey; market: Market }
 export interface Position {
@@ -29,17 +32,30 @@ export interface Position {
   /** contracts to show, and the most a trade can close */
   size: bigint; closeSize: bigint; notional: bigint; unsettledPnl: bigint;
 }
+/**
+ * What a trade would do now. It is also the order to sign: `openPosition({ ...preview, taker })` carries the limit that was shown.
+ */
 export interface TradePreview {
-  symbol: string; side: "long" | "short"; qty: bigint; limitPrice: bigint;
-  /** what the maker would fill now */
+  portfolio: PublicKey; symbol: string; side: "long" | "short"; qty: bigint; limitPrice: bigint;
+  /** what the maker would fill now, and at which price; less than `qty` when the maker fills less in one transaction */
   price: bigint; fillQty: bigint;
-  /** the whole trade run on the present accounts: both portfolios after, or why the program would refuse */
+  /**
+   * the whole trade run on the present accounts: both portfolios after, or why the program would refuse. `market` is then the one that is the
+   * reason; with 106 it can be another one than the one traded, in which a side has a position and whose price is old
+   */
   result: Result<TradeResult>;
 }
 export interface TradeArgs {
   portfolio: PublicKey; taker: PublicKey; symbol: string; side: "long" | "short"; qty: bigint;
-  /** worst price taken; default: the maker's present price moved `maxSlippageBps` against the taker */
+  /**
+   * Worst price taken. Give the one that the user saw (`TradePreview.limitPrice`). Without it the limit is worked out from the maker's price at the
+   * moment of this call, moved `maxSlippageBps` (default 1 %) against the taker, and that price can have moved since the user looked.
+   */
   limitPrice?: bigint; maxSlippageBps?: bigint;
+  /** the maker fills only so much in one transaction. An order for more throws, unless this is set: then the rest has to be ordered again */
+  partial?: boolean;
+  /** false leaves out the two refreshes, for a caller that sends them in a transaction of its own because one does not hold them all */
+  refresh?: boolean;
 }
 
 export const DEFAULT_MAX_SLIPPAGE_BPS = 100n;
@@ -48,58 +64,53 @@ export class LeanClient {
   constructor(readonly conn: Connection, readonly deployment: LeanDeployment) {}
 
   get programs() { return this.deployment.programs; }
+  /** this deployment's Core and dex: what the add-on readers are given */
+  get coreKeys(): CoreKeys { return { core: this.programs.percolator, dex: this.deployment.dex }; }
   private ref(symbol: string): LeanMarketRef {
-    const r = this.deployment.markets[symbol];
+    const all = this.deployment.markets, r = Object.hasOwn(all, symbol) ? all[symbol] : undefined;
     if (!r) throw new Error(`unknown market symbol "${symbol}" (this deployment has: ${Object.keys(this.deployment.markets).join(", ")})`);
     return r;
   }
-  symbolOf(market: PublicKey): string | null {
-    for (const r of Object.values(this.deployment.markets)) if (r.market.equals(market)) return r.symbol;
+  private wanted(symbol: string): WantedMarket { const r = this.ref(symbol); return { market: r.market, marketId: r.marketId, name: symbol }; }
+  /** the name in the manifest; null for a market it does not have, and for one that was made again at the address (another number) */
+  symbolOf(market: PublicKey, marketId: bigint): string | null {
+    for (const r of Object.values(this.deployment.markets)) if (r.market.equals(market) && r.marketId === marketId) return r.symbol;
     return null;
-  }
-  private async bytes(address: PublicKey, what: string): Promise<Uint8Array> {
-    const i = await this.conn.getAccountInfo(address, "confirmed");
-    if (!i) throw new Error(`${what} ${address.toBase58()}: account not found`);
-    return i.data;
-  }
-  /** an account of Core: bytes that look right in somebody else's account show nothing */
-  private async core(address: PublicKey, what: string): Promise<Uint8Array | null> {
-    const i = await this.conn.getAccountInfo(address, "confirmed");
-    if (i && !i.owner.equals(this.programs.percolator)) throw new Error(`${what} ${address.toBase58()} is not an account of this deployment's Core`);
-    return i ? i.data : null;
-  }
-  private ourDex(dex: PublicKey, what: string, address: PublicKey) {
-    if (!dex.equals(this.deployment.dex)) throw new Error(`${what} ${address.toBase58()} belongs to another dex (${dex.toBase58()})`);
-  }
-  private async coreBytes(address: PublicKey, what: string): Promise<Uint8Array> {
-    const d = await this.core(address, what);
-    if (!d) throw new Error(`${what} ${address.toBase58()}: account not found`);
-    return d;
   }
 
   // ------------------------------------------------------------ reads
-  async getDex(): Promise<Dex> { return parseDex(await this.coreBytes(this.deployment.dex, "dex")); }
+  /**
+   * Portfolios with all of their markets, and the markets of `symbols`, checked and all of one moment. Everything that this client shows or builds comes
+   * from this; use it for figures of your own too, rather than several reads one after the other.
+   */
+  snapshot(portfolios: readonly PublicKey[], symbols: readonly string[] = []): Promise<Snapshot> {
+    return readSnapshot(this.conn, this.coreKeys, { portfolios, markets: symbols.map((x) => this.wanted(x)) });
+  }
+  async getDex(): Promise<Dex> {
+    const k = this.deployment.dex;
+    return parseDex(ownedData((await readTogether(this.conn, [k])).account(k), k, this.programs.percolator, "dex"));
+  }
   async vaultAccounts(): Promise<VaultAccounts> {
     const dex = await this.getDex();
     return { dex: this.deployment.dex, mint: dex.quoteMint, vault: dex.vault };
   }
   async getSlot(): Promise<bigint> { return BigInt(await this.conn.getSlot("confirmed")); }
+  /** throws when the market is closed, or when another one was made at its address */
   async getMarket(symbol: string): Promise<MarketState> {
-    const ref = this.ref(symbol);
-    const market = parseMarket(await this.coreBytes(ref.market, `market ${symbol}`));
-    this.ourDex(market.dex, `market ${symbol}`, ref.market);
-    return { symbol, ref, address: ref.market, market };
+    const ref = this.ref(symbol), r = await readTogether(this.conn, [ref.market]);
+    return { symbol, ref, address: ref.market, market: checkedMarket(r.account(ref.market), this.wanted(symbol), this.coreKeys) };
   }
+  /** the manifest's markets by symbol. One that is closed is not in it. Throws when another market was made at an address of the manifest. */
   async getMarkets(): Promise<Record<string, MarketState>> {
-    const refs = Object.values(this.deployment.markets);
-    const all = await loadMarkets(this.conn, this.programs.percolator, refs.map((r) => r.market));
-    for (const r of refs) this.ourDex(all.get(r.market.toBase58())!.dex, `market ${r.symbol}`, r.market);
-    return Object.fromEntries(refs.map((ref) => [ref.symbol, { symbol: ref.symbol, ref, address: ref.market, market: all.get(ref.market.toBase58())! }]));
+    const refs = Object.values(this.deployment.markets), all = await loadMarkets(this.conn, this.coreKeys, refs.map((r) => this.wanted(r.symbol)));
+    return Object.fromEntries(refs.flatMap((ref): [string, MarketState][] => {
+      const market = all.get(ref.market.toBase58());
+      return market ? [[ref.symbol, { symbol: ref.symbol, ref, address: ref.market, market }]] : [];
+    }));
   }
   async getPortfolio(address: PublicKey): Promise<Portfolio | null> {
-    const d = await this.core(address, "portfolio"), p = d ? parsePortfolio(d) : null;
-    if (p) this.ourDex(p.dex, "portfolio", address);
-    return p;
+    const a = (await readTogether(this.conn, [address])).account(address);
+    return a ? checkedPortfolio(a, address, this.coreKeys) : null;
   }
   async requirePortfolio(address: PublicKey): Promise<Portfolio> {
     const p = await this.getPortfolio(address);
@@ -109,19 +120,27 @@ export class LeanClient {
   findPortfolios(opts: { owner?: PublicKey } = {}): Promise<Row<Portfolio>[]> {
     return discoverPortfolios(this.conn, this.programs.percolator, { dex: this.deployment.dex, owner: opts.owner });
   }
-  /** every market any of these portfolios has a place in, plus `extra` */
-  marketsFor(portfolios: readonly Portfolio[], extra: readonly PublicKey[] = []): Promise<Map<string, Market>> {
-    return loadMarkets(this.conn, this.programs.percolator, [...portfolios.flatMap((p) => p.legs.map((l) => l.market)), ...extra]);
+  /**
+   * Every market any of these portfolios has a place in, plus `extra`, for portfolios that were read before (a scan). Throws when the two reads
+   * contradict each other. For one or two portfolios use `snapshot`, which reads all at once.
+   */
+  async marketsFor(portfolios: readonly Portfolio[], extra: readonly PublicKey[] = []): Promise<Map<string, Market>> {
+    const list = new Map([...portfolios.flatMap((p) => p.legs.map((l) => l.market)), ...extra].map((k) => [k.toBase58(), k]));
+    const markets = await loadMarkets(this.conn, this.coreKeys, [...list.values()].map((market) => ({ market })));
+    for (const p of portfolios) {
+      const why = contradiction(p, markets);
+      if (why) throw new Error(`the node's answers do not fit together (${why}): read again`);
+    }
+    for (const k of extra) if (!markets.has(k.toBase58())) throw new Error(`market ${k.toBase58()}: account not found`);
+    return markets;
   }
   /** open positions, labelled by market symbol (`market#<id>` for a market outside the manifest) */
   async getPositions(portfolio: PublicKey): Promise<Position[]> {
-    const p = await this.requirePortfolio(portfolio);
-    const markets = await this.marketsFor([p]);
-    return p.legs.filter((l) => l.side !== SIDE.FLAT).map((l) => {
-      const m = markets.get(l.market.toBase58())!;
-      const long = l.side === SIDE.LONG;
+    const s = await this.snapshot([portfolio]);
+    return s.portfolio(portfolio).legs.filter((l) => l.side !== SIDE.FLAT).map((l) => {
+      const m = s.market(l.market), long = l.side === SIDE.LONG;
       return {
-        symbol: this.symbolOf(l.market) ?? `market#${l.marketId}`, side: long ? ("long" as const) : ("short" as const),
+        symbol: this.symbolOf(l.market, l.marketId) ?? `market#${l.marketId}`, side: long ? ("long" as const) : ("short" as const),
         market: l.market, marketId: l.marketId, leg: l, rawBasis: l.rawBasis, size: legEffQty(m, l),
         closeSize: legCloseCapU64(l.rawBasis, long ? m.oiLong : m.oiShort, long ? m.rawBasisLong : m.rawBasisShort),
         notional: legNotional(m, l), unsettledPnl: unsettledPnl(m, l),
@@ -129,16 +148,17 @@ export class LeanClient {
     });
   }
   async getHealth(portfolio: PublicKey): Promise<PortfolioHealth> {
-    const p = await this.requirePortfolio(portfolio);
-    return portfolioHealth(p, await this.marketsFor([p]), await this.getSlot());
+    const s = await this.snapshot([portfolio]);
+    return portfolioHealth(s.portfolio(portfolio), s.markets, s.slot);
   }
+  /** null: no price does it, no position there, or the market does not take prices any more */
   async getLiquidationPrice(portfolio: PublicKey, symbol: string): Promise<bigint | null> {
-    const p = await this.requirePortfolio(portfolio), market = this.ref(symbol).market;
-    return liquidationPrice(p, await this.marketsFor([p], [market]), await this.getSlot(), market);
+    const s = await this.snapshot([portfolio], [symbol]);
+    return liquidationPrice(s.portfolio(portfolio), s.markets, s.slot, this.ref(symbol).market);
   }
   async getWithdrawable(portfolio: PublicKey): Promise<Withdrawable> {
-    const p = await this.requirePortfolio(portfolio);
-    return withdrawable(p, await this.marketsFor([p]), await this.getSlot());
+    const s = await this.snapshot([portfolio]);
+    return withdrawable(s.portfolio(portfolio), s.markets, s.slot);
   }
 
   // ------------------------------------------------------------ accounts and money
@@ -152,6 +172,7 @@ export class LeanClient {
   }
   /** anybody may pay into any portfolio */
   async deposit(a: { portfolio: PublicKey; depositor: PublicKey; sourceToken: PublicKey; amount: bigint }): Promise<TransactionInstruction[]> {
+    if (a.amount <= 0n) throw new RangeError(`amount must be above 0, got ${a.amount}`);
     return [depositCollateral(this.programs.percolator, { ...(await this.vaultAccounts()), ...a })];
   }
   private refreshIx(portfolio: PublicKey, p: Portfolio): TransactionInstruction[] {
@@ -161,15 +182,13 @@ export class LeanClient {
   async refresh(a: { portfolio: PublicKey }): Promise<TransactionInstruction[]> {
     return this.refreshIx(a.portfolio, await this.requirePortfolio(a.portfolio));
   }
-  /** refresh, then withdraw. Default amount: all that may be withdrawn now; throws with the reason when that is nothing. */
+  /** refresh, then withdraw. Default amount: all that may be withdrawn now. Throws when that is nothing, with the reason, or less than `amount`. */
   async withdraw(a: { portfolio: PublicKey; owner: PublicKey; destToken: PublicKey; amount?: bigint }): Promise<TransactionInstruction[]> {
-    const p = await this.requirePortfolio(a.portfolio);
-    let amount = a.amount;
-    if (amount === undefined) {
-      const w = withdrawable(p, await this.marketsFor([p]), await this.getSlot());
-      if (w.amount === 0n) throw new Error(`nothing can be withdrawn: ${w.reason ?? "no free money"}`);
-      amount = w.amount;
-    }
+    const s = await this.snapshot([a.portfolio]), p = s.portfolio(a.portfolio);
+    const w = withdrawable(p, s.markets, s.slot), amount = a.amount ?? w.amount;
+    if (w.amount === 0n) throw new Error(`nothing can be withdrawn: ${w.reason ?? "no free money"}`);
+    if (amount <= 0n) throw new RangeError(`amount must be above 0, got ${amount}`);
+    if (amount > w.amount) throw new Error(`at most ${w.amount} can be withdrawn now, not ${amount}`);
     return [
       ...this.refreshIx(a.portfolio, p),
       withdrawCollateral(this.programs.percolator, {
@@ -178,9 +197,16 @@ export class LeanClient {
       }),
     ];
   }
-  /** only an empty portfolio (no money, no places); its rent goes to the owner */
-  closePortfolio(a: { portfolio: PublicKey; owner: PublicKey }): TransactionInstruction[] {
-    return [closeAccount(this.programs.percolator, { portfolio: a.portfolio, owner: a.owner })];
+  /**
+   * Close the account; its rent goes to the owner. Core closes only an empty one, and anybody can pay a little into it, so what is in it is taken out in the
+   * same transaction, to `destToken`. Throws while it has places in markets, or holds money and no `destToken` is given.
+   */
+  async closePortfolio(a: { portfolio: PublicKey; owner: PublicKey; destToken?: PublicKey }): Promise<TransactionInstruction[]> {
+    const p = await this.requirePortfolio(a.portfolio), close = closeAccount(this.programs.percolator, { portfolio: a.portfolio, owner: a.owner });
+    if (p.legs.length) throw new Error(`the portfolio still has places in ${p.legs.length} market(s): close the positions, then refresh or claim`);
+    if (p.capital === 0n) return [close];
+    if (!a.destToken) throw new Error(`the portfolio holds ${p.capital} units of money: name destToken, the token account that gets them`);
+    return [withdrawCollateral(this.programs.percolator, { ...(await this.vaultAccounts()), portfolio: a.portfolio, owner: a.owner, destToken: a.destToken, amount: p.capital }), close];
   }
 
   // ------------------------------------------------------------ trading against the PropAmm
@@ -189,70 +215,84 @@ export class LeanClient {
     if (!m) throw new Error(`no maker for ${symbol} in this deployment`);
     return m;
   }
+  private get propAmm(): PublicKey {
+    if (!this.programs.propAmm) throw new Error("this deployment has no PropAmm: markets of the Launcher trade against their pool (riskExit.buildTrade)");
+    return this.programs.propAmm;
+  }
+  /** the maker's settings: an account of this deployment's PropAmm */
   async getMakerCtx(symbol?: string): Promise<PropAmmCtx> {
     const maker = symbol ? this.makerOf(symbol) : this.deployment.maker;
     if (!maker) throw new Error("deployment has no maker");
-    return parsePropAmmCtx(await this.bytes(maker.ctx, "maker settings"));
+    return this.ctxOf(await readTogether(this.conn, [maker.ctx]), maker);
+  }
+  private ctxOf(r: Pick<Snapshot, "account">, maker: LeanMakerRef): PropAmmCtx {
+    return parsePropAmmCtx(ownedData(r.account(maker.ctx), maker.ctx, this.propAmm, "maker settings", "PropAmm"));
   }
   private async tradeContext(a: { portfolio: PublicKey; symbol: string }) {
-    const maker = this.makerOf(a.symbol), market = this.ref(a.symbol).market;
-    const [taker, makerPfl, ctx, slot] = await Promise.all([
-      this.requirePortfolio(a.portfolio), this.requirePortfolio(maker.portfolio), this.getMakerCtx(a.symbol), this.getSlot(),
-    ]);
-    const markets = await this.marketsFor([taker, makerPfl], [market]);
-    const m = markets.get(market.toBase58())!, id = this.ref(a.symbol).marketId;
-    // a closed market's address can be made again with other terms and another price key, and on another dex with the same number
-    this.ourDex(m.dex, `market ${a.symbol}`, market);
-    if (m.marketId !== id) throw new Error(`market ${a.symbol} at ${market.toBase58()} has number ${m.marketId}, the manifest says ${id}: it was closed and made again`);
-    return { maker, market, taker, makerPfl, ctx, slot, markets, m };
+    const maker = this.makerOf(a.symbol), w = this.wanted(a.symbol);
+    const s = await readSnapshot(this.conn, this.coreKeys, { portfolios: [a.portfolio, maker.portfolio], markets: [w], also: [maker.ctx] });
+    const makerPfl = s.portfolio(maker.portfolio);
+    if (!makerPfl.matcherCtx.equals(maker.ctx)) throw new Error(`the maker ${maker.portfolio.toBase58()} does not take orders through the settings ${maker.ctx.toBase58()} at present`);
+    return { maker, market: w.market, taker: s.portfolio(a.portfolio), makerPfl, ctx: this.ctxOf(s, maker), slot: s.slot, markets: s.markets, m: s.market(w.market) };
   }
-  private quoteAndLimit(x: Awaited<ReturnType<LeanClient["tradeContext"]>>, a: TradeArgs) {
+  private quoteAndLimit(x: Awaited<ReturnType<LeanClient["tradeContext"]>>, a: Omit<TradeArgs, "taker">) {
     if (a.qty <= 0n) throw new RangeError("qty must be above 0");
     const bps = a.maxSlippageBps ?? DEFAULT_MAX_SLIPPAGE_BPS;
     if (bps < 0n || bps > BPS_DEN) throw new RangeError(`maxSlippageBps must be 0..10000, got ${bps}`);
-    const buy = a.side === "long";
-    const oldPrice = !(x.m.status === STATUS.ACTIVE && young(x.m.markPrice, x.slot, x.m.lastOracleSlot, x.m.maxStaleness));
-    const [q] = propAmmQuote(x.ctx, [{ marketId: x.m.marketId, takerBuys: buy, qty: a.qty, mark: x.m.markPrice, bandBps: x.m.imBps - x.m.mmBps, oldPrice }]);
     if (a.limitPrice !== undefined && a.limitPrice <= 0n) throw new RangeError(`limitPrice must be above 0, got ${a.limitPrice}: a sell limit of 0 takes any price`);
-    const slip = (q.price * bps) / BPS_DEN;
+    if (x.m.status !== STATUS.ACTIVE) throw new Error(`the market ${a.symbol} is ending and takes no more orders. A position in it leaves with refresh() and clearDeadLeg() in one transaction`);
+    const buy = a.side === "long";
+    const oldPrice = !(young(x.m.markPrice, x.slot, x.m.lastOracleSlot, x.m.maxStaleness));
+    if (oldPrice) throw new Error(`the last price of ${a.symbol} is too old for an order (oracleStale, 106): its price has to be updated first`);
+    const [q] = propAmmQuote(x.ctx, [{ marketId: x.m.marketId, takerBuys: buy, qty: a.qty, mark: x.m.markPrice, bandBps: x.m.imBps - x.m.mmBps, oldPrice: false }]);
+    const slip = (q.price * bps) / BPS_DEN; // rounded down: never more than the user agreed to
     const limit = a.limitPrice ?? (buy ? q.price + slip : q.price - slip);
-    return { quote: q, limit: limit > 0n ? limit : 1n, buy };
+    return { quote: q, limit: limit < 1n ? 1n : limit > MAX_PRICE ? MAX_PRICE : limit, buy };
   }
   private order(x: Awaited<ReturnType<LeanClient["tradeContext"]>>, o: { buy: boolean; qty: bigint; limit: bigint; onlyReduce?: boolean }) {
     const passed = passedMarkets([x.taker, x.makerPfl], [{ market: x.market, marketId: x.m.marketId }]);
     return passed.map((k): MatcherOrder => (k.market.equals(x.market) ? { market: k.market, ...o } : { market: k.market, qty: 0n }));
   }
-  private tradeIxs(x: Awaited<ReturnType<LeanClient["tradeContext"]>>, a: { portfolio: PublicKey; taker: PublicKey }, orders: MatcherOrder[]): TransactionInstruction[] {
-    return [
-      ...this.refreshIx(a.portfolio, x.taker),
-      ...this.refreshIx(x.maker.portfolio, x.makerPfl),
+  private tradeIxs(x: Awaited<ReturnType<LeanClient["tradeContext"]>>, a: Omit<TradeArgs, "side">, o: { quote: { qty: bigint }; limit: bigint; buy: boolean; onlyReduce?: boolean }): TransactionInstruction[] {
+    if (o.quote.qty < a.qty && !a.partial)
+      throw new Error(`the maker fills at most ${o.quote.qty} in one transaction, ${a.qty} asked: order that much, or set partial and order the rest afterwards`);
+    const orders = this.order(x, { buy: o.buy, qty: a.qty, limit: o.limit, ...(o.onlyReduce ? { onlyReduce: true } : {}) });
+    const ixs = [
+      ...(a.refresh === false ? [] : [...this.refreshIx(a.portfolio, x.taker), ...this.refreshIx(x.maker.portfolio, x.makerPfl)]),
       tradeWithMatcher(this.programs.percolator, {
         dex: this.deployment.dex, takerPortfolio: a.portfolio, taker: a.taker, makerPortfolio: x.maker.portfolio,
-        matcherProgram: this.programs.propAmm, matcherCtx: x.maker.ctx, orders,
+        matcherProgram: this.propAmm, matcherCtx: x.maker.ctx, orders,
       }),
     ];
+    const size = legacySize(ixs, a.taker);
+    if (size > MAX_TX_BYTES)
+      throw new Error(`the order needs a transaction of ${size} bytes, ${MAX_TX_BYTES} fit: you and the maker have places in ${orders.length} markets. Send refresh() of both portfolios in a transaction of its own, then order with refresh: false`);
+    return ixs;
   }
-  /** the price the maker would give now and both portfolios after the trade; nothing is built */
-  async previewTrade(a: Omit<TradeArgs, "taker">): Promise<TradePreview> {
-    const x = await this.tradeContext(a), q = this.quoteAndLimit(x, { ...a, taker: PublicKey.default });
-    // the transaction refreshes both first, so the preview does too
-    const after = (p: Portfolio, markets: ReadonlyMap<string, Market>) => {
-      const r = simulateRefresh(p, markets, x.slot);
-      return r.ok ? r : { portfolio: p, markets: new Map(markets) };
-    };
-    const t = after(x.taker, x.markets), m = after(x.makerPfl, t.markets);
-    const result = simulateTradeWithPropAmm({
-      taker: t.portfolio, maker: m.portfolio, ctx: x.ctx, markets: m.markets, slot: x.slot, orders: this.order(x, { buy: q.buy, qty: a.qty, limit: q.limit }),
-    });
-    return { symbol: a.symbol, side: a.side, qty: a.qty, limitPrice: q.limit, price: q.quote.price, fillQty: q.quote.qty, result };
-  }
-  /** buy (long) or sell (short) `qty` against the maker. Reduces an opposite position first. */
-  async openPosition(a: TradeArgs): Promise<TransactionInstruction[]> {
+  /** the price the maker would give now, the limit that goes with it and both portfolios after the trade; nothing is built */
+  async previewTrade(a: Omit<TradeArgs, "taker" | "partial" | "refresh">): Promise<TradePreview> {
     const x = await this.tradeContext(a), q = this.quoteAndLimit(x, a);
-    return this.tradeIxs(x, a, this.order(x, { buy: q.buy, qty: a.qty, limit: q.limit }));
+    return { portfolio: a.portfolio, symbol: a.symbol, side: a.side, qty: a.qty, limitPrice: q.limit, price: q.quote.price, fillQty: q.quote.qty, result: this.tried(x, a.qty, q) };
   }
-  /** close `qty` (default: all that can be closed) of the position in `symbol`; never opens one the other way. The default limit (1 %) holds here too, so in
-   *  a fast market the close can be refused: to get out at any price give `limitPrice` 1n for a long, `MAX_PRICE` for a short. */
+  /** the order as the program would run it now */
+  private tried(x: Awaited<ReturnType<LeanClient["tradeContext"]>>, qty: bigint, q: { buy: boolean; limit: bigint }): Result<TradeResult> {
+    // the transaction refreshes both first, so this does too; a refresh that is refused refuses the trade
+    const t = simulateRefresh(x.taker, x.markets, x.slot);
+    if (!t.ok) return { ...t, reason: `${t.reason} (taker)` };
+    const m = simulateRefresh(x.makerPfl, t.markets, x.slot);
+    if (!m.ok) return { ...m, reason: `${m.reason} (maker)` };
+    return simulateTradeWithPropAmm({ taker: t.portfolio, maker: m.portfolio, ctx: x.ctx, markets: m.markets, slot: x.slot, orders: this.order(x, { buy: q.buy, qty, limit: q.limit }) });
+  }
+  /** buy (long) or sell (short) `qty` against the maker. Reduces an opposite position first. After a preview: `openPosition({ ...preview, taker })`. */
+  async openPosition(a: TradeArgs): Promise<TransactionInstruction[]> {
+    const x = await this.tradeContext(a), q = this.quoteAndLimit(x, a), t = this.tried(x, a.qty, q);
+    if (!t.ok) throw new Error(`the program would refuse this order now: ${t.reason}${t.code === null ? "" : ` (${t.code}): ${/\(maker\)$/.test(t.reason) ? "the maker cannot take so much, try a smaller size" : errorHelp(t.code)}`}`);
+    return this.tradeIxs(x, a, q);
+  }
+  /**
+   * Close `qty` (default: all that can be closed) of the position in `symbol`; never opens one the other way. The default limit (1 %) holds here too, so in
+   * a fast market the close can be refused: to get out at any price give `limitPrice` 1n for a long, `MAX_PRICE` for a short.
+   */
   async closePosition(a: Omit<TradeArgs, "side" | "qty"> & { qty?: bigint }): Promise<TransactionInstruction[]> {
     const x = await this.tradeContext(a);
     const leg = x.taker.legs.find((l) => l.market.equals(x.market) && l.side !== SIDE.FLAT);
@@ -261,19 +301,43 @@ export class LeanClient {
     const cap = legCloseCapU64(leg.rawBasis, long ? x.m.oiLong : x.m.oiShort, long ? x.m.rawBasisLong : x.m.rawBasisShort);
     if (cap === 0n) throw new Error(`the ${a.symbol} position is too small to trade; a keeper can clear it (ClearDeadLeg)`);
     if (a.qty !== undefined && a.qty <= 0n) throw new RangeError("qty must be above 0");
-    const qty = a.qty === undefined || a.qty > cap ? cap : a.qty;
-    const q = this.quoteAndLimit(x, { ...a, side: long ? "short" : "long", qty });
-    return this.tradeIxs(x, a, this.order(x, { buy: q.buy, qty, limit: q.limit, onlyReduce: true }));
+    const o = { ...a, side: long ? ("short" as const) : ("long" as const), qty: a.qty === undefined || a.qty > cap ? cap : a.qty };
+    return this.tradeIxs(x, o, { ...this.quoteAndLimit(x, o), onlyReduce: true });
   }
+
+  // ------------------------------------------------------------ the pool behind a market (InsuranceModule)
+  private get poolPrograms(): PoolPrograms { return { ...this.coreKeys, insuranceModule: this.programs.insuranceModule }; }
+  /** The pool that the market names: money, shares, waiting times. A Launcher market has a `buffer` pool. */
+  async getPool(a: { market: PublicKey; kind: PoolKind }): Promise<PoolView> { return (await readPool(this.conn, this.poolPrograms, a)).pool; }
+  /** One holder's receipt with its pool: what it is worth, what is asked for, from which slot it can be taken. */
+  async getStake(receipt: PublicKey): Promise<StakeView> { return (await readStake(this.conn, this.poolPrograms, receipt)).stake; }
+  /** all receipts of a holder; `market` and `kind`: only those. A receipt stays in the list when its market is gone */
+  findStakes(a: { owner: PublicKey; market?: PublicKey; kind?: PoolKind }): Promise<StakeView[]> { return findStakes(this.conn, this.poolPrograms, a); }
+  /** What a deposit gives now, and the fewest shares taken. It is also the order to sign: `poolDeposit({ ...quote, owner, sourceToken, receipt })`. */
+  async previewPoolDeposit(a: { market: PublicKey; kind: PoolKind; amount: bigint; maxSlippageBps?: bigint }): Promise<DepositQuote> {
+    return quoteDeposit(await this.getPool(a), a.amount, a.maxSlippageBps);
+  }
+  /** Put money into the pool of a market. `receipt`: the holder's own in this pool, or a new key pair's public key, which then signs. */
+  poolDeposit(a: PoolDepositArgs): Promise<TransactionInstruction[]> {
+    return poolDepositIxs(this.conn, this.poolPrograms, a, () => this.conn.getMinimumBalanceForRentExemption(MODULE_INS_RECEIPT_SIZE));
+  }
+  /** Ask for shares (default all). What they can pay at most is fixed now; losses until the withdrawal still count. */
+  poolRequestWithdraw(a: { receipt: PublicKey; owner: PublicKey; shares?: bigint }): Promise<TransactionInstruction[]> { return poolRequestIxs(this.conn, this.poolPrograms, a); }
+  poolCancelRequest(a: { receipt: PublicKey; owner: PublicKey }): Promise<TransactionInstruction[]> { return poolCancelIxs(this.conn, this.poolPrograms, a); }
+  /** Take out what was asked for (default all of it), once the waiting times are over. Throws with the reason and the slots that are left. */
+  poolWithdraw(a: { receipt: PublicKey; owner: PublicKey; destToken: PublicKey; shares?: bigint; minPayout?: bigint; maxSlippageBps?: bigint }): Promise<TransactionInstruction[]> { return poolWithdrawIxs(this.conn, this.poolPrograms, a); }
+  /** Close a receipt that is empty or worth nothing; its rent goes to the owner. */
+  poolClose(a: { receipt: PublicKey; owner: PublicKey }): Promise<TransactionInstruction[]> { return poolCloseIxs(this.conn, this.poolPrograms, a); }
 
   // ------------------------------------------------------------ keeper calls
   async liquidate(a: { portfolio: PublicKey }): Promise<TransactionInstruction[]> {
-    const p = await this.requirePortfolio(a.portfolio);
+    const s = await this.snapshot([a.portfolio]), p = s.portfolio(a.portfolio), r = simulateLiquidate(p, s.markets, s.slot);
+    if (!r.ok) throw new Error(r.code === 116 ? "the portfolio can pay what it owes: nothing to close" : `the program would refuse this now: ${r.reason}`);
     return [liquidatePortfolio(this.programs.percolator, { dex: this.deployment.dex, portfolio: a.portfolio, markets: marketsOf(p).map((x) => x.market) })];
   }
   /** refresh both, then take over up to `contracts` of the loser's position in `market` */
   async takeover(a: { loser: PublicKey; takerPortfolio: PublicKey; taker: PublicKey; market: PublicKey; contracts: bigint }): Promise<TransactionInstruction[]> {
-    const [l, t] = await Promise.all([this.requirePortfolio(a.loser), this.requirePortfolio(a.takerPortfolio)]);
+    const s = await this.snapshot([a.loser, a.takerPortfolio]), l = s.portfolio(a.loser), t = s.portfolio(a.takerPortfolio);
     return [
       ...this.refreshIx(a.loser, l),
       ...this.refreshIx(a.takerPortfolio, t),
@@ -288,48 +352,18 @@ export class LeanClient {
   resolveMarket(a: { market: PublicKey }): TransactionInstruction[] { return [resolveMarket(this.programs.percolator, a)]; }
   /** after a market is resolved: move the unpaid gain of that market into the portfolio's free money */
   async claimResolved(a: { portfolio: PublicKey; market: PublicKey }): Promise<TransactionInstruction[]> {
-    const leg = (await this.requirePortfolio(a.portfolio)).legs.find((l) => l.market.equals(a.market));
+    const s = await this.snapshot([a.portfolio]), leg = s.portfolio(a.portfolio).legs.find((l) => l.market.equals(a.market));
     if (!leg) throw new Error("the portfolio has no place in that market");
+    if (s.market(a.market).status !== STATUS.RESOLVED) throw new Error("the market is not resolved yet: until then a refresh pays what the market has");
     return [claimResolved(this.programs.percolator, { market: a.market, portfolio: a.portfolio, place: leg.index })];
   }
-
-  // ------------------------------------------------------------ insurance / buffer pools
-  private async pool(symbol: string, kind: PoolKindName): Promise<{ address: PublicKey; pool: InsPool }> {
-    const ref = this.ref(symbol), address = kind === "buffer" ? ref.bufPool : ref.insPool;
-    if (!address) throw new Error(`market ${symbol} has no ${kind} pool in this deployment`);
-    return { address, pool: parseInsPool(await this.bytes(address, `${kind} pool ${symbol}`)) };
-  }
-  private async poolAccounts(symbol: string, kind: PoolKindName, owner: PublicKey, receipt: PublicKey) {
-    const { address } = await this.pool(symbol, kind);
-    return { ...(await this.vaultAccounts()), pool: address, receipt, owner, market: this.ref(symbol).market, percolatorProgram: this.programs.percolator };
-  }
-  /** `minShares` is the least number of shares accepted, and has to be named (0n = any). `freshReceipt` creates the receipt, which then signs. */
-  async poolDeposit(a: { symbol: string; kind: PoolKindName; owner: PublicKey; receipt: PublicKey; freshReceipt: boolean; sourceToken: PublicKey; amount: bigint; minShares: bigint }): Promise<TransactionInstruction[]> {
-    const pre = a.freshReceipt
-      ? [createProgramAccount({ payer: a.owner, account: a.receipt, programId: this.programs.insuranceModule, space: MODULE_INS_RECEIPT_SIZE })] : [];
-    return [...pre, insDeposit(this.programs.insuranceModule, {
-      ...(await this.poolAccounts(a.symbol, a.kind, a.owner, a.receipt)), sourceToken: a.sourceToken, amount: a.amount, minShares: a.minShares, freshReceipt: a.freshReceipt,
-    })];
-  }
-  async poolRequestWithdraw(a: { symbol: string; kind: PoolKindName; owner: PublicKey; receipt: PublicKey; shares: bigint }): Promise<TransactionInstruction[]> {
-    const { address } = await this.pool(a.symbol, a.kind);
-    return [insRequestWithdraw(this.programs.insuranceModule, { pool: address, receipt: a.receipt, owner: a.owner, market: this.ref(a.symbol).market, shares: a.shares })];
-  }
-  /** `minPayout` is the least money accepted: at least 1, because the program refuses 0 (103). There is no default; this throws below 1. */
-  async poolWithdraw(a: { symbol: string; kind: PoolKindName; owner: PublicKey; receipt: PublicKey; destToken: PublicKey; burnShares: bigint; minPayout: bigint }): Promise<TransactionInstruction[]> {
-    return [insWithdraw(this.programs.insuranceModule, {
-      ...(await this.poolAccounts(a.symbol, a.kind, a.owner, a.receipt)), destToken: a.destToken, shares: a.burnShares, minPayout: a.minPayout, poolKind: poolKindOf(a.kind),
-    })];
-  }
-  poolCancelWithdraw(a: { owner: PublicKey; receipt: PublicKey }): TransactionInstruction[] { return [insCancelWithdraw(this.programs.insuranceModule, a)]; }
-  poolCloseReceipt(a: { owner: PublicKey; receipt: PublicKey }): TransactionInstruction[] { return [insCloseReceipt(this.programs.insuranceModule, a)]; }
 }
 
-/** the instructions that book a portfolio's closed positions (their unpaid gain), or none */
-export async function realizeFlatLegs(conn: Connection, portfolio: PublicKey, a: { percolator: PublicKey }): Promise<TransactionInstruction[]> {
-  const i = await conn.getAccountInfo(portfolio, "confirmed");
+/** the instructions that book a portfolio's closed positions (their unpaid gain), or none. Throws for an account that is not Core's. */
+export async function realizeFlatLegs(conn: Pick<Connection, "getMultipleAccountsInfo">, portfolio: PublicKey, a: { percolator: PublicKey }): Promise<TransactionInstruction[]> {
+  const i = (await readTogether(conn, [portfolio])).account(portfolio);
   if (!i) return [];
-  const p = parsePortfolio(i.data);
+  const p = parsePortfolio(ownedData(i, portfolio, a.percolator, "portfolio"));
   return p.legs.some((l) => l.side === SIDE.FLAT)
     ? [refreshPortfolio(a.percolator, { dex: p.dex, portfolio, markets: marketsOf(p).map((x) => x.market) })] : [];
 }
