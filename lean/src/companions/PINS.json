@@ -25,9 +25,9 @@
   },
   "risk.ts": {
     "branch": "rw/longtail",
-    "commit": "df03dc5e1485a9b86474e277c2ed0846b948c095",
+    "commit": "3249d77a50bc9d9e63fa4da3d925d264b1bf454f",
     "uncommitted": false,
-    "sha256": "df767b31952bcdf7172e53d00eded5625eac0d8d493e19a16f230c64c47e0b83"
+    "sha256": "ba295e7b437e4102f567caa4e65d1a7a9bdcda036b80c634de1d2a2d91601309"
   },
   "risk-exit.ts": {
     "branch": "rw/longtail",

@@ -65,7 +65,7 @@ describe("add-on clients", () => {
     expect(order({}).map((ix) => ix.data[0])).toEqual([1]);
     expect(order({ feedProof })[0].keys.map((k) => [k.pubkey, k.isWritable, k.isSigner])).toEqual([[key(2), true, false], [key(5), false, false], [key(10), false, false], [key(11), false, false]]);
     const feed = { price: 1_000_000n, publishSlot: 100n, capUsd: 5_000_000_000n }, says = (slot: bigint, mark: bigint, oi = 0n, f = feed) => rc.feedRefusal(f, slot, mark, oi);
-    expect([says(200n, 1_020_000n), says(201n, 1_000_000n), says(200n, 1_020_001n), says(200n, 979_999n), says(99n, 1_000_000n), says(200n, 1_000_000n, 5_000_000_001n), says(200n, 1_000_000n, 5_000_000_000n)])
+    expect([says(200n, 1_003_003n), says(201n, 1_000_000n), says(200n, 1_003_004n), says(200n, 996_996n), says(99n, 1_000_000n), says(200n, 1_000_000n, 5_000_000_001n), says(200n, 1_000_000n, 5_000_000_000n)])
       .toEqual([null, "old", "far", "far", "no-price", "cap", null]);
     expect(says(200n, 1_000_000n, 0n, { ...feed, price: 0n })).toBe("no-price");
     expect(companionDeploymentFromJson({ schema: "percolator-lean-stack/1", programs: { push_feed: { id: key(1).toBase58() } } }).programs.pushFeed).toEqual(key(1));
