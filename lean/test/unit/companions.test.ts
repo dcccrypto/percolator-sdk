@@ -57,17 +57,21 @@ describe("add-on clients", () => {
     expect(ix.keys.slice(10).map((k) => k.pubkey)).toEqual([key(10), key(11)]);
     expect(rc.deriveRiskCfg(key(1), key(5), key(9))[0]).not.toEqual(rc.deriveRiskCfg(key(1), key(5), key(8))[0]);
   });
-  it("a market of a user on a pusher feed: an order brings the check of its price, and the texts are the program's", () => {
+  it("an order that can open brings the check of the price, and the texts are the program's", () => {
     const rc = companions.riskController, feedProof = { relayCfg: key(10), feed: key(11) };
     const pool = { program: key(1), cfg: key(2), percolator: key(3), dex: key(4), market: key(5), lpPortfolio: key(6), rcPda: key(7) };
     const order = (o: object) => companions.riskExit.orderIxs({ ...pool, marketId: 7n, taker: { legs: [] } as never, takerPortfolio: key(8), takerOwner: key(9), buys: true, qty: 1n, limitPx: 5n, ...o });
     expect(order({ feedProof }).map((ix) => ix.data[0])).toEqual([9, 1]); // FeedCheck, Trade
     expect(order({}).map((ix) => ix.data[0])).toEqual([1]);
     expect(order({ feedProof })[0].keys.map((k) => [k.pubkey, k.isWritable, k.isSigner])).toEqual([[key(2), true, false], [key(5), false, false], [key(10), false, false], [key(11), false, false]]);
-    const feed = { price: 1_000_000n, publishSlot: 100n, capUsd: 5_000_000_000n }, says = (slot: bigint, mark: bigint, oi = 0n, f = feed) => rc.feedRefusal(f, slot, mark, oi);
-    expect([says(200n, 1_003_003n), says(201n, 1_000_000n), says(200n, 1_003_004n), says(200n, 996_996n), says(99n, 1_000_000n), says(200n, 1_000_000n, 5_000_000_001n), says(200n, 1_000_000n, 5_000_000_000n)])
-      .toEqual([null, "old", "far", "far", "no-price", "cap", null]);
-    expect(says(200n, 1_000_000n, 0n, { ...feed, price: 0n })).toBe("no-price");
+    expect(order({ feedProof: rc.NO_GATE }).map((ix) => ix.data[0])).toEqual([1]); // a program from before the open gate
+    // the band: the pool's spread, at most 30 bps of the mark, both sides
+    const says = (price: bigint, mark: bigint, spread = 20n, o: object = {}, oi = 0n) => rc.openRefusal({ price, old: false, halted: false, ...o }, mark, spread, oi);
+    expect([says(1_002_000n, 1_000_000n), says(1_002_001n, 1_000_000n), says(998_000n, 1_000_000n), says(997_999n, 1_000_000n)]).toEqual([null, "far", null, "far"]);
+    expect([says(1_003_000n, 1_000_000n, 100n), says(1_003_001n, 1_000_000n, 100n), says(1_000_001n, 1_000_000n, 0n)]).toEqual([null, "far", "far"]);
+    expect([says(0n, 1_000_000n), says(1_000_000n, 1_000_000n, 20n, { old: true }), says(1_000_000n, 1_000_000n, 20n, { halted: true })]).toEqual(["no-price", "old", "halted"]);
+    expect([5_000_000_000n, 5_000_000_001n].map((oi) => says(1_000_000n, 1_000_000n, 20n, { capUsd: 5_000_000_000n }, oi))).toEqual([null, "cap"]);
+    expect(rc.parseTicket((((100n << 1n) | 1n) << 27n) | 5_000n)).toEqual({ slot: 100n, stepped: true, capUsd: 5_000_000_000n }); expect(rc.parseTicket(10_000n)).toBeNull();
     expect(companionDeploymentFromJson({ schema: "percolator-lean-stack/1", programs: { push_feed: { id: key(1).toBase58() } } }).programs.pushFeed).toEqual(key(1));
     expect(describeCompanionError(1034)).toMatchObject({ companion: "riskController", name: "feedGate" });
     expect(describeCompanionError(982, "feedRelay")).toMatchObject({ name: "userTerms" });

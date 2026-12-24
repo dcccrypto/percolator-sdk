@@ -414,9 +414,7 @@ export async function readTranche(conn: Connection, cfgKey: PublicKey) {
   const now = BigInt(await conn.getSlot("confirmed"));
   const poolState: PoolState = { imShares: rec?.shares ?? 0n, totalShares: pool.totalShares, buffer: live ? mkt!.buffer : 0n };
   return { cfg, pool, poolState, mkt, imReceipt: rec, decimals, V, inSync: cfg.sv + cfg.jv === V, foreignShares, gate, now, allowFreeze,
-    juniorWithdrawable: juniorWithdrawable(gate, cfg.jv, cfg.sv, cfg.seniorShares, cfg.juniorMinBps,
-      cfg.version >= 5 ? { version: cfg.version, jPending: cfg.jPending, jUnlock: cfg.jUnlock, now, exitDelay: cfg.exitDelay, exitWindow: cfg.exitWindow } : undefined),
-    juniorKept: cfg.version >= 5 ? juniorKept(cfg.jv, cfg.jPending) : cfg.jv,
+    ...juniorNow(cfg, live ? settledOf(cfg, V) : cfg, gate, now),
     stakerExitsOpen: cfg.version >= 5 || cfg.exitMode === 0n || gate !== GATE.open };
 }
 
@@ -490,9 +488,16 @@ export interface StakerQuote {
   /** v7: the books a deposit is priced against (the ledger settled to the live NAV), for `mintQuote` */
   books: MintBooks;
 }
+/** the ledger as the program settles it to the live NAV `V`, before it does anything else */
+export const settledOf = (c: TrCfg, V: bigint): Led => settle(hasRealSenior(c.seniorShares), c.seniorGainBps, { sv: c.sv, claim: c.claim, jv: c.jv, jclaim: c.jclaim }, V);
+/** what of the junior can leave now, and what stays after announced releases, on the books `L` (settled: a loss that Core has charged and the stored books do not show yet is off both) */
+export const juniorNow = (c: TrCfg, L: Pick<Led, "jv" | "sv">, gate: number, now: bigint) => ({
+  juniorWithdrawable: juniorWithdrawable(gate, L.jv, L.sv, c.seniorShares, c.juniorMinBps,
+    c.version >= 5 ? { version: c.version, jPending: c.jPending, jUnlock: c.jUnlock, now, exitDelay: c.exitDelay, exitWindow: c.exitWindow } : undefined),
+  juniorKept: c.version >= 5 ? juniorKept(L.jv, c.jPending) : L.jv });
 /** the books a deposit is priced against: the ledger settled to the live NAV `V`, the junior that stays on those books for the cushion, and the pool */
 function booksOf(t: Awaited<ReturnType<typeof readTranche>>): MintBooks {
-  const c = t.cfg, L = settle(hasRealSenior(c.seniorShares), c.seniorGainBps, { sv: c.sv, claim: c.claim, jv: c.jv, jclaim: c.jclaim }, t.V);
+  const c = t.cfg, L = settledOf(c, t.V);
   return { L, seniorShares: c.seniorShares, decimals: t.decimals, pool: t.poolState, cushion: { kept: c.version >= 5 ? juniorKept(L.jv, c.jPending) : L.jv, minBps: c.juniorMinBps } };
 }
 /** Pure part of the quote (unit-testable): from a `readTranche` view and the `verifyTranche` problems. */

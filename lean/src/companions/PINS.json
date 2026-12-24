@@ -1,68 +1,68 @@
 {
   "launcher.ts": {
-    "branch": "rw/longtail",
+    "branch": "rw/open-gate",
     "commit": "4cb7f09afd6a1d54ff62a6d31cfde4dc21d5977b",
     "uncommitted": false,
     "sha256": "a6736e2c5e7c4ed53a2e91d7bb7c63182b75d458d0910c8a881ca562858d5054"
   },
   "feedrelay.ts": {
-    "branch": "rw/longtail",
+    "branch": "rw/open-gate",
     "commit": "df03dc5e1485a9b86474e277c2ed0846b948c095",
     "uncommitted": false,
     "sha256": "649eb2e4bfe456968466924fe4c9dcecf7fabf5768fe857949a1c89af69ab0e9"
   },
   "betagate.ts": {
-    "branch": "rw/longtail",
+    "branch": "rw/open-gate",
     "commit": "ff9d3f46bb4aef0dec87078e30e6491842c21f40",
     "uncommitted": false,
     "sha256": "db6e7fc5d7517381a6226355ece9a90cc5dc5b5b546f039751bb39ed718cb367"
   },
   "pushfeed.ts": {
-    "branch": "rw/longtail",
+    "branch": "rw/open-gate",
     "commit": "df03dc5e1485a9b86474e277c2ed0846b948c095",
     "uncommitted": false,
     "sha256": "c2cfe71158f7bac1bf0228fba47e8cb6882d80cce78def4c7329037313422844"
   },
   "risk.ts": {
-    "branch": "rw/longtail",
-    "commit": "747ec414e867fdab9690365af3c681363b8c8b1d",
+    "branch": "rw/open-gate",
+    "commit": "f53443d276faee7ab2f0e994055db9112338ec10",
     "uncommitted": false,
-    "sha256": "33acafe8563c754d8187ac28465130b3f4135dc3136a4c9410dd58a4f0ddcc63"
+    "sha256": "6e9f194073ddac20deadf426700917d802cd82a4165d9e08aa71c69114e52c7a"
   },
   "risk-exit.ts": {
-    "branch": "rw/longtail",
-    "commit": "747ec414e867fdab9690365af3c681363b8c8b1d",
+    "branch": "rw/open-gate",
+    "commit": "507e0014a74f794f3033cfd6b20aec617996e527",
     "uncommitted": false,
-    "sha256": "3029a299e9e651b9328c310d811409d4b63be7adaa54fe4606d89e31e87f3fef"
+    "sha256": "6c6e0d735bf3e1e8bb5074e6f366bf79edc5646b31f8eecd0ea66387f81964de"
   },
   "risk-exit-fallback.ts": {
-    "branch": "rw/longtail",
+    "branch": "rw/open-gate",
     "commit": "5beef9c0855ebb713d8ae76e958b5c4c85fc8e55",
     "uncommitted": false,
     "sha256": "15ce188db78884a985d64169bc46430a90c534a6774fa54fc233e3a154f79658"
   },
   "risk-keeper.ts": {
-    "branch": "rw/longtail",
+    "branch": "rw/open-gate",
     "commit": "a0edd6410ac069060634304b4c5a631f0b3aa887",
     "uncommitted": false,
     "sha256": "18718c5a98b173e648c02d698b221cc3c20c096184170d52ac53b1d8145d4800"
   },
   "ltv.ts": {
-    "branch": "rw/longtail",
+    "branch": "rw/open-gate",
     "commit": "49bd2978d2991a280d607341ced1eb17c9fa1657",
     "uncommitted": false,
     "sha256": "1ac03b5d4ae02cbf7cdd9703cc719b3f1932ebbd5c3a93d734fb900cddd4166a"
   },
   "custody.ts": {
-    "branch": "rw/longtail",
-    "commit": "a0edd6410ac069060634304b4c5a631f0b3aa887",
+    "branch": "rw/open-gate",
+    "commit": "c7ef24ebcd9c2670d1f8b9fb06cbdd532a3261ff",
     "uncommitted": false,
-    "sha256": "01ade5f3e4fbc937e21c5ff48c80c58d6e795a08a7ec5262757a6731705cf658"
+    "sha256": "2b70bcf84a874c8aac0d1c22975005d58a92d0e9216254e84f0fe353a469897a"
   },
   "btranche.ts": {
-    "branch": "rw/longtail",
-    "commit": "1135a5c4b8b8acc8456139d3b5555bed70a21ff4",
+    "branch": "rw/open-gate",
+    "commit": "8fc429f101e83e87d06b07f38517746fe1bd40bb",
     "uncommitted": false,
-    "sha256": "50a0c7ff72ed18436e9d82a9907154cbc6e34c1f755d5cf36206ea52f4c8ede3"
+    "sha256": "61ac5c3053df31e74e8e3be1c0312a006471dde595f2c84125862d36b0ac0cd7"
   }
 }

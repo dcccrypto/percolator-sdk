@@ -497,7 +497,7 @@ export async function readPositionState(conn: Connection, program: PublicKey, re
  *  authority None, freeze authority = custody PDA; `sellerTok` (if given) has 165 B of data naming the NFT mint, amount 1 and state Frozen (its program owner and token owner are not checked); and (v4) if `snapshot`
  *  is given, the portfolio bytes still hash to it. v5: with `seller` / `trustedOracleAuths`, it flags leg markets whose oracle
  *  authority is the seller or an untrusted key; without `trustedOracleAuths` NOBODY CHECKS who sets the price, and an empty result does not say it is safe to buy. v6: the same for each market's insurance / buffer authority, and a leg PnL claim
- *  that is not in capital yet. Rows: spec: Client sale check, Pending claims, Disclosed residuals. The face value of the position (what that means:
+ *  that is not in capital yet. It also flags a leg whose market price is older than Core allows. Rows: spec: Client sale check, Pending claims, Disclosed residuals. The face value of the position (what that means:
  *  spec: Claim payout, R-6) is `snapshotPosition(..).value` (incl. lazy K-delta PnL). */
 export async function verifyPosition(conn: Connection, program: PublicKey, rec: PublicKey,
     expect: { percolator: PublicKey; dex: PublicKey; sellerTok?: PublicKey; snapshot?: Buffer; seller?: PublicKey; trustedOracleAuths?: PublicKey[] }): Promise<string[]> {
@@ -522,13 +522,17 @@ export async function verifyPosition(conn: Connection, program: PublicKey, rec: 
     if (expect.snapshot && (d.length !== PORTFOLIO_BYTES || !portfolioSnapshot(cr.portfolio, d).equals(expect.snapshot))) bad.push("portfolio bytes changed since the snapshot");
     // v5 (council lean-custody-r4 finding 2): who can move each leg's price. During the sale window the commitment's mark and
     // K-drop bounds apply; for what happens after the sale see spec: R-7.
-    for (const { slot, o } of legsOf(d)) {
+    const legs = legsOf(d), now = legs.length ? BigInt(await conn.getSlot("confirmed")) : 0n;
+    for (const { slot, o } of legs) {
       const mk = legMarket(d, o); const mi = await conn.getAccountInfo(mk, "confirmed"); const m = mi ? Buffer.from(mi.data) : undefined;
       if (!m || m.length !== MARKET_SIZE) { bad.push(`leg ${slot}: market ${mk.toBase58()} missing`); continue; }
       const auth = key32(m, MktOff.oracleAuth);
       if (expect.seller && auth.equals(expect.seller)) bad.push(`leg ${slot}: the seller is market ${mk.toBase58()}'s oracle authority (spec: R-7)`);
       if (expect.trustedOracleAuths && !expect.trustedOracleAuths.some((t) => t.equals(auth))) bad.push(`leg ${slot}: market ${mk.toBase58()} oracle authority ${auth.toBase58()} is not trusted`);
       if (m[MktOff.status] !== STATUS.ACTIVE) bad.push(`leg ${slot}: market ${mk.toBase58()} is not active (status ${m[MktOff.status]})`);
+      // the value a buyer is shown stands on this price: when Core calls it too old it pays nothing out, and the next price can be far away
+      const last = u64le(m, MktOff.lastOracleSlot), most = u64le(m, MktOff.maxStaleness), age = now > last ? now - last : 0n;
+      if (d[o + LegOff.side] !== 0 && age > most) bad.push(`leg ${slot}: the price of market ${mk.toBase58()} is too old (${age} slots, at most ${most}): the value shown may be wrong, and nothing can be withdrawn until a new price comes`);
       // council lean-custody-r5 finding 3: the insurance / buffer authorities (spec: R-4); a zero key is not flagged.
       const zero = (k: PublicKey) => k.equals(PublicKey.default);
       for (const [nm, off] of [["insurance", MktOff.insuranceAuth], ["buffer", MktOff.bufferAuth]] as const) {

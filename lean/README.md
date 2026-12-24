@@ -41,8 +41,10 @@ const ixs = await c.closePosition({ portfolio, taker: owner, symbol: "BTC" });
 
 An order against a RiskController pool that opens or grows a position names its worst price:
 `companions.riskExit.buildTrade(conn, { ...pool, takerPortfolio, takerOwner, buys, qty, limitPx })`. Without `limitPx` it throws.
-In a market of a user on a pusher feed (`companions.riskController.isUserMarket(market)`) the pool keys also need `feedProof: { relayCfg, feed }`.
-`companions.riskController.feedRefusal(...)` says before the order why it would be refused: `no-price`, `old`, `far` or `cap`. Closing needs no price.
+Such an order also needs the market's price accounts: put `feedProof: { relayCfg, feed }` in the pool keys (`relayCfg` = `oracleCfg` of the launch record,
+`feed` = `sourceAccount` of that relay cfg). The program refuses new positions (1034) while its mark is behind the public price. Ask before the order:
+`const { refusal, text } = await companions.riskExit.openGate(conn, pool)`; show `text`. Closing what was opened with the pool needs none of this.
+Against a RiskController from before the open gate (the devnet stack of 27 Dec) say `feedProof: companions.riskController.NO_GATE`.
 
 Before a wallet buys a position NFT, `companions.inspectSaleOffer` has to know whom the buyer trusts to set prices:
 `trustedOracleAuths: await companions.trustedMarketAuths(conn, percolator, <the markets of your manifest>)`. A position in any other market is a
