@@ -19,7 +19,7 @@ const NO_FUNDING = process.env.FUZZ_NO_FUNDING === "1";
 const SEEDS = Number(process.env.FUZZ_SEEDS ?? 12), STEPS = Number(process.env.FUZZ_STEPS ?? 250), FROM = Number(process.env.FUZZ_FROM ?? 1);
 const tally = new Map<string, number>();
 const count = (op: string, r: { ok: boolean; code?: number | null; reason?: string }) => {
-  const k = `${op} ${r.ok ? "ok" : r.code ?? r.reason}`;
+  const k = `${op} ${r.ok ? "ok" : r.code ?? r.reason ?? "refused"}`;
   tally.set(k, (tally.get(k) ?? 0) + 1);
 };
 
@@ -93,7 +93,25 @@ async function story(seed: number) {
     return { portfolios, markets, ixs, refusal };
   };
 
+  /** walk the price against one position until it is below maintenance */
+  const squeeze = () => {
+    const open = people.flatMap((t) => w.portfolio(t.portfolio).legs.filter((l) => l.side !== SIDE.FLAT).map((l) => ({ t, l })));
+    if (!open.length) return;
+    const { t, l } = R.pick(open), m = markets.find((x) => x.key.equals(l.market))!;
+    for (let i = 0; i < 120; i++) {
+      const r = simulateRefresh(w.portfolio(t.portfolio), mk(), w.slot);
+      if (w.market(m.key).status !== STATUS.ACTIVE || !r.ok || r.portfolio.totalLockedMm < r.portfolio.totalMm) return;
+      w.warp(2n);
+      const before = w.market(m.key), slot = w.slot, b = priceBounds(before, before.markPrice, slot);
+      const price = l.side === SIDE.LONG ? b.minPrice : b.maxPrice;
+      const e = attempt(() => ({ next: applyPrice(before, { price }, slot) }));
+      run("price", e.ok ? { ok: true, markets: new Map([[m.key.toBase58(), e.next]]) } : e,
+        [updateOracle(core(), { market: m.key, oracle: m.oracle.publicKey, price })], [m.oracle]);
+    }
+  };
+
   const ops: [number, () => void | Promise<void>][] = [
+    [4, squeeze],
     // one to many oracle updates of one market
     [24, () => {
       const m = R.pick(markets);

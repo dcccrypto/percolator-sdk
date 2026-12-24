@@ -39,9 +39,27 @@ const big = (o: Obj | undefined, field: string) => BigInt((o?.[field] as string 
 const maker = (o: Obj | undefined, where: string): LeanMakerRef | null =>
   o ? { portfolio: key(o, "portfolio", where), ctx: key(o, "ctx", where) } : null;
 
-/** Throws on a manifest of other Core rules, or a missing program id, dex or market field. */
+/**
+ * A stack manifest (schema percolator-lean-stack/1: programs.<name>.id, dex, mint) in the flat shape. Toly's programs are
+ * read from `programs`, not from a `legacy` block. Markets are launched through the Launcher, so none are listed.
+ */
+function fromStack(m: Obj): Obj {
+  const id = (...names: string[]) => names.map((n) => m.programs?.[n]?.id).find((v) => typeof v === "string");
+  return {
+    coreRules: m.coreRules, cluster: m.network,
+    percolator: id("percolator"), oracleAdapter: id("oracle_adapter"), rewardModule: id("reward_module"),
+    insuranceModule: id("insurance_module"), propAmm: id("propamm", "prop_amm"),
+    dex: m.dex ?? m.singletons?.dex, usdc: m.mint ?? m.singletons?.quoteMint, markets: m.markets ?? {}, maker: m.maker,
+  };
+}
+
+/**
+ * The flat manifest or a stack manifest. Throws on a manifest of other Core rules, or a missing program id, dex or market
+ * field.
+ */
 export function deploymentFromManifest(m: unknown): LeanDeployment {
-  const man = m as Obj;
+  const raw = m as Obj;
+  const man: Obj = typeof raw?.schema === "string" && raw.schema.startsWith("percolator-lean-stack/") ? fromStack(raw) : raw;
   const coreRules = parseCoreRules(man?.coreRules, "manifest.coreRules");
   const programs: LeanPrograms = {
     percolator: key(man, "percolator", "manifest"), oracleAdapter: key(man, "oracleAdapter", "manifest"),
