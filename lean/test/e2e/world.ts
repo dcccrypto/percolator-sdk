@@ -157,8 +157,8 @@ export class World {
       rewardRecipient: this.admin.publicKey, insuranceAuth: null, bufferAuth: null, rentTo: this.admin.publicKey, ...over,
     };
   }
-  addMarket(symbol: string, over: Partial<MarketTerms> = {}, price = PRICE): TestMarket {
-    const kp = Keypair.generate(), oracle = this.admin;
+  addMarket(symbol: string, over: Partial<MarketTerms> = {}, price = PRICE, kp = Keypair.generate()): TestMarket {
+    const oracle = this.admin;
     this.send(createMarketIxs(this.programs.percolator, {
       dex: this.dex.publicKey, payer: this.payer.publicKey, market: kp.publicKey, mint: this.mint.publicKey, oracleAuth: oracle.publicKey, terms: this.terms(over),
     }), [kp]).must();
