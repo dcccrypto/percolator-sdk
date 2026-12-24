@@ -7,7 +7,7 @@
 // decodeStakePool threw "StakePool unsupported version: 5 !== 4".
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { Keypair, PublicKey, SystemProgram, SYSVAR_CLOCK_PUBKEY } from "@solana/web3.js";
+import { PublicKey, SystemProgram, SYSVAR_CLOCK_PUBKEY } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { decodeStakePool, depositAccounts, depositJuniorAccounts, withdrawAccounts } from "../src/solana/stake.js";
 import { ACCOUNTS_STAKE_DEPOSIT_V5, ACCOUNTS_STAKE_WITHDRAW_V5, decodeStakePoolV5, stakeMetasV5 } from "../src/abi/v22-stake.js";
@@ -15,7 +15,9 @@ import { deriveInsuranceUnitsV22 } from "../src/abi/v22-wire.js";
 
 const fx = JSON.parse(readFileSync(new URL("./fixtures/devnet-stake-pool-v5-first-loss-20261120.json", import.meta.url), "utf8"));
 const poolBytes = () => new Uint8Array(Buffer.from(fx.stakePool.base64, "base64"));
-const k = () => Keypair.generate().publicKey;
+// Fixed distinct keys: the assertions only need distinct pubkeys, and Keypair.generate pays a cold ed25519 table init.
+let keyN = 0;
+const k = () => new PublicKey(new Uint8Array(32).fill(++keyN));
 
 describe("S3: stake deposit / withdraw helpers on a live v5 FIRST_LOSS pool", () => {
   it("decodeStakePool (the input depositAccounts' JSDoc tells callers to use) decodes the live v5 pool", () => {
