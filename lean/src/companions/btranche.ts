@@ -414,7 +414,7 @@ export async function readTranche(conn: Connection, cfgKey: PublicKey) {
   const now = BigInt(await conn.getSlot("confirmed"));
   const poolState: PoolState = { imShares: rec?.shares ?? 0n, totalShares: pool.totalShares, buffer: live ? mkt!.buffer : 0n };
   return { cfg, pool, poolState, mkt, imReceipt: rec, decimals, V, inSync: cfg.sv + cfg.jv === V, foreignShares, gate, now, allowFreeze,
-    ...juniorNow(cfg, live ? settledOf(cfg, V) : cfg, gate, now),
+    ...juniorNow(cfg, settledOf(cfg, V), gate, now),   // a closed market: V is 0, as the program reads it
     stakerExitsOpen: cfg.version >= 5 || cfg.exitMode === 0n || gate !== GATE.open };
 }
 

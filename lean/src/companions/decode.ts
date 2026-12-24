@@ -9,7 +9,7 @@ import { LTV_CFG_SIZE, SHARE_SIZE, ROOT_SIZE as LTV_ROOT_SIZE, parseLtvCfg, pars
 import { LAUNCHER_CFG_SIZE, MARKET_RECORD_SIZE, FEED_REGISTRY_SIZE, parseLauncherCfg, parseMarketRecord, parseFeedRegistry } from "./launcher.js";
 import { GATE_CFG_SIZE, PERMIT_SIZE, parseGateCfg, parsePermit } from "./betagate.js";
 import { RELAY_CFG_SIZE, ROOT_SIZE as RELAY_ROOT_SIZE, parseRelayCfg, parseRelayRoot } from "./feedrelay.js";
-import { CUSTODY_CFG_SIZE, CUSTODY_REC_SIZE, parseCustodyCfg, parseCustodyRec } from "./custody.js";
+import { CUSTODY_CFG_SIZE, CUSTODY_REC_SIZE, parseCustodyCfg, parseCustodyRec } from "./custody-public.js";
 import { RC_CFG_SIZE, REC_SIZE as TAKER_REC_SIZE, parseRiskCfg, parseTakerRec } from "./risk.js";
 import { BT_CFG_SIZE, BT_REC_SIZE, BT_PINS_SIZE, parseTrCfg, parseTrReceipt, parsePins } from "./btranche.js";
 import type { CompanionName, CompanionPrograms } from "./ops.js";

@@ -8,6 +8,8 @@ import {
   companions, decodeCompanionAccount, describeCompanionError, freshMintNftAccounts, planMintNft,
 } from "../../src/index.js";
 
+import * as sdk from "../../src/index.js";
+
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const key = (n: number) => new PublicKey(Uint8Array.from({ length: 32 }, () => n));
 const modules = {
@@ -23,7 +25,7 @@ describe("add-on clients", () => {
   it("every op row and every bound name is a builder of its client", () => {
     for (const [name, rows] of Object.entries(COMPANION_OPS)) {
       const mod = modules[name as keyof typeof modules] as Record<string, unknown>;
-      for (const r of rows) expect(typeof mod[r.builder], `${name}.${r.builder}`).toBe("function");
+      for (const r of rows) if (r.builder !== null) expect(typeof mod[r.builder], `${name}.${r.builder}`).toBe("function");
       for (const f of COMPANION_BOUND_FNS[name as keyof typeof modules]) expect(typeof mod[f], `${name}.${f}`).toBe("function");
       expect(new Set(rows.map((r) => r.op)).size).toBe(rows.length);
     }
@@ -75,11 +77,12 @@ describe("browser safety", () => {
 
 describe("position NFT", () => {
   const custody = companions.positionCustody;
-  it("the leg markets of a Transfer start at account 12 (what inspectSaleOffer reads)", () => {
-    const commit = { snapshot: Buffer.alloc(32, 1), deadlineSlot: 5n, maxValueDrop: 1n, maxMarkMove: 1n, legs: [{ market: key(20), k: 1n, status: 0, mark: 2n }] };
-    const ix = custody.transfer(key(1), { rec: key(2), holder: key(3), holderTok: key(4), percolator: key(5), custodyPda: key(6) }, { portfolio: key(7), nftMint: key(8), destTok: key(9), destOwner: key(10), commit });
-    expect(ix.keys.slice(12).map((k) => k.pubkey)).toEqual([key(20)]);
-    expect(custody.parseTransfer(ix.data, ix.keys.slice(12).map((k) => k.pubkey))).toEqual(commit);
+  it("nothing that hands a position to another wallet, or judges one for its buyer, is offered", () => {
+    expect(Object.keys(custody).sort()).toEqual(["BPF_LOADER_UPGRADEABLE", "CERR", "CFG_SEED", "CUSTODY_CFG_SIZE", "CUSTODY_REC_SIZE", "CUSTODY_SEED", "MAX_TRADE_MARKETS", "MAX_WITHDRAW_MARKETS",
+      "PORTFOLIO_BYTES", "SIDE", "activeLegs", "close", "deriveCfgPda", "deriveCustodyPda", "deriveProgramData", "initConfig", "open", "parseCustodyCfg", "parseCustodyRec", "setMatcher", "trade", "twm", "withdraw"]);
+    const names = [...Object.keys(sdk), ...Object.getOwnPropertyNames(CompanionClient.prototype), ...COMPANION_BOUND_FNS.positionCustody];
+    expect(names.filter((n) => /sale|offer|gift|trustedMarket|verifyPosition|snapshotPosition|transferNow|transferPinned/i.test(n))).toEqual([]);
+    expect(COMPANION_OPS.positionCustody.filter((r) => r.builder === null).map((r) => r.name)).toEqual(["Transfer"]);
   });
   it("minting creates a 904 byte portfolio that signs", () => {
     const accounts = freshMintNftAccounts();

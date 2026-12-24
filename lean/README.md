@@ -5,7 +5,7 @@ InsuranceModule, Reward module, PropAmm, and the add-ons Launcher, BetaGate, Fee
 BufferTranche and LongTailVault. The older Core rules are served by the SDK on the main branch, not by this one.
 
 > Beta. Not audited. Nothing here has run on mainnet. This package's world tests run Core, OracleAdapter, InsuranceModule,
-> Reward and PropAmm against the real program builds (LiteSVM), and the sale of a position NFT against PositionCustody. The other add-on
+> Reward and PropAmm against the real program builds (LiteSVM), and the life of a position NFT against PositionCustody. The other add-on
 > clients are tested next to their programs (percolator-lean `companions/e2e`), and CI here runs only the offline tests.
 
 ```
@@ -42,9 +42,9 @@ const ixs = await c.closePosition({ portfolio, taker: owner, symbol: "BTC" });
 An order against a RiskController pool that opens or grows a position names its worst price:
 `companions.riskExit.buildTrade(conn, { ...pool, takerPortfolio, takerOwner, buys, qty, limitPx })`. Without `limitPx` it throws.
 
-Before a wallet buys a position NFT, `companions.inspectSaleOffer` has to know whom the buyer trusts to set prices:
-`trustedOracleAuths: await companions.trustedMarketAuths(conn, { percolator, dex }, Object.values(deployment.markets))`. It throws when one of them was closed and made again. A position in any other market is a
-problem: whoever sets that market's price can take what the buyer paid. Show `problems`, and do not let him sign while there are any.
+**Position NFTs.** This package mints, funds, trades, empties and redeems one (`planMintNft`, `listHeldPositions`, `wrapCoreWithdraw`,
+`companions.positionCustody`). It has nothing to give or sell one to another wallet, and nothing that tells a buyer whether one is worth its
+price: do not build that from the program's Transfer alone. The seller can change the position, or the price of a market of his own, between your check and the sale.
 
 A transaction lists ALL markets that a call touches, in ascending market number: `marketsOf`, `openMarketsOf`,
 `passedMarkets` collect them. New accounts (Dex, market, portfolio) are created by the client and sign their init call.
@@ -54,6 +54,6 @@ A transaction lists ALL markets that a call touches, in ascending market number:
 ```
 pnpm lint && pnpm build && pnpm test                      # offline
 LEAN_ELF_DIR=<folder with the *.so> pnpm test:e2e         # real programs: all 23 Core calls, the programs, random stories
-#   and LEAN_ADDON_ELF_DIR=<folder with position_custody.so>  # the sale of a position NFT
+#   and LEAN_ADDON_ELF_DIR=<folder with position_custody.so>  # the life of a position NFT
 pnpm release:dryrun                                       # pack, install, ESM / tsc / browser bundle smoke; never publishes
 ```
