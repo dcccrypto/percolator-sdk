@@ -5,21 +5,17 @@
  * The one-pass version takes a few ms. Also pins the duplicate-name semantics the one-pass code
  * must keep.
  *
- * No wall-clock limit: under `vitest --coverage` on a loaded box the linear code took 1.1-1.2 s for
- * what takes 33 ms idle, so a fixed 1000 ms bound flaked. Instead each test times one call on an
- * input SCALE times bigger against SCALE calls on the small input, in the same run, interleaved,
- * median of ROUNDS. Load and coverage slow both sides alike. Linear code gives ~1-1.5; the old
- * quadratic code gives ~SCALE (8), so the bound of 3 has room on both sides. (The key=v case was
- * never quadratic in the old code; it is a generic linear-scaling check, not that regression's guard.)
+ * No timing at all: a wall-clock ratio flaked under load/coverage and cost ~5 s per run. Instead
+ * the tests count the operations that made the old code quadratic (whole-query URLSearchParams
+ * mutators called once per hit; one RegExp built and run over the whole text per part) on a small
+ * and a SCALE-times bigger input. Linear code does the same constant number of those on both; the
+ * old code did O(N) of them, so `big <= small` fails on it (the whole-query ops and RegExp builds). Counts do not depend on load.
+ * (The key=v case was never quadratic in the old code; it is a generic check, not that guard.)
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { redactUrl, redactUrlError } from "../src/solana/redact-url.js";
 
 const SCALE = 8;
-const ROUNDS = 5;
-const MAX_RATIO = 3;
-/** ~13 big-input calls of work per test: under coverage + load that can pass vitest's 5 s default. */
-const PERF_TIMEOUT_MS = 60_000;
 
 /** n distinct names with 24-char (opaque, so masked) values. */
 const distinctUrl = (n: number) =>
@@ -33,24 +29,53 @@ const N_PARAMS = 3200;
 const BIG_URL = distinctUrl(N_PARAMS);
 const SMALL_URL = distinctUrl(N_PARAMS / SCALE);
 
+/** Each of these re-serializes or re-parses the whole query, so once per hit is quadratic. */
+const WHOLE_QUERY_OPS = ["set", "delete", "sort"] as const;
+
+afterEach(() => vi.restoreAllMocks());
+
 /**
- * time(f(big)) / time(SCALE x f(small)), median of ROUNDS interleaved pairs after one warm-up of
- * each. Both sides do the same work if f is linear, so the ratio is ~1 whatever the load.
+ * Run `f` and return how many times it (a) called a URLSearchParams mutator and (b) constructed a
+ * RegExp. Each of the old quadratic paths bumped one of these once per masked part.
  */
-function scalingRatio<T>(f: (x: T) => unknown, small: T, big: T): number {
-  f(small);
-  f(big);
-  const ratios: number[] = [];
-  for (let r = 0; r < ROUNDS; r++) {
-    let t = performance.now();
-    for (let i = 0; i < SCALE; i++) f(small);
-    const smallMs = performance.now() - t;
-    t = performance.now();
-    f(big);
-    ratios.push((performance.now() - t) / smallMs);
+function countWork(f: () => unknown): { query: number; append: number; regex: number } {
+  const spies: { mock: { calls: unknown[] }; mockRestore(): void }[] = WHOLE_QUERY_OPS.map((m) =>
+    vi.spyOn(URLSearchParams.prototype, m),
+  );
+  spies.push(vi.spyOn(URL.prototype, "search", "set"));
+  const appendSpy = vi.spyOn(URLSearchParams.prototype, "append");
+  const RealRegExp = globalThis.RegExp;
+  let regex = 0;
+  globalThis.RegExp = new Proxy(RealRegExp, {
+    construct(target, args, nt) {
+      regex++;
+      return Reflect.construct(target, args, nt);
+    },
+    apply(target, thisArg, args) {
+      regex++;
+      return Reflect.apply(target, thisArg, args);
+    },
+  });
+  try {
+    f();
+  } finally {
+    globalThis.RegExp = RealRegExp;
   }
-  ratios.sort((a, b) => a - b);
-  return ratios[ROUNDS >> 1];
+  const query = spies.reduce((n, s) => n + s.mock.calls.length, 0);
+  const append = appendSpy.mock.calls.length;
+  appendSpy.mockRestore();
+  spies.forEach((s) => s.mockRestore());
+  return { query, append, regex };
+}
+
+/** Linear means the per-part counters do not grow with the input: big does no more than small. */
+function expectNoGrowth<T>(f: (x: T) => unknown, small: T, big: T) {
+  const s = countWork(() => f(small));
+  const b = countWork(() => f(big));
+  expect(b.regex).toBeLessThanOrEqual(s.regex);
+  expect(b.query).toBeLessThanOrEqual(s.query); // whole-query ops: a constant, never once per hit
+  expect(b.append).toBeLessThanOrEqual(s.append * SCALE); // one append per name is linear and fine
+  return { s, b };
 }
 
 const errFor = (url: string) => new Error(`Failed to fetch ${url}`, { cause: new Error(`at ${url}`) });
@@ -63,8 +88,13 @@ describe("redactUrl: linear in the number of masked query params", () => {
     expect(out).toBe(
       `https://h.example/?${Array.from({ length: N_PARAMS }, (_, i) => `p${i.toString().padStart(5, "0")}=***`).join("&")}`,
     );
-    expect(scalingRatio(redactUrl, SMALL_URL, BIG_URL)).toBeLessThan(MAX_RATIO);
-  }, PERF_TIMEOUT_MS);
+    const { s, b } = expectNoGrowth(redactUrl, SMALL_URL, BIG_URL);
+    // set re-serializes the whole query: never once per hit (old code: N_PARAMS sets)
+    const setCalls = vi.spyOn(URLSearchParams.prototype, "set");
+    redactUrl(BIG_URL);
+    expect(setCalls).not.toHaveBeenCalled();
+    expect(s.regex + b.regex).toBe(0);
+  });
 
   it("100k-char URL through redactUrlError (message + cause): scales linearly, no secret left", () => {
     const err = errFor(BIG_URL);
@@ -72,15 +102,36 @@ describe("redactUrl: linear in the number of masked query params", () => {
     expect(out.message).not.toContain("x".repeat(19) + "1");
     expect(out.message).not.toContain(BIG_URL.slice(19, 60));
     const run = ([e, u]: [Error, string]) => redactUrlError(e, u);
-    expect(scalingRatio(run, [errFor(SMALL_URL), SMALL_URL], [err, BIG_URL])).toBeLessThan(MAX_RATIO);
-  }, PERF_TIMEOUT_MS);
+    expectNoGrowth(run, [errFor(SMALL_URL), SMALL_URL], [err, BIG_URL]);
+    const setCalls = vi.spyOn(URLSearchParams.prototype, "set");
+    run([err, BIG_URL]);
+    expect(setCalls).not.toHaveBeenCalled();
+  });
+
+  it("opaque values with a non-plain char (`~`, matched by regex not split): redactUrlError scales linearly", () => {
+    // Each such part used to build and run its own RegExp even after the whole URL was masked:
+    // 400 parts took ~16 s. The plain-run prefilter skips parts no longer in the text.
+    const tildeUrl = (n: number) => distinctUrl(n).replace(/=(x*)(\d+)&/g, "=$1$2~&");
+    const big = tildeUrl(64);
+    const small = tildeUrl(64 / SCALE);
+    const err = errFor(big);
+    const out = redactUrlError(err, big) as Error;
+    expect(out.message).not.toContain("x".repeat(19) + "1~");
+    const run = ([e, u]: [Error, string]) => redactUrlError(e, u);
+    const { s, b } = expectNoGrowth(run, [errFor(small), small], [err, big]);
+    // old code: one RegExp per part (64 here), each run over the whole text
+    expect(b.regex).toBeLessThan(10);
+    expect(s.regex).toBeLessThan(10);
+  });
 
   it("10k credential-named params (key=v&...): scales linearly", () => {
     const keyUrl = (n: number) => `https://h.example/?${"key=v&".repeat(n)}`;
     const url = keyUrl(10_000);
     expect(redactUrl(url)).toBe("https://h.example/?key=***");
-    expect(scalingRatio(redactUrl, keyUrl(10_000 / SCALE), url)).toBeLessThan(MAX_RATIO);
-  }, PERF_TIMEOUT_MS);
+    const { b } = expectNoGrowth(redactUrl, keyUrl(10_000 / SCALE), url);
+    expect(b.regex).toBe(0);
+    expect(b.query).toBeLessThanOrEqual(2); // one masked name appended once
+  });
 });
 
 describe("redactUrl: duplicate-name semantics kept by the one-pass mask", () => {

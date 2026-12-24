@@ -4,7 +4,7 @@
 import { describe, it, expect } from "vitest";
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
 import {
-  deriveDepthSourceV22, spotProofTailV22, withSpotProofTailV22, decodeError,
+  deriveDepthSourceV22, spotProofTailV22, withSpotProofTailV22, buildRebalanceReduceIxV22, decodeError,
   SPOT_GATE_BPS_V22, SPOT_PYTH_MAX_AGE_SECS_V22, PYTH_SOL_USD_PUSH_FEED_V22, PYTH_SOL_USD_FEED_ID_V22, WSOL_MINT_V22,
 } from "../src/index.js";
 import type { DepthSourceV22 } from "../src/index.js";
@@ -87,6 +87,48 @@ describe("error codes 162 / 163", () => {
     const h = decodeError(162)?.hint ?? "";
     expect(h).toMatch(/fee/i);
     expect(h).toMatch(/0\.3%/);
-    expect(h).toMatch(/closing is always allowed/);
+    expect(h).toMatch(/liquidation is not affected/);
+  });
+});
+
+describe("close proof: RebalanceReduce (tag 44)", () => {
+  const owner = k(21), portfolio = k(22);
+  const args = { portfolioId: 1n, positionEpoch: 2n, assetIndex: 0, reduceQ: 5n };
+  it("collateral-quoted tail follows [owner, market, portfolio], read-only, no LevGuard", () => {
+    const tail = spotProofTailV22(program, market, pin())!;
+    const ix = buildRebalanceReduceIxV22({ programId: program, owner, market, portfolio, args, spotProofTail: tail });
+    expect(ix.data[0]).toBe(44);
+    expect(b58(ix.keys)).toEqual([owner, market, portfolio, k(3), k(4), k(5), deriveDepthSourceV22(program, market)[0]].map((x) => x.toBase58()));
+    expect(ix.keys.slice(3).every((m) => !m.isSigner && !m.isWritable)).toBe(true);
+    expect(ix.keys[0].isSigner).toBe(true);
+  });
+  it("WSOL-quoted tail carries the Pyth feed before the depthSource", () => {
+    const tail = spotProofTailV22(program, market, pin({ quoteMint: WSOL_MINT_V22 }))!;
+    const ix = buildRebalanceReduceIxV22({ programId: program, owner, market, portfolio, args, spotProofTail: tail });
+    expect(ix.keys).toHaveLength(8);
+    expect(ix.keys[6].pubkey.equals(PYTH_SOL_USD_PUSH_FEED_V22)).toBe(true);
+  });
+  it("no pin: bare 3 accounts", () => {
+    expect(buildRebalanceReduceIxV22({ programId: program, owner, market, portfolio, args, spotProofTail: null }).keys).toHaveLength(3);
+  });
+  it("withSpotProofTailV22(levGuardLast=false) on a tag-44 ix appends", () => {
+    const ix = buildRebalanceReduceIxV22({ programId: program, owner, market, portfolio, args });
+    expect(withSpotProofTailV22(ix, spotProofTailV22(program, market, pin())!, false).keys).toHaveLength(7);
+  });
+});
+
+describe("error hints after close-proof", () => {
+  it("162 no longer claims closing always works and names the tail", () => {
+    const h = decodeError(162)!.hint;
+    expect(h).not.toMatch(/closing is always allowed/i);
+    expect(h).toMatch(/closing|close/i);
+    expect(h).toMatch(/update the app|price check/i);
+  });
+  it("163 no longer claims closing is always allowed", () => {
+    expect(decodeError(163)!.hint).not.toMatch(/closing is always allowed/i);
+  });
+  it("104 on a close says price is catching up and to retry", () => {
+    expect(decodeError(104)!.hint).toMatch(/catching up|caught up/i);
+    expect(decodeError(104)!.hint).toMatch(/retry|try again/i);
   });
 });

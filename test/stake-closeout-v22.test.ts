@@ -4,11 +4,13 @@
  * Vectors are lifted from `math.rs::test_closeout_creator_share` and `tests/closeout_split.rs`.
  */
 import { describe, it, expect } from "vitest";
-import { Keypair } from "@solana/web3.js";
+import { PublicKey } from "@solana/web3.js";
 import { closeoutCreatorShare, closeoutSplit, decodeStakePoolV5, bindInsuranceAuthorityAccounts, recoverTerminalInsuranceAccounts } from "../src/index.js";
 
 const U64 = (1n << 64n) - 1n;
-const pk = () => Keypair.generate().publicKey;
+// Distinct fixed 32-byte keys: no ed25519 keygen (the first Keypair.generate pays a ~450 ms cold table init); the tests only need distinct addresses.
+let pkN = 0;
+const pk = () => new PublicKey(new Uint8Array(32).fill(++pkN));
 
 describe("closeoutCreatorShare / closeoutSplit (Rust test_closeout_creator_share)", () => {
   const split = (surplus: bigint, seed: bigint, forwarded: bigint, released: bigint | undefined, real: boolean) =>
