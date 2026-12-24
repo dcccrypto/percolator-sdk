@@ -5,7 +5,11 @@ All notable changes to `@percolator/lean`. Each entry names the Core revision an
 ## 0.2.0-beta.0 (unreleased, branch rw/core-rewrite)
 
 - Speaks only the rewritten Core (`coreRules: "rewrite-v1"`; Toly 78333d06 + percolator-lean rw/devnet-pin2). The vendored percolator-cli client and the older Core rules are gone from this branch.
-- New core layer `src/core2/`; `LeanClient` rebuilt on it; add-on clients for launcher, BetaGate, feed relay, risk controller, custody and buffer tranche. EarnTranche, LongTailVault, PercolatorVault and OracleAmm are gone.
+- New core layer `src/core2/`; `LeanClient` rebuilt on it; add-on clients for launcher, BetaGate, feed relay, risk controller, custody, buffer tranche and LongTailVault. EarnTranche, PercolatorVault and OracleAmm are gone.
+- No protection is left open by leaving an argument out:
+  - `riskController.trade`, `riskExit.orderIxs` / `buildTrade`: an order that is not reduce-only throws without `limitPx`. `riskController.NO_LIMIT` says "take any price". `0n` is refused. Reduce-only orders and `buildExit` need none.
+  - `insDeposit`: `minShares` is required (`0n` = any). `insWithdraw` / `poolWithdraw`: `minPayout` below 1 throws (the program refuses 0).
+- `longTailVault.lpExitHeadroom` has a new form, `({ vault, rcfg, market, lp, slot }) -> { junior, redeem }`. It now counts the RiskController's LP lock, the vault's floor and smallest junior, the LP's margin and Core's own withdrawal rule; the old one could show more than the program pays.
 
 ## Before the rewrite
 

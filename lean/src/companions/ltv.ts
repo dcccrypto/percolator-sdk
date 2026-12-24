@@ -4,7 +4,8 @@
  * Account orders / data layouts mirror the op table in the Lean file header and `CfgOff` / `ShOff`.
  */
 import { PublicKey, TransactionInstruction, AccountMeta, SystemProgram } from "@solana/web3.js";
-import { syncRec, RC_CFG_VERSION, RC_CFG_SIZE } from "./risk.js";
+import { syncRec, lpModel, nCap, RC_CFG_VERSION, RC_CFG_SIZE, type RiskCfg } from "./risk.js";
+import { SIDE, STATUS, simulateRefresh, withdrawable, type Market, type Portfolio } from "../core2/index.js";
 
 const w = (pubkey: PublicKey, isSigner = false): AccountMeta => ({ pubkey, isSigner, isWritable: true });
 const r = (pubkey: PublicKey, isSigner = false): AccountMeta => ({ pubkey, isSigner, isWritable: false });
@@ -252,21 +253,48 @@ export function rcLockOpen(rcfgBytes: Uint8Array, mktBytes: Uint8Array): boolean
 }
 
 // ---- r2 #2 (named residual R26, docs/ltv-spec.md; v6 hedged-pair hold) / #4 ----------------------------------------------------------
+/** the vault (`parseLtvCfg`), its RC cfg (`parseRiskCfg`), the bound market and the LP portfolio (core2 parsers), read together with `slot` */
+export interface LpExit { vault: LtvCfg; rcfg: RiskCfg; market: Market; lp: Portfolio; slot: bigint }
+/** atoms: `junior` = the largest WithdrawJunior that lands; `redeem` = the largest payment an ExecRedeem can make */
+export interface ExitHeadroom { junior: bigint; redeem: bigint }
 /**
- * Largest amount (atoms) a WithdrawJunior / ExecRedeem may take out of the LP now. v7: 0 while any RC holder record is open (rcLong or
- * rcShort nonzero) and the market is not RESOLVED (`lock`: the rcfg sums and market status byte; see `rcLockOpen`), because the LTV refuses
- * with 1128 whatever the size, and a junior top-up does not release it. Otherwise (no record open, or the market RESOLVED) the RC's own
- * worst-case rule applies: it refuses an LpWithdraw (1029) when W > N(C_after), N(c) = c * lambda * 100 / price (client/risk.ts `nCap`,
- * capped as on chain), with `w` the RC's worst-case exposure in units. Pure function; the chain decides.
+ * What may leave the LP now, for a transaction that refreshes the LP first. Everything the programs ask is in it:
+ *   - both: 0 while the RC holds an open record and the market is not RESOLVED (1128); Core's own withdrawal rule (`withdrawable`);
+ *     the RC's size limit W <= N and its LP lock (`lpModel`), each on what stays (both refuse 1029);
+ *   - junior: with an open LP the market must be ACTIVE and its price young (106 / 101); what stays of the junior covers the floor on the
+ *     live senior claim plus the LP's initial margin (1047), and is 0 or at least `minJunior` (1054). A smaller amount than `junior` can
+ *     still be refused 1054: only when `junior` is everything.
+ *   - redeem: with an open LP and an old price or a market that is not ACTIVE, only if the junior covers the LP's initial margin (1126).
+ *     An ExecRedeem pays `min(requested value, shares * min(V, C) / S)`, all or nothing: it lands on amount if that is <= `redeem`.
+ * Not modelled: a bound market that was closed (there is no market account to read). Pure; the chain decides.
  */
-export function lpExitHeadroom(vNow: bigint, w: bigint, lambdaBps: bigint, price: bigint, nCapFn: (c: bigint, lam: bigint, price: bigint) => bigint,
-  lock: { rcLong: bigint; rcShort: bigint; status: number }): bigint {
-  if (!lock) throw new Error("lpExitHeadroom: pass the rcfg record sums and the market status (v7: the LTV refuses 1128 while a holder record is open)");
-  if ((lock.rcLong !== 0n || lock.rcShort !== 0n) && lock.status !== STATUS_RESOLVED) return 0n;
-  if (nCapFn(vNow, lambdaBps, price) < w) return 0n; // already locked: nothing leaves
-  let lo = 0n, hi = vNow; // largest x with nCap(vNow - x) >= w
-  while (lo < hi) { const mid = (lo + hi + 1n) / 2n; if (nCapFn(vNow - mid, lambdaBps, price) >= w) lo = mid; else hi = mid - 1n; }
-  return lo;
+export function lpExitHeadroom(a: LpExit): ExitHeadroom {
+  const none = { junior: 0n, redeem: 0n };
+  const { vault: c, rcfg, slot } = a, key = c.market;
+  if ((rcfg.rcLong !== 0n || rcfg.rcShort !== 0n) && a.market.status !== STATUS_RESOLVED) return none;
+  if (a.lp.legs.some((l) => !l.market.equals(key))) return none; // the LP only ever trades in its own market
+  const markets = new Map([[key.toBase58(), a.market]]);
+  const core = withdrawable(a.lp, markets, slot).amount, r = simulateRefresh(a.lp, markets, slot);
+  if (!r.ok) return none;
+  const lp = r.portfolio, m = r.markets.get(key.toBase58())!;
+  const rcAllows = (x: bigint) => {
+    const q = lpModel(m, rcfg, { ...lp, capital: lp.capital - x }, key);
+    return q.W <= nCap(q.eq, rcfg.lambdaBps, m.markPrice) && q.ok;
+  };
+  if (core === 0n || !rcAllows(0n)) return none;
+  let most = 0n, hi = core; // both RC rules only get harder as more leaves
+  while (most < hi) { const mid = (most + hi + 1n) / 2n; if (rcAllows(mid)) most = mid; else hi = mid - 1n; }
+  const held = lp.legs.some((l) => l.side !== SIDE.FLAT);
+  const old = m.status !== STATUS.ACTIVE || m.markPrice === 0n || (slot > m.lastOracleSlot && slot - m.lastOracleSlot > m.maxStaleness);
+  const v = lp.capital + lp.totalLockedMm, sv = seniorVal(v, c.seniorClaim);
+  const redeem = held && old && !staleExitAllowed(true, v, lp.totalIm, c.seniorClaim) ? 0n : most;
+  let junior = 0n;
+  const j = v - sv, need = juniorNeed(c.seniorClaim, c.shares, c.floorBps, lp.totalIm);
+  if (!(held && old) && need <= j) {
+    junior = min(most, j - need);
+    if (junior !== j && j - junior < c.minJunior) junior = j > c.minJunior ? min(junior, j - c.minJunior) : 0n;
+  }
+  return { junior, redeem };
 }
 
 /**

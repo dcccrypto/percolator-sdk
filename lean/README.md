@@ -1,10 +1,12 @@
 # @percolator/lean
 
 TypeScript SDK for the **rewritten Percolator Core** (`coreRules: "rewrite-v1"`) and its programs: OracleAdapter,
-InsuranceModule, Reward module, PropAmm, and the add-ons Launcher, BetaGate, FeedRelay, RiskController, PositionCustody and
-BufferTranche. The older Core rules are served by the SDK on the main branch, not by this one.
+InsuranceModule, Reward module, PropAmm, and the add-ons Launcher, BetaGate, FeedRelay, RiskController, PositionCustody,
+BufferTranche and LongTailVault. The older Core rules are served by the SDK on the main branch, not by this one.
 
-> Beta. Not audited. Tested against the real program builds in a local world (LiteSVM). Nothing here has run on mainnet.
+> Beta. Not audited. Nothing here has run on mainnet. This package's world tests run Core, OracleAdapter, InsuranceModule,
+> Reward and PropAmm against the real program builds (LiteSVM). The add-on clients are tested next to their programs
+> (percolator-lean `companions/e2e`), not here, and CI here runs only the offline tests.
 
 ```
 npm install @percolator/lean@beta @solana/web3.js
@@ -36,6 +38,9 @@ const ixs = await c.closePosition({ portfolio, taker: owner, symbol: "BTC" });
 ```
 
 `LeanClient` builds bundles that refresh what the program wants refreshed first. It never signs and never sends.
+
+An order against a RiskController pool that opens or grows a position names its worst price:
+`companions.riskExit.buildTrade(conn, { ...pool, takerPortfolio, takerOwner, buys, qty, limitPx })`. Without `limitPx` it throws.
 
 A transaction lists ALL markets that a call touches, in ascending market number: `marketsOf`, `openMarketsOf`,
 `passedMarkets` collect them. New accounts (Dex, market, portfolio) are created by the client and sign their init call.

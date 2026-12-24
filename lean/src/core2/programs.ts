@@ -26,13 +26,21 @@ export function insInitPool(module: PublicKey, a: { payer: PublicKey; market: Pu
     { u8: kind === 1 ? INS_MODULE_IX.InitBufferPool : INS_MODULE_IX.InitPool }, { u64: a.cooldownSlots }, { u64: delay });
 }
 interface PoolAccounts extends VaultAccounts { pool: PublicKey; receipt: PublicKey; owner: PublicKey; market: PublicKey; percolatorProgram: PublicKey }
-/** a new receipt is a fresh account of the module (MODULE_INS_RECEIPT_SIZE) and signs: `freshReceipt` */
-export const insDeposit = (module: PublicKey, a: PoolAccounts & { sourceToken: PublicKey; amount: bigint; minShares?: bigint; freshReceipt?: boolean }) =>
-  make(module, [w(a.pool), a.freshReceipt ? sw(a.receipt) : w(a.receipt), s(a.owner), w(a.dex), w(a.market), w(a.sourceToken), r(a.mint), w(a.vault), r(TOKEN_PROGRAM_ID), r(a.percolatorProgram)],
-    { u8: INS_MODULE_IX.Deposit }, { u64: a.amount }, { u64: a.minShares ?? 0n });
-export const insWithdraw = (module: PublicKey, a: PoolAccounts & { destToken: PublicKey; shares: bigint; minPayout: bigint; poolKind?: PoolKindNo }) =>
-  make(module, [w(a.pool), w(a.receipt), s(a.owner), r(a.dex), w(a.market), w(a.destToken), r(a.mint), w(a.vault), r(TOKEN_PROGRAM_ID), r(a.percolatorProgram)],
+/**
+ * a new receipt is a fresh account of the module (MODULE_INS_RECEIPT_SIZE) and signs: `freshReceipt`.
+ * `minShares`: the fewest shares accepted; it has to be named (0n = any).
+ */
+export const insDeposit = (module: PublicKey, a: PoolAccounts & { sourceToken: PublicKey; amount: bigint; minShares: bigint; freshReceipt?: boolean }) => {
+  if (typeof a.minShares !== "bigint") throw new Error("insDeposit: name minShares, the fewest shares accepted (0n = any)");
+  return make(module, [w(a.pool), a.freshReceipt ? sw(a.receipt) : w(a.receipt), s(a.owner), w(a.dex), w(a.market), w(a.sourceToken), r(a.mint), w(a.vault), r(TOKEN_PROGRAM_ID), r(a.percolatorProgram)],
+    { u8: INS_MODULE_IX.Deposit }, { u64: a.amount }, { u64: a.minShares });
+};
+/** `minPayout`: the least money accepted, at least 1 (the program refuses 0 with 103). There is no default. */
+export const insWithdraw = (module: PublicKey, a: PoolAccounts & { destToken: PublicKey; shares: bigint; minPayout: bigint; poolKind?: PoolKindNo }) => {
+  if (typeof a.minPayout !== "bigint" || a.minPayout < 1n) throw new RangeError(`insWithdraw: minPayout must be at least 1 (the program refuses 0), got ${a.minPayout}`);
+  return make(module, [w(a.pool), w(a.receipt), s(a.owner), r(a.dex), w(a.market), w(a.destToken), r(a.mint), w(a.vault), r(TOKEN_PROGRAM_ID), r(a.percolatorProgram)],
     { u8: a.poolKind === 1 ? INS_MODULE_IX.WithdrawBuffer : INS_MODULE_IX.Withdraw }, { u64: a.shares }, { u64: a.minPayout });
+};
 export const insCloseReceipt = (module: PublicKey, a: { receipt: PublicKey; owner: PublicKey }) =>
   make(module, [w(a.receipt), sw(a.owner)], { u8: INS_MODULE_IX.CloseReceipt });
 export const insRequestWithdraw = (module: PublicKey, a: { pool: PublicKey; receipt: PublicKey; owner: PublicKey; market: PublicKey; shares: bigint }) =>

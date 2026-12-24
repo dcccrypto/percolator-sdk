@@ -112,6 +112,24 @@ export function otherMarkets(market: PublicKey, marketId: bigint, held: readonly
   return { others: o.map((h) => h.market), pos: o.filter((h) => h.marketId < marketId).length };
 }
 
+/** `limitPx: NO_LIMIT` = take any price inside Core's band around the mark. It has to be said: see `limitWord`. */
+export const NO_LIMIT = "none";
+/** the worst price taken (above 0), or `NO_LIMIT` */
+export type LimitPx = bigint | typeof NO_LIMIT;
+/**
+ * The limit word of a Trade. The program reads 0 as no limit, so 0 is written only when the caller says `NO_LIMIT`, or for a
+ * reduce-only order that names no limit (a close must always be possible). `0n` is refused: it is what a wrong sum gives.
+ */
+function limitWord(limitPx: LimitPx | undefined, reduceOnly: boolean): bigint {
+  if (limitPx === NO_LIMIT) return 0n;
+  if (limitPx === undefined) {
+    if (reduceOnly) return 0n;
+    throw new Error("trade: an order that is not reduce-only needs limitPx, the worst price taken (NO_LIMIT to take any price)");
+  }
+  if (limitPx <= 0n) throw new RangeError(`trade: limitPx must be above 0, got ${limitPx} (NO_LIMIT to take any price)`);
+  return limitPx;
+}
+
 /**
  * Op 1 Trade: the taker against the pool's LP, one Core trade in one market. Data `[1, takerBuys, pos, flags, 0 x4, qty @8,
  * limitPx @16]`. `held`: ALL places in use of the taker's portfolio (Core client `marketsOf(portfolio)`; the traded market may be
@@ -119,16 +137,18 @@ export function otherMarkets(market: PublicKey, marketId: bigint, held: readonly
  * (`risk-exit.ts` `buildTrade` does both).
  * `reduceOnly` (flag bit 0): the program cuts `qty` to what the position is worth and refuses (1023) an order that would not reduce;
  * `qty: U64_MAX` closes all. A reducing order that the record covers trades at exactly the mark, for free.
+ * `limitPx`: an order that is not reduce-only must name it, or say `NO_LIMIT`; else this throws.
  * Accounts `[cfg(W), percolator, dex, market(W), lp(W), rcPda, takerPfl(W), takerOwner(S,W), takerRec(W), systemProgram, others(W)..]`.
  */
 export function trade(program: PublicKey, a: {
   cfg: PublicKey; percolator: PublicKey; dex: PublicKey; market: PublicKey; marketId: bigint; lpPortfolio: PublicKey; rcPda: PublicKey;
-  takerPortfolio: PublicKey; takerOwner: PublicKey; takerBuys: boolean; qty: bigint; limitPx?: bigint; held: readonly HeldMarket[];
+  takerPortfolio: PublicKey; takerOwner: PublicKey; takerBuys: boolean; qty: bigint; limitPx?: LimitPx; held: readonly HeldMarket[];
   takerRec?: PublicKey; reduceOnly?: boolean; flags?: number;
 }) {
   const { others, pos } = otherMarkets(a.market, a.marketId, a.held);
-  const d = Buffer.alloc(24); d.writeUInt8(1, 0); d.writeUInt8(a.takerBuys ? 1 : 0, 1); d.writeUInt8(pos, 2); d.writeUInt8(a.flags ?? (a.reduceOnly ? 1 : 0), 3);
-  u64(d, 8, a.qty); u64(d, 16, a.limitPx ?? 0n);
+  const flags = a.flags ?? (a.reduceOnly ? 1 : 0);
+  const d = Buffer.alloc(24); d.writeUInt8(1, 0); d.writeUInt8(a.takerBuys ? 1 : 0, 1); d.writeUInt8(pos, 2); d.writeUInt8(flags, 3);
+  u64(d, 8, a.qty); u64(d, 16, limitWord(a.limitPx, (flags & 1) !== 0));
   const rec = a.takerRec ?? deriveTakerRec(program, a.cfg, a.takerPortfolio)[0];
   return new TransactionInstruction({ programId: program, data: d, keys: [
     w(a.cfg), r(a.percolator), r(a.dex), w(a.market), w(a.lpPortfolio), r(a.rcPda), w(a.takerPortfolio),

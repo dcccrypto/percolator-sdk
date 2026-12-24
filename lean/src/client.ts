@@ -279,7 +279,7 @@ export class LeanClient {
     const { address } = await this.pool(symbol, kind);
     return { ...(await this.vaultAccounts()), pool: address, receipt, owner, market: this.ref(symbol).market, percolatorProgram: this.programs.percolator };
   }
-  /** `minShares` is the least number of shares accepted (0n = any). `freshReceipt` creates the receipt, which then signs. */
+  /** `minShares` is the least number of shares accepted, and has to be named (0n = any). `freshReceipt` creates the receipt, which then signs. */
   async poolDeposit(a: { symbol: string; kind: PoolKindName; owner: PublicKey; receipt: PublicKey; freshReceipt: boolean; sourceToken: PublicKey; amount: bigint; minShares: bigint }): Promise<TransactionInstruction[]> {
     const pre = a.freshReceipt
       ? [createProgramAccount({ payer: a.owner, account: a.receipt, programId: this.programs.insuranceModule, space: MODULE_INS_RECEIPT_SIZE })] : [];
@@ -291,7 +291,7 @@ export class LeanClient {
     const { address } = await this.pool(a.symbol, a.kind);
     return [insRequestWithdraw(this.programs.insuranceModule, { pool: address, receipt: a.receipt, owner: a.owner, market: this.ref(a.symbol).market, shares: a.shares })];
   }
-  /** `minPayout` is the least money accepted (0n = any) */
+  /** `minPayout` is the least money accepted: at least 1, because the program refuses 0 (103). There is no default; this throws below 1. */
   async poolWithdraw(a: { symbol: string; kind: PoolKindName; owner: PublicKey; receipt: PublicKey; destToken: PublicKey; burnShares: bigint; minPayout: bigint }): Promise<TransactionInstruction[]> {
     return [insWithdraw(this.programs.insuranceModule, {
       ...(await this.poolAccounts(a.symbol, a.kind, a.owner, a.receipt)), destToken: a.destToken, shares: a.burnShares, minPayout: a.minPayout, poolKind: poolKindOf(a.kind),

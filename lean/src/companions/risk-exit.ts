@@ -36,8 +36,8 @@ export const worthOf = (m: Market, l: Leg | undefined): bigint =>
   !l ? 0n : l.sideName === "long" ? rc.closeCap(l.rawBasis, m.oiLong, m.rawBasisLong) : rc.closeCap(l.rawBasis, m.oiShort, m.rawBasisShort);
 export const priceIsOld = (m: Market, slot: bigint): boolean => slot > m.lastOracleSlot && slot - m.lastOracleSlot > m.maxStaleness;
 
-/** An order against the pool, with the refresh that a taker with other markets needs. */
-export function orderIxs(a: PoolKeys & { marketId: bigint; taker: Portfolio; takerPortfolio: PublicKey; takerOwner: PublicKey; buys: boolean; qty: bigint; limitPx?: bigint; reduceOnly?: boolean }): TransactionInstruction[] {
+/** An order against the pool, with the refresh that a taker with other markets needs. Not reduce-only: `limitPx` or `rc.NO_LIMIT`. */
+export function orderIxs(a: PoolKeys & { marketId: bigint; taker: Portfolio; takerPortfolio: PublicKey; takerOwner: PublicKey; buys: boolean; qty: bigint; limitPx?: rc.LimitPx; reduceOnly?: boolean }): TransactionInstruction[] {
   const held = marketsOf(a.taker), others = held.some((h) => !h.market.equals(a.market));
   return [
     ...(others ? [refreshPortfolio(a.percolator, { dex: a.dex, portfolio: a.takerPortfolio, markets: held.map((h) => h.market) })] : []),
@@ -46,12 +46,13 @@ export function orderIxs(a: PoolKeys & { marketId: bigint; taker: Portfolio; tak
   ];
 }
 /** The same, reading the market and the taker. */
-export async function buildTrade(conn: Reader, a: PoolKeys & { takerPortfolio: PublicKey; takerOwner: PublicKey; buys: boolean; qty: bigint; limitPx?: bigint; reduceOnly?: boolean }) {
+export async function buildTrade(conn: Reader, a: PoolKeys & { takerPortfolio: PublicKey; takerOwner: PublicKey; buys: boolean; qty: bigint; limitPx?: rc.LimitPx; reduceOnly?: boolean }) {
   const m = parseMarket(await read(conn, a.market)), taker = parsePortfolio(await read(conn, a.takerPortfolio));
   return orderIxs({ ...a, marketId: m.marketId, taker });
 }
 
-/** Leave the market with `qty` contracts (default: everything). No steps = nothing to leave. */
+/** Leave the market with `qty` contracts (default: everything). No steps = nothing to leave. The order is reduce-only and names no
+ *  limit, so that leaving is not refused for a price; a close that no record covers pays at most the edge of Core's band. */
 export async function buildExit(conn: Reader, a: ExitCtx, qty: bigint = MAXQ): Promise<{ steps: ExitStep[]; ixs: TransactionInstruction[]; desc: string[] }> {
   const m = parseMarket(await read(conn, a.market)), H = parsePortfolio(await read(conn, a.holderPortfolio));
   const slot = a.slot ?? BigInt(await conn.getSlot("confirmed"));

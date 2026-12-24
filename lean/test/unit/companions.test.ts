@@ -52,7 +52,7 @@ describe("add-on clients", () => {
   });
   it("RiskController Trade: the other markets ascending, pos = how many come before", () => {
     const rc = companions.riskController;
-    const ix = rc.trade(key(1), { cfg: key(2), percolator: key(3), dex: key(4), market: key(5), marketId: 7n, lpPortfolio: key(6), rcPda: key(7), takerPortfolio: key(8), takerOwner: key(9), takerBuys: true, qty: 1n, held: [{ market: key(11), marketId: 9n }, { market: key(5), marketId: 7n }, { market: key(10), marketId: 3n }] });
+    const ix = rc.trade(key(1), { cfg: key(2), percolator: key(3), dex: key(4), market: key(5), marketId: 7n, lpPortfolio: key(6), rcPda: key(7), takerPortfolio: key(8), takerOwner: key(9), takerBuys: true, qty: 1n, limitPx: rc.NO_LIMIT, held: [{ market: key(11), marketId: 9n }, { market: key(5), marketId: 7n }, { market: key(10), marketId: 3n }] });
     expect(ix.data[2]).toBe(1);
     expect(ix.keys.slice(10).map((k) => k.pubkey)).toEqual([key(10), key(11)]);
     expect(rc.deriveRiskCfg(key(1), key(5), key(9))[0]).not.toEqual(rc.deriveRiskCfg(key(1), key(5), key(8))[0]);
