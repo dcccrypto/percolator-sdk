@@ -132,6 +132,19 @@ describe("I: the pool's close is over, and a wish of the owner came later", () =
       if (holds) { expect(q.reason).toMatch(/you asked/); expect((await v.pay(1n)).code).toBe(1042); } else { expect((await v.pay(q.amount + 1n)).ok).toBe(false); (await v.pay(q.amount)).must(); }
     }
   });
+  for (const age of [1n, 60n, 61n, 99n, 130n, 149n]) it(`the owner asked ${age} slots before the pool does: the seat says so, closeStep waits for the wish or asks anew, seatWithdrawable is what the program pays`, async () => {
+    for (const to of [0n, 1n, 150n, 151n]) {
+      const v = await world(), { s } = v, go = (n: bigint) => { s.w.warp(n - s.w.slot); s.w.tick(s.x, PRICE, 0n); }; s.w.send((await v.step(PRICE / 2n)).ixs, [s.wallet]).must(); const own = v.at().askSlot; expect(v.at()).toMatchObject({ forced: false, ownSlot: own });
+      go(own + age); v.mark().must(); const at = v.at(), late = own - at.ownSlot; expect(at).toMatchObject({ forced: true, askSlot: own + age, askQty: po.ALL }); expect(late).toBe(age > 60n && age % 2n === 1n ? 1n : 0n);
+      if (to) go(own + age + to); const step = await v.step(PRICE / 2n), waits = s.w.slot - at.ownSlot <= 100n; expect(step).toMatchObject({ open: true, forced: to <= 150n }); expect(step.ixs.map((x) => x.data[0])).toEqual(waits ? [] : [17, 15]);
+      const q = await po.seatWithdrawable(s.conn, v.ref); expect(q.amount, `${to}: ${q.reason}`).toBeGreaterThan(0n); expect((await v.pay(q.amount + 1n)).ok).toBe(false); (await v.pay(q.amount)).must();
+      if (!waits) { s.w.send(step.ixs, [s.wallet]).must(); expect(v.at()).toMatchObject({ asked: true, forced: to <= 150n, askQty: po.ALL, ownSlot: s.w.slot }); }
+    }
+  });
+  it("new closes by the pool do not put off the close that its owner asked for", async () => {
+    const v = await world(), { s, t } = v; s.w.send((await v.step(PRICE / 2n)).ixs, [s.wallet]).must(); s.w.tick(s.x, PRICE, 10n); v.mark().must(); s.w.tick(s.x, PRICE, 6n); v.settle().must(); expect(t.size()).toBe(0n);
+    expect(await v.step(PRICE / 2n)).toMatchObject({ open: false });
+  });
   it("a trading key is changed while a price for the wish can be known: the wish stays, closeStep goes on and gets out", async () => {
     const v = await world(), { s, t } = v; s.w.send((await v.step(PRICE / 2n)).ixs, [s.wallet]).must(); s.w.tick(s.x, PRICE, 16n);
     s.w.send([po.setKey(v.k, { wallet: s.me, place: 3, key: undefined, keyEnd: 0n })], [s.wallet]).must(); expect(v.at()).toMatchObject({ asked: true, near: true }); expect(await v.step(PRICE / 2n)).toEqual({ open: true, forced: false, ixs: [] });

@@ -131,6 +131,8 @@ export const UNDER = { event: 172n, closed: 1n, broke: 2n, two: 3n } as const;
 export const closeSeat = (p: Pool, a: { wallet: PublicKey; portfolio: PublicKey }) => new TransactionInstruction({ programId: p.program, data: Buffer.from([19]), keys: [w(deriveSeat(p.program, p.cfg, a.wallet)[0]), r(p.cfg), w(a.wallet, true), r(p.percolator), w(a.portfolio)] });
 
 export type Seat = { bump: number; /** a close on chain is open */ asked: boolean; /** and it is the pool's (`closeWinner`): it ends `PUSH_LIFE` slots after `askSlot` at the latest */ forced: boolean; seq: bigint; wallet: PublicKey; rcfg: PublicKey; portfolio: PublicKey; /** while `forced`: what the owner asked for beside the pool's part, 0: nothing */ askQty: bigint; /** 0: any price. It never stops the pool's part */ askWorst: bigint; /** while `forced`: when the pool's close began */ askSlot: bigint; /** when the owner asked: a price fills the wish from 15 slots after it on */ ownSlot: bigint; /** the owner's wish closes only within a tenth of the mark (1052 further away): it stood beside a close by the pool, or a key was changed since */ near: boolean; askTime: bigint; /** the 64 numbers of resting orders that are valid now begin here; bit i of restUsed: filled or cancelled */ restBase: bigint; restUsed: bigint; keys: { place: number; key: PublicKey; end: bigint }[] };
+/** The slot of the owner's wish beside a close by the pool that began in slot `at`, from byte 7 of the seat: so many slots after it, or above 150 before it, one by one up to 60 and in steps of two up to 150. */
+export const wishSlot = (at: bigint, late: number) => at + BigInt(late <= 150 ? late : late <= 210 ? 150 - late : 360 - 2 * late);
 /** The seat of `wallet` in this pool, out of an account as an RPC node gives it: program, address and pool are checked. */
 export function parseSeat(p: Pool, wallet: PublicKey, address: PublicKey, a: { owner: PublicKey; data: Buffer | Uint8Array }): Seat {
   const s = seatFields(p.program, a);
@@ -142,7 +144,7 @@ export function seatFields(program: PublicKey, a: { owner: PublicKey; data: Buff
   const b = Buffer.from(a.data);
   if (!a.owner.equals(program) || b.length !== SEAT_SIZE || b.readUInt32LE(0) !== SEAT_MAGIC || b[5] !== 1 || b[6] > 2) throw new Error("not a seat");
   const k = (i: number) => new PublicKey(b.subarray(i, i + 32)), u = (i: number) => b.readBigUInt64LE(i);
-  return { bump: b[4], asked: b[6] !== 0, forced: b[6] === 2, seq: u(8), wallet: k(16), rcfg: k(48), portfolio: k(80), askQty: u(112), askWorst: u(120), askSlot: u(128), ownSlot: u(128) + (b[6] === 2 ? BigInt(b[7]) : 0n), near: b[6] === 1 && b[7] !== 0, askTime: u(136), restBase: u(304), restUsed: u(312),
+  return { bump: b[4], asked: b[6] !== 0, forced: b[6] === 2, seq: u(8), wallet: k(16), rcfg: k(48), portfolio: k(80), askQty: u(112), askWorst: u(120), askSlot: u(128), ownSlot: b[6] === 2 ? wishSlot(u(128), b[7]) : u(128), near: b[6] === 1 && b[7] !== 0, askTime: u(136), restBase: u(304), restUsed: u(312),
     keys: [0, 1, 2, 3].map((i) => ({ place: i, key: k(144 + 40 * i), end: u(176 + 40 * i) })).filter((x) => !x.key.equals(PublicKey.default)) };
 }
 /** the free numbers for resting orders; `mine`: orders that this device has signed and that are still open count as taken. None left: `cancelResting` with "all" */
