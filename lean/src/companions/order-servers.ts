@@ -123,17 +123,20 @@ export class OrderServers {
   }
 }
 
-/** the log lines that `program` itself wrote */
-function linesOf(program: string, logs: readonly string[]): string[] {
-  const stack: string[] = [], out: string[] = [];
+/** the log lines that `program` itself wrote; `nth`: only those of its nth instruction in the transaction, from 0 */
+function linesOf(program: string, logs: readonly string[], nth?: number): string[] {
+  const stack: string[] = [], out: string[] = []; let run = -1;
   for (const l of logs) {
     const m = /^Program (\w+) (?:(invoke) \[\d+\]|(success)|(failed): .*)$/.exec(l);
-    if (m?.[2]) stack.push(m[1]); else if (m && m[1] === stack.at(-1)) stack.pop(); else if (stack.at(-1) === program) out.push(l);
+    if (m?.[2]) { if (!stack.length && m[1] === program) run++; stack.push(m[1]); }
+    else if (m && m[1] === stack.at(-1)) stack.pop(); else if (stack.at(-1) === program && (nth === undefined || nth === run)) out.push(l);
   }
   return out;
 }
 /** the ops of the program that use up a seat's next number, each one, and where they name the seat: FastFill, SetKey, AskClose, CloseWinner */
 const NUMBER_OPS: Readonly<Record<number, number>> = { 14: 7, 12: 0, 15: 0, 21: 3 };
+/** CloseWinner that takes over a wish of the owner uses no number. One that does writes `log64(171, 1, ..)` */
+const asks = (lines: readonly string[]) => lines.some((l) => l.startsWith("Program log: 0xab, 0x1, "));
 /** `CloseUnder` (op 22) names up to 8 seats and leaves those out that have margin enough; its event names the one it closed: `log64(172, how, price, quantity, first 8 bytes of the portfolio)`.
  *  Only `how` 1 and 2 use a number: `CloseTwo` (op 23) writes 3 and leaves the number alone. One that is not known here is not counted: then the answer waits, and is never wrong. */
 const closedUnder = (portfolio: PublicKey, lines: readonly string[]) => lines.filter((l) => /^Program log: 0xac, 0x[12], /.test(l) && BigInt(l.slice(l.lastIndexOf(" ") + 1)) === portfolio.toBuffer().readBigUInt64LE(0)).length;
@@ -149,15 +152,16 @@ async function findFill(conn: Connection, pool: Pool, s: { address: PublicKey; p
     if (!tx?.meta) return null;
     if (tx.meta.err) return 0n;
     const { message } = tx.transaction, keys = message.getAccountKeys({ accountKeysFromLookups: tx.meta.loadedAddresses }), ixs = message.compiledInstructions;
-    const ops = ixs.filter((ix) => keys.get(ix.programIdIndex)?.equals(pool.program) && keys.get(ix.accountKeyIndexes[NUMBER_OPS[ix.data[0]]])?.equals(s.address)), fills = ops.some((ix) => ix.data[0] === 14);
+    const mine = ixs.filter((ix) => keys.get(ix.programIdIndex)?.equals(pool.program)), ops = mine.filter((ix) => keys.get(ix.accountKeyIndexes[NUMBER_OPS[ix.data[0]]])?.equals(s.address)), fills = ops.some((ix) => ix.data[0] === 14);
     // the program takes the signed order from the first instruction
     const ours = fills && Buffer.from(ixs[0].data).includes(order);
     // where a node leaves out lines, the end of the program can be one of them, and what follows is a stranger's
-    const logs = tx.meta.logMessages ?? [], cut = logs.includes("Log truncated"), lines = linesOf(pool.program.toBase58(), logs), f = fills ? fillEvent(lines) : null;
+    const logs = tx.meta.logMessages ?? [], cut = logs.includes("Log truncated"), id = pool.program.toBase58(), lines = linesOf(id, logs), f = fills ? fillEvent(lines) : null;
     if (ours && !f) throw new Error(`the order has filled (${signature}), but the node does not say at which price: read the seat's position`); // a node without logs, or one that cuts them
     if (fills && !f) return null; // whose number it was cannot be read
     if (f?.seq === s.seq) return ours ? { filled: true, signature, px: f.px, qty: f.qty } : { filled: false, code: "number" };
-    return BigInt(ops.length + (cut ? 0 : closedUnder(s.portfolio, lines))) - (f && f.seq & REST_BIT ? 1n : 0n); // a resting order has a number of its own
+    const used = ops.filter((ix) => ix.data[0] !== 21 || (!cut && asks(linesOf(id, logs, mine.indexOf(ix)))));
+    return BigInt(used.length + (cut ? 0 : closedUnder(s.portfolio, lines))) - (f && f.seq & REST_BIT ? 1n : 0n); // a resting order has a number of its own
   };
   for (const x of told) { const r = await look(x); if (r && typeof r === "object") return r; }
   const list = await conn.getSignaturesForAddress(s.address, { limit: MOST }, "confirmed").catch(() => null);

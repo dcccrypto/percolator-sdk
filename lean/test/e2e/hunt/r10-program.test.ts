@@ -42,9 +42,9 @@ describe("a close that the pool asked for", () => {
   it("the quickstart closes it with an order", async () => {
     const { s } = await forced(); expect(await failed(s.go())).toBe("it went through"); expect(s.w.tokens(s.ata)).toBeGreaterThan(98n * U);
   });
-  it("without the servers the quickstart sends nothing and says it; when it is filled, the next run takes the money out", async () => {
+  it("without the servers the quickstart asks for all of it, says so, and sends nothing else; when it is filled, the next run takes the money out", async () => {
     const { s, t, settle } = await forced(), n = s.sent.length; s.desk.down.add(0).add(1).add(2);
-    expect(await failed(s.go())).toMatch(/^the pool itself closes this position now.*Your money is in the trading account/); expect(s.sent.length).toBe(n);
+    expect(await failed(s.go())).toMatch(/^the pool itself closes this position now.*Your money is in the trading account/); expect(s.sent.length).toBe(n + 1); expect(await t.seat()).toMatchObject({ forced: true, askQty: po.ALL });
     s.w.tick(s.x, PRICE, 20n); settle(); expect(t.size()).toBe(0n);
     expect(await failed(s.go())).toBe("it went through"); expect(s.w.tokens(s.ata)).toBeGreaterThan(98n * U);
   });

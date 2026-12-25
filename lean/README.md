@@ -109,7 +109,11 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
           closed = order.filled;
         }
         if (!closed) { // the way without the servers
-          if (wish.forced && wish.slot <= wish.askSlot + poolOrders.PUSH_LIFE) throw new Error("the pool itself closes this position now, at most 10 % from the market's price");
+          if (wish.forced && wish.slot <= wish.askSlot + poolOrders.PUSH_LIFE) {
+            // it closes only as much as it holds of the other side. Its owner may ask for all, once, at any price
+            if (wish.askQty !== poolOrders.ALL) await send([poolOrders.askClose(pool, { seat: address, signer: me, qty: poolOrders.ALL })]);
+            throw new Error("the pool itself closes this position now, at most 10 % from the market's price");
+          }
           if ((await client.getSlot()) - now.lastOracleSlot > now.maxStaleness) { // that way needs a price too
             throw new Error("the price servers do not close it, and this market has had no price for a long time. What is left is client.startWindDown({ market }), which ends the market for everybody, at its last price. After it, this program brings your money");
           }
@@ -168,7 +172,7 @@ await sendIxs(connection, wallet, [poolOrders.fresh(pool, seat.portfolio), poolO
 ```
 
 Error 1052 means not yet, or too late: in a market of our own pushers a wish can be filled for `PUSH_LIFE` slots, in a verified one between `ASK_DELAY` and `ASK_LIFE`, 12 to 20 s after it. Then, or when you change your mind after 20 s,
-`dropClose` takes it back, and you can ask again. While a wish is open, nothing can be withdrawn.
+`dropClose` takes it back, and you can ask again. While a wish is open, nothing can be withdrawn. When the pool closes the seat itself in the meantime, a wish without `worst` stays; one with it ends.
 
 **Where is my money?** `findSeats(connection, programs.riskController, wallet)` gives every seat of a wallet: `address`, `portfolio` (its trading account), `pool`, `riskCfg` (what the pool may ask). It also finds
 them when the market has ended and was closed: enough for `seatWithdraw`, which needs no price server. If a position is left in a market that is ending, `riskExit.buildExit` comes first, without any order.
@@ -206,7 +210,8 @@ instructions, and `signersOf(ixs)` names who must sign them.
   liquidation fee or at the source's price, whichever is worse, never for more than the seat has. What is left stays yours. An order that you signed before no longer fills then (`"number"`).
 - **The pool closes a winning position.** When a user's market has cost its pool too much (`lossBook(..).closeWinners`), anybody may have the positions against it closed at the next price, without a
   fee. That price is the token's or the market's, whichever is worse for you, and at most 10 % from the market's: the gain is yours, less at most 10 % of the position. Until then
-  (`seat.forced`) you can close by an order of your own, with your own worst price, but neither open nor withdraw. If nobody has filled it after `PUSH_LIFE` slots (a minute), `dropClose` takes it back.
+  (`seat.forced`) you can close by an order of your own, with your own worst price, but neither open nor withdraw. The pool closes only as much as it holds of the other side: to have all of it closed at
+  that price without the price servers, call `askClose` with `qty: ALL` and no `worst`, once; what the pool has no money for stays open. If nobody has filled it after `PUSH_LIFE` slots (a minute), `dropClose` takes it back.
 - **A position gets smaller by itself.** When one side of a user's market holds more than half of its pool's money, anybody may close two seats against each other, at the token's price and without a fee. That
   price is at most 1 % from the market's, so it costs at most 1 % of the part that is closed. So close with `reduceOnly: true` and `qty: ALL`, which never turns a position round that was cut in the meantime.
 - **A position can be cut down to nothing.** When an account goes broke with more than it has, Core shortens the positions on the other side. One that is left with no contract (`getPositions`: `closeSize` 0) is worth

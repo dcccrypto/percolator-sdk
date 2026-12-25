@@ -87,7 +87,11 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
           closed = order.filled;
         }
         if (!closed) { // the way without the servers
-          if (wish.forced && wish.slot <= wish.askSlot + poolOrders.PUSH_LIFE) throw new Error("the pool itself closes this position now, at most 10 % from the market's price");
+          if (wish.forced && wish.slot <= wish.askSlot + poolOrders.PUSH_LIFE) {
+            // it closes only as much as it holds of the other side. Its owner may ask for all, once, at any price
+            if (wish.askQty !== poolOrders.ALL) await send([poolOrders.askClose(pool, { seat: address, signer: me, qty: poolOrders.ALL })]);
+            throw new Error("the pool itself closes this position now, at most 10 % from the market's price");
+          }
           if ((await client.getSlot()) - now.lastOracleSlot > now.maxStaleness) { // that way needs a price too
             throw new Error("the price servers do not close it, and this market has had no price for a long time. What is left is client.startWindDown({ market }), which ends the market for everybody, at its last price. After it, this program brings your money");
           }
