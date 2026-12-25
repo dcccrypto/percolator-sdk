@@ -144,8 +144,8 @@ async function findFill(conn: Connection, pool: Pool, s: { address: PublicKey; p
       if (ours) throw new Error(`the order has filled (${signature}), but the node does not say at which price: read the seat's position`);
       if (mine.some((ix) => ix.data[0] === 22)) return null;
     }
-    const lines = linesOf(pool.program.toBase58(), tx.meta.logMessages ?? []), f = ours ? fillEvent(lines) : null;
-    if (f?.seq === s.seq) return { filled: true, signature, px: f.px, qty: f.qty };
+    const lines = linesOf(pool.program.toBase58(), tx.meta.logMessages ?? []), f = fills ? fillEvent(lines) : null;
+    if (f?.seq === s.seq) return ours ? { filled: true, signature, px: f.px, qty: f.qty } : { filled: false, code: "number" };
     return BigInt(ops.length + closedUnder(s.portfolio, lines));
   };
   for (const x of told) { const r = await look(x); if (r && typeof r === "object") return r; }

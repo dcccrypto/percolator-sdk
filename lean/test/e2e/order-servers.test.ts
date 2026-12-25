@@ -147,7 +147,9 @@ describe.skipIf(!haveOrders)("OrderServers", () => {
 
   it("the program's own refusal comes back as its number", async () => {
     const s = setUp(), t = await seated(s), { seq } = await t.seat();
+    const later = setTimeout(() => s.w.warp(30n), 1_000), t0 = Date.now(); // the refused transaction may not be the only one that was signed: known after the last slot
     const r = await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy, worst: PRICE });
+    clearTimeout(later); expect(Date.now() - t0).toBeGreaterThan(900);
     expect(r).toEqual({ filled: false, code: po.OERR.worstPrice });
     expect(companions.orderErrorText((r as { code: number }).code)).toBe("The price passed your limit. Nothing happened.");
     expect((await t.seat()).seq).toBe(seq);
