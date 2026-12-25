@@ -144,13 +144,13 @@ describe("anybody closes seats whose margin is too small (CloseUnder), while an 
   const closeUnder = (s: S, seat: PublicKey, account: PublicKey) => new TransactionInstruction({ programId: s.x.keys.program, data: Buffer.from([22]), keys: [
     [s.x.keys.cfg, 1], [s.x.keys.percolator, 0], [s.x.keys.dex, 0], [s.x.market, 1], [s.x.keys.lpPortfolio, 1], [s.x.keys.rcPda, 0], [s.x.relayCfg, 0], [s.x.source, 0], [account, 1], [seat, 1], [deriveTakerRec(s.x.keys.program, s.x.keys.cfg, account)[0], 1],
   ].map(([pubkey, w]) => ({ pubkey: pubkey as PublicKey, isWritable: w === 1, isSigner: false })) });
-  it("his seat is closed: the order's number is used, and that is told at once", async () => {
+  for (const [broke, name] of [[false, "his seat is closed"], [true, "it owes more than it has, so Core ends it"]] as const) it(`${name}: the order's number is used, and that is told at once`, async () => {
     const s = setUp(), t = await seated(s), core = s.w.client;
     expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy, qty: U })).toMatchObject({ filled: true });
     const { address } = await t.seat(), { amount } = await core.getWithdrawable(t.account); // as little margin as Core lets him have
     s.w.send(po.seatWithdraw(s.x.keys, { ...(await core.vaultAccounts()), wallet: s.me, portfolio: t.account, holds: true, dest: s.ata, tokenProgram: TOKEN_PROGRAM_ID, amount }), [s.wallet]).must();
-    for (let i = 0; i < 300 && (await core.getHealth(t.account))!.state === "healthy"; i++) s.w.tick(s.x, (PRICE * 80n) / 100n);
-    const h = (await core.getHealth(t.account))!; expect([h.state, h.broke]).toEqual(["takeover", false]);
+    for (let i = 0; i < 1500; i++) { const h = (await core.getHealth(t.account))!; if (broke ? h.broke : h.state !== "healthy") break; s.w.tick(s.x, (PRICE * (broke ? 50n : 80n)) / 100n); }
+    expect((await core.getHealth(t.account))!.broke).toBe(broke); if (!broke) expect((await core.getHealth(t.account))!.state).toBe("takeover");
     const t0 = Date.now();
     s.desk.odd = (from, m) => { if (m.t !== "order") return false; if (from === 0) { s.w.warp(1n); s.w.send([closeUnder(s, address, t.account)], []).must(); } return true; };
     expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toEqual({ filled: false, code: "number" });
