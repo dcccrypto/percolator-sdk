@@ -130,10 +130,10 @@ describe("something else uses the order's number: told at once as \"number\"", (
     ["a close asked on chain", (s, seat) => [po.askClose(s.x.keys, { seat, signer: s.me, qty: po.ALL })]],
     ["a new key", (s) => [po.setKey(s.x.keys, { wallet: s.me, place: 1, key: Keypair.generate().publicKey, keyEnd: 9_999_999n })]],
     ["both", (s, seat) => [po.setKey(s.x.keys, { wallet: s.me, place: 1 }), po.askClose(s.x.keys, { seat, signer: s.me, qty: po.ALL })]],
-    ["the pool closes the position itself", (s, seat, portfolio) => { const b = s.w.data(s.x.keys.cfg); b.writeBigUInt64LE(20_000n * U, 392); s.w.setData(s.x.keys.cfg, s.x.keys.program, b); return [po.closeWinner(s.x.keys, { seat, portfolio })]; }], // it has lost a lot
+    ["the pool closes the position itself (controller c30; since c33 that uses none: r19-keep)", (s, seat, portfolio) => { const b = s.w.data(s.x.keys.cfg); b.writeBigUInt64LE(20_000n * U, 392); s.w.setData(s.x.keys.cfg, s.x.keys.program, b); return [po.closeWinner(s.x.keys, { seat, portfolio })]; }], // it has lost a lot
   ];
-  it.each(others)("%s", async (_, ixs) => {
-    const s = setUp(), t = await seated(s), t0 = Date.now();
+  it.each(others)("%s", async (name, ixs) => {
+    const s = setUp("user", name.includes("c30") ? process.env.LEAN_C30_ELF_DIR : undefined), t = await seated(s), t0 = Date.now();
     await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy }); const { address } = await t.seat(); s.w.warp(1n);
     s.desk.odd = (from, m) => { if (m.t !== "order") return false; if (from === 0) { s.w.warp(1n); const list = ixs(s, address, t.account); s.w.send(list, list.some((x) => x.keys.some((k) => k.isSigner)) ? [s.wallet] : []).must(); } return true; };
     expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toEqual({ filled: false, code: "number" });
