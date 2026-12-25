@@ -111,7 +111,7 @@ export class OrderServers {
         if (!now) continue;
         if (now.seq > seat.seq) {
           noOlderThan(conn, now.slot); // the next read shows what this one saw
-          const r = await findFill(conn, this.pool, { ...seat, used: now.seq - seat.seq }, bytes, told.keys()); if (r) return r; continue;
+          const r = await findFill(conn, this.pool, { ...seat, used: now.seq - seat.seq, seen: now.slot }, bytes, told.keys()); if (r) return r; continue;
         }
         if (now.slot > order.lastSlot || never.size === 3) {
           const words = [...no.values()]; // looked at only now: the servers do not all answer in one moment
@@ -142,7 +142,7 @@ const closedUnder = (portfolio: PublicKey, lines: readonly string[]) => lines.fi
  * `s`: the seat as it was read before the order was made; `told`: signatures that servers named, so only looked at, never believed. "number" is said only
  * when every transaction of the seat since then has been read and all uses of its number are among them.
  */
-async function findFill(conn: Connection, pool: Pool, s: { address: PublicKey; portfolio: PublicKey; seq: bigint; slot: bigint; /** how many numbers have been used since */ used: bigint }, order: Buffer, told: Iterable<string>): Promise<OrderResult | null> {
+async function findFill(conn: Connection, pool: Pool, s: { address: PublicKey; portfolio: PublicKey; seq: bigint; slot: bigint; /** how many numbers had been used at the slot `seen` */ used: bigint; seen: bigint }, order: Buffer, told: Iterable<string>): Promise<OrderResult | null> {
   /** the fill of this order, or how many numbers the transaction used; null: it cannot be read now */
   const look = async (signature: string): Promise<OrderResult | bigint | null> => {
     const tx = await conn.getTransaction(signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0 }).catch(() => null);
@@ -152,11 +152,12 @@ async function findFill(conn: Connection, pool: Pool, s: { address: PublicKey; p
     const ops = ixs.filter((ix) => keys.get(ix.programIdIndex)?.equals(pool.program) && keys.get(ix.accountKeyIndexes[NUMBER_OPS[ix.data[0]]])?.equals(s.address)), fills = ops.some((ix) => ix.data[0] === 14);
     // the program takes the signed order from the first instruction
     const ours = fills && Buffer.from(ixs[0].data).includes(order);
-    const lines = linesOf(pool.program.toBase58(), tx.meta.logMessages ?? []), f = fills ? fillEvent(lines) : null;
+    // where a node leaves out lines, the end of the program can be one of them, and what follows is a stranger's
+    const logs = tx.meta.logMessages ?? [], cut = logs.includes("Log truncated"), lines = linesOf(pool.program.toBase58(), logs), f = fills ? fillEvent(lines) : null;
     if (ours && !f) throw new Error(`the order has filled (${signature}), but the node does not say at which price: read the seat's position`); // a node without logs, or one that cuts them
     if (fills && !f) return null; // whose number it was cannot be read
     if (f?.seq === s.seq) return ours ? { filled: true, signature, px: f.px, qty: f.qty } : { filled: false, code: "number" };
-    return BigInt(ops.length + closedUnder(s.portfolio, lines)) - (f && f.seq & REST_BIT ? 1n : 0n); // a resting order has a number of its own
+    return BigInt(ops.length + (cut ? 0 : closedUnder(s.portfolio, lines))) - (f && f.seq & REST_BIT ? 1n : 0n); // a resting order has a number of its own
   };
   for (const x of told) { const r = await look(x); if (r && typeof r === "object") return r; }
   const list = await conn.getSignaturesForAddress(s.address, { limit: MOST }, "confirmed").catch(() => null);
@@ -166,7 +167,7 @@ async function findFill(conn: Connection, pool: Pool, s: { address: PublicKey; p
     if (x.err || BigInt(x.slot) < s.slot) continue;
     const r = await look(x.signature);
     if (r === null) all = false; else if (typeof r === "object") return r;
-    else if (BigInt(x.slot) > s.slot) others += r; // in the slot of the read itself: before or after it, nobody knows
+    else if (BigInt(x.slot) > s.slot && BigInt(x.slot) < s.seen) others += r; // between the two reads of the seat. In the slot of a read: before or after it, nobody knows; the next look has a later one
   }
   return all && others >= s.used ? { filled: false, code: "number" } : null;
 }

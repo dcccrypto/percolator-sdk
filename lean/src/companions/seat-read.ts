@@ -82,7 +82,9 @@ export async function seatWithdrawable(conn: Reader, seat: Pick<FoundSeat, "pool
   const s = await readSnapshot(conn, { core: pool.percolator, dex: pool.dex }, { portfolios: [portfolio], also: [pool.cfg, seat.address] }); // the market only if there is a position: an empty one may be closed
   const cfg = s.account(pool.cfg), record = s.account(seat.address);
   if (!cfg?.owner.equals(pool.program) || !record) throw new Error("no such seat in this pool");
-  if (seatFields(pool.program, record).asked) return { amount: 0n, reason: "a close is asked: take it back (dropClose) or wait until it is filled" };
+  const own = seatFields(pool.program, record);
+  if (!own.rcfg.equals(pool.cfg) || !own.portfolio.equals(portfolio)) throw new Error("the trading account, the seat and the pool do not belong together: take them from findSeats");
+  if (own.asked) return { amount: 0n, reason: "a close is asked: take it back (dropClose) or wait until it is filled" };
   const p = s.portfolio(portfolio), core = withdrawable(p, s.markets, s.slot), r = simulateRefresh(p, s.markets, s.slot);
   const leg = r.ok ? r.portfolio.legs.find((l) => l.market.equals(pool.market) && l.rawBasis > 0n) : undefined;
   if (!r.ok || !leg) return core;
