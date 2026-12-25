@@ -324,7 +324,7 @@ function takeoverRun(loser: Portfolio, taker: Portfolio, markets: Markets, slot:
   need(asks > 0n, null, "nothingAsked");
   need(loser !== taker, null, "a portfolio cannot take over itself");
   const m = get(markets, market);
-  const passed = passedMarkets([loser, taker], [{ market, marketId: m.marketId }]);
+  const passed = passedMarkets([loser, taker]); // a market in which neither has a place is refused below
   const X = tableOf(loser), Y = tableOf(taker);
   const rec = (t: Table, k: PublicKey) => (find(t, k) < 0 ? undefined : t[find(t, k)]);
   let gains = 0n, staleTaker = false;

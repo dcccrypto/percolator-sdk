@@ -44,7 +44,7 @@ export async function readRiskCfg(conn: Connection, a: CoreKeys & { riskProgram:
 
 export type RiskPool = PoolKeys & { creator: PublicKey; record: PublicKey; riskCfg: RiskCfg };
 /**
- * The pool of a Launcher market, from the market's address alone: every account that `riskExit.buildTrade`, `buildExit` and `openGate` want, each checked
+ * The pool of a Launcher market, from the market's address alone: every account that `riskExit.buildTrade`, `buildExit` and `priceGate` want, each checked
  * against the one that names it. Null when the market is not one of this Launcher's, or its creator has set up no pool. Keep the result: nothing in it
  * changes while the market lives (the builders check again).
  */

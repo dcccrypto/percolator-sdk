@@ -46,7 +46,7 @@ it("a position held against other traders, the pool can take a part: exitWithSpl
   say("P2P fallback", out, "but a piece of 4:", r.ok, r.code, "left", size());
   expect(out.remaining).toBeLessThan(10n * U);
 });
-it("openGate for a pool that getRiskPool gave without feedProof", async () => {
+it("priceGate for a pool that getRiskPool gave without feedProof", async () => {
   const w = new LaunchWorld(), x = w.verified(), [a] = await people(w, 1);
   const e = await gate(w, { ...x, keys: { ...x.keys, feedProof: undefined } }, { takerPortfolio: a.portfolio, buys: true, qty: U }).then(() => null, (e: Error) => e);
   say("NOPROOF", e?.constructor.name, e?.message); expect(e?.message).toMatch(/feedProof: |price accounts/);

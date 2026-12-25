@@ -144,7 +144,7 @@ export const REFUSAL_TEXT: Record<Refusal, string> = {
 };
 /** The source as FeedCheck reads it. `price`: 0 = none (also: too uncertain); `capUsd`: user markets only. */
 export type SourceNow = { price: bigint; old: boolean; halted: boolean; capUsd?: bigint };
-/** Mirror of FeedCheck and of the gate in Trade (never `ended` or `asleep`: those are Core's, see `openGate`); null = allowed, else the reason. `oi`: the larger side after the order, contract atoms. */
+/** Mirror of FeedCheck and of the gate in Trade (never `ended` or `asleep`: those are Core's, see `priceGate`); null = allowed, else the reason. `oi`: the larger side after the order, contract atoms. */
 export function openRefusal(s: SourceNow, mark: bigint, spreadBps: bigint, oi = 0n): Refusal | null {
   if (s.halted) return "halted";
   if (s.old) return "old";

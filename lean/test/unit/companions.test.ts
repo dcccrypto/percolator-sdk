@@ -25,7 +25,7 @@ describe("what the package offers of the add-ons", () => {
     ["feedrelay", feedRelay, "DEFAULT_MIN_FUND_DT FUND_CARRY_DEN RELAY_CFG_SIZE RELAY_VERSION RERR ROOT_SIZE SOURCE_PUSH SOURCE_PYTH_V2 USER_MARKET crank crankLanded deriveRelayPda deriveRelayRoot fundingGapSlots fundingRegime holdSlots initRelay maxMinFundDt parseRelayCfg parseRelayRoot userMaxOi userTermsOk"],
     ["pushfeed", pushFeed, "FEED_SIZE KEYS_MAX LIMIT ROOT_SIZE SET_SIZE deriveRoot initFeed limitPrice parseFeed parseRoot parseSet"],
     ["risk", risk, "MAX_OTHERS NO_LIMIT PAD_MAX PAD_MIN RC_CFG_SIZE RC_CFG_VERSION REC_SIZE REFUSAL_TEXT RERR assertCfgBound baseImr crank deriveRcPda deriveRiskCfg deriveTakerRec dynImr effCeil feedCheck gapBps initRisk isUserMarket lpModel lpWithdraw lpWithdrawLocked nCap openRefusal parseRiskCfg parseTakerRec prepareCfg prepareCfgIxs tieOk tierOf utilFee wOf"],
-    ["risk-exit", riskExit, "EXIT_WINDOW_TEXT MAXQ buildExit buildTrade openGate orderIxs worthOf"],
+    ["risk-exit", riskExit, "EXIT_WINDOW_TEXT MAXQ buildExit buildTrade priceGate orderIxs worthOf"],
     ["risk-exit-fallback", fallback, "exitWithSplitFallback isHandOffRefusal"],
   ];
   it.each(offered)("public/%s.ts exports exactly its list", (_, mod, list) => expect(Object.keys(mod).sort()).toEqual(names(list)));

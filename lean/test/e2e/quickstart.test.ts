@@ -32,7 +32,8 @@ describe.skipIf(!haveAddons)("examples/quickstart.mjs", () => {
       for (let i = 0; i < 5; i++) w.tick(x, PRICE);
       const lines: string[] = [], conn = node(w, x, () => PRICE), { amount } = await quickstart(conn, stackManifest(w, { COIN: x }), wallet, "COIN", (s) => lines.push(s));
       expect(conn.sent).toBe(4);
-      expect(lines[2]).toMatch(/^open: long .* contracts, worth (19\.9|20)/);
+      expect(lines[1]).toMatch(/^buying .*the pool asks at most [\d.]+ % on top, the worst price taken is/);
+      expect(lines[3]).toMatch(/^open: long .* contracts, worth (19\.9|20)/);
       // it pays the spread and the fee of the way in, nothing on the way out
       expect(w.tokens(ata)).toBe(amount);
       expect(amount).toBeLessThan(100n * U);

@@ -13,7 +13,7 @@ import { isUserMarket } from "./risk.js";
 
 export interface UserMarket {
   relayCfg: PublicKey;
-  /** the PushFeed feed that the relay reads; null: it was closed */ feed: ({ address: PublicKey } & Pick<ReturnType<typeof parseFeed>, "price" | "publishSlot" | "capUsd" | "paused" | "policyHash" | "set">) | { address: PublicKey; price: null };
+  /** the PushFeed feed that the relay reads; price null: it was closed, or made again under other pushers */ feed: ({ address: PublicKey } & Pick<ReturnType<typeof parseFeed>, "price" | "publishSlot" | "capUsd" | "paused" | "policyHash" | "set">) | { address: PublicKey; price: null };
   /** somebody halted the relay: no price, no openings */ halted: boolean;
 }
 export type UserMarketVerdict = { ok: true; user: UserMarket } | { ok: false; why: string };
@@ -36,5 +36,6 @@ export function userMarketOf(a: {
   const base = { relayCfg: a.relay.address, halted: relay.halt !== 0 }, gone = { ok: true as const, user: { ...base, feed: { address: relay.sourceAccount, price: null } } };
   if (!a.feed || !a.feed.address.equals(relay.sourceAccount) || !a.feed.owner.equals(relay.sourceOwner)) return gone;
   let f: ReturnType<typeof parseFeed>; try { f = parseFeed(a.feed.data); } catch { return gone; }
+  if (!f.set.toBuffer().equals(relay.sourceFeedId)) return gone; // made again under other pushers: the relay takes no price from it
   return { ok: true, user: { ...base, feed: { address: relay.sourceAccount, price: f.price, publishSlot: f.publishSlot, capUsd: f.capUsd, paused: f.paused, policyHash: f.policyHash, set: f.set } } };
 }

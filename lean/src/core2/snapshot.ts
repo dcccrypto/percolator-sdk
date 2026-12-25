@@ -3,7 +3,7 @@
  * getMultipleAccountsInfo call, which is one state of the chain. Every account is checked (program that owns it, size and marker, dex,
  * market number) before its bytes mean anything. Answers that contradict each other are read again, and refused if they stay so.
  */
-import { PublicKey, SYSVAR_CLOCK_PUBKEY, type Connection, type GetProgramAccountsFilter } from "@solana/web3.js";
+import { PublicKey, SYSVAR_CLOCK_PUBKEY, SystemProgram, type Connection, type GetProgramAccountsFilter } from "@solana/web3.js";
 import { parseMarket, parsePortfolio, type Market, type Portfolio } from "./accounts.js";
 import { i64, u64 } from "./bytes.js";
 import { SIDE, STATUS } from "./constants.js";
@@ -88,6 +88,14 @@ export function checkedMarket(a: ReadAccount | null, w: WantedMarket, k: CoreKey
   if (w.marketId !== undefined && m.marketId !== w.marketId)
     throw new Error(`${what} at ${w.market.toBase58()} has number ${m.marketId}, not ${w.marketId}: it was closed and made again`);
   return m;
+}
+
+/** No program's account is there, at most somebody's lamports: anybody can send some to the address of an account that was closed */
+export const isEmpty = (a: ReadAccount | null): boolean => !a || a.owner.equals(SystemProgram.programId);
+/** The market, or why it is gone. For lists: at the address of a closed market anything can lie, and that must not stop the others. */
+export function marketOrWhy(a: ReadAccount | null, w: WantedMarket, k: CoreKeys): Market | string {
+  if (isEmpty(a)) return "the market is closed";
+  try { return checkedMarket(a, w, k); } catch (e) { return (e as Error).message; } // another program's, another kind, another dex, another number
 }
 
 /** Why a portfolio and its markets cannot be of one moment, or null. A node that lags, or answers put together from several reads, give this. */

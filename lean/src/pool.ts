@@ -11,7 +11,7 @@ import { createProgramAccount } from "./core2/create.js";
 import { deriveInsPool } from "./core2/pda.js";
 import { DEAD_INS_SHARES, insCancelWithdraw, insCloseReceipt, insDeposit, insForfeit, insRequestWithdraw, insWithdraw, type PoolKindNo } from "./core2/programs.js";
 import { discoverReceipts } from "./core2/reads.js";
-import { checkedMarket, ownedData, readTogether, type CoreKeys, type OneRead, type Reader } from "./core2/snapshot.js";
+import { checkedMarket, isEmpty, marketOrWhy, ownedData, readTogether, type CoreKeys, type OneRead, type Reader } from "./core2/snapshot.js";
 
 /** `buffer`: pays first when the market has a loss (the pool of the Launcher's markets). `insurance`: pays after it */
 export type PoolKind = "buffer" | "insurance";
@@ -86,15 +86,23 @@ export async function readPool(conn: Reader, k: PoolPrograms, a: { market: Publi
   }
   throw new Error("the node's answers do not fit together: read again");
 }
-/** Receipts of holders with their pools, each out of one read. The market may be gone: then the shares are worth nothing. */
+/** A receipt with its pool and market, out of one read. The market may be gone: then the shares are worth nothing. */
 export async function readStake(conn: Reader, k: PoolPrograms, address: PublicKey): Promise<{ stake: StakeView; read: OneRead }> {
+  const s = await stakeAt(conn, k, address);
+  if (!s) throw new Error(`the receipt ${address.toBase58()}: account not found`);
+  return s;
+}
+/** null: there is no receipt (any more) */
+async function stakeAt(conn: Reader, k: PoolPrograms, address: PublicKey): Promise<{ stake: StakeView; read: OneRead } | null> {
   let names: PublicKey[] = [];
   for (let i = 0; i < TRIES; i++) {
-    const read = await readTogether(conn, [address, k.dex, ...names]), receipt = checkedReceipt(read, address, k), has = (x: PublicKey) => names.some((n) => n.equals(x));
+    const read = await readTogether(conn, [address, k.dex, ...names]);
+    if (isEmpty(read.account(address))) return null;
+    const receipt = checkedReceipt(read, address, k), has = (x: PublicKey) => names.some((n) => n.equals(x));
     const at = has(receipt.pool) ? checkedPool(read, receipt.pool, k) : null, next = [receipt.pool, ...(at ? [at.pool.market] : [])];
     if (!at || !has(at.pool.market)) { names = next; continue; }
-    const acct = read.account(at.pool.market), m = acct?.owner.equals(k.core) ? checkedMarket(acct, { market: at.pool.market }, k) : null;
-    return { stake: stakeOf(address, receipt, view(read, receipt.pool, k, at, m && m.marketId === at.pool.marketId ? m : null)), read };
+    const m = marketOrWhy(read.account(at.pool.market), at.pool, k); // the one with the pool's number: whatever else lies there has nothing to do with the shares
+    return { stake: stakeOf(address, receipt, view(read, receipt.pool, k, at, typeof m === "string" ? null : m)), read };
   }
   throw new Error("the node's answers do not fit together: read again");
 }
@@ -104,7 +112,8 @@ export async function findStakes(conn: Connection, k: PoolPrograms, a: { owner: 
   for (const row of await discoverReceipts(conn, k.insuranceModule, { owner: a.owner })) {
     const r = await readTogether(conn, [row.data.pool]), pool = parseInsPool(ownedData(r.account(row.data.pool), row.data.pool, k.insuranceModule, "the pool", "InsuranceModule"));
     if (!pool.percolator.equals(k.core) || !pool.dex.equals(k.dex) || (a.market && !pool.market.equals(a.market)) || (a.kind && NAMES[pool.poolKind] !== a.kind)) continue;
-    out.push((await readStake(conn, k, row.address)).stake);
+    const s = await stakeAt(conn, k, row.address);
+    if (s) out.push(s.stake); // else it was closed since the list was made
   }
   return out;
 }
