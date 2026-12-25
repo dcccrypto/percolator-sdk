@@ -64,7 +64,7 @@ export class OrderDesk {
   /** the world's node, and the transactions that it knows */
   node<C extends Connection>(c: C): C {
     return Object.assign(c, {
-      getSignaturesForAddress: async (k: PublicKey) => this.landed.filter((t) => t.keys.some((x) => x.equals(k))).map((t) => ({ signature: t.sig, err: null })).reverse(),
+      getSignaturesForAddress: async (k: PublicKey) => this.landed.filter((t) => t.keys.some((x) => x.equals(k))).map((t) => ({ signature: t.sig, slot: Number(t.slot), err: null })).reverse(),
       getTransaction: async (sig: string) => { const t = this.landed.find((q) => q.sig === sig); return t ? { slot: Number(t.slot), transaction: { message: t.tx.message }, meta: { err: null, logMessages: t.logs } } : null; },
     });
   }

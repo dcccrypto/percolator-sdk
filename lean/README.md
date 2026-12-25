@@ -43,7 +43,8 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
   const addons = new CompanionClient(connection, companionsFromManifest(manifest));
 
   // your seat in the pool of this market, if you have one: it owns your trading account there, and only your wallet can take money out of it
-  const market = new PublicKey(manifest.markets[symbol].market), servers = () => poolOrders.OrderServers.connect(addons.deployment.orderServers, seat.pool);
+  if (!manifest.markets[symbol]) throw new Error(`the manifest has no market ${symbol}, only ${Object.keys(manifest.markets).join(", ")}`);
+  const market = new PublicKey(manifest.markets[symbol].market);
   const findSeat = async () => (await poolOrders.findSeats(connection, addons.programs.riskController, me)).find((s) => s.pool.market.equals(market));
   let seat = await findSeat(), account = seat?.portfolio, desk = null, refused = null, amount = 0n;
   try {
@@ -90,13 +91,14 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
       if (now.statusName !== "Active") { // the market is ending: everybody leaves at its last price, without an order
         await send((await riskExit.buildExit(connection, { ...pool, holderPortfolio: portfolio, holderOwner: address })).ixs);
       } else {
-        desk ??= await servers().catch(() => null);
-        if (!desk) { // the way without them: the wish to close goes on the chain, and anybody (a keeper does) fills it at the next price
-          const drop = poolOrders.dropClose(pool, { seat: address, signer: me }), over = seat.asked && (await client.getSlot()) > seat.askSlot + poolOrders.PUSH_LIFE; // too old to be filled
+        const drop = poolOrders.dropClose(pool, { seat: address, signer: me });
+        desk ??= await poolOrders.OrderServers.connect(addons.deployment.orderServers, pool).catch(() => null);
+        if (!(await desk?.look().catch(() => null))) { // the way without them: the wish to close goes on the chain, and anybody (a keeper does) fills it at the next price
+          const over = seat.asked && (await client.getSlot()) > seat.askSlot + 50n; // nobody has filled it in 20 seconds: ask again, a wish does not live long
           if (!seat.asked || over) await send([...(over ? [drop] : []), poolOrders.askClose(pool, { seat: address, signer: me, qty: poolOrders.ALL, worst })]);
           throw new Error("the price servers are away, so the close is asked on the chain. It takes about 20 seconds");
         }
-        if (seat.asked) await send([poolOrders.dropClose(pool, { seat: address, signer: me })]); // a wish from an earlier run that nobody has filled
+        if (seat.asked) await send([drop]); // a wish from an earlier run that nobody has filled
         const order = await desk.send(connection, { wallet: me, key: wallet, buys: !long, qty: poolOrders.ALL, reduceOnly: true, worst });
         if (!order.filled) throw new Error(`not closed: ${words(order.code)}`);
         log(`closed at ${usd(order.px)}`);
@@ -104,6 +106,7 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
     }
 
     // take out all that is free now. A gain is paid out of what the losing side has paid in, so a part of it can come later: then the seat stays
+    if ((await findSeat()).asked) await send([poolOrders.dropClose(pool, { seat: address, signer: me })]); // while a close is asked, nothing is paid out
     const { legs } = await client.getPortfolio(portfolio);
     ({ amount } = await client.getWithdrawable(portfolio));
     if (amount > 0n) await send(poolOrders.seatWithdraw(pool, { ...(await client.vaultAccounts()), wallet: me, portfolio, holds: legs.length > 0, dest: usdc, tokenProgram: TOKEN_PROGRAM_ID, amount }));
@@ -112,7 +115,8 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
     if (owed > 0n) log(`a gain of ${usd(owed)} USDC is still owed to you: run this program again later to take it out`);
     if (!rest.legs.length && rest.capital === 0n) await send([poolOrders.closeSeat(pool, { wallet: me, portfolio })]); // empty: its rent comes back too
   } catch (e) {
-    throw new Error(account ? `${why(e)}. Your money is in the trading account ${account.toBase58()}: run this program again` : why(e), { cause: e });
+    const where = seat ? "Your money is" : "If the deposit went through, your money is"; // the answer of the node can be lost
+    throw new Error(account ? `${why(e)}. ${where} in the trading account ${account.toBase58()}: run this program again` : why(e), { cause: e });
   } finally { desk?.close(); }
   if (refused) throw new Error(`the order was not filled, and the money is back in the wallet: ${refused}`);
   return { account, amount };
@@ -125,11 +129,11 @@ if (process.argv[1]?.endsWith("quickstart.mjs")) {
 ```
 
 **What it costs.** `riskCfg.spreadBps + riskCfg.utilMaxBps` is the most that the pool may ask on top of the price, chosen by whoever made it. Show it, and the worst price, before the
-user signs, and stop above what is fair. Closing what was opened with the pool pays none of it. Core's trade fee comes on top of both.
+user signs, and stop above what is fair. Closing what was opened with the pool pays none of it. Core's trade fee, at most `market.tradeFeeBps` of the trade's value, comes on top of both.
 
 **How an order fills.** You sign 96 bytes (`worst` is in them), three servers get them, and two of them put the first price made after your order next to it and send one transaction. Nobody
-can fill it at a worse price, twice, or later than 25 slots (6 to 10 s) after you signed. One of the servers may lie: `send` says `filled: true` only for a transaction that is on the chain, and
-`filled: false` only when the order can never fill any more. With a server away, that takes until the order's last slot.
+can fill it at a worse price, twice, or later than 25 slots after you signed (6 to 10 s when the network runs well). One of the servers may lie: `send` says `filled: true` only for a transaction that is
+on the chain, and `filled: false` only when the order can never fill any more. It knows that at once when all three servers refuse before any of them has signed, and else after the order's last slot.
 
 **Other orders.** Sell short with `buys: false`; `worst` is then the least you take: `markPrice * (10_000n - ORDER_GAP) * (10_000n - costBps) / 100_000_000n`. Close a part with
 `reduceOnly: true` and a `qty`. To turn a position round, close it first: in one order the closing part would pay the pool's cut too.
@@ -137,12 +141,23 @@ can fill it at a worse price, twice, or later than 25 slots (6 to 10 s) after yo
 **On a web page** the wallet signs once: `newSeatIxs(pool, { wallet, portfolio, key, keyEnd })` gives a key that lives in the browser the right to trade until slot `keyEnd`, never to withdraw.
 Pass `servers.send` that key, `{ publicKey, sign(bytes) }` with a WebCrypto Ed25519 key. `setKey` adds a device or takes one away.
 
-**Without the price servers** nothing can be opened, and everything can be closed: `askClose(pool, { seat: seat.address, signer: wallet, qty: ALL })` writes the wish on the chain, and
-anybody fills it at one of the next prices with `settleClose` (a keeper does). After 10 s without a fill `dropClose` takes the wish back. In a
-market of our own pushers a wish older than `PUSH_LIFE` slots can no longer be filled: drop it and ask again.
+**Without the price servers** nothing can be opened, and everything can be closed. `askClose(pool, { seat: seat.address, signer: wallet.publicKey, qty: ALL, worst })` writes the wish on the chain. From about
+15 slots later anybody can fill it at the market's newest price; a keeper does, and you can do it yourself (each `fresh` only when that account holds a position):
 
-**Where is my money?** `findSeats(connection, programs.riskController, wallet)` gives every seat of a wallet with its trading account and its pool, also when the market has ended and was closed:
-enough for `seatWithdraw`, which needs no price server. If a position is left in a market that is ending, `riskExit.buildExit` comes first, without any order.
+```js
+const { relayCfg, feed: price } = (await addons.getRiskPool(market, client.coreKeys)).feedProof;
+await sendIxs(connection, wallet, [poolOrders.fresh(pool, seat.portfolio), poolOrders.fresh(pool, pool.lpPortfolio),
+  poolOrders.settleClose(pool, { seat: seat.address, portfolio: seat.portfolio, relayCfg, price })], []);
+```
+
+Error 1052 means not yet, or too late: in a market of our own pushers a wish can be filled for `PUSH_LIFE` slots, in a verified one for about 10 s. Then, or when you change your mind after 10 s,
+`dropClose` takes it back, and you can ask again. While a wish is open, nothing can be withdrawn.
+
+**Where is my money?** `findSeats(connection, programs.riskController, wallet)` gives every seat of a wallet: `address`, `portfolio` (its trading account), `pool`, `riskCfg` (what the pool may ask). It also finds
+them when the market has ended and was closed: enough for `seatWithdraw`, which needs no price server. If a position is left in a market that is ending, `riskExit.buildExit` comes first, without any order.
+
+**How am I doing?** `client.getHealth(portfolio)` gives `equity` (what the account is worth now, the locked margin in it), `maintenanceMargin`, `free` and `state`; `getLiquidationPrice(portfolio, symbol)` the price at
+which it gets too little, or null; `getPositions` size, side and worth. `getWithdrawable` leaves the initial margin of an open position in, which is more than the maintenance margin.
 
 **Older pools** (`riskCfg.version` 7) take the order as a transaction: `riskExit.priceGate` (is it open, and what may it ask), `buildTrade`, `buildExit`. The builders of one kind throw for the other.
 
@@ -161,6 +176,9 @@ instructions, and `signersOf(ixs)` names who must sign them.
 - **The price moves between your click and the fill.** Every order names its worst price: `worst` in a signed order, `limitPx` in `buildTrade` and `buildExit` (there without one, a part that was not
   opened with the pool closes at any price). For trades against the PropAmm, sign what was shown: `openPosition({ ...preview, taker })`. A pool deposit and withdrawal name the least they accept.
 - **New positions are shut for a moment**, when the market's price and the servers' are more than 1 % apart (`far`), or nobody has a live price (`price`). Closing has no such limit.
+- **Your margin gets too small.** `client.deposit` into the seat's trading account adds money. Under the maintenance margin anybody may close the
+  position against the pool, at the market's price less Core's liquidation fee or at the source's price, whichever is worse, never for more than the seat has. What is left stays yours. An order that you
+  signed before no longer fills then (`"number"`).
 - **A whole position can be too much at once.** After a large move the pool may lack the money to take all of it back (errors 107, 108, 1031, 1035): close a part. For an older pool
   `riskExitFallback.exitWithSplitFallback` does that; it never ends a market unless called with `windDown: true`. So do not promise that everybody can close everything at any time.
 - **An exit can end a market.** When nobody has priced it for `maxStaleness` slots, the last way out is Core's: `buildExit` then winds the market down, for everybody, and `steps` contains `windDown`.

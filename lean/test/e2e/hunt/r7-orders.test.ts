@@ -1,8 +1,10 @@
 /** Rows of the hunt before the public review (HUNT6: H1, M1, M2, M3, L3, L6). OrderServers against one server that lies and a node that lags. Each row is what the texts promise; a row that fails is a finding. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Keypair, PublicKey, SYSVAR_CLOCK_PUBKEY, TransactionInstruction, VersionedTransaction, type Connection } from "@solana/web3.js";
-import { PRICE, buy, companions, idOf, po, seated, setUp, type S } from "./r7-kit.js";
+import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
+import { PRICE, U, buy, companions, idOf, po, seated, setUp, type S } from "./r7-kit.js";
 import { LeanClient, buildLegacyTx, deploymentFromManifest, noOlderThan } from "../../../src/index.js";
+import { deriveTakerRec } from "../../../src/companions/risk.js";
 afterEach(() => { vi.unstubAllGlobals(); });
 const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 
@@ -137,8 +139,36 @@ describe("something else uses the order's number: told at once as \"number\"", (
   });
 });
 
+describe("anybody closes seats whose margin is too small (CloseUnder), while an order is on its way", () => {
+  const closeUnder = (s: S, seat: PublicKey, account: PublicKey) => new TransactionInstruction({ programId: s.x.keys.program, data: Buffer.from([22]), keys: [
+    [s.x.keys.cfg, 1], [s.x.keys.percolator, 0], [s.x.keys.dex, 0], [s.x.market, 1], [s.x.keys.lpPortfolio, 1], [s.x.keys.rcPda, 0], [s.x.relayCfg, 0], [s.x.source, 0], [account, 1], [seat, 1], [deriveTakerRec(s.x.keys.program, s.x.keys.cfg, account)[0], 1],
+  ].map(([pubkey, w]) => ({ pubkey: pubkey as PublicKey, isWritable: w === 1, isSigner: false })) });
+  it("his seat is closed: the order's number is used, and that is told at once", async () => {
+    const s = setUp(), t = await seated(s), core = s.w.client;
+    expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy, qty: U })).toMatchObject({ filled: true });
+    const { address } = await t.seat(), { amount } = await core.getWithdrawable(t.account); // as little margin as Core lets him have
+    s.w.send(po.seatWithdraw(s.x.keys, { ...(await core.vaultAccounts()), wallet: s.me, portfolio: t.account, holds: true, dest: s.ata, tokenProgram: TOKEN_PROGRAM_ID, amount }), [s.wallet]).must();
+    for (let i = 0; i < 300 && (await core.getHealth(t.account))!.state === "healthy"; i++) s.w.tick(s.x, (PRICE * 80n) / 100n);
+    const h = (await core.getHealth(t.account))!; expect([h.state, h.broke]).toEqual(["takeover", false]);
+    const t0 = Date.now();
+    s.desk.odd = (from, m) => { if (m.t !== "order") return false; if (from === 0) { s.w.warp(1n); s.w.send([closeUnder(s, address, t.account)], []).must(); } return true; };
+    expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toEqual({ filled: false, code: "number" });
+    expect(t.size()).toBe(0n); expect(Date.now() - t0).toBeLessThan(5_000);
+  });
+  it("his seat is named and left out, and the node does not have the fill yet: no word until it does", async () => {
+    const s = setUp(), t = await seated(s), node = s.conn as unknown as { getSignaturesForAddress(k: PublicKey): Promise<{ signature: string }[]>; getTransaction(x: string): Promise<unknown> }, list = node.getSignaturesForAddress, get = node.getTransaction;
+    await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy }); const { address } = await t.seat(); s.w.warp(1n);
+    let late = 3, fill = "";
+    node.getSignaturesForAddress = async (k) => (await list(k)).filter((x) => x.signature !== fill || late-- <= 0);
+    node.getTransaction = async (x) => (x === fill && late > 0 ? null : get(x));
+    s.desk.odd = (from, m) => { if (m.t !== "order") return false; if (from === 0) { s.w.warp(1n); s.w.send([closeUnder(s, address, t.account)], []).must(); fill = s.desk.fill(m).sig; } return true; };
+    expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true, qty: buy.qty });
+    expect(t.size()).toBe(2n * buy.qty);
+  });
+});
+
 describe("when a no is final", () => {
-  const says = (s: S, words: (string | null)[]) => { s.desk.odd = (from, m, say) => { if (m.t !== "order") return false; const w = words[from]; if (w) say({ t: "no", id: idOf(m), code: w, why: "" }); return true; }; };
+  const says = (s: S, words: (string | null)[]) => { s.desk.odd = (from, m, say) => { if (m.t !== "order") return false; const w = words[from]; if (w) say({ t: "no", id: idOf(m), code: w, why: "", never: !["busy", "number"].includes(w) }); return true; }; };
   it.each([
     [["price", "price", "price"], "price", true], [["price", "spoil", "price"], "price", true], [["price", "worst", "far"], "late", true], // no two agree: no word is shown
     [["price", "price", null], "price", false], [["busy", "busy", "price"], "busy", false], [["number", "price", "price"], "price", false], // one of them may still sign it

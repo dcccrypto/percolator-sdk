@@ -29,7 +29,7 @@ describe("a stopped quickstart is run again", () => {
     const s = setUp(), t = await seated(s);
     expect((await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).filled).toBe(true);
     s.w.warp(s.w.market(s.x.market).maxStaleness + 10n); s.w.send([startWindDown(s.w.programs.percolator, { market: s.x.market })]).must();
-    s.desk.odd = (_, m, say) => { if (m.t !== "order") return false; say({ t: "no", id: idOf(m), code: "price", why: "no live price" }); return true; };
+    s.desk.odd = (_, m, say) => { if (m.t !== "order") return false; say({ t: "no", id: idOf(m), code: "price", why: "no live price", never: true }); return true; };
     const said = await failed(s.go());
     expect(said).toMatch(/it went through|buildExit|ending|wind/);
   });
@@ -126,7 +126,7 @@ describe("texts and readers", () => {
     expect(() => po.askClose(s.x.keys, { seat, signer: s.me, qty: po.ALL, worst: 0n })).toThrow();
   });
   it("a word that no server has is not shown as 0xNaN", async () => {
-    const s = setUp(); s.desk.odd = (_, m, say) => { if (m.t !== "order") return false; const o = po.parseOrder(Buffer.from(m.order, "base64")); say({ t: "no", id: `${o.seat.toBase58()}/${o.seq}`, code: "failed", why: "" }); return true; };
+    const s = setUp(); s.desk.odd = (_, m, say) => { if (m.t !== "order") return false; const o = po.parseOrder(Buffer.from(m.order, "base64")); say({ t: "no", id: `${o.seat.toBase58()}/${o.seq}`, code: "failed", why: "", never: true }); return true; };
     const said = await failed(s.go()); expect(said).not.toMatch(/NaN|refused: custom/);
   });
 });

@@ -41,7 +41,7 @@ const ORDER_TEXT: Readonly<Record<(typeof OERR)[keyof typeof OERR], string>> = {
   1048: "The price is moving fast. Openings wait a moment.", 1050: "The price is moving fast. Openings wait a moment.",
   1049: "The price passed your limit. Nothing happened.",
   1051: "This market is full. Try a smaller order.",
-  1052: "Not yet.", // settle or cancel came too early or too late
+  1052: "Not yet. A close that was asked on the chain waits for a price made after it, and can be cancelled after 10 seconds.", // settleClose (too early, or too late: ask again) and dropClose
   1054: "The trigger price has not been reached.",
   1055: "The pool has not lost that much, or this position is not against the pool.", // closeWinner only
 };

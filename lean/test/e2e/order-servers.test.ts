@@ -63,7 +63,7 @@ describe.skipIf(!haveOrders)("examples/quickstart.mjs", () => {
 
   it("the price runs away: three orders at most, each looked at anew, then the money is back", async () => {
     const s = setUp(); let n = 0;
-    s.desk.odd = (_, m, say) => { if (m.t !== "order") return false; const o = po.parseOrder(Buffer.from(m.order, "base64")); n++; say({ t: "no", id: `${o.seat.toBase58()}/${o.seq}`, code: "worst", why: "" }); return true; };
+    s.desk.odd = (_, m, say) => { if (m.t !== "order") return false; const o = po.parseOrder(Buffer.from(m.order, "base64")); n++; say({ t: "no", id: `${o.seat.toBase58()}/${o.seq}`, code: "worst", why: "", never: true }); return true; };
     expect(await rejects(s.go())).toBe("the order was not filled, and the money is back in the wallet: The price passed your limit. Nothing happened.");
     expect(n).toBe(9); // three servers, three orders
     expect(s.w.tokens(s.ata)).toBe(100n * U);
@@ -71,7 +71,7 @@ describe.skipIf(!haveOrders)("examples/quickstart.mjs", () => {
 
   it("stopped with an open position: it says where the money is; run again, it closes and takes it out", async () => {
     const s = setUp(); let orders = 0;
-    s.desk.odd = (_, m, say) => { if (m.t !== "order") return false; const o = po.parseOrder(Buffer.from(m.order, "base64")); if (!o.reduceOnly) return false; orders++; say({ t: "no", id: `${o.seat.toBase58()}/${o.seq}`, code: "price", why: "" }); return true; };
+    s.desk.odd = (_, m, say) => { if (m.t !== "order") return false; const o = po.parseOrder(Buffer.from(m.order, "base64")); if (!o.reduceOnly) return false; orders++; say({ t: "no", id: `${o.seat.toBase58()}/${o.seq}`, code: "price", why: "", never: true }); return true; };
     expect(await rejects(s.go())).toMatch(/^not closed: There is no live price right now.*Your money is in the trading account \w+: run this program again$/);
     expect(orders).toBe(3);
     s.desk.odd = null;
@@ -136,7 +136,7 @@ describe.skipIf(!haveOrders)("OrderServers", () => {
     expect(await t.servers.look()).toMatchObject({ slot: s.w.slot, capUsd: s.desk.capUsd, minUsd: s.desk.minUsd });
     s.desk.odd = (from, m, say) => {
       if (m.t !== "order") return false;
-      say({ t: "no", id: `${s.me}/1`, code: "worst", why: "" }); // about another order
+      say({ t: "no", id: `${s.me}/1`, code: "worst", why: "", never: true }); // about another order
       if (from === 0) { fail = 1; setTimeout(() => s.desk.fill(m), 1_000); }
       return true;
     };
