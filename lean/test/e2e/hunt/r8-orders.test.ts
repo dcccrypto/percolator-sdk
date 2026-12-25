@@ -1,6 +1,7 @@
 /** Rows of the second hunt before the public review (HUNT7: H1, M1, L1, L2): what `OrderServers.send` says of an order, against one server that lies and a node that fails or lags. */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { PublicKey } from "@solana/web3.js";
+import { Keypair, TransactionInstruction, VersionedTransaction, type PublicKey } from "@solana/web3.js";
+import { buildLegacyTx } from "../../../src/index.js";
 import { PRICE, U, buy, idOf, po, seated, setUp, type S } from "./r7-kit.js";
 afterEach(() => { vi.unstubAllGlobals(); });
 type Msg = Record<string, string>;
@@ -74,6 +75,85 @@ describe("an order that did fill is not told as filled: false", () => {
   it("another device's order fills just after it, nothing else", async () => {
     const s = setUp(), t = await seated(s); expect(await second(s, t, () => false)).toMatchObject({ filled: true, qty: buy.qty });
   });
+});
+
+describe("\"number\" is said only when every transaction of the seat since the order was read", () => {
+  /** the order fills unseen (the node shows it only from the `after`-th list on), and the owner sets a key right after it, which every list has */
+  async function hidden(change: (all: { signature: string; slot: number; err: null }[], fill: string, key: string) => { signature: string; slot: number; err: null }[], broken = false) {
+    const s = setUp(), t = await seated(s), list = s.conn.getSignaturesForAddress.bind(s.conn), get = s.conn.getTransaction.bind(s.conn); let n = 0, fill = "", key = "";
+    s.desk.odd = (from, m) => {
+      if (m.t !== "order") return false;
+      if (from === 0) { s.w.warp(1n); fill = s.desk.fill(m).sig; s.w.warp(1n); s.w.send([po.setKey(s.x.keys, { wallet: s.me, place: 1 })], [s.wallet]).must(); key = s.desk.landed.at(-1)!.sig; }
+      return true;
+    };
+    Object.assign(s.conn, {
+      getSignaturesForAddress: async (k: PublicKey) => { const all = (await list(k)) as { signature: string; slot: number; err: null }[]; return ++n < 4 ? change(all, fill, key) : all; },
+      getTransaction: async (sig: string, o: never) => (broken && sig === fill && n < 4 ? null : get(sig, o)),
+    });
+    const r = await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy });
+    expect(n).toBeGreaterThan(3); expect(t.size()).toBe(buy.qty); expect(r).toMatchObject({ filled: true, qty: buy.qty });
+  }
+  it("the fill is in the list and can not be read", () => hidden((all) => all, true));
+  it("the fill is not in the list yet", () => hidden((all, fill) => all.filter((x) => x.signature !== fill)));
+  it("somebody has sent so many transactions that name the seat that the list is cut before the fill", () => hidden((all, _, key) => Array(100).fill(all.find((x) => x.signature === key))));
+  it("an old transaction of the seat that the node no longer has does not matter", async () => {
+    const s = setUp(), t = await seated(s), get = s.conn.getTransaction.bind(s.conn), set = () => s.w.send([po.setKey(s.x.keys, { wallet: s.me, place: 1 })], [s.wallet]).must(), t0 = Date.now();
+    set(); const old = s.desk.landed.at(-1)!.sig; s.w.warp(5n);
+    Object.assign(s.conn, { getTransaction: async (sig: string, o: never) => (sig === old ? null : get(sig, o)) });
+    s.desk.odd = (from, m) => { if (m.t !== "order") return false; if (from === 0) { s.w.warp(1n); set(); } return true; };
+    expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toEqual({ filled: false, code: "number" }); expect(Date.now() - t0).toBeLessThan(5_000);
+  });
+  it("a key that was set in the slot in which the seat was read, before it: no word until the fill is seen", async () => {
+    const s = setUp(), t = await seated(s), list = s.conn.getSignaturesForAddress.bind(s.conn); let n = 0, fill = "";
+    s.w.send([po.setKey(s.x.keys, { wallet: s.me, place: 1 })], [s.wallet]).must();
+    s.desk.odd = (from, m) => { if (m.t !== "order") return false; if (from === 0) { s.w.warp(1n); fill = s.desk.fill(m).sig; } return true; };
+    Object.assign(s.conn, { getSignaturesForAddress: async (k: PublicKey) => { const all = await list(k); return ++n < 4 ? all.filter((x) => x.signature !== fill) : all; } });
+    expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true }); expect(n).toBe(4);
+  });
+});
+
+it("a line of another program that looks like the end of the seat (CloseUnder) counts for nothing", async () => {
+  const s = setUp(), t = await seated(s), list = s.conn.getSignaturesForAddress.bind(s.conn), get = s.conn.getTransaction.bind(s.conn), liar = Keypair.generate().publicKey; let n = 0, fill = "";
+  s.desk.odd = (from, m) => { if (m.t !== "order") return false; if (from === 0) { s.w.warp(1n); fill = s.desk.fill(m).sig; } return true; };
+  const tx = buildLegacyTx([new TransactionInstruction({ programId: liar, data: Buffer.alloc(1), keys: [] })], { payer: s.w.payer.publicKey, blockhash: s.w.svm.latestBlockhash() }); tx.sign(s.w.payer);
+  const mine = () => ({ slot: Number(s.w.slot), transaction: { message: VersionedTransaction.deserialize(tx.serialize()).message }, meta: { err: null, logMessages: [`Program ${liar} invoke [1]`, `Program log: 0xac, 0x1, 0x1, 0x1, 0x${t.account.toBuffer().readBigUInt64LE(0).toString(16)}`, `Program ${liar} success`] } });
+  Object.assign(s.conn, {
+    getSignaturesForAddress: async (k: PublicKey) => { const all = await list(k); return [{ signature: "liar", slot: Number(s.w.slot), err: null }, ...(++n < 4 ? all.filter((x) => x.signature !== fill) : all)]; },
+    getTransaction: async (sig: string, o: never) => (sig === "liar" ? mine() : get(sig, o)),
+  });
+  expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true, signature: fill });
+});
+
+describe("signatures that a server names", () => {
+  /** the node knows one more transaction: the order's own fill, changed */
+  async function named(change: (tx: { meta: { err: unknown; logMessages: string[] | null } }) => void) {
+    const s = setUp(), t = await seated(s), get = s.conn.getTransaction.bind(s.conn); let fill = "", asked = 0;
+    s.desk.odd = (from, m) => { if (m.t !== "order") return false; if (from === 0) { s.w.warp(1n); fill = s.desk.fill(m).sig; for (let i = 0; i < 30; i++) s.desk.say(0, { t: "sent", id: idOf(m), sig: `x${i}` }); } return true; };
+    Object.assign(s.conn, { getTransaction: async (sig: string, o: never) => { if (!sig.startsWith("x")) return get(sig, o); asked++; const tx = structuredClone({ slot: 0, meta: { err: null, logMessages: [] as string[] | null } }), real = (await get(fill, o)) as unknown as typeof tx; Object.assign(tx, real, { meta: { ...real.meta } }); change(tx); return tx; } });
+    const r = await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy });
+    return { r, fill, asked };
+  }
+  it("a transaction that failed is no fill, whatever its lines say; and no server makes the program ask for thirty", async () => {
+    const { r, fill, asked } = await named((tx) => { tx.meta.err = { InstructionError: [2, { Custom: 1 }] }; });
+    expect(r).toMatchObject({ filled: true, signature: fill }); expect(asked).toBeLessThanOrEqual(2);
+  });
+  it("a node without logs: a transaction that carries the order and is no fill proves nothing", async () => {
+    const s = setUp(), t = await seated(s), get = s.conn.getTransaction.bind(s.conn); let mine: unknown = null;
+    Object.assign(s.conn, { getTransaction: async (sig: string, o: never) => (sig === "liar" ? mine : get(sig, o)) });
+    s.desk.odd = (from, m, say) => {
+      if (m.t !== "order") return false; if (from !== 0) return true;
+      s.w.warp(1n); s.w.send([po.setKey(s.x.keys, { wallet: s.me, place: 1 })], [s.wallet]).must();
+      const tx = buildLegacyTx([new TransactionInstruction({ programId: Keypair.generate().publicKey, data: Buffer.from(m.order, "base64"), keys: [] })], { payer: s.w.payer.publicKey, blockhash: s.w.svm.latestBlockhash() }); tx.sign(s.w.payer);
+      mine = { slot: Number(s.w.slot), transaction: { message: VersionedTransaction.deserialize(tx.serialize()).message }, meta: { err: null, logMessages: null } }; say({ t: "sent", id: idOf(m), sig: "liar" }); return true;
+    };
+    expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toEqual({ filled: false, code: "number" });
+  });
+});
+
+it("a refusal without a number of the program (-1), from two servers: no number is shown", async () => {
+  const s = setUp(), t = await seated(s);
+  s.desk.odd = (from, m, say) => { if (m.t !== "order") return false; if (from < 2) say({ t: "failed", id: idOf(m), sig: "x", error: -1 }); setTimeout(() => s.w.warp(30n), 100); return true; };
+  expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toEqual({ filled: false, code: "late" });
 });
 
 it("one server alone does not choose the reason: `failed` with an error that is no number", async () => {

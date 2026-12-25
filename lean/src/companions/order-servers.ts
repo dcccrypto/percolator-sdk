@@ -4,7 +4,7 @@
  * say that they never signed it (`never`), or the order's last slot has passed. Whether it filled is decided by the chain alone: `send` reads the seat and finds
  * the transaction.
  */
-import { Ed25519Program, Keypair, type Connection, type PublicKey } from "@solana/web3.js";
+import { Keypair, type Connection, type PublicKey } from "@solana/web3.js";
 import { noOlderThan } from "../core2/snapshot.js";
 import { fillEvent, mayTrade, orderMessage, signOrderIx, type Order, type Pool } from "./orders.js";
 import { readSeat } from "./seat-read.js";
@@ -21,7 +21,7 @@ export type OrderResult = { filled: true; signature: string; px: bigint; qty: bi
 /** what two of the servers say now: the lower of two answers, the middle one of three. `prices`: of each server that has one, 1e-6 USD */
 export interface Desk { slot: bigint; prices: bigint[]; capUsd: bigint; minUsd: bigint }
 
-const NEED = 2, /** slots that an order lives */ LIFE = 25n, /** signatures that one server may name */ HINTS = 2, ANSWER_MS = 3_000, LOOK_MS = 700, GIVE_UP_MS = 60_000;
+const NEED = 2, /** slots that an order lives */ LIFE = 25n, /** signatures that one server may name */ HINTS = 2, /** transactions of a seat in one answer */ MOST = 100, ANSWER_MS = 3_000, LOOK_MS = 700, GIVE_UP_MS = 60_000;
 const big = (v: unknown): bigint => { if (typeof v !== "string" || !/^\d{1,20}$/.test(v)) throw new Error("not a number"); return BigInt(v); };
 const sleep = (ms: number) => new Promise<void>((ok) => { setTimeout(ok, ms); });
 type Message = Record<string, unknown>;
@@ -139,7 +139,7 @@ async function findFill(conn: Connection, pool: Pool, s: { address: PublicKey; p
     const { message } = tx.transaction, keys = message.getAccountKeys({ accountKeysFromLookups: tx.meta.loadedAddresses }), ixs = message.compiledInstructions;
     const mine = ixs.filter((ix) => keys.get(ix.programIdIndex)?.equals(pool.program)), ops = mine.filter((ix) => keys.get(ix.accountKeyIndexes[NUMBER_OPS[ix.data[0]]])?.equals(s.address)), fills = ops.some((ix) => ix.data[0] === 14);
     // the program takes the signed order from the first instruction
-    const ours = fills && !!keys.get(ixs[0].programIdIndex)?.equals(Ed25519Program.programId) && Buffer.from(ixs[0].data).includes(order);
+    const ours = fills && Buffer.from(ixs[0].data).includes(order);
     if (!tx.meta.logMessages) { // a node without logs
       if (ours) throw new Error(`the order has filled (${signature}), but the node does not say at which price: read the seat's position`);
       if (mine.some((ix) => ix.data[0] === 22)) return null;
@@ -149,9 +149,9 @@ async function findFill(conn: Connection, pool: Pool, s: { address: PublicKey; p
     return BigInt(ops.length + closedUnder(s.portfolio, lines));
   };
   for (const x of told) { const r = await look(x); if (r && typeof r === "object") return r; }
-  const list = await conn.getSignaturesForAddress(s.address, { limit: 100 }, "confirmed").catch(() => null);
+  const list = await conn.getSignaturesForAddress(s.address, { limit: MOST }, "confirmed").catch(() => null);
   if (!list) return null;
-  let others = 0n, all = true;
+  let others = 0n, all = list.length < MOST || BigInt(list.at(-1)!.slot) < s.slot;
   for (const x of list) { // the newest first
     if (x.err || BigInt(x.slot) < s.slot) continue;
     const r = await look(x.signature);
