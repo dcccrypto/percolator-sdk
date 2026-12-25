@@ -9,16 +9,16 @@
  *     (at most the edge of Core's band) and must pass the pool's size gate and LP lock (1031, 1035). So the covered part goes first, as an
  *     order of its own, and `rest` says what is left: send that, read again and call this again. The transactions are not joined,
  *     because a refusal of the second would take the free one with it.
- *     The part that no record covers is an opening for the pool: it needs the price check (`openGate`), and throws while that would refuse.
+ *     The part that no record covers is an opening for the pool: it needs the price check (`priceGate`), and throws while that would refuse.
  *   - ACTIVE, the position is worth no contract (a liquidation has cut its side): Core ClearPosition, then SyncRec for the record.
- *   - ACTIVE, the price is too old: who only closes at the mark needs no young price, so what the record covers still goes by a Trade if
- *     the LP can close as much itself, and `rest` says what is left. When nothing can go that way: Core StartWindDown (anybody may call it),
- *     then as below.
+ *   - ACTIVE, the price is too old: who only closes at the mark needs no young price, so what the record covers still goes by a Trade, as
+ *     much as the LP can close itself, and `rest` says what is left. When nothing can go that way: Core StartWindDown (anybody may call
+ *     it), then as below.
  *   - WINDDOWN: no order. Core ClearPosition, then SyncRec. No counterparty is needed; the whole position goes (a smaller `qty` is ignored).
  * A Core RefreshPortfolio of the holder comes first wherever Core asks for settled positions: before ClearPosition, and before a Trade
  * if the portfolio has a place in another market.
  *
- * A pool of version 8 takes signed orders only (orders.ts) and refuses the program's Trade (1040): `orderIxs`, `buildTrade` and `openGate` throw
+ * A pool of version 8 takes signed orders only (orders.ts) and refuses the program's Trade (1040): `orderIxs`, `buildTrade` and `priceGate` throw
  * there, and so does `buildExit` wherever its way would be that Trade. The ways through Core, which nobody has to sign, stay.
  *
  * `EXIT_WINDOW_TEXT` is the wording for users. It promises little on purpose; what the risk window is, and what happens past it,
@@ -36,7 +36,8 @@ export type PoolKeys = { program: PublicKey; cfg: PublicKey; percolator: PublicK
   /** the market's relay cfg and the price account it names: for every order that can open, and for the part of an exit that no record covers */ feedProof?: rc.FeedProof };
 export type ExitCtx = PoolKeys & {
   holderPortfolio: PublicKey; holderOwner: PublicKey;
-  /** the worst price taken for a part that no record covers. Without it any price inside Core's band is taken: a close must always be possible */
+  /** the worst price taken, in every order that is sent; a price that is past it already throws. Without it any price inside Core's band is taken: a close
+   *  must always be possible. What leaves by a wind-down has no limit: it goes at the market's own last price */
   limitPx?: bigint;
   /** a part that no record covers cannot be traded while the holder has a position in another market whose price is too old (106). True: wind
    *  those markets down in the same transaction, which ends them for everybody. Else this throws and names them */
@@ -103,7 +104,8 @@ function gateOf(s: Snapshot, market: PublicKey, m: Market, cfg: rc.RiskCfg, proo
     const read = (age: bigint) => pythLegE6({ key: proof.feed, owner: f.owner, data: f.data }, pin, age, relay.maxConfBps, s.unixTime, s.slot), p = read(relay.maxSourceAge < rc.PYTH_AGE_SECS ? relay.maxSourceAge : rc.PYTH_AGE_SECS);
     source = { ...source, price: typeof p === "bigint" ? p : 0n, old: typeof p !== "bigint" && typeof read(1n << 40n) === "bigint" };
   }
-  const refusal = m.status !== STATUS.ACTIVE ? "ended" : rc.openRefusal(source, m.markPrice, cfg.spreadBps, oi) ?? (priceIsOld(m, s.slot) ? "asleep" : null);
+  // the cap is told in dollars, and Core has it in contracts, fixed when the market was made (114): below that price the contracts are what binds
+  const refusal = m.status !== STATUS.ACTIVE ? "ended" : rc.openRefusal(source, m.markPrice, cfg.spreadBps, oi) ?? (priceIsOld(m, s.slot) ? "asleep" : oi > m.maxOi ? "cap" : null);
   return { refusal, text: refusal ? rc.REFUSAL_TEXT[refusal] : "", source, mark: m.markPrice, gapBps: rc.gapBps(cfg.spreadBps), maxCostBps: cfg.spreadBps + cfg.utilMaxBps };
 }
 
@@ -140,10 +142,11 @@ async function readPool(conn: Reader, a: Omit<PoolKeys, "rcPda">, portfolio?: Pu
   if (!cfg.lpPortfolio.equals(a.lpPortfolio)) throw new Error(`the pool of this RiskCfg is ${cfg.lpPortfolio.toBase58()}, not ${a.lpPortfolio.toBase58()}`);
   return { s, m, lp: s.portfolio(a.lpPortfolio), cfg, dead, rec: at ? s.account(at) : null };
 }
-/** Would an order that the pool counts as an opening pass the price check now, and if not, why (`text` is for the user)? `order`: what the cap of a user market is
- *  judged with (without it: the open interest of now). `far` and `asleep` often end with the next crank of the relay: put it before the order (`first`). The program decides again when the order lands. */
-export async function openGate(conn: Reader, a: Omit<PoolKeys, "rcPda" | "feedProof"> & { feedProof: rc.FeedProof }, order?: { takerPortfolio: PublicKey; buys: boolean; qty: bigint }): Promise<Gate> {
-  if (!a.feedProof) throw new Error("openGate needs the market's price accounts (feedProof): the market has no relay, or it is not set up yet");
+/** Is the pool open for new positions at the price of now, and if not, why (`text` is for the user)? This is the price check and the market's cap, not the whole order: whether
+ *  the pool is large enough for it (1024, 1025, 1031, 1035) and the trader's money suffices (107, 108) only the chain says, before anything is signed for good if the order is
+ *  simulated first (`sendIxs` does). `order`: what the cap is judged with (without it: the open interest of now). `far` and `asleep` often end with the next crank of the relay: put it before the order (`first`). The program decides again when the order lands. */
+export async function priceGate(conn: Reader, a: Omit<PoolKeys, "rcPda" | "feedProof"> & { feedProof: rc.FeedProof }, order?: { takerPortfolio: PublicKey; buys: boolean; qty: bigint }): Promise<Gate> {
+  if (!a.feedProof) throw new Error("priceGate needs the market's price accounts (feedProof): the market has no relay, or it is not set up yet");
   const { s, m, lp, cfg } = await readPool(conn, a, order?.takerPortfolio);
   // the check of `gateOf` is not the one of a signed order: its answer would be wrong there
   if (signedOnly(cfg)) throw new Error(`${SIGNED_ONLY}. The price servers say whether an opening is let in`);
@@ -176,14 +179,16 @@ export async function buildExit(conn: Reader, a: ExitCtx, qty: bigint = MAXQ): P
   const mine = !dead && rc.isRecord(a.program, rec), old = m.status === STATUS.ACTIVE && priceIsOld(m, s.slot);
   const covered = dead ? 0n : coveredOf(m, leg, recordFor(a.program, rec));
   if (dead && m.status === STATUS.ACTIVE && worth > 0n && !old) throw new Error("the market was closed and made again at its address: this pool is the old one's, and it takes no order for the new one");
-  let trade = m.status === STATUS.ACTIVE && worth > 0n && !dead;
-  if (trade && old) { // only at the mark, and only if the LP can close the same amount itself and does not owe more than it has (Core: 107)
-    const lp = openLeg(L, a.market), part = covered < ask ? covered : ask;
-    trade = !signedOnly(cfg) && part > 0n && !!lp && lp.side !== leg.side && worthOf(m, lp) >= part && rc.freshState(m, L, a.market).debt === 0n;
+  if (a.limitPx !== undefined && m.status === STATUS.ACTIVE && worth > 0n && (long ? m.markPrice < a.limitPx : m.markPrice > a.limitPx)) throw new Error(`the price is ${m.markPrice}, past your limit of ${a.limitPx}: nothing was built`);
+  let trade = m.status === STATUS.ACTIVE && worth > 0n && !dead, most = covered; // what goes at the mark
+  if (trade && old) { // only at the mark, and only as much as the LP can close itself; nothing if it owes more than it has (Core: 107)
+    const lp = openLeg(L, a.market), can = lp && lp.side !== leg.side && rc.freshState(m, L, a.market).debt === 0n ? worthOf(m, lp) : 0n;
+    if (can < most) most = can;
+    trade = !signedOnly(cfg) && most > 0n;
   }
   if (trade && signedOnly(cfg)) throw new Error(`${SIGNED_ONLY}. It refuses the reduce-only Trade: a seat closes with a signed reduce-only order, or asks a close on chain (companions.poolOrders.askClose) when the price servers are away`);
   if (trade) {
-    const free = covered > 0n, send = !free || covered >= ask ? qty : covered, rest = !free || covered >= ask ? 0n : ask - covered;
+    const free = covered > 0n, send = !free || most >= ask ? qty : most, rest = !free || most >= ask ? 0n : ask - most;
     if (!free) {
       if (!a.feedProof) throw new Error("this position was not opened against the pool: closing it there needs the market's price accounts (feedProof)");
       const g = gateOf(s, a.market, m, cfg, a.feedProof, oiAfter(a.market, m, H, L, !long, ask));
@@ -198,7 +203,7 @@ export async function buildExit(conn: Reader, a: ExitCtx, qty: bigint = MAXQ): P
     for (const ix of rc.recordFirst(a.program, { cfg: a.cfg, payer: a.holderOwner, takerPortfolio: a.holderPortfolio }, rec)) push({ op: "record" }, ix, "the record's address holds somebody's lamports: make the record first");
     if (held.some((h) => !h.market.equals(a.market))) refresh();
     if (!free) push({ op: "feedCheck" }, rc.feedCheck(a.program, { cfg: a.cfg, market: a.market, ...a.feedProof! }), "RC FeedCheck (the price is young and the mark near it)");
-    push({ op: "trade", buys: !long, qty: send, free }, rc.trade(a.program, { ...a, marketId: m.marketId, takerPortfolio: a.holderPortfolio, takerOwner: a.holderOwner, takerBuys: !long, qty: send, limitPx: free ? undefined : a.limitPx, reduceOnly: true, held }),
+    push({ op: "trade", buys: !long, qty: send, free }, rc.trade(a.program, { ...a, marketId: m.marketId, takerPortfolio: a.holderPortfolio, takerOwner: a.holderOwner, takerBuys: !long, qty: send, limitPx: a.limitPx, reduceOnly: true, held }),
       `RC Trade reduce-only ${send === MAXQ ? "everything" : `${long ? "sell" : "buy"} ${send}`}, ${free ? "at the mark" : `at the pool's spread (${cfg.spreadBps} bps, at most the edge of Core's band)`}`);
     return { steps, ixs, desc, rest };
   }

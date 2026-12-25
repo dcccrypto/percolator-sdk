@@ -7,7 +7,7 @@ export { U, PRICE, LaunchWorld, type Launched, type Trader };
 export const { riskController: rc, riskExit, riskExitFallback } = companions;
 export const people = async (w: LaunchWorld, n: number, each = 20_000n * U) => { const out: Trader[] = []; for (let i = 0; i < n; i++) out.push(await w.trader(each)); return out; };
 export const order = (w: LaunchWorld, x: Launched, t: Trader, buys: boolean, qty: bigint, limitPx: companions.riskController.LimitPx = rc.NO_LIMIT, o = {}) => riskExit.buildTrade(w.connection(), { ...x.keys, takerPortfolio: t.portfolio, takerOwner: t.kp.publicKey, buys, qty, limitPx, ...o });
-export const gate = (w: LaunchWorld, x: Launched, o?: { takerPortfolio: PublicKey; buys: boolean; qty: bigint }) => riskExit.openGate(w.connection(), { ...x.keys, feedProof: x.keys.feedProof! }, o);
+export const gate = (w: LaunchWorld, x: Launched, o?: { takerPortfolio: PublicKey; buys: boolean; qty: bigint }) => riskExit.priceGate(w.connection(), { ...x.keys, feedProof: x.keys.feedProof! }, o);
 export const exit = (w: LaunchWorld, x: Launched, t: Trader, qty?: bigint, o: Partial<companions.riskExit.ExitCtx> = {}) => riskExit.buildExit(w.connection(), { ...x.keys, holderPortfolio: t.portfolio, holderOwner: t.kp.publicKey, ...o }, qty);
 export const send = (w: LaunchWorld, ixs: TransactionInstruction[], t: Trader) => w.send(ixs, ixs.some((ix) => ix.keys.some((k) => k.isSigner && k.pubkey.equals(t.kp.publicKey))) ? [t.kp] : []);
 export const p2p = (w: LaunchWorld, market: PublicKey, buyer: Trader, seller: Trader, qty: bigint, held: PublicKey[] = []) =>

@@ -22,7 +22,7 @@ export interface MarketRecordRow {
    */
   kind: "verified" | "user" | null;
   why: string | null;
-  /** of a user market: its relay and its feed. Whether it takes orders now: `riskExit.openGate` */
+  /** of a user market: its relay and its feed. Whether it takes orders now: `riskExit.priceGate` */
   user: UserMarket | null;
   /** the check of a verified market */
   verdict: ReturnType<typeof launcher.isOurMarket>;

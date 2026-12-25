@@ -72,7 +72,7 @@ describe.skipIf(!haveOrders)("a pool that takes signed orders", () => {
     // the builders of the older pools say no, in words
     const conn = w.connection(), trade = { ...x.keys, takerPortfolio: t.portfolio, takerOwner: t.address, buys: true, qty: U, limitPx: rc.NO_LIMIT as companions.riskController.LimitPx };
     await expect(riskExit.buildTrade(conn, trade)).rejects.toThrow("this pool takes signed orders only: companions.poolOrders");
-    await expect(riskExit.openGate(conn, { ...x.keys, feedProof: x.keys.feedProof! })).rejects.toThrow(/signed orders only/);
+    await expect(riskExit.priceGate(conn, { ...x.keys, feedProof: x.keys.feedProof! })).rejects.toThrow(/signed orders only/);
     for (const qty of [undefined, U]) await expect(exitOf(w, x, t, qty)).rejects.toThrow(/signed orders only.*askClose/);
 
     // a part of the money goes out while the position is open

@@ -39,7 +39,7 @@ export interface ExitOutcome {
   /** units left (0 when flat) */ remaining: bigint;
   /** why it stopped when not flat: "refused" (the ladder of pieces ran out, or MAX_ROUNDS ran out after earlier rounds landed part of the leg: wait for the opposite side, a mark move or a top-up; `steps` tells which) "other" (a refusal this helper does not handle), "unseen" (an order landed and the node still shows the position as before: nothing more is sent on
    *  such a read), "unbuilt" (a further order could not be built; `error` says why) or "needs-wind-down" (the price is too old, and what is left
-   *  can only leave by ending the market for everybody: wait for a price, or ask the user and call again with `windDown: true`) */
+   *  can now only leave by ending the market for everybody: wait for a price, or ask the user and call again with `windDown: true`) */
   stop: "flat" | "needs-wind-down" | "refused" | "other" | "nothing-to-exit" | "unseen" | "unbuilt";
   error?: string;
   steps: ExitStepLog[];

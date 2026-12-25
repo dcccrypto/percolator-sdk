@@ -79,5 +79,14 @@ describe.skipIf(!haveElfs)("E", () => {
     // the way out: anybody may wind the dead market down
     const out = w.send([startWindDown(w.programs.percolator, { market: b.key }), ...(await w.client.closePosition(who))], [a.kp]); console.log(`E10 after StartWindDown of the dead market: ${out.ok ? "closed" : out.code}`);
     expect(r.ok || (!pre.result.ok && !!pre.result.market?.equals(b.key))).toBe(true);
+    // two of them: the one with the lower number is named, and after it is gone the other
+    const w2 = new World(); w2.addMarket("SOL", { maxStaleness: 100_000n }); const olds = [w2.addMarket("X", { maxStaleness: 50n }), w2.addMarket("Y", { maxStaleness: 50n })]; await w2.addMaker(1_000_000n * U);
+    const c = await w2.trader(10_000n * U), at = { portfolio: c.portfolio, taker: c.kp.publicKey, side: "long" as const, qty: U };
+    for (const symbol of ["SOL", "Y", "X"]) w2.send(await w2.client.openPosition({ ...at, symbol }), [c.kp]).must();
+    w2.warp(60n); w2.price(w2.markets[0], PRICE);
+    for (const m of olds) {
+      const { result } = await w2.client.previewTrade({ ...at, symbol: "SOL", side: "short" });
+      expect(!result.ok && result.market?.toBase58()).toBe(m.key.toBase58()); w2.send([startWindDown(w2.programs.percolator, { market: m.key })]).must();
+    }
   });
 });

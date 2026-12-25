@@ -16,7 +16,7 @@ import { createProgramAccount } from "./core2/create.js";
 import { marketsOf, openMarketsOf, passedMarkets } from "./core2/markets.js";
 import { discoverPortfolios, loadMarkets, type Row } from "./core2/reads.js";
 import {
-  checkedMarket, checkedPortfolio, contradiction, ownedData, readSnapshot, readTogether, type CoreKeys, type Snapshot, type WantedMarket,
+  checkedMarket, checkedPortfolio, isEmpty, ownedData, readSnapshot, readTogether, type CoreKeys, type Snapshot, type WantedMarket,
 } from "./core2/snapshot.js";
 import { young } from "./core2/math.js";
 import { propAmmQuote, simulateLiquidate, simulateRefresh, simulateTradeWithPropAmm, type TradeResult, type Result } from "./core2/simulate.js";
@@ -101,9 +101,9 @@ export class LeanClient {
     const ref = this.ref(symbol), r = await readTogether(this.conn, [ref.market]);
     return { symbol, ref, address: ref.market, market: checkedMarket(r.account(ref.market), this.wanted(symbol), this.coreKeys) };
   }
-  /** the manifest's markets by symbol. One that is closed is not in it. Throws when another market was made at an address of the manifest. */
-  async getMarkets(): Promise<Record<string, MarketState>> {
-    const refs = Object.values(this.deployment.markets), all = await loadMarkets(this.conn, this.coreKeys, refs.map((r) => this.wanted(r.symbol)));
+  /** the manifest's markets by symbol. One that is closed, or that was made again at its address, is not in it: `skipped` is told which and why */
+  async getMarkets(skipped?: (symbol: string, why: string) => void): Promise<Record<string, MarketState>> {
+    const refs = Object.values(this.deployment.markets), all = await loadMarkets(this.conn, this.coreKeys, refs.map((r) => this.wanted(r.symbol)), (w, why) => skipped?.(w.name!, why));
     return Object.fromEntries(refs.flatMap((ref): [string, MarketState][] => {
       const market = all.get(ref.market.toBase58());
       return market ? [[ref.symbol, { symbol: ref.symbol, ref, address: ref.market, market }]] : [];
@@ -111,7 +111,7 @@ export class LeanClient {
   }
   async getPortfolio(address: PublicKey): Promise<Portfolio | null> {
     const a = (await readTogether(this.conn, [address])).account(address);
-    return a ? checkedPortfolio(a, address, this.coreKeys) : null;
+    return isEmpty(a) ? null : checkedPortfolio(a, address, this.coreKeys);
   }
   async requirePortfolio(address: PublicKey): Promise<Portfolio> {
     const p = await this.getPortfolio(address);
@@ -120,20 +120,6 @@ export class LeanClient {
   }
   findPortfolios(opts: { owner?: PublicKey } = {}): Promise<Row<Portfolio>[]> {
     return discoverPortfolios(this.conn, this.programs.percolator, { dex: this.deployment.dex, owner: opts.owner });
-  }
-  /**
-   * Every market any of these portfolios has a place in, plus `extra`, for portfolios that were read before (a scan). Throws when the two reads
-   * contradict each other. For one or two portfolios use `snapshot`, which reads all at once.
-   */
-  async marketsFor(portfolios: readonly Portfolio[], extra: readonly PublicKey[] = []): Promise<Map<string, Market>> {
-    const list = new Map([...portfolios.flatMap((p) => p.legs.map((l) => l.market)), ...extra].map((k) => [k.toBase58(), k]));
-    const markets = await loadMarkets(this.conn, this.coreKeys, [...list.values()].map((market) => ({ market })));
-    for (const p of portfolios) {
-      const why = contradiction(p, markets);
-      if (why) throw new Error(`the node's answers do not fit together (${why}): read again`);
-    }
-    for (const k of extra) if (!markets.has(k.toBase58())) throw new Error(`market ${k.toBase58()}: account not found`);
-    return markets;
   }
   /** open positions, labelled by market symbol (`market#<id>` for a market outside the manifest) */
   async getPositions(portfolio: PublicKey): Promise<Position[]> {

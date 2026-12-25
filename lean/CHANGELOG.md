@@ -11,19 +11,21 @@ PropAmm, Launcher, FeedRelay, PushFeed, RiskController with the open gate. The o
 (`clearWorthless`), `COMPANION_OPS` and the instruction decoders. Their clients stay beside their programs. `companions.<add-on>` offers the names that `src/companions/public/` lists, no more.
 
 **Pools that take signed orders** (RiskController cfg version 8). New: `companions.poolOrders` (the trader's seat, the order that a trading key signs, what a wallet or a keeper sends),
-`companions.orderErrorText` for errors 1040 to 1054, and `parseRiskCfg` reads version 8. On such a pool `riskExit.buildTrade`, `orderIxs` and `openGate` throw, and `buildExit` throws where it
+`companions.orderErrorText` for errors 1040 to 1054, and `parseRiskCfg` reads version 8. On such a pool `riskExit.buildTrade`, `orderIxs` and `priceGate` throw, and `buildExit` throws where it
 would need the program's Trade. `orderIxs` now wants the pool's parsed cfg (`riskCfg`) for every pool. Version 7 pools work as before.
 
 **Reading**
 - One way to read: `readTogether` (accounts and the clock out of one call) and `readSnapshot` (portfolios with all of their markets). Every account is checked for its program, size,
   marker, dex and market number before its bytes mean anything; answers that contradict each other are read again and then refused.
-- `getMarkets` leaves out a market that is closed (any stranger can close an empty one with an old price) and throws for one that was made again at its address.
+- `getMarkets` leaves out a market that is closed (any stranger can close an empty one with an old price) or was made again at its address, whatever lies there now; `getMarkets((symbol, why) => ..)`
+  is told which. `getMarket(symbol)` throws for it. One odd account never stops a list (`findStakes` too).
 - `deploymentFromManifest`: `propAmm` is optional; `rewardModule` and `rewardCfg` are gone. New: `companionsFromManifest`.
 - `CompanionClient.findMarketRecord`: each row has `kind` (`"verified"`, `"user"` or null) and `why`; user markets bring their feed. `getRiskPool(market, client.coreKeys)`: all accounts that an
   order against the pool names, from the market's address alone. `readRiskCfg` takes the Core and dex, and gives null for the cfg of an earlier market at the address.
 
 - After `sendIxs`, what is read over the same connection is never older than that transaction, whichever node answers. For a transaction that was sent another way, tell it the slot:
-  `noOlderThan(connection, slot)`. More than 99 markets (`getMarkets`), and portfolios of a scan with their markets (`marketsFor`), are several reads, so not of one moment.
+  `noOlderThan(connection, slot)`. More than 99 markets (`getMarkets`), `getRiskPool`, `findStakes` and `findMarketRecord` are several reads, so not of one moment; the builders read again.
+- `marketsFor` is gone: `snapshot([portfolio])` gives a portfolio, its markets and the slot of one moment.
 - `realizeFlatLegs` is now `client.realizeFlat({ portfolio })`.
 
 **Trading**
@@ -32,10 +34,10 @@ would need the program's Trade. `orderIxs` now wants the pool's parsed cfg (`ris
 - Every order names its worst price. `riskExit.buildTrade` / `orderIxs` throw without `limitPx` (`riskController.NO_LIMIT` = any price); a `limitPrice` of 0 throws; `propAmmUpdate` wants `paused`.
   `openPosition({ ...preview, taker })` signs what was shown. Without a limit it is 1 % from the maker's price, for a close too: `1n` (long) or `MAX_PRICE` (short) closes at any price.
 - An order for more than the maker fills in one transaction throws, unless `partial` is set. An order that does not fit into a transaction throws and says what to do (`refresh: false`).
-- **Open gate**: an order that can open brings the price check, so the pool keys need `feedProof`; `riskExit.openGate(conn, pool, order)` says before whether it would be let in, with a text for the
+- **Open gate**: an order that can open brings the price check, so the pool keys need `feedProof`; `riskExit.priceGate(conn, pool, order)` says before whether the pool is open at this price and under the market's cap (it does not judge the pool's size or the trader's money), with a text for the
   user, and `maxCostBps`, the most that the pool may ask on top of the mark: a `limitPx` has to leave room for it. It also says no in a market that is ending (`ended`) or whose mark is too old
   (`asleep`). `orderIxs` takes the parsed market (`m`) and the account at the record's address (`rec`, null = none). A close that the record covers goes without the check, at any age of the price.
-- `buildExit` sells first what the holder's record covers, at the mark; `rest` above 0 = send it, then call again. On an old price that part still goes first; only when
+- `buildExit` sells first what the holder's record covers, at the mark; `rest` above 0 = send it, then call again. On an old price as much of it as the pool can close still goes; only when
   nothing can go at the mark does a whole exit wind the market down. It names another market
   whose old price is in the way, and winds that one down only when told (`windDownOthers`). `exitWithSplitFallback` waits until the node shows an order that landed, and says why it stopped. It tries smaller
   pieces after 107, 108, 1031 and 1035. It ends no market unless called with `windDown: true` (`stop: "needs-wind-down"`), so its `build` has to return the `steps` too.

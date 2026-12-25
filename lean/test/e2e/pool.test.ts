@@ -5,7 +5,7 @@ import {
   MktOff, closeMarket, createInsReceiptAccount, deriveInsPool, insCloseReceipt, insDeposit, insInitPool, insRequestWithdraw, insWithdraw, parseInsPool, parseModuleInsReceipt, resolveMarket, startWindDown, type PoolKind,
 } from "../../src/index.js";
 import { SystemProgram } from "@solana/web3.js";
-import { discoverReceipts } from "../../src/index.js";
+import { LeanClient, discoverReceipts } from "../../src/index.js";
 import { PRICE, U, World, haveElfs } from "./world.js";
 
 interface Holder { kp: Keypair; token: PublicKey; receipt: Keypair }
@@ -64,12 +64,20 @@ describe.skipIf(!haveElfs)("the pool behind a market", () => {
     setMoney(p, 200n * U); // somebody pays fees in: a share costs twice as much now
     expect(w.send(signed, [b.kp, b.receipt]).code).toBe(510);
     await expect(put(p, b, 10n * U, q)).rejects.toThrow(/fewer than the 9900000 that were agreed to/);
+    const floor = (ixs: { data: Buffer }[]) => ixs.at(-1)!.data.readBigUInt64LE(9), dep = { ...p.at, ...own(b), sourceToken: b.token, amount: 10n * U }; // no least sum named: 1 % below the quote, or what the caller says
+    expect([floor(await c.poolDeposit(dep)), floor(await c.poolDeposit({ ...dep, maxSlippageBps: 500n }))]).toEqual([4_950_000n, 4_750_000n]);
     (await put(p, b, 10n * U)).must(); expect((await c.getStake(b.receipt.publicKey)).receipt.shares).toBe(5n * U);
     w.send(await c.poolRequestWithdraw(own(b)), [b.kp]).must(); w.warp(20n);
     const s = await c.getStake(b.receipt.publicKey), ixs = await c.poolWithdraw({ ...own(b), destToken: b.token, minPayout: s.request!.most });
     setMoney(p, 105n * U); expect(w.send(ixs, [b.kp]).code).toBe(515);
     await expect(c.poolWithdraw({ ...own(b), destToken: b.token, minPayout: s.request!.most })).rejects.toThrow(/pay 5000000 now, less than/);
-    w.send(await c.poolWithdraw({ ...own(b), destToken: b.token }), [b.kp]).must(); expect(w.tokens(b.token)).toBe(995n * U);
+    const last = await c.poolWithdraw({ ...own(b), destToken: b.token }); expect(floor(last)).toBe(4_950_000n);
+    w.send(last, [b.kp]).must(); expect(w.tokens(b.token)).toBe(995n * U);
+    const rows = await w.connection().getProgramAccounts(w.programs.insuranceModule, { filters: [] }); // a list from before the receipt was closed
+    w.send(await c.poolClose(own(b)), [b.kp]).must(); expect(w.exists(b.receipt.publicKey)).toBe(false);
+    const late = new LeanClient(Object.assign(w.connection(), { getProgramAccounts: async () => rows.filter((x) => x.pubkey.equals(b.receipt.publicKey)) }) as never, w.deployment());
+    expect(await late.findStakes({ owner: b.kp.publicKey })).toEqual([]);
+    await expect(late.getStake(b.receipt.publicKey)).rejects.toThrow(/account not found/);
   });
 
   it("what cannot be: said with its reason, and the program agrees", async () => {

@@ -1,5 +1,5 @@
 /**
- * The pool client against the launched programs: whoever holds a position gets out with what `buildExit` returns, `openGate` says what
+ * The pool client against the launched programs: whoever holds a position gets out with what `buildExit` returns, `priceGate` says what
  * the program will say, and an account that the program would refuse is not used.
  */
 import { describe, expect, it } from "vitest";
@@ -71,7 +71,7 @@ describe.skipIf(!haveAddons)("open and close", () => {
   });
 });
 
-describe.skipIf(!haveAddons)("openGate says what the program says", () => {
+describe.skipIf(!haveAddons)("priceGate says what the program says", () => {
   type State = (w: LaunchWorld, x: Launched) => void;
   const moved = (bps: bigint): State => (w, x) => { w.warp(1n); w.post(x, PRICE + (PRICE * bps) / 10_000n); };
   const rows: [string, readonly Kind[], companions.riskController.Refusal | null, State][] = [
@@ -87,7 +87,7 @@ describe.skipIf(!haveAddons)("openGate says what the program says", () => {
   for (const [name, kinds, refusal, state] of rows) for (const kind of kinds) it(`${kind}: ${name}: ${refusal ?? "open"}`, async () => {
     const w = new LaunchWorld(), x = make(w, kind), [a] = await people(w, 1);
     state(w, x);
-    const g = await riskExit.openGate(w.connection(), { ...x.keys, feedProof: x.keys.feedProof! }, { takerPortfolio: a.portfolio, buys: true, qty: 10n * U });
+    const g = await riskExit.priceGate(w.connection(), { ...x.keys, feedProof: x.keys.feedProof! }, { takerPortfolio: a.portfolio, buys: true, qty: 10n * U });
     expect(g.refusal).toBe(refusal);
     expect(g.text).toBe(refusal ? rc.REFUSAL_TEXT[refusal] : "");
     const r = w.send(await order(w, x, a, true, 10n * U), [a.kp]);
@@ -216,7 +216,7 @@ describe.skipIf(!haveAddons)("only accounts that the program takes (CORE-06)", (
     send(w, e.ixs, t).must();
     expect(leg(w, t, m.key)).toBeUndefined();
   });
-  it("buildTrade, buildExit and openGate refuse accounts of another program, dex or pool", async () => {
+  it("buildTrade, buildExit and priceGate refuse accounts of another program, dex or pool", async () => {
     const w = new LaunchWorld(), x = w.verified(), q = w.verified(), [t] = await people(w, 1), conn = w.connection();
     await open(w, x, t, true, U);
     const copy = (k: PublicKey, owner: PublicKey, f?: (d: Buffer) => void) => { const n = key(), d = w.data(k); f?.(d); w.setData(n, owner, d); return n; };
@@ -228,7 +228,7 @@ describe.skipIf(!haveAddons)("only accounts that the program takes (CORE-06)", (
     await expect(ask({ lpPortfolio: q.keys.lpPortfolio })).rejects.toThrow(/pool of this RiskCfg/);
     await expect(ask({ market: copy(x.keys.market, key()) })).rejects.toThrow(/not an account of this deployment/);
     await expect(riskExit.buildExit(conn, { ...x.keys, holderPortfolio: copy(t.portfolio, key()), holderOwner: t.kp.publicKey })).rejects.toThrow(/not an account of this deployment/);
-    for (const feedProof of [q.keys.feedProof!, { ...x.keys.feedProof!, feed: q.source }]) await expect(riskExit.openGate(conn, { ...x.keys, feedProof })).rejects.toThrow(/feedProof/);
+    for (const feedProof of [q.keys.feedProof!, { ...x.keys.feedProof!, feed: q.source }]) await expect(riskExit.priceGate(conn, { ...x.keys, feedProof })).rejects.toThrow(/feedProof/);
     expect((await ask({})).length).toBeGreaterThan(0);
   });
   it("somebody's lamports at the record's address stop neither a first order nor an exit", async () => {
@@ -307,8 +307,8 @@ describe("the LP lock (CORE-20)", () => {
   });
 });
 
-describe.skipIf(!haveAddons)("the price accounts that openGate takes", () => {
-  const gate = (w: LaunchWorld, x: Launched, feedProof = x.keys.feedProof!) => riskExit.openGate(w.connection(), { ...x.keys, feedProof });
+describe.skipIf(!haveAddons)("the price accounts that priceGate takes", () => {
+  const gate = (w: LaunchWorld, x: Launched, feedProof = x.keys.feedProof!) => riskExit.priceGate(w.connection(), { ...x.keys, feedProof });
   /** the same account with other bytes or another owner */
   const change = async (w: LaunchWorld, k: PublicKey, f: (d: Buffer) => Buffer | void, owner?: PublicKey) => {
     const a = (await w.connection().getAccountInfo(k))!, d = Buffer.from(a.data);
@@ -363,7 +363,7 @@ describe.skipIf(!haveAddons)("what buildExit does not send", () => {
     await open(w, x, a, true, 10n * U);
     await expect(exit(w, x, a, 0n)).rejects.toThrow(/qty must be above 0/);
   });
-  for (const [name, other] of [["is on the same side", 20n], ["is smaller than the position", 7n]] as const) it(`no trade on an old price when the pool ${name}`, async () => {
+  for (const [name, other] of [["is on the same side", 20n], ["has no position", 10n]] as const) it(`no trade on an old price when the pool ${name}`, async () => {
     const w = new LaunchWorld(), x = w.verified(), [a, b] = await people(w, 2);
     await open(w, x, a, true, 10n * U); await open(w, x, b, false, other * U);
     age(w, x);

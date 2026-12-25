@@ -2,7 +2,7 @@
 import type { PublicKey, Connection, GetProgramAccountsFilter } from "@solana/web3.js";
 import { parseModuleInsReceipt, parsePortfolio, type Market, type ModuleInsReceipt, type Portfolio } from "./accounts.js";
 import { MAGIC, MODULE_INS_RECEIPT_SIZE, PORTFOLIO_SIZE } from "./constants.js";
-import { MAX_ONE_READ, checkedMarket, listAccounts, ownedData, readTogether, type CoreKeys, type Reader, type WantedMarket } from "./snapshot.js";
+import { MAX_ONE_READ, marketOrWhy, listAccounts, ownedData, readTogether, type CoreKeys, type Reader, type WantedMarket } from "./snapshot.js";
 
 export interface Row<T> { address: PublicKey; data: T }
 
@@ -34,12 +34,16 @@ export const discoverPortfolios = (conn: Connection, core: PublicKey, o: { dex?:
 export const discoverReceipts = (conn: Connection, insuranceModule: PublicKey, o: { pool?: PublicKey; owner?: PublicKey }): Promise<Row<ModuleInsReceipt>[]> =>
   scan(conn, insuranceModule, "InsuranceModule", MODULE_INS_RECEIPT_SIZE, MAGIC.INS_RECEIPT, [...(o.pool ? [at(16, o.pool)] : []), ...(o.owner ? [at(48, o.owner)] : [])], parseModuleInsReceipt, (x, k) => { same(x.pool, o.pool, "pool", k); same(x.owner, o.owner, "owner", k); });
 
-/** Markets by address (base58), each one checked. One that is closed is left out: any stranger can close an empty market with an old price. */
-export async function loadMarkets(conn: Reader, k: CoreKeys, wanted: readonly WantedMarket[]): Promise<Map<string, Market>> {
+/** Markets by address (base58), each one checked. One that is gone (closed: any stranger can do that to an empty market with an old price; or made again) is left
+ *  out, and `skipped` is told why. */
+export async function loadMarkets(conn: Reader, k: CoreKeys, wanted: readonly WantedMarket[], skipped?: (w: WantedMarket, why: string) => void): Promise<Map<string, Market>> {
   const out = new Map<string, Market>();
   for (let i = 0; i < wanted.length; i += MAX_ONE_READ) {
     const part = wanted.slice(i, i + MAX_ONE_READ), r = await readTogether(conn, part.map((w) => w.market));
-    for (const w of part) if (r.account(w.market)) out.set(w.market.toBase58(), checkedMarket(r.account(w.market), w, k));
+    for (const w of part) {
+      const m = marketOrWhy(r.account(w.market), w, k);
+      if (typeof m === "string") skipped?.(w, m); else out.set(w.market.toBase58(), m);
+    }
   }
   return out;
 }

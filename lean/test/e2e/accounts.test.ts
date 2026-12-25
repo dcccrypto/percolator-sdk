@@ -61,7 +61,9 @@ describe.skipIf(!haveElfs)("portfolios and markets", () => {
     w.warp(30n);
     w.send([startWindDown(core, { market: old.key }), resolveMarket(core, { market: old.key }), closeMarket(core, { market: old.key, rentTo: w.admin.publicKey })]).must();
     w.addMarket("NEW", {}, PRICE, kp);
-    for (const f of [() => client.getMarket("SOL"), () => client.getMarkets(), () => client.getLiquidationPrice(alice.portfolio, "SOL")]) await expect(f()).rejects.toThrow(/closed and made again/);
+    const left: string[][] = [];
+    expect(await client.getMarkets((...x) => left.push(x))).toEqual({}); expect(left).toEqual([["SOL", expect.stringMatching(/closed and made again/)]]);
+    for (const f of [() => client.getMarket("SOL"), () => client.getLiquidationPrice(alice.portfolio, "SOL")]) await expect(f()).rejects.toThrow(/closed and made again/);
   });
   it("with an old manifest a position in the new market is seen as market#<id>, and its money can be taken out", async () => {
     const { w, sol, alice, order } = await trading(), old = manifest(w, { marketId: 77n });
@@ -88,8 +90,9 @@ describe.skipIf(!haveElfs)("portfolios and markets", () => {
     const both = [{ market: a.key }, { market: b.key }];
     await expect(loadMarkets(short, k, both)).rejects.toThrow(/answered 1 of 3/);
     expect((await loadMarkets(real, k, [...both, { market: a.key }])).size).toBe(2);
-    await expect(loadMarkets(real, { ...k, dex: key() }, both)).rejects.toThrow(/another dex/);
-    await expect(loadMarkets(real, k, [{ market: a.key, marketId: b.id }])).rejects.toThrow(/closed and made again/);
+    const why = async (...x: Parameters<typeof loadMarkets>) => { const out: string[] = []; expect((await loadMarkets(x[0], x[1], x[2], (w, y) => out.push(`${w.market.toBase58()}: ${y}`))).size).toBe(0); return out; };
+    expect(await why(real, { ...k, dex: key() }, both)).toEqual(both.map((m) => expect.stringMatching(new RegExp(`^${m.market.toBase58()}: .*another dex`))));
+    expect(await why(real, k, [{ market: a.key, marketId: b.id }])).toEqual([expect.stringMatching(/closed and made again/)]);
   });
   it("a scan does not list what the RPC should have left out", async () => {
     const { w, alice } = await trading(), core = w.programs.percolator, real = w.connection();
@@ -183,21 +186,11 @@ describe.skipIf(!haveElfs)("what the client refuses on its own", () => {
     const { w } = await trading();
     await expect(w.client.requirePortfolio(key())).rejects.toThrow(/portfolio .* not found/);
   });
-  it("marketsFor refuses a portfolio that was read at another moment than its markets", async () => {
-    const { w, alice, order } = await trading();
-    w.send(await w.client.openPosition(order), [alice.kp]).must();
-    const p = w.portfolio(alice.portfolio);
-    await expect(w.client.marketsFor([{ ...p, legs: p.legs.map((l) => ({ ...l, marketId: 99n })) }])).rejects.toThrow(/do not fit together/);
-  });
-  it("marketsFor does not leave out a market that was asked for by address", async () => {
-    const { w } = await trading();
-    await expect(w.client.marketsFor([], [key()])).rejects.toThrow(/account not found/);
-  });
   it("a closed market is not among the markets", async () => {
     const w = new World(), core = w.programs.percolator; w.addMarket("A"); const b = w.addMarket("B", { maxStaleness: 10n });
     w.warp(30n);
     w.send([startWindDown(core, { market: b.key }), resolveMarket(core, { market: b.key }), closeMarket(core, { market: b.key, rentTo: w.admin.publicKey })]).must();
-    expect(Object.keys(await w.client.getMarkets())).toEqual(["A"]);
+    const left: string[][] = []; expect(Object.keys(await w.client.getMarkets((...x) => left.push(x)))).toEqual(["A"]); expect(left).toEqual([["B", "the market is closed"]]);
   });
   it("a place without a position is not shown as one", async () => {
     const { w, sol, alice } = await trading();

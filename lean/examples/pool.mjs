@@ -10,11 +10,11 @@ export async function stake(connection, client, wallet, symbol, log = console.lo
   // what it gives now ({ shares, minShares, worth, withdrawDelaySlots, .. }), and the same order signed. The receipt is a new account that signs once
   const quote = await client.previewPoolDeposit({ market, kind: "buffer", amount: 5_000_000n }), receipt = Keypair.generate();
   await send(await client.poolDeposit({ ...quote, owner, sourceToken: usdc, receipt: receipt.publicKey }), receipt);
-  const mine = await client.getStake(receipt.publicKey); // keep the address; client.findStakes({ owner }) finds all receipts of a wallet without it
+  log(`your receipt: ${receipt.publicKey.toBase58()}`); // keep it; client.findStakes({ owner }) finds all receipts of a wallet without it
 
   // out: ask, wait, take. The wait begins when you ask, and the last deposit has a waiting time of its own
-  await send(await client.poolRequestWithdraw({ receipt: mine.address, owner }));
-  const { worth, request, cooldownUntil, pool } = await client.getStake(mine.address), until = request.unlockSlot > cooldownUntil ? request.unlockSlot : cooldownUntil;
+  await send(await client.poolRequestWithdraw({ receipt: receipt.publicKey, owner }));
+  const { worth, request, cooldownUntil, pool } = await client.getStake(receipt.publicKey), until = request.unlockSlot > cooldownUntil ? request.unlockSlot : cooldownUntil;
   log(`worth ${Number(worth) / 1e6} USDC, to be taken in ${slotsToText(until - pool.slot, await readSlotMs(connection))}`);
-  return mine.address; // then: send(await client.poolWithdraw({ receipt, owner, destToken: usdc })), and poolClose({ receipt, owner }) for the rent
+  return receipt.publicKey; // then: send(await client.poolWithdraw({ receipt, owner, destToken: usdc })), and poolClose({ receipt, owner }) for the rent
 }
