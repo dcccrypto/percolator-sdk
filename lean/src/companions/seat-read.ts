@@ -4,8 +4,11 @@ import bs58 from "bs58";
 import type { Market } from "../core2/accounts.js";
 import { PORTFOLIO_SIZE } from "../core2/constants.js";
 import { createProgramAccount, rentExempt } from "../core2/create.js";
-import { MAX_ONE_READ, listAccounts, readTogether, type Reader } from "../core2/snapshot.js";
-import { deriveRcPda, isUserMarket, parseRiskCfg, type RiskCfg } from "./risk.js";
+import { withdrawable, type Withdrawable } from "../core2/health.js";
+import { marginFor } from "../core2/math.js";
+import { sideOfMarket, simulateRefresh, termsOf } from "../core2/simulate.js";
+import { MAX_ONE_READ, listAccounts, readSnapshot, readTogether, type Reader } from "../core2/snapshot.js";
+import { baseImr, deriveRcPda, effCeil, isUserMarket, parseRiskCfg, type RiskCfg } from "./risk.js";
 import { SEAT_MAGIC, SEAT_SIZE, closeLineBps, deriveSeat, openSeat, parseSeat, prepareSeatIxs, seatFields, seatRecord, type Pool, type Seat } from "./orders.js";
 
 export type FoundSeat = Seat & { address: PublicKey; /** all that a withdrawal, a close or `buildExit` names, out of the pool's own cfg */ pool: Pool; riskCfg: RiskCfg };
@@ -62,3 +65,31 @@ export const newSeatIxs = (pool: Pool, a: { wallet: PublicKey; portfolio: Public
     openSeat(pool, a), seatRecord(pool, { payer: a.wallet, portfolio: a.portfolio }),
   ];
 };
+
+/** The leverage (x100) that a pool allows at `slot`: its own ceiling, or that of a risk report that still holds (Lean `lInForce`). */
+export function leverageInForce(c: Pick<RiskCfg, "ceilX100" | "repSlot" | "reportTtl" | "repLCap" | "lTier">, slot: bigint): bigint {
+  const holds = c.repSlot !== 0n && slot >= c.repSlot && slot - c.repSlot <= c.reportTtl && c.repLCap !== 0n;
+  if (!holds) return c.ceilX100;
+  const floor = c.lTier < 200n ? c.lTier : 200n, cap = c.repLCap < floor ? floor : c.repLCap;
+  return cap < c.ceilX100 ? cap : c.ceilX100;
+}
+/**
+ * What SeatWithdraw pays at most now, after the refresh in front of it. An open position keeps its margin at the pool's leverage, which is more than Core asks
+ * (`client.getWithdrawable` knows only Core). Without a position it is everything.
+ */
+export async function seatWithdrawable(conn: Reader, seat: Pick<FoundSeat, "pool" | "portfolio" | "address">): Promise<Withdrawable> {
+  const { pool, portfolio } = seat;
+  const s = await readSnapshot(conn, { core: pool.percolator, dex: pool.dex }, { portfolios: [portfolio], markets: [{ market: pool.market }], also: [pool.cfg, seat.address] });
+  const cfg = s.account(pool.cfg), record = s.account(seat.address);
+  if (!cfg?.owner.equals(pool.program) || !record) throw new Error("no such seat in this pool");
+  if (seatFields(pool.program, record).asked) return { amount: 0n, reason: "a close is asked: take it back (dropClose) or wait until it is filled" };
+  const p = s.portfolio(portfolio), core = withdrawable(p, s.markets, s.slot), r = simulateRefresh(p, s.markets, s.slot);
+  const leg = r.ok ? r.portfolio.legs.find((l) => l.market.equals(pool.market) && l.rawBasis > 0n) : undefined;
+  if (!r.ok || !leg) return core;
+  const m = r.markets.get(pool.market.toBase58())!, long = leg.sideName === "long";
+  const contracts = effCeil(leg.rawBasis, long ? m.oiLong : m.oiShort, long ? m.rawBasisLong : m.rawBasisShort);
+  const need = marginFor(termsOf(m), sideOfMarket(m, leg.side), leg.rawBasis, contracts, baseImr(m.imBps, leverageInForce(parseRiskCfg(cfg.data), s.slot)));
+  const has = r.portfolio.capital + r.portfolio.totalLockedMm, free = has > need ? has - need : 0n;
+  if (free >= core.amount) return core;
+  return { amount: free, reason: free === 0n ? "nothing is free above the margin that the pool asks for the open position" : null };
+}

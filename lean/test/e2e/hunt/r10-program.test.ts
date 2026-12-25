@@ -2,21 +2,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { PRICE, U, buy, failed, po, seated, setUp, type S } from "./r7-kit.js";
-import { LeanClient, MktOff, deploymentFromManifest, moveCounters } from "../../../src/index.js";
+import { jump } from "./jump.js";
+import { LeanClient, deploymentFromManifest } from "../../../src/index.js";
 import { closeUnder } from "../../../src/companions/orders.js"; // a keeper's: not offered by the package
 afterEach(() => { vi.unstubAllGlobals(); });
 type T = Awaited<ReturnType<typeof seated>>;
-/** the market as one update to `price` leaves it, and the pushers at the same price */
-const jump = (s: S, price: bigint) => {
-  s.w.warp(2n); s.w.post(s.x, price); const k = moveCounters(s.w.market(s.x.market), price, false, 0n), d = s.w.data(s.x.market);
-  for (const [at, v] of [[MktOff.markPrice, price], [MktOff.kLong, k.kLong], [MktOff.kShort, k.kShort], [MktOff.lastOracleSlot, s.w.slot]] as const) d.writeBigUInt64LE(v, at);
-  s.w.setData(s.x.market, s.w.programs.percolator, d);
-};
 describe("the price at which a pool closes a seat", () => {
   for (const kind of ["user", "verified"] as const) for (const long of [true, false]) it(`${kind} market, ${long ? "long" : "short"}: closeLine names it, CloseUnder closes at it and leaves the seat alone one before`, async () => {
     const s = setUp(kind), t = await seated(s), client = new LeanClient(s.conn, deploymentFromManifest(s.manifest)), seat = { seat: (await t.seat()).address, portfolio: t.account };
     expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, buys: long, qty: U, worst: long ? buy.worst : (PRICE * 97n) / 100n })).toMatchObject({ filled: true });
-    const { amount } = await client.getWithdrawable(t.account); // down to the initial margin
+    const { amount } = await po.seatWithdrawable(s.conn, { ...seat, pool: s.x.keys, address: seat.seat }); // down to the margin at the pool's leverage
     s.w.send([po.fresh(s.x.keys, t.account), ...po.seatWithdraw(s.x.keys, { ...(await client.vaultAccounts()), wallet: s.me, portfolio: t.account, holds: true, dest: s.ata, tokenProgram: TOKEN_PROGRAM_ID, amount })], [s.wallet]).must();
     const line = (await client.getLiquidationPrice(t.account, "COIN", po.closeLine))!, core = (await client.getLiquidationPrice(t.account, "COIN"))!, step = long ? 1n : -1n;
     if (kind === "user") expect((line - core) * step).toBeGreaterThan(PRICE / 100n); else expect((line - core) * step).toBeGreaterThanOrEqual(0n);

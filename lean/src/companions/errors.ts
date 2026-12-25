@@ -43,7 +43,7 @@ const ORDER_TEXT: Readonly<Record<(typeof OERR)[keyof typeof OERR], string>> = {
   1051: "This market is full. Try a smaller order.",
   1052: `Not yet, try again in a moment. A close that was asked on the chain waits for a price made after it. It can be cancelled after ${ASK_LIFE} seconds, and one that the pool asked for only after a minute.`, // settleClose (too early, or too late: ask again), dropClose, closeSeat in the slot of openSeat
   1054: "The trigger price has not been reached.",
-  1055: "The pool has not lost that much, or this position is not against the pool.", // closeWinner only
+  1055: "There is nothing to close here now: the pool has not lost that much, the position is not against it, or neither side is too large for it.", // closeWinner and a keeper's closeTwo
 };
 /** the same for the words of the price servers, and of `OrderServers.send` ("late") */
 const SERVER_TEXT: Readonly<Record<string, string>> = {

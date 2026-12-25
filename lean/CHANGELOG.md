@@ -15,7 +15,8 @@ wallet or a trading key signs, `OrderServers` (`connect`, `look`, `send`: to the
 itself. `companions.orderErrorText`: errors 1040 to 1055 and the servers' words as sentences. `parseRiskCfg` reads version 8. On such a pool `riskExit.buildTrade`, `orderIxs` and `priceGate` throw,
 and `buildExit` throws where it would need the program's Trade. `orderIxs` now wants the pool's parsed cfg (`riskCfg`) for every pool. Version 7 pools work as before.
 `poolOrders.closeLine(market)` is the margin under which anybody may close a seat against its pool (on a user's market more than Core's maintenance margin): give it to
-`getLiquidationPrice` as the third argument for the trading account of a seat. `Seat.forced`: the pool itself closes the position, and its owner cannot take that back for `PUSH_LIFE` slots, only close by an order
+`getLiquidationPrice` as the third argument for the trading account of a seat. `poolOrders.seatWithdrawable(connection, seat)` is what a seat can take out now: with an open
+position its margin at the pool's leverage stays in, not only Core's, else the program refuses (1025). `Seat.forced`: the pool itself closes the position, and its owner cannot take that back for `PUSH_LIFE` slots, only close by an order
 of their own before.
 
 **Reading**

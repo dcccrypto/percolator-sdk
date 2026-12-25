@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Keypair, PublicKey, SYSVAR_CLOCK_PUBKEY, Transaction, TransactionInstruction, VersionedTransaction, type Connection } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, createAssociatedTokenAccountInstruction, createMintToInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { PRICE, U, buy, companions, idOf, po, seated, setUp, type S } from "./r7-kit.js";
+import { jump } from "./jump.js";
 import { LeanClient, deploymentFromManifest, noOlderThan } from "../../../src/index.js";
 import { deriveTakerRec } from "../../../src/companions/risk.js";
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -147,9 +148,9 @@ describe("anybody closes seats whose margin is too small (CloseUnder), while an 
   for (const [broke, name] of [[false, "his seat is closed"], [true, "it owes more than it has, so Core ends it"]] as const) it(`${name}: the order's number is used, and that is told at once`, async () => {
     const s = setUp(), t = await seated(s), core = s.w.client;
     expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy, qty: U })).toMatchObject({ filled: true });
-    const { address } = await t.seat(), { amount } = await core.getWithdrawable(t.account); // as little margin as Core lets him have
+    const { address } = await t.seat(), { amount } = await po.seatWithdrawable(s.conn, { pool: s.x.keys, portfolio: t.account, address }); // as little margin as the pool lets him have
     s.w.send(po.seatWithdraw(s.x.keys, { ...(await core.vaultAccounts()), wallet: s.me, portfolio: t.account, holds: true, dest: s.ata, tokenProgram: TOKEN_PROGRAM_ID, amount }), [s.wallet]).must();
-    for (let i = 0; i < 1500; i++) { const h = (await core.getHealth(t.account))!; if (broke ? h.broke : h.state !== "healthy") break; s.w.tick(s.x, (PRICE * (broke ? 50n : 80n)) / 100n); }
+    for (let i = 1n; i < 300n; i++) { const h = (await core.getHealth(t.account))!; if (broke ? h.broke : h.state !== "healthy") break; jump(s, (PRICE * (400n - i)) / 400n); }
     expect((await core.getHealth(t.account))!.broke).toBe(broke); if (!broke) expect((await core.getHealth(t.account))!.state).toBe("takeover");
     const t0 = Date.now();
     s.desk.odd = (from, m) => { if (m.t !== "order") return false; if (from === 0) { s.w.warp(1n); s.w.send([closeUnder(s, address, t.account)], []).must(); } return true; };
@@ -161,9 +162,9 @@ describe("anybody closes seats whose margin is too small (CloseUnder), while an 
     s.w.fund(other.publicKey); s.w.send([createAssociatedTokenAccountInstruction(s.w.payer.publicKey, ata, other.publicKey, s.w.mint.publicKey), createMintToInstruction(s.w.mint.publicKey, ata, s.w.admin.publicKey, 100n * U)], [s.w.admin]).must();
     s.w.send([...po.newSeatIxs(k, { wallet: other.publicKey, portfolio: account.publicKey }), ...(await core.deposit({ portfolio: account.publicKey, depositor: other.publicKey, sourceToken: ata, amount: 100n * U }))], [other, account]).must();
     expect(await t.servers.send(s.conn, { wallet: other.publicKey, key: other, ...buy, qty: U })).toMatchObject({ filled: true });
-    const { amount } = await core.getWithdrawable(account.publicKey);
+    const { amount } = await po.seatWithdrawable(s.conn, { pool: k, portfolio: account.publicKey, address: po.deriveSeat(k.program, k.cfg, other.publicKey)[0] });
     s.w.send(po.seatWithdraw(k, { ...(await core.vaultAccounts()), wallet: other.publicKey, portfolio: account.publicKey, holds: true, dest: ata, tokenProgram: TOKEN_PROGRAM_ID, amount }), [other]).must();
-    for (let i = 0; i < 300 && (await core.getHealth(account.publicKey))!.state === "healthy"; i++) s.w.tick(s.x, (PRICE * 80n) / 100n);
+    for (let i = 1n; i < 200n && (await core.getHealth(account.publicKey))!.state === "healthy"; i++) jump(s, (PRICE * (400n - i)) / 400n);
     const { address } = await t.seat(), theirs = po.deriveSeat(k.program, k.cfg, other.publicKey)[0], both = closeUnder(s, address, t.account); both.keys.push(...closeUnder(s, theirs, account.publicKey).keys.slice(8)); s.desk.price = s.w.mark(s.x);
     s.desk.odd = (from, m) => { if (m.t !== "order") return false; if (from === 0) { s.w.warp(1n); s.w.send([both], []).must(); s.w.warp(1n); const f = s.desk.fill(m); expect([f.ok, f.code]).toEqual([true, null]); fill = f.sig; } return true; };
     Object.assign(s.conn, { getSignaturesForAddress: async (a: PublicKey) => { const all = await list(a); return ++n < 4 ? all.filter((x) => x.signature !== fill) : all; } });

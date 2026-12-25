@@ -95,7 +95,7 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
     // take out all that is free now. A gain is paid out of what the losing side has paid in, so a part of it can come later: then the seat stays
     if ((await poolOrders.readSeat(connection, pool, me))?.asked) await send([poolOrders.dropClose(pool, { seat: address, signer: me })]); // while a close is asked, nothing is paid out
     const { legs } = await client.getPortfolio(portfolio);
-    ({ amount } = await client.getWithdrawable(portfolio));
+    ({ amount } = await poolOrders.seatWithdrawable(connection, seat));
     if (amount > 0n) await send(poolOrders.seatWithdraw(pool, { ...(await client.vaultAccounts()), wallet: me, portfolio, holds: legs.length > 0, dest: usdc, tokenProgram: TOKEN_PROGRAM_ID, amount }));
     log(`${usd(amount)} USDC back in the wallet`);
     const rest = await client.getPortfolio(portfolio), owed = rest.legs.reduce((sum, l) => sum + l.posPnl, 0n);
