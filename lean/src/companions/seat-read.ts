@@ -86,7 +86,7 @@ async function readWithMoney(conn: Reader, { pool, portfolio, address }: SeatRef
 }
 /** how long a wish of the owner is left alone before it is asked anew: twice the time in which a keeper fills it */
 const ASK_PATIENCE = 100n;
-/** controller c30 writes this into a seat that the pool closes, for "as much as the pool holds". It takes no wish and pays nothing out meanwhile */
+/** controller c30 writes this into a seat that the pool closes, for "as much as the pool holds". It pays nothing out meanwhile */
 const OLD_FORCED = (1n << 63n) - 1n;
 /**
  * Closing a seat's whole position without the price servers: what to send now, if anything. Call it about every second until `open` is false, and send `ixs` when there are any (refused with
@@ -106,7 +106,7 @@ export async function closeStep(conn: Reader, seat: SeatRef, a: { /** the wallet
   const m = s.market(pool.market), long = leg.sideName === "long";
   if (m.status !== STATUS.ACTIVE) throw new Error("the market is ending: riskExit.buildExit closes the position, without an order");
   if (effCeil(leg.rawBasis, long ? m.oiLong : m.oiShort, long ? m.rawBasisLong : m.rawBasisShort) === 0n) throw new Error("nothing is left of this position: riskExit.buildExit clears it away");
-  if (wish && (s.slot - own.ownSlot <= ASK_PATIENCE || (forced && own.askQty === OLD_FORCED))) return say();
+  if (wish && s.slot - own.ownSlot <= ASK_PATIENCE) return say();
   if (s.slot - m.lastOracleSlot > m.maxStaleness) throw new Error("this market has had no price for a long time, and a close needs one. If none comes any more, what is left is client.startWindDown({ market }), which ends the market for everybody, at its last price, and then riskExit.buildExit");
   return say(...(wish ? [dropClose(pool, who)] : []), askClose(pool, { ...who, qty: ALL, worst: a.worst }));
 }
