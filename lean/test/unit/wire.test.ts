@@ -18,10 +18,14 @@ const key = () => Keypair.generate().publicKey;
 
 describe("funding terms, which a market keeps for ever", () => {
   it("both numbers keep to their own 16 bits", () => {
-    expect([fundingCfg(500n, 100n), fundingCfg(1000n), fundingCfg(1n, 65_535n), fundingCfg(0n)]).toEqual([(100n << 48n) | (500n << 32n), 1000n << 32n, (65_535n << 48n) | (1n << 32n), 0n]);
+    expect([fundingCfg(500n, 100n), fundingCfg(1000n, 1n), fundingCfg(1n, 65_535n), fundingCfg(0n)]).toEqual([(100n << 48n) | (500n << 32n), (1n << 48n) | (1000n << 32n), (65_535n << 48n) | (1n << 32n), 0n]);
+  });
+  it("the premium always fades: by itself in 3,600 slots, and nobody makes a market where it never does", () => {
+    expect(fundingCfg(5n)).toBe((3_600n << 48n) | (5n << 32n));
+    expect(() => fundingCfg(5n, 0n)).toThrow(/never fades/);
   });
   it("a cap that would run into the decay, a decay that does not fit, or one without funding, throws", () => {
-    for (const [cap, decay] of [[65_537n, 0n], [1_001n, 0n], [-1n, 0n], [500n, 72_000n], [500n, -1n], [0n, 100n]]) expect(() => fundingCfg(cap, decay), `${cap} ${decay}`).toThrow(RangeError);
+    for (const [cap, decay] of [[65_537n, 1n], [1_001n, 1n], [-1n, 1n], [500n, 72_000n], [500n, -1n], [0n, 100n]]) expect(() => fundingCfg(cap, decay), `${cap} ${decay}`).toThrow(RangeError);
   });
 });
 

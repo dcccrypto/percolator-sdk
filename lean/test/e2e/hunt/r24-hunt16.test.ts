@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Keypair, PublicKey, SystemProgram, SYSVAR_CLOCK_PUBKEY, TransactionInstruction, type Connection } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, createAssociatedTokenAccountInstruction, createMintToInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
-import { LeanClient, deploymentFromManifest } from "../../../src/index.js";
+import { LeanClient, PREM_ZERO, deploymentFromManifest } from "../../../src/index.js";
 import { deriveTakerRec } from "../../../src/companions/risk.js";
 import { jump } from "./jump.js";
 import { PRICE, U, buy, failed, idOf, po, seated, setUp, type S } from "./r7-kit.js";
@@ -91,4 +91,18 @@ describe("K: a keeper fills the wish while the quickstart, at its time limit, sa
     const push = s.lines.push.bind(s.lines); let did = false; s.lines.push = (x: string) => { if (/USDC back/.test(x) && !did) { did = true; s.w.warp(po.PUSH_DELAY + 2n); s.w.post(s.x, PRICE); s.w.send([po.fresh(s.x.keys, t.account), po.fresh(s.x.keys, s.x.keys.lpPortfolio), po.settleClose(s.x.keys, { seat, portfolio: t.account, relayCfg: s.x.relayCfg, price: s.x.source })]).must(); } return push(x); };
     const e = await failed(s.go(0)); const again = await s.go(0); expect(again.amount).toBeGreaterThan(99n * U); expect(e).not.toMatch(/you asked for a close: wait/);
   }, 40_000);
+});
+
+describe("outside-20: funding after the last trade", () => {
+  it("a market made with the default terms stops charging it, one small trade does not set it for ever", async () => {
+    const s = setUp("verified"), t = await seated(s), at = () => s.w.market(s.x.market);
+    expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true });
+    const first = at().premiumEwma - PREM_ZERO; expect(first).toBeGreaterThan(0n);
+    for (let i = 0; i < 8; i++) { s.w.warp(500n); s.w.tick(s.x, PRICE); }
+    expect(at().premiumEwma - PREM_ZERO).toBeLessThan(first / 2n);
+    for (let i = 0; i < 32; i++) { s.w.warp(500n); s.w.tick(s.x, PRICE); }
+    const was = at().kLong; expect(at().premiumEwma).toBe(PREM_ZERO);
+    for (let i = 0; i < 4; i++) { s.w.warp(500n); s.w.tick(s.x, PRICE); }
+    expect(at().kLong).toBe(was);
+  });
 });
