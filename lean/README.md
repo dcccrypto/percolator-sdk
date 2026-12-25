@@ -107,7 +107,7 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
           closed = order.filled;
         }
         if (!closed) { // the way without the servers
-          if (wish.forced && wish.slot <= wish.askSlot + poolOrders.PUSH_LIFE) throw new Error("the pool itself closes this position now, at the market's price");
+          if (wish.forced && wish.slot <= wish.askSlot + poolOrders.PUSH_LIFE) throw new Error("the pool itself closes this position now, at most 10 % from the market's price");
           await send([...(wish.forced ? [drop] : []), poolOrders.askClose(pool, { seat: address, signer: me, qty: poolOrders.ALL, worst })]);
           throw new Error(`the price servers do not close it now, so ${asks}`);
         }
@@ -191,8 +191,10 @@ instructions, and `signersOf(ixs)` names who must sign them.
   margin; on a user's market a quarter of the way from there to the initial margin, so 12.5 % with 10 and 20) anybody may close the position against the pool, at the market's price less Core's
   liquidation fee or at the source's price, whichever is worse, never for more than the seat has. What is left stays yours. An order that you signed before no longer fills then (`"number"`).
 - **The pool closes a winning position.** When a user's market has cost its pool too much (`lossBook(..).closeWinners`), anybody may have the positions against it closed at the next price, without a
-  fee. The gain is yours. Until then (`seat.forced`) you can close by an order of your own, but neither
-  open nor withdraw. If nobody has filled it after `PUSH_LIFE` slots (a minute), `dropClose` takes it back.
+  fee. That price is the token's or the market's, whichever is worse for you, and at most 10 % from the market's: the gain is yours, less at most 10 % of the position. Until then
+  (`seat.forced`) you can close by an order of your own, with your own worst price, but neither open nor withdraw. If nobody has filled it after `PUSH_LIFE` slots (a minute), `dropClose` takes it back.
+- **A position gets smaller by itself.** When one side of a user's market holds more than half of its pool's money, anybody may close two seats against each other, at the token's price, at most 1 % from the
+  market's, with Core's fee of 0.1 %: up to 1.1 % of the part that is closed. So close with `reduceOnly: true` and `qty: ALL`, which never turns a position round that was cut in the meantime.
 - **A whole position can be too much at once.** After a large move the pool may lack the money to take all of it back (errors 107, 108, 1031, 1035): close a part. For an older pool
   `riskExitFallback.exitWithSplitFallback` does that; it never ends a market unless called with `windDown: true`. The other way round, at a price more than 10 % from the market's, Core can refuse a
   part (107) and take the whole. So do not promise that everybody can close everything at any time.

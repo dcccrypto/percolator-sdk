@@ -134,8 +134,9 @@ function linesOf(program: string, logs: readonly string[]): string[] {
 }
 /** the ops of the program that use up a seat's next number, each one, and where they name the seat: FastFill, SetKey, AskClose, CloseWinner */
 const NUMBER_OPS: Readonly<Record<number, number>> = { 14: 7, 12: 0, 15: 0, 21: 3 };
-/** `CloseUnder` (op 22) names up to 8 seats and leaves those out that have margin enough; its event names the one it closed: `log64(172, how, price, quantity, first 8 bytes of the portfolio)` */
-const closedUnder = (portfolio: PublicKey, lines: readonly string[]) => lines.filter((l) => l.startsWith("Program log: 0xac, ") && BigInt(l.slice(l.lastIndexOf(" ") + 1)) === portfolio.toBuffer().readBigUInt64LE(0)).length;
+/** `CloseUnder` (op 22) names up to 8 seats and leaves those out that have margin enough; its event names the one it closed: `log64(172, how, price, quantity, first 8 bytes of the portfolio)`.
+ *  Only `how` 1 and 2 use a number: `CloseTwo` (op 23) writes 3 and leaves the number alone. One that is not known here is not counted: then the answer waits, and is never wrong. */
+const closedUnder = (portfolio: PublicKey, lines: readonly string[]) => lines.filter((l) => /^Program log: 0xac, 0x[12], /.test(l) && BigInt(l.slice(l.lastIndexOf(" ") + 1)) === portfolio.toBuffer().readBigUInt64LE(0)).length;
 /**
  * The number is used: by this order, or by something else (another device, a new key, a close asked on chain, a seat closed for its margin)? Null: not known yet, ask again.
  * `s`: the seat as it was read before the order was made; `told`: signatures that servers named, so only looked at, never believed. "number" is said only

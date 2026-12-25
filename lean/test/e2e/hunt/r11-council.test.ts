@@ -1,5 +1,6 @@
 /** Council rw-public-1225-r1, F3: `filled: false` is never said of an order that filled. A resting fill uses no "next number", and a fill whose log line cannot be read says nothing about whose it was. */
 import { afterEach, expect, it, vi } from "vitest";
+import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { U, PRICE, buy, po, seated, setUp } from "./r7-kit.js";
 afterEach(() => { vi.unstubAllGlobals(); });
 type Tx = { meta: { logMessages: string[] | null } } | null;
@@ -42,4 +43,21 @@ it("another device changes a key and then fills an order with the number after i
     return true;
   };
   expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toEqual({ filled: false, code: "number" }); expect(t.size()).toBe(U / 10n);
+});
+
+it("two seats are closed against each other (op 23, which leaves the number alone) and our fill is not in the list yet: no use of the number", async () => {
+  const s = setUp(), t = await seated(s), seat = await t.seat(), c = s.conn as never as Conn, list = c.getSignaturesForAddress.bind(c), get = c.getTransaction.bind(c); let done = false, hidden = "", other = "", asked = 0;
+  c.getSignaturesForAddress = async (...a) => { const r = await list(...a); return asked++ < 2 ? r.filter((x) => x.signature !== hidden) : r; };
+  // the lines of that program, on a transaction that names the seat and uses no number (a withdrawal)
+  const line = `Program log: 0xac, 0x3, 0x${PRICE.toString(16)}, 0x64, 0x${t.account.toBuffer().readBigUInt64LE(0).toString(16)}`, program = s.x.keys.program.toBase58();
+  c.getTransaction = async (...a) => { const r = await get(...a); return r && a[0] === other ? { ...r, meta: { ...r.meta, logMessages: [`Program ${program} invoke [1]`, line, `Program ${program} success`] } } : r; };
+  s.desk.odd = (_, m) => {
+    if (m.t !== "order") return false; if (done) return true; done = true;
+    setTimeout(async () => {
+      s.w.warp(1n); s.w.send(po.seatWithdraw(s.x.keys, { ...(await s.w.client.vaultAccounts()), wallet: s.me, portfolio: t.account, holds: false, dest: s.ata, tokenProgram: TOKEN_PROGRAM_ID, amount: U }), [s.wallet]).must(); other = s.desk.landed.at(-1)!.sig; s.w.warp(1n);
+      expect(s.desk.fill(m).ok).toBe(true); hidden = s.desk.landed.at(-1)!.sig;
+    }, 50);
+    return true;
+  };
+  expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true }); expect(other).not.toBe(""); expect(hidden).not.toBe(other); expect((await t.seat()).seq).toBe(seat.seq + 1n);
 });

@@ -85,7 +85,7 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
           closed = order.filled;
         }
         if (!closed) { // the way without the servers
-          if (wish.forced && wish.slot <= wish.askSlot + poolOrders.PUSH_LIFE) throw new Error("the pool itself closes this position now, at the market's price");
+          if (wish.forced && wish.slot <= wish.askSlot + poolOrders.PUSH_LIFE) throw new Error("the pool itself closes this position now, at most 10 % from the market's price");
           await send([...(wish.forced ? [drop] : []), poolOrders.askClose(pool, { seat: address, signer: me, qty: poolOrders.ALL, worst })]);
           throw new Error(`the price servers do not close it now, so ${asks}`);
         }
