@@ -60,7 +60,7 @@ export class OrderDesk {
       po.orderIx(key, Buffer.from(m.sig, "base64"), o), ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }),
       ...[portfolio, x.keys.lpPortfolio].filter((k) => w.portfolio(k).legs.length).map((k) => po.fresh(x.keys, k)),
       fastFill(x.keys, { seat: o.seat, portfolio, relayCfg: x.relayCfg, relayRoot: deriveRelayRoot(w.addons.feedRelay)[0], pusherSet: w.set.publicKey, source: x.source,
-        quotes: keys.map((k, i) => ({ keyIdx: i, key: k.publicKey, price: this.price })), capUsd: this.capUsd, seenSlot: w.slot }));
+        quotes: keys.map((k, i) => ({ keyIdx: i, key: k.publicKey, price: this.price })), capUsd: this.capUsd, seenSlot: w.slot, time: Number(w.time) }));
     tx.sign(w.payer, ...keys);
     const r = w.sendSigned(tx);
     return { ...r, sig: r.ok ? this.landed.at(-1)!.sig : "refused" };

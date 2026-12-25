@@ -123,3 +123,19 @@ describe("H: send on c33 while others use, take over, settle and drop; logs whol
     expect(yes + not).toBeGreaterThan(N / 2);
   }, 300_000);
 });
+describe("I: the pool's close is over, and a wish of the owner came later", () => {
+  for (const long of [true, false]) for (const ask of [undefined, 20n, 100n, 149n]) it(`${long ? "long" : "short"}, asked ${ask ?? "never"}: seatWithdrawable is what the program pays, before, at and after both ends`, async () => {
+    for (const to of [149n, 150n, 151n, ...(ask ? [ask + 150n, ask + 151n] : [])]) {
+      const v = await world("user", long), { s } = v, go = (n: bigint) => { s.w.warp(n - s.w.slot); s.w.tick(s.x, PRICE, 0n); }; v.mark().must(); const t0 = v.at().askSlot;
+      if (ask) { go(t0 + ask); s.w.send([po.askClose(v.k, { seat: v.seat, signer: s.me, qty: po.ALL, worst: PRICE / (long ? 2n : 1n) * (long ? 1n : 2n) })], [s.wallet]).must(); } if (t0 + to > s.w.slot) go(t0 + to);
+      const q = await po.seatWithdrawable(s.conn, v.ref), holds = !!ask && to > 150n && to <= ask + 150n; expect(q.amount > 0n, `${to}: ${q.reason}`).toBe(!holds);
+      if (holds) { expect(q.reason).toMatch(/you asked/); expect((await v.pay(1n)).code).toBe(1042); } else { expect((await v.pay(q.amount + 1n)).ok).toBe(false); (await v.pay(q.amount)).must(); }
+    }
+  });
+  it("a trading key is changed while a price for the wish can be known: the wish stays, closeStep goes on and gets out", async () => {
+    const v = await world(), { s, t } = v; s.w.send((await v.step(PRICE / 2n)).ixs, [s.wallet]).must(); s.w.tick(s.x, PRICE, 16n);
+    s.w.send([po.setKey(v.k, { wallet: s.me, place: 3, key: undefined, keyEnd: 0n })], [s.wallet]).must(); expect(v.at()).toMatchObject({ asked: true, near: true }); expect(await v.step(PRICE / 2n)).toEqual({ open: true, forced: false, ixs: [] });
+    s.w.post(s.x, (PRICE * 85n) / 100n); expect(v.settle().code).toBe(1052); s.w.tick(s.x, PRICE, 101n); s.w.send((await v.step(PRICE / 2n)).ixs, [s.wallet]).must(); expect(v.at()).toMatchObject({ asked: true, near: false });
+    s.w.tick(s.x, PRICE, 16n); v.settle().must(); expect(t.size()).toBe(0n); expect(await v.step(PRICE / 2n)).toMatchObject({ open: false });
+  });
+});

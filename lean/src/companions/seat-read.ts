@@ -117,7 +117,9 @@ export async function closeStep(conn: Reader, seat: SeatRef, a: { /** the wallet
  */
 export async function seatWithdrawable(conn: Reader, seat: SeatRef): Promise<Withdrawable> {
   const { pool, portfolio } = seat, { s, cfg, own } = await readWithMoney(conn, seat);
-  if (own.asked && !(own.forced && own.askQty !== OLD_FORCED)) return { amount: 0n, reason: own.forced
+  /** the pool's close pays out meanwhile. After its time an own wish that came later stands alone, and holds the money like any other */
+  const pays = own.forced && own.askQty !== OLD_FORCED && (own.askQty === 0n || s.slot - own.askSlot <= PUSH_LIFE || s.slot - own.ownSlot > PUSH_LIFE);
+  if (own.asked && !pays) return { amount: 0n, reason: own.askQty === OLD_FORCED
     ? "the pool closes this position at the next price: wait for that, or close it yourself (a reduce-only order)"
     : "you asked for a close: wait until it is filled, or take it back (dropClose) after ASK_LIFE seconds" };
   const p = s.portfolio(portfolio), core = withdrawable(p, s.markets, s.slot), r = simulateRefresh(p, s.markets, s.slot);
