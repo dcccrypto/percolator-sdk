@@ -69,7 +69,7 @@ describe.skipIf(!haveOrders)("examples/quickstart.mjs", () => {
     expect(s.w.tokens(s.ata)).toBe(100n * U);
   });
 
-  for (const [code, says] of [["asked", /^not closed: .*Your money is/], ["price", /^the price servers do not close it now, so a close of it is asked on the chain.*Your money is/]] as const) it(`stopped with an open position (${code}): it says where the money is; run again, it closes and takes it out`, async () => {
+  for (const [code, says] of [["worst", /^not closed: .*Your money is/], ["price", /^the price servers do not close it now, so a close of it is asked on the chain.*Your money is/]] as const) it(`stopped with an open position (${code}): it says where the money is; run again, it closes and takes it out`, async () => {
     const s = setUp(); let orders = 0;
     s.desk.odd = (_, m, say) => { if (m.t !== "order") return false; const o = po.parseOrder(Buffer.from(m.order, "base64")); if (!o.reduceOnly) return false; orders++; say({ t: "no", id: `${o.seat.toBase58()}/${o.seq}`, code, why: "", never: true }); return true; };
     expect(await rejects(s.go())).toMatch(says);
