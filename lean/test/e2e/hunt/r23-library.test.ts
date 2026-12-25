@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Keypair, PublicKey, SYSVAR_CLOCK_PUBKEY, SystemProgram, type Connection } from "@solana/web3.js";
 import { createAssociatedTokenAccountInstruction, createMintToInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
-import { LeanClient, MktOff, companions, deploymentFromManifest } from "../../../src/index.js";
+import { LeanClient, MktOff, companions, depositCollateral, deploymentFromManifest } from "../../../src/index.js";
 import { parseRiskCfg } from "../../../src/companions/risk.js";
 // @ts-expect-error a plain .mjs example without types
 import { stake } from "../../../examples/pool.mjs";
@@ -109,6 +109,18 @@ describe("single wrong numbers of a node", () => {
     const real = s.conn.getMultipleAccountsInfo.bind(s.conn) as Multi; s.conn.getMultipleAccountsInfo = (async (k: PublicKey[], c?: never) => { const out = await real(k, c), i = k.findIndex((x) => x.equals(s.x.market)); if (i >= 0 && k.length === 2) { const d = Buffer.from(out[i]!.data); d.writeBigUInt64LE(lie, MktOff.markPrice); out[i] = { ...out[i]!, data: d }; } return out; }) as Multi;
     await s.go(0).catch(() => {}); expect(worst).toBe((want * 95n) / 100n);
   });
+  it("the quickstart sells: one server of two that says far too much, or has no price, does not stop the close", async () => {
+    for (const said of [PRICE * 9n, 0n, 1n]) {
+      const s = setUp(), t = await seated(s); expect(await send(s, t)).toMatchObject({ filled: true }); s.desk.down.add(2); let worst = 0n;
+      s.desk.odd = (from, m, tell) => { if (m.t === "order") { worst ||= po.parseOrder(Buffer.from(m.order, "base64")).worst; return false; } if (from !== 0) return false; tell({ t: "ready", pool: m.pool, slot: `${s.w.slot}`, price: `${said}`, capUsd: "1000000000000", minUsd: "1000000" }); return true; };
+      expect((await s.go(0)).amount, `${said}`).toBeGreaterThan(99n * U); expect(worst).toBe((PRICE * 95n) / 100n);
+    }
+  }, 60_000);
+  it("the quickstart: somebody pays money in after the last look at it: it says that some is left, and the next run brings it", async () => {
+    const s = setUp(), t = await seated(s), raw = s.conn.sendRawTransaction.bind(s.conn); let gave = false; const w = s.w;
+    s.conn.sendRawTransaction = (async (r: Uint8Array) => { const sig = await raw(r); if (!gave && w.exists(t.account) && w.portfolio(t.account).capital === 0n) { gave = true; w.send([depositCollateral(w.programs.percolator, { dex: w.dex.publicKey, mint: w.mint.publicKey, vault: w.vault, portfolio: t.account, depositor: w.admin.publicKey, sourceToken: w.tokenAccount(w.admin.publicKey, 3n * U), amount: 3n * U })], [w.admin]).must(); } return sig; }) as never;
+    const r = await s.go(0).catch((e: Error) => e.message); expect(gave).toBe(true); expect(r).toMatch(/3 USDC are still in it/); expect(await s.go(0).then((x) => x.amount)).toBeGreaterThan(0n);
+  }, 60_000);
   it("the quickstart buys: one server of three, or one of two, does not move the limit against the user", async () => {
     for (const [prices, down, want] of [[[PRICE * 9n, PRICE, PRICE], [], PRICE], [[1n, PRICE, PRICE], [], PRICE], [[1n, PRICE, PRICE], [2], PRICE], [[PRICE * 9n, PRICE, PRICE], [2], PRICE], [[(PRICE * 9n) / 10n, (PRICE * 9n) / 10n, PRICE], [], (PRICE * 9n) / 10n]] as const) {
       const s = setUp(); for (const i of down) s.desk.down.add(i); let worst = 0n; 
@@ -143,9 +155,9 @@ describe("a leg that is worth nothing", () => {
 
 describe("the pool behind a market", () => {
   const holder = async (s: S) => { const own = Keypair.generate(), mint = s.w.mint.publicKey, ata = getAssociatedTokenAddressSync(mint, own.publicKey); s.w.fund(own.publicKey); s.w.send([createAssociatedTokenAccountInstruction(s.w.payer.publicKey, ata, own.publicKey, mint), createMintToInstruction(mint, ata, s.w.admin.publicKey, 20n * U)], [s.w.admin]).must(); return { own, ata, client: new LeanClient(s.conn, deploymentFromManifest(s.manifest)) }; };
-  it("one receipt that cannot be read does not hide the others, and `skipped` names it", async () => {
+  for (const from of [1, 3]) it(`one receipt whose pool cannot be read ${from === 1 ? "" : "the second time "}does not hide the others, and \`skipped\` names it`, async () => {
     const s = setUp("verified"), { own, ata, client } = await holder(s), two = s.w.verified(); for (const market of [s.x.market, two.market]) { const r = Keypair.generate(), q = await client.previewPoolDeposit({ market, kind: "buffer", amount: 5n * U }); s.w.send(await client.poolDeposit({ ...q, owner: own.publicKey, sourceToken: ata, receipt: r.publicKey }), [own, r]).must(); }
-    const all = await client.findStakes({ owner: own.publicKey }); expect(all).toHaveLength(2); const real = s.conn.getMultipleAccountsInfo.bind(s.conn) as Multi; s.conn.getMultipleAccountsInfo = (async (k: PublicKey[], c?: never) => (await real(k, c)).map((a, i) => (k[i].equals(all[1].pool.address) ? null : a))) as Multi;
+    const all = await client.findStakes({ owner: own.publicKey }); expect(all).toHaveLength(2); const real = s.conn.getMultipleAccountsInfo.bind(s.conn) as Multi; s.conn.getMultipleAccountsInfo = (async (k: PublicKey[], c?: never) => (await real(k, c)).map((a, i) => (k[i].equals(all[1].pool.address) && k.length >= from ? null : a))) as Multi;
     const not: [string, string][] = [], some = await client.findStakes({ owner: own.publicKey }, (r, why) => { not.push([r.toBase58(), why]); }); expect(some.map((x) => x.address.toBase58())).toEqual([all[0].address.toBase58()]); expect(not).toEqual([[all[1].address.toBase58(), expect.stringMatching(/account not found/)]]); expect(await client.findStakes({ owner: own.publicKey })).toHaveLength(1);
   });
   it("the example on a node that has just begun: no samples of its slot time, and it still ends with the receipt", async () => {
