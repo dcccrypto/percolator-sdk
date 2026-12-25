@@ -13,6 +13,8 @@ type T = Awaited<ReturnType<typeof seated>>; type Multi = Connection["getMultipl
 const send = (s: S, t: T) => t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy });
 /** Date.now runs ahead by a minute as soon as `when` holds: `send` gives up then */
 const giveUp = (when: () => boolean) => { const real = Date.now; let off = 0; vi.spyOn(Date, "now").mockImplementation(() => real() + off); const i = setInterval(() => { if (when()) { off = 70_000; clearInterval(i); } }, 100); return () => clearInterval(i); };
+/** the rest of this `send` does not matter: it gives up at once */
+const giveUpNow = async (run: Promise<unknown>) => { const real = Date.now; vi.spyOn(Date, "now").mockImplementation(() => real() + 70_000); await run; };
 const clockOf = async (s: S, ahead: () => bigint) => { const real = s.conn.getMultipleAccountsInfo.bind(s.conn) as Multi; s.conn.getMultipleAccountsInfo = (async (keys: PublicKey[], c?: never) => { const out = await real(keys, c), i = keys.findIndex((k) => k.equals(SYSVAR_CLOCK_PUBKEY)); if (i >= 0 && ahead()) { const d = Buffer.from(out[i]!.data); d.writeBigUInt64LE(d.readBigUInt64LE(0) + ahead(), 0); out[i] = { ...out[i]!, data: d }; } return out; }) as Multi; };
 
 describe("send: a no is final only when it is", () => {
@@ -21,6 +23,30 @@ describe("send: a no is final only when it is", () => {
     const at = s.w.slot; await clockOf(s, () => ahead); let done: unknown = null; const run = send(s, t).then((r) => { done = r; return r; });
     await new Promise((ok) => setTimeout(ok, 2_500)); const o = po.parseOrder(Buffer.from(taken!.order, "base64")); expect(o.madeSlot).toBeLessThanOrEqual(at + 1n); expect(done).toBeNull(); // the servers are not there yet
     ahead = 230n; await new Promise((ok) => setTimeout(ok, 1_000)); expect(done).toBeNull(); s.w.warp(30n); expect(await run).toEqual({ filled: false, code: "late" }); expect(s.desk.fill(taken!).ok).toBe(false);
+  }, 30_000);
+  it("a node ahead: the last slot itself is not over", async () => {
+    const s = setUp(), t = await seated(s); let taken: Record<string, string> | null = null; s.desk.odd = (_, m) => { if (m.t !== "order") return false; taken ??= m; return true; };
+    await clockOf(s, () => 230n); let done: unknown = null; const run = send(s, t).then((r) => { done = r; return r; });
+    for (let i = 0; i < 50 && !taken; i++) await new Promise((ok) => setTimeout(ok, 100)); const o = po.parseOrder(Buffer.from(taken!.order, "base64")); s.w.warp(o.lastSlot - s.w.slot); expect(s.w.slot).toBe(o.lastSlot);
+    await new Promise((ok) => setTimeout(ok, 1_800)); expect(done).toBeNull(); expect(s.desk.fill(taken!).ok).toBe(true); await giveUpNow(run.catch(() => null));
+  }, 30_000);
+  for (const [ahead, own] of [[11n, true], [12n, false]] as const) it(`a node ${ahead} slots ahead of all servers: ${own ? "its slot counts, they may be slow" : "the servers' slot counts"}`, async () => {
+    const s = setUp(), t = await seated(s), at = s.w.slot; let made = 0n; s.desk.odd = (_, m) => { if (m.t === "order") made ||= po.parseOrder(Buffer.from(m.order, "base64")).madeSlot; return false; };
+    await clockOf(s, () => ahead); expect(s.w.slot).toBe(at); const run = send(s, t).catch(() => null); for (let i = 0; i < 50 && !made; i++) await new Promise((ok) => setTimeout(ok, 100)); expect(made - at).toBe(own ? ahead - 1n : 0n); await giveUpNow(run);
+  }, 30_000);
+  it("all servers stand still while the chain goes on: nobody can know, so it throws", async () => {
+    const s = setUp(), t = await seated(s), at = s.w.slot, real = Date.now; let off = 0; vi.spyOn(Date, "now").mockImplementation(() => real() + off);
+    s.desk.odd = (_, m, tell) => { if (m.t === "order") { s.w.warp(30n); setTimeout(() => { off = 70_000; }, 2_500); return true; } tell({ t: "ready", pool: m.pool, slot: `${at}`, price: `${PRICE}`, capUsd: "1000000000000", minUsd: "1000000" }); return true; };
+    await expect(send(s, t)).rejects.toThrow(/before you send another one/);
+  }, 30_000);
+  for (const at of [-5n, 0n]) it(`the order fills, the servers are past its last slot, the node is still ${at === 0n ? "in" : "before"} it and does not show the fill: no word until it does`, async () => {
+    const s = setUp(), t = await seated(s), multi = s.conn.getMultipleAccountsInfo.bind(s.conn) as Multi; let old: Map<string, unknown> | null = null, taken: Record<string, string> | null = null;
+    s.desk.odd = (_, m) => { if (m.t !== "order") return false; taken ??= m; return true; };
+    s.conn.getMultipleAccountsInfo = (async (k: PublicKey[], c?: never) => (old ? k.map((x) => old!.get(x.toBase58()) ?? null) : multi(k, c))) as Multi;
+    let done: unknown = null; const run = send(s, t).then((r) => { done = r; return r; }); for (let i = 0; i < 50 && !taken; i++) await new Promise((ok) => setTimeout(ok, 100));
+    const o = po.parseOrder(Buffer.from(taken!.order, "base64")), keys = [(await t.seat()).address, t.account, s.x.keys.cfg, s.x.market, s.w.dex.publicKey, SYSVAR_CLOCK_PUBKEY], was = await multi(keys), d = Buffer.from(was[5]!.data);
+    d.writeBigUInt64LE(o.lastSlot + at, 0); was[5] = { ...was[5]!, data: d }; old = new Map(keys.map((k, i) => [k.toBase58(), was[i]])); expect(s.desk.fill(taken!).ok).toBe(true); s.w.warp(40n);
+    await new Promise((ok) => setTimeout(ok, 1_800)); expect(done).toBeNull(); old = null; expect(await run).toMatchObject({ filled: true });
   }, 30_000);
   it("the servers fall silent: then the node's word is enough", async () => {
     const s = setUp(), t = await seated(s); let quiet = false; s.desk.odd = (_, m) => { if (m.t === "order") { quiet = true; s.w.warp(m === null ? 0n : 15n); return true; } return quiet; };

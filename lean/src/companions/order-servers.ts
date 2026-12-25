@@ -6,7 +6,7 @@
  */
 import { Keypair, type ConfirmedSignatureInfo, type Connection, type PublicKey } from "@solana/web3.js";
 import { noOlderThan } from "../core2/snapshot.js";
-import { fillEvent, mayTrade, orderMessage, REST_BIT, signOrderIx, type Order, type Pool } from "./orders.js";
+import { FRESH_SLOTS, fillEvent, mayTrade, orderMessage, REST_BIT, signOrderIx, type Order, type Pool } from "./orders.js";
 import { readSeat } from "./seat-read.js";
 
 /** what a browser's WebSocket and the one of Node 22 have */
@@ -21,7 +21,7 @@ export type OrderResult = { filled: true; signature: string; px: bigint; qty: bi
 /** what two of the servers say now: the lower of two answers, the middle one of three. `prices`: of each server that has one, 1e-6 USD */
 export interface Desk { slot: bigint; prices: bigint[]; capUsd: bigint; minUsd: bigint }
 
-const NEED = 2, /** slots that an order lives */ LIFE = 25n, /** signatures that one server may name */ HINTS = 2, /** transactions of a seat in one answer, and answers read */ MOST = 100, PAGES = 10, /** answers of one server about one order that are looked into at once */ WAKES = 4, ANSWER_MS = 3_000, LOOK_MS = 700, LATE_MS = 45_000, GIVE_UP_MS = 60_000;
+const NEED = 2, /** slots that an order lives */ LIFE = 25n, /** signatures that one server may name */ HINTS = 2, /** transactions of a seat in one answer, and answers read */ MOST = 100, PAGES = 10, /** answers of one server about one order that are looked into at once */ WAKES = 4, ANSWER_MS = 3_000, LOOK_MS = 700, /** a price older than this is none, for the servers as well */ PRICE_AGE_MS = 12_000, GIVE_UP_MS = 60_000;
 const big = (v: unknown): bigint => { if (typeof v !== "string" || !/^\d{1,20}$/.test(v)) throw new Error("not a number"); return BigInt(v); };
 const sleep = (ms: number) => new Promise<void>((ok) => { setTimeout(ok, ms); });
 type Message = Record<string, unknown>;
@@ -65,7 +65,7 @@ export class OrderServers {
       const end = () => { clearTimeout(t); this.hears.delete(hear); ok(); }, t = setTimeout(end, ANSWER_MS);
       const hear = (from: number, m: Message) => {
         if (m.t !== "ready" || m.pool !== pool) return;
-        try { said.set(from, { slot: big(m.slot), price: big(m.price), capUsd: big(m.capUsd), minUsd: big(m.minUsd) }); } catch { return; }
+        try { said.set(from, { slot: big(m.slot), price: Number(m.ageMs) > PRICE_AGE_MS ? 0n : big(m.price), capUsd: big(m.capUsd), minUsd: big(m.minUsd) }); } catch { return; }
         if (said.size === NEED) setTimeout(end, 150); // the third one gets a moment more
         if (said.size === 3) end();
       };
@@ -75,8 +75,8 @@ export class OrderServers {
     if (said.size < NEED) throw new Error("the price servers do not answer for this pool");
     return [...said.values()];
   }
-  /** The node says that this slot has come. Does one of the servers, too? Then a node that is wrong would have to have a server that lies with it */
-  private bornOut = (slot: bigint, all: readonly { slot: bigint }[]) => all.some((x) => x.slot >= slot);
+  /** The node says that this slot has come. Do all servers but one, too? One may lie or be behind */
+  private bornOut = (slot: bigint, all: readonly { slot: bigint }[]) => all.filter((x) => x.slot >= slot).length >= all.length - 1;
 
   /**
    * Signs one order with the seat's next number, sends it, and waits until the chain says that it filled or no longer can: about 2 s, at most about 15 s, or a minute when the servers and the node contradict each other.
@@ -97,7 +97,7 @@ export class OrderServers {
     if (seat.asked && !(seat.forced && a.reduceOnly)) return { filled: false, code: "asked" }; // while the pool closes the seat, its owner may close too
     if (!mayTrade(seat, a.key.publicKey, seat.slot)) return { filled: false, code: "key" };
     const all = await this.ask(seat), said = all.map((x) => x.slot).sort((x, y) => (x < y ? 1 : -1))[NEED - 1], own = seat.slot - 1n; // the lower one of two answers cannot be ahead of the chain
-    const slot = own > said && this.bornOut(own - LIFE, all) ? own : said; // an old one shortens the order's life; with one far ahead the order would live on when it seems over
+    const slot = own > said && this.bornOut(own - FRESH_SLOTS, all) ? own : said; // an old one shortens the order's life; with one far ahead the order would live on when it seems over
     const order: Order = { seat: seat.address, seq: seat.seq, qty: a.qty, worst: a.worst, buys: a.buys, reduceOnly: !!a.reduceOnly, madeSlot: slot, lastSlot: slot + LIFE };
     const bytes = orderMessage(order), sig = a.key instanceof Keypair ? signOrderIx(a.key, order).data.subarray(48, 112) : await a.key.sign(bytes);
     const id = `${seat.address.toBase58()}/${seat.seq}`, job = `${id}/${Buffer.from(sig.subarray(0, 8)).toString("hex")}`, no = new Map<number, string | number>(), never = new Set<number>(), told = new Map<string, number>(), woke = new Map<number, number>(), known = new Map<string, bigint>();
@@ -123,8 +123,8 @@ export class OrderServers {
         if (used) {
           const r = await findFill(conn, this.pool, { ...seat, used: now.seq - seat.seq, seen: now.slot }, bytes, told.keys(), known, began + GIVE_UP_MS); if (r) return r; continue;
         }
-        // its last slot has passed: for the node, and for a server while they answer, unless that takes much too long. `not` looks at their words only now, they do not all come in one moment
-        if (now.slot > order.lastSlot && (Date.now() > began + LATE_MS || await this.ask().then((x) => this.bornOut(order.lastSlot + 1n, x), () => true))) return not();
+        // its last slot has passed: for the node, and for the servers while they answer. `not` looks at their words only now, they do not all come in one moment
+        if (now.slot > order.lastSlot && await this.ask().then((x) => this.bornOut(order.lastSlot + 1n, x), () => true)) return not();
       }
     } finally { this.hears.delete(hear); }
     throw new Error("the node does not say what became of the order: read the seat's position before you send another one");
