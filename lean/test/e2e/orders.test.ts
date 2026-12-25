@@ -41,7 +41,7 @@ async function fill(w: LaunchWorld, x: Launched, t: Sat, o: { buys: boolean; qty
   // the order has to be the first instruction of the transaction, before the compute budget, so `w.send` (which puts that first) cannot send a fill
   const tx = new Transaction({ feePayer: w.payer.publicKey, recentBlockhash: w.svm.latestBlockhash() }).add(
     po.signOrderIx(t.key, order), ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), ...fresh(w, x, t),
-    fastFill(x.keys, { seat: s.address, portfolio: t.portfolio, relayCfg: x.relayCfg, relayRoot: deriveRelayRoot(w.addons.feedRelay)[0], pusherSet: w.set.publicKey,
+    fastFill(x.keys, { seat: s.address, portfolio: t.portfolio, relayCfg: x.relayCfg, relayRoot: deriveRelayRoot(w.addons.feedRelay)[0], pusherSet: w.set.publicKey, source: x.source,
       quotes: servers.map((k, i) => ({ keyIdx: i, key: k.publicKey, price })), capUsd: 1_000_000n * U, seenSlot: w.slot }));
   tx.sign(w.payer, ...servers);
   return w.sendSigned(tx);

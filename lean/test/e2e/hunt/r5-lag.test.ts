@@ -5,7 +5,7 @@ import { createAssociatedTokenAccountInstruction, createMintToInstruction, getAs
 import { LaunchWorld } from "../launch-world.js";
 import { PRICE, U } from "../world.js";
 // @ts-expect-error plain js
-import { quickstart } from "../../../examples/quickstart.mjs";
+import { quickstart } from "../older-pool.mjs";
 for (const late of [false, true]) it(`Q1 ${late ? "one late answer" : "control"}: "closed" is only said when it is closed`, async () => {
   const w = new LaunchWorld(), x = w.userMarket(), wallet = Keypair.generate(), me = wallet.publicKey, mint = w.mint.publicKey, ata = getAssociatedTokenAddressSync(mint, me), core = w.programs.percolator, rc = w.addons.riskController;
   w.fund(me); w.send([createAssociatedTokenAccountInstruction(w.payer.publicKey, ata, me, mint), createMintToInstruction(mint, ata, w.admin.publicKey, 100n * U)], [w.admin]).must();

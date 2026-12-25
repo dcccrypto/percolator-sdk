@@ -43,13 +43,13 @@ describe("the 96 bytes of an order", () => {
 });
 
 describe("errors of signed orders", () => {
-  it("every number from 1040 to 1054 has a name and a sentence, and belongs to the RiskController alone", () => {
-    for (let code = 1040; code <= 1054; code++) {
+  it("every number from 1040 to 1055 has a name and a sentence, and belongs to the RiskController alone", () => {
+    for (let code = 1040; code <= 1055; code++) {
       const name = Object.entries(po.OERR).find(([, v]) => v === code)![0];
       expect(describeCompanionError(code)).toEqual({ companion: "riskController", code, name });
       expect(orderErrorText(code)).toMatch(/\.$/);
     }
-    for (const code of [1025, 1039, 1055, 0]) expect(orderErrorText(code)).toBeNull();
+    for (const code of [1025, 1039, 1056, 0]) expect(orderErrorText(code)).toBeNull();
     expect(orderErrorText(1049)).toBe("The price passed your limit. Nothing happened.");
   });
 });

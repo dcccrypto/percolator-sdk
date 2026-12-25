@@ -6,7 +6,7 @@ import { PRICE as ROUND, U } from "./world.js";
 import { LaunchWorld, haveAddons, type Launched } from "./launch-world.js";
 import { stackManifest } from "./manifest.js";
 // @ts-expect-error a plain .mjs example without types
-import { quickstart as run } from "../../examples/quickstart.mjs";
+import { quickstart as run } from "./older-pool.mjs";
 // @ts-expect-error the same
 import { stake } from "../../examples/pool.mjs";
 import { LeanClient, deploymentFromManifest } from "../../src/index.js";
