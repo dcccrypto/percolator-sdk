@@ -88,7 +88,8 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
     if (position) {
       const long = position.side === "long", { market: now } = await client.getMarket(symbol), worst = (now.markPrice * (long ? 95n : 105n)) / 100n;
       log(`open: ${position.side} ${usd(position.size)} contracts, worth ${usd(position.notional)}`);
-      if (now.statusName !== "Active") { // the market is ending: everybody leaves at its last price, without an order
+      // the market is ending: everybody leaves at its last price, without an order. Or the closing of a broke account has cut the position down to nothing: it is cleared away
+      if (now.statusName !== "Active" || position.closeSize === 0n) {
         await send((await riskExit.buildExit(connection, { ...pool, holderPortfolio: portfolio, holderOwner: address })).ixs);
       } else {
         // a close that is asked on the chain is filled at the next price by anybody (a keeper does). One that nobody has filled is taken back here
@@ -201,6 +202,8 @@ instructions, and `signersOf(ixs)` names who must sign them.
   (`seat.forced`) you can close by an order of your own, with your own worst price, but neither open nor withdraw. If nobody has filled it after `PUSH_LIFE` slots (a minute), `dropClose` takes it back.
 - **A position gets smaller by itself.** When one side of a user's market holds more than half of its pool's money, anybody may close two seats against each other, at the token's price and without a fee. That
   price is at most 1 % from the market's, so it costs at most 1 % of the part that is closed. So close with `reduceOnly: true` and `qty: ALL`, which never turns a position round that was cut in the meantime.
+- **A position can be cut down to nothing.** When an account goes broke with more than it has, Core shortens the positions on the other side. One that is left with no contract (`getPositions`: `closeSize` 0) is worth
+  nothing any more, and no order can close it. `riskExit.buildExit` clears it away; the seat's money was free before that already.
 - **A whole position can be too much at once.** After a large move the pool may lack the money to take all of it back (errors 107, 108, 1031, 1035): close a part. For an older pool
   `riskExitFallback.exitWithSplitFallback` does that; it never ends a market unless called with `windDown: true`. The other way round, at a price more than 10 % from the market's, Core can refuse a
   part (107) and take the whole. So do not promise that everybody can close everything at any time.

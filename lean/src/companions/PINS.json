@@ -19,9 +19,9 @@
   },
   "risk.ts": {
     "branch": "rw/pool-orders-clients",
-    "commit": "e5611d76ad65c36ca2f352897dbfd7c1ace57ffa",
+    "commit": "587958f69ebe569fbdca1a4b519f434810e5318a",
     "uncommitted": false,
-    "sha256": "90b727404375899d8d19666fb76aba20ae4dbab9fb293da7963460bf8fac252a"
+    "sha256": "68ef06c6bccc8431b13e67cf6dad580fce652ce966c1b40b1726f89bb147e6ac"
   },
   "risk-exit.ts": {
     "branch": "rw/pool-orders-clients",

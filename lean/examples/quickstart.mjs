@@ -66,7 +66,8 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
     if (position) {
       const long = position.side === "long", { market: now } = await client.getMarket(symbol), worst = (now.markPrice * (long ? 95n : 105n)) / 100n;
       log(`open: ${position.side} ${usd(position.size)} contracts, worth ${usd(position.notional)}`);
-      if (now.statusName !== "Active") { // the market is ending: everybody leaves at its last price, without an order
+      // the market is ending: everybody leaves at its last price, without an order. Or the closing of a broke account has cut the position down to nothing: it is cleared away
+      if (now.statusName !== "Active" || position.closeSize === 0n) {
         await send((await riskExit.buildExit(connection, { ...pool, holderPortfolio: portfolio, holderOwner: address })).ixs);
       } else {
         // a close that is asked on the chain is filled at the next price by anybody (a keeper does). One that nobody has filled is taken back here
