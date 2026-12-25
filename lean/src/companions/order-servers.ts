@@ -137,13 +137,10 @@ async function findFill(conn: Connection, pool: Pool, s: { address: PublicKey; p
     if (!tx?.meta) return null;
     if (tx.meta.err) return 0n;
     const { message } = tx.transaction, keys = message.getAccountKeys({ accountKeysFromLookups: tx.meta.loadedAddresses }), ixs = message.compiledInstructions;
-    const mine = ixs.filter((ix) => keys.get(ix.programIdIndex)?.equals(pool.program)), ops = mine.filter((ix) => keys.get(ix.accountKeyIndexes[NUMBER_OPS[ix.data[0]]])?.equals(s.address)), fills = ops.some((ix) => ix.data[0] === 14);
+    const ops = ixs.filter((ix) => keys.get(ix.programIdIndex)?.equals(pool.program) && keys.get(ix.accountKeyIndexes[NUMBER_OPS[ix.data[0]]])?.equals(s.address)), fills = ops.some((ix) => ix.data[0] === 14);
     // the program takes the signed order from the first instruction
     const ours = fills && Buffer.from(ixs[0].data).includes(order);
-    if (!tx.meta.logMessages) { // a node without logs
-      if (ours) throw new Error(`the order has filled (${signature}), but the node does not say at which price: read the seat's position`);
-      if (mine.some((ix) => ix.data[0] === 22)) return null;
-    }
+    if (ours && !tx.meta.logMessages) throw new Error(`the order has filled (${signature}), but the node does not say at which price: read the seat's position`); // a node without logs
     const lines = linesOf(pool.program.toBase58(), tx.meta.logMessages ?? []), f = fills ? fillEvent(lines) : null;
     if (f?.seq === s.seq) return ours ? { filled: true, signature, px: f.px, qty: f.qty } : { filled: false, code: "number" };
     return BigInt(ops.length + closedUnder(s.portfolio, lines));

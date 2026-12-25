@@ -1,9 +1,9 @@
 /** Rows of the hunt before the public review (HUNT6: H1, M1, M2, M3, L3, L6). OrderServers against one server that lies and a node that lags. Each row is what the texts promise; a row that fails is a finding. */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Keypair, PublicKey, SYSVAR_CLOCK_PUBKEY, TransactionInstruction, VersionedTransaction, type Connection } from "@solana/web3.js";
-import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
+import { Keypair, PublicKey, SYSVAR_CLOCK_PUBKEY, Transaction, TransactionInstruction, VersionedTransaction, type Connection } from "@solana/web3.js";
+import { TOKEN_PROGRAM_ID, createAssociatedTokenAccountInstruction, createMintToInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { PRICE, U, buy, companions, idOf, po, seated, setUp, type S } from "./r7-kit.js";
-import { LeanClient, buildLegacyTx, deploymentFromManifest, noOlderThan } from "../../../src/index.js";
+import { LeanClient, deploymentFromManifest, noOlderThan } from "../../../src/index.js";
 import { deriveTakerRec } from "../../../src/companions/risk.js";
 afterEach(() => { vi.unstubAllGlobals(); });
 const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
@@ -97,7 +97,7 @@ describe("`send` believes the chain, not the servers", () => {
       if (m.t !== "order" || from !== 0) return false;
       s.w.warp(1n); // after the seat was read
       const o = po.parseOrder(Buffer.from(m.order, "base64")), bytes = withOrder ? Buffer.from(m.order, "base64") : Buffer.alloc(8), hex = (v: bigint) => `0x${v.toString(16)}`;
-      const tx = buildLegacyTx([new TransactionInstruction({ programId: program, data: bytes, keys: [{ pubkey: o.seat, isSigner: false, isWritable: false }] }), ...extra(o.seat, program)], { payer: s.w.payer.publicKey, blockhash: s.w.svm.latestBlockhash() });
+      const tx = new Transaction({ feePayer: s.w.payer.publicKey, recentBlockhash: s.w.svm.latestBlockhash() }).add(new TransactionInstruction({ programId: program, data: bytes, keys: [{ pubkey: o.seat, isSigner: false, isWritable: false }] }), ...extra(o.seat, program));
       tx.sign(s.w.payer);
       mine = { slot: Number(s.w.slot), transaction: { message: VersionedTransaction.deserialize(tx.serialize({ verifySignatures: false })).message }, meta: { err: null, logMessages: [`Program ${program} invoke [1]`, `Program log: 0xaa, ${hex(o.seq)}, 0x1, 0x1, 0x0`, `Program ${program} success`] } };
       say({ t: "sent", id: idOf(m), sig: "liar" });
@@ -154,6 +154,20 @@ describe("anybody closes seats whose margin is too small (CloseUnder), while an 
     s.desk.odd = (from, m) => { if (m.t !== "order") return false; if (from === 0) { s.w.warp(1n); s.w.send([closeUnder(s, address, t.account)], []).must(); } return true; };
     expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toEqual({ filled: false, code: "number" });
     expect(t.size()).toBe(0n); expect(Date.now() - t0).toBeLessThan(5_000);
+  });
+  it("another seat of the list is closed, his is left out, and the node does not have the fill yet: no word until it does", async () => {
+    const s = setUp(), t = await seated(s), core = s.w.client, list = s.conn.getSignaturesForAddress.bind(s.conn), k = s.x.keys, other = Keypair.generate(), account = Keypair.generate(), ata = getAssociatedTokenAddressSync(s.w.mint.publicKey, other.publicKey); let n = 0, fill = "";
+    s.w.fund(other.publicKey); s.w.send([createAssociatedTokenAccountInstruction(s.w.payer.publicKey, ata, other.publicKey, s.w.mint.publicKey), createMintToInstruction(s.w.mint.publicKey, ata, s.w.admin.publicKey, 100n * U)], [s.w.admin]).must();
+    s.w.send([...po.newSeatIxs(k, { wallet: other.publicKey, portfolio: account.publicKey }), ...(await core.deposit({ portfolio: account.publicKey, depositor: other.publicKey, sourceToken: ata, amount: 100n * U }))], [other, account]).must();
+    expect(await t.servers.send(s.conn, { wallet: other.publicKey, key: other, ...buy, qty: U })).toMatchObject({ filled: true });
+    const { amount } = await core.getWithdrawable(account.publicKey);
+    s.w.send(po.seatWithdraw(k, { ...(await core.vaultAccounts()), wallet: other.publicKey, portfolio: account.publicKey, holds: true, dest: ata, tokenProgram: TOKEN_PROGRAM_ID, amount }), [other]).must();
+    for (let i = 0; i < 300 && (await core.getHealth(account.publicKey))!.state === "healthy"; i++) s.w.tick(s.x, (PRICE * 80n) / 100n);
+    const { address } = await t.seat(), theirs = po.deriveSeat(k.program, k.cfg, other.publicKey)[0], both = closeUnder(s, address, t.account); both.keys.push(...closeUnder(s, theirs, account.publicKey).keys.slice(8)); s.desk.price = s.w.mark(s.x);
+    s.desk.odd = (from, m) => { if (m.t !== "order") return false; if (from === 0) { s.w.warp(1n); s.w.send([both], []).must(); s.w.warp(1n); const f = s.desk.fill(m); expect([f.ok, f.code]).toEqual([true, null]); fill = f.sig; } return true; };
+    Object.assign(s.conn, { getSignaturesForAddress: async (a: PublicKey) => { const all = await list(a); return ++n < 4 ? all.filter((x) => x.signature !== fill) : all; } });
+    expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy, worst: PRICE * 2n })).toMatchObject({ filled: true, signature: fill });
+    expect(s.w.portfolio(account.publicKey).legs.length).toBe(0);
   });
   it("his seat is named and left out, and the node does not have the fill yet: no word until it does", async () => {
     const s = setUp(), t = await seated(s), node = s.conn as unknown as { getSignaturesForAddress(k: PublicKey): Promise<{ signature: string }[]>; getTransaction(x: string): Promise<unknown> }, list = node.getSignaturesForAddress, get = node.getTransaction;

@@ -1,6 +1,6 @@
 /** Rows of the second hunt before the public review (HUNT7: H1, M1, L1, L2): what `OrderServers.send` says of an order, against one server that lies and a node that fails or lags. */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Keypair, TransactionInstruction, VersionedTransaction, type PublicKey } from "@solana/web3.js";
+import { Keypair, Transaction, TransactionInstruction, VersionedTransaction, type PublicKey } from "@solana/web3.js";
 import { buildLegacyTx } from "../../../src/index.js";
 import { PRICE, U, buy, idOf, po, seated, setUp, type S } from "./r7-kit.js";
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -124,6 +124,18 @@ it("a line of another program that looks like the end of the seat (CloseUnder) c
   expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true, signature: fill });
 });
 
+it("in its last slot an order can still fill: no word before that slot is over", async () => {
+  const s = setUp(), t = await seated(s); let once = false;
+  s.desk.odd = (_, m) => { if (m.t !== "order") return false; if (once) return true; once = true; s.w.warp(po.parseOrder(Buffer.from(m.order, "base64")).lastSlot - s.w.slot); setTimeout(() => s.desk.fill(m), 1_500); return true; };
+  expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true });
+});
+it("a seat with a long history: something else that used the number is told at once", async () => {
+  const s = setUp(), t = await seated(s), list = s.conn.getSignaturesForAddress.bind(s.conn), t0 = Date.now(), old = Array.from({ length: 200 }, (_, i) => ({ signature: `old${i}`, slot: 1, err: null }));
+  Object.assign(s.conn, { getSignaturesForAddress: async (k: PublicKey, o: { limit: number }) => [...(await list(k)), ...old].slice(0, o.limit) });
+  s.desk.odd = (from, m) => { if (m.t !== "order") return false; if (from === 0) { s.w.warp(1n); s.w.send([po.setKey(s.x.keys, { wallet: s.me, place: 1 })], [s.wallet]).must(); } return true; };
+  expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toEqual({ filled: false, code: "number" }); expect(Date.now() - t0).toBeLessThan(5_000);
+});
+
 describe("signatures that a server names", () => {
   /** the node knows one more transaction: the order's own fill, changed */
   async function named(change: (tx: { meta: { err: unknown; logMessages: string[] | null } }) => void) {
@@ -143,7 +155,7 @@ describe("signatures that a server names", () => {
     s.desk.odd = (from, m, say) => {
       if (m.t !== "order") return false; if (from !== 0) return true;
       s.w.warp(1n); s.w.send([po.setKey(s.x.keys, { wallet: s.me, place: 1 })], [s.wallet]).must();
-      const tx = buildLegacyTx([new TransactionInstruction({ programId: Keypair.generate().publicKey, data: Buffer.from(m.order, "base64"), keys: [] })], { payer: s.w.payer.publicKey, blockhash: s.w.svm.latestBlockhash() }); tx.sign(s.w.payer);
+      const tx = new Transaction({ feePayer: s.w.payer.publicKey, recentBlockhash: s.w.svm.latestBlockhash() }).add(new TransactionInstruction({ programId: Keypair.generate().publicKey, data: Buffer.from(m.order, "base64"), keys: [] })); tx.sign(s.w.payer);
       mine = { slot: Number(s.w.slot), transaction: { message: VersionedTransaction.deserialize(tx.serialize()).message }, meta: { err: null, logMessages: null } }; say({ t: "sent", id: idOf(m), sig: "liar" }); return true;
     };
     expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toEqual({ filled: false, code: "number" });
