@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Keypair } from "@solana/web3.js";
 import { U, buy, failed, po, seated, setUp } from "./r7-kit.js";
-import { LeanClient, PORTFOLIO_SIZE, createProgramAccount, deploymentFromManifest, initPortfolio, takeover } from "../../../src/index.js";
+import { LeanClient, PORTFOLIO_SIZE, createProgramAccount, deploymentFromManifest, initPortfolio, parseDex, takeover } from "../../../src/index.js";
 afterEach(() => { vi.unstubAllGlobals(); });
 const at = (kind: "user" | "verified") => { const s = setUp(kind); return { s, client: new LeanClient(s.conn, deploymentFromManifest(s.manifest)) }; };
 
@@ -16,6 +16,10 @@ describe("a closed dex", () => {
       const r = s.w.send([createProgramAccount({ payer: s.me, account: p.publicKey, programId: core, space: PORTFOLIO_SIZE, lamports: s.w.rent(PORTFOLIO_SIZE) }), initPortfolio(core, { dex: client.deployment.dex, portfolio: p.publicKey, owner: s.me })], [s.wallet, p]);
       expect(r.ok).toBe(!closed); if (closed) expect(r.logs).toMatch(/missing required signature/i);
     }
+  });
+  it("`closed` is byte 7, not the byte beside it that lets a mint with a freeze key in", () => {
+    const { s } = at("user"), b = s.w.data(s.w.dex.publicKey), one = (freeze: number, closed: number) => { b[6] = freeze; b[7] = closed; const d = parseDex(b); return [d.allowFreeze, d.closed]; };
+    expect([b[6], b[7]]).toEqual([1, 1]); expect(one(1, 0)).toEqual([1, false]); expect(one(0, 1)).toEqual([0, true]); expect(one(0, 0)).toEqual([0, false]);
   });
   it("a takeover: the client throws in a closed dex, and there is no account that could take over", async () => {
     const { s, client } = at("user"), t = await seated(s); await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy });
