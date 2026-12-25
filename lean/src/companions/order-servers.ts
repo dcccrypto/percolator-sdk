@@ -107,13 +107,16 @@ export class OrderServers {
       this.tell({ t: "order", pool: this.pool.cfg.toBase58(), order: bytes.toString("base64"), sig: Buffer.from(sig).toString("base64"), key: a.key.publicKey.toBase58(), portfolio: seat.portfolio.toBase58() });
       for (const end = Date.now() + GIVE_UP_MS; Date.now() < end; ) {
         await Promise.race([sleep(LOOK_MS), new Promise<void>((ok) => { wake = ok; })]);
-        const words = [...no.values()], code = words.find((x, i) => words.indexOf(x) !== i) ?? "late", now = await readSeat(conn, this.pool, a.wallet).catch(() => null); // a node that stumbles is asked again
+        const now = await readSeat(conn, this.pool, a.wallet).catch(() => null); // a node that stumbles is asked again
         if (!now) continue;
         if (now.seq > seat.seq) {
           noOlderThan(conn, now.slot); // the next read shows what this one saw
           const r = await findFill(conn, this.pool, { ...seat, used: now.seq - seat.seq }, bytes, told.keys()); if (r) return r; continue;
         }
-        if (now.slot > order.lastSlot || never.size === 3) return { filled: false, code };
+        if (now.slot > order.lastSlot || never.size === 3) {
+          const words = [...no.values()]; // looked at only now: the servers do not all answer in one moment
+          return { filled: false, code: words.find((x, i) => words.indexOf(x) !== i) ?? "late" };
+        }
       }
     } finally { this.hears.delete(hear); }
     throw new Error("the node does not say what became of the order: read the seat's position before you send another one");

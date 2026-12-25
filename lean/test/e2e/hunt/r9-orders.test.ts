@@ -47,6 +47,12 @@ describe("a no belongs to one order, not to its number", () => {
     const s = setUp(), t = await seated(s); s.desk.odd = (from, m) => { if (m.t !== "order") return false; const id = idOf(m); s.desk.say(from, { t: "no", id, job: `${id}/0011223344556677`, code: "far", why: "" }); s.desk.say(from, { t: "failed", id, job: `${id}/0011223344556677`, sig: "x", error: 1050 }); setTimeout(() => s.w.warp(30n), 100); return true; };
     expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toEqual({ filled: false, code: "late" });
   });
+  it("the servers say no one after the other, while the seat is read: the reason is told", async () => {
+    const s = setUp(), t = await seated(s), c = s.conn as never as Record<string, (...a: unknown[]) => Promise<unknown>>, real = c.getMultipleAccountsInfo.bind(c);
+    c.getMultipleAccountsInfo = async (...a) => { const r = await real(...a); await new Promise((ok) => setTimeout(ok, 30)); return r; };
+    s.desk.odd = (from, m, say) => { if (m.t !== "order") return false; setTimeout(() => say({ t: "no", id: idOf(m), code: "small", why: "", never: true }), 5 * from); return true; };
+    expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toEqual({ filled: false, code: "small" });
+  });
   it("a double click: the second `send` throws and signs nothing; after the answer the next one goes", async () => {
     const s = setUp(), t = await seated(s), go = () => t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy });
     const [a, b] = await Promise.allSettled([go(), go()]);
