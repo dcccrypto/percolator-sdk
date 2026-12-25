@@ -30,6 +30,7 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
       // read the market, and the pool that takes the other side of every trade in it
       const { market: now } = await client.getMarket(symbol), pool = await addons.getRiskPool(market, client.coreKeys);
       if (!pool) throw new Error(`${symbol} has no pool`);
+      if (now.statusName !== "Active") throw new Error(`${symbol} is ending and takes no new positions`);
       log(`${symbol}: price ${usd(now.markPrice)}, open interest ${usd(now.oiLong)} contracts`);
 
       // the cost, before any money moves
@@ -87,6 +88,9 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
         }
         if (!closed) { // the way without the servers
           if (wish.forced && wish.slot <= wish.askSlot + poolOrders.PUSH_LIFE) throw new Error("the pool itself closes this position now, at most 10 % from the market's price");
+          if ((await client.getSlot()) - now.lastOracleSlot > now.maxStaleness) { // that way needs a price too
+            throw new Error("the price servers do not close it, and this market has had no price for a long time. What is left is client.startWindDown({ market }), which ends the market for everybody, at its last price. After it, this program brings your money");
+          }
           await send([...(wish.forced ? [drop] : []), poolOrders.askClose(pool, { seat: address, signer: me, qty: poolOrders.ALL, worst })]);
           throw new Error(`the price servers do not close it now, so ${asks}`);
         }
@@ -95,6 +99,8 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
 
     // take out all that is free now. A gain is paid out of what the losing side has paid in, so a part of it can come later: then the seat stays
     if ((await poolOrders.readSeat(connection, pool, me))?.asked) await send([poolOrders.dropClose(pool, { seat: address, signer: me })]); // while a close is asked, nothing is paid out
+    // a market that has ended pays a gain only when somebody asks for it
+    if ((await client.getPortfolio(portfolio)).legs.length && (await client.getMarket(symbol)).market.statusName === "Resolved") await send(await client.claimResolved({ portfolio, market }));
     const { legs } = await client.getPortfolio(portfolio);
     ({ amount } = await poolOrders.seatWithdrawable(connection, seat));
     if (amount > 0n) await send(poolOrders.seatWithdraw(pool, { ...(await client.vaultAccounts()), wallet: me, portfolio, holds: legs.length > 0, dest: usdc, tokenProgram: TOKEN_PROGRAM_ID, amount }));

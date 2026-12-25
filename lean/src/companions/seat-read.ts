@@ -84,7 +84,9 @@ export async function seatWithdrawable(conn: Reader, seat: Pick<FoundSeat, "pool
   if (!cfg?.owner.equals(pool.program) || !record) throw new Error("no such seat in this pool");
   const own = seatFields(pool.program, record);
   if (!own.rcfg.equals(pool.cfg) || !own.portfolio.equals(portfolio)) throw new Error("the trading account, the seat and the pool do not belong together: take them from findSeats");
-  if (own.asked) return { amount: 0n, reason: "a close is asked: take it back (dropClose) or wait until it is filled" };
+  if (own.asked) return { amount: 0n, reason: own.forced
+    ? "the pool closes this position at the next price: close it yourself before that (a reduce-only order), or take the wish back (dropClose) if nobody has filled it for PUSH_LIFE slots"
+    : "you asked for a close: wait until it is filled, or take it back (dropClose) after ASK_LIFE seconds" };
   const p = s.portfolio(portfolio), core = withdrawable(p, s.markets, s.slot), r = simulateRefresh(p, s.markets, s.slot);
   const leg = r.ok ? r.portfolio.legs.find((l) => l.market.equals(pool.market) && l.rawBasis > 0n) : undefined;
   if (!r.ok || !leg) return core;
