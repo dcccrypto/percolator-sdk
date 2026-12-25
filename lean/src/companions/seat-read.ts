@@ -79,7 +79,7 @@ export function leverageInForce(c: Pick<RiskCfg, "ceilX100" | "repSlot" | "repor
  */
 export async function seatWithdrawable(conn: Reader, seat: Pick<FoundSeat, "pool" | "portfolio" | "address">): Promise<Withdrawable> {
   const { pool, portfolio } = seat;
-  const s = await readSnapshot(conn, { core: pool.percolator, dex: pool.dex }, { portfolios: [portfolio], markets: [{ market: pool.market }], also: [pool.cfg, seat.address] });
+  const s = await readSnapshot(conn, { core: pool.percolator, dex: pool.dex }, { portfolios: [portfolio], also: [pool.cfg, seat.address] }); // the market only if there is a position: an empty one may be closed
   const cfg = s.account(pool.cfg), record = s.account(seat.address);
   if (!cfg?.owner.equals(pool.program) || !record) throw new Error("no such seat in this pool");
   if (seatFields(pool.program, record).asked) return { amount: 0n, reason: "a close is asked: take it back (dropClose) or wait until it is filled" };
