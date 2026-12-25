@@ -46,6 +46,9 @@ describe("a stopped quickstart is run again", () => {
     expect(await failed(s.go())).toMatch(/^the price servers are away, so the close is asked on the chain.*trading account \w+: run this program again$/);
     const sent = s.sent.length, seat = await t.seat(); expect(seat).toMatchObject({ asked: true, askQty: po.ALL }); expect(seat.askWorst).toBe((s.w.mark(s.x) * 95n) / 100n);
     expect(await failed(s.go())).toMatch(/asked on the chain/); expect(s.sent.length).toBe(sent);
+    // nobody came for so long that it can no longer be filled: dropped and asked again
+    s.w.warp(po.PUSH_LIFE + 1n); s.w.tick(s.x, PRICE); expect(await failed(s.go())).toMatch(/asked on the chain/);
+    expect((await t.seat()).askSlot).toBeGreaterThan(seat.askSlot + po.PUSH_LIFE);
     s.w.tick(s.x, PRICE, 20n); s.w.send([po.fresh(s.x.keys, t.account), po.fresh(s.x.keys, s.x.keys.lpPortfolio), po.settleClose(s.x.keys, { seat: seat.address, portfolio: t.account, relayCfg: s.x.relayCfg, price: s.x.source })]).must();
     await s.go(); expect(s.w.tokens(s.ata)).toBeGreaterThan(99n * U);
   });

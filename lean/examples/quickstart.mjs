@@ -70,7 +70,8 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
       } else {
         desk ??= await servers().catch(() => null);
         if (!desk) { // the way without them: the wish to close goes on the chain, and anybody (a keeper does) fills it at the next price
-          if (!seat.asked) await send([poolOrders.askClose(pool, { seat: address, signer: me, qty: poolOrders.ALL, worst })]);
+          const drop = poolOrders.dropClose(pool, { seat: address, signer: me }), over = seat.asked && (await client.getSlot()) > seat.askSlot + poolOrders.PUSH_LIFE; // too old to be filled
+          if (!seat.asked || over) await send([...(over ? [drop] : []), poolOrders.askClose(pool, { seat: address, signer: me, qty: poolOrders.ALL, worst })]);
           throw new Error("the price servers are away, so the close is asked on the chain. It takes about 20 seconds");
         }
         if (seat.asked) await send([poolOrders.dropClose(pool, { seat: address, signer: me })]); // a wish from an earlier run that nobody has filled

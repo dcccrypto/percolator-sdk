@@ -78,6 +78,14 @@ describe("one server names an old slot, one honest server answers 200 ms later",
 });
 
 
+it("a node that is 40 slots behind when the order is made: its life is counted from the servers' slot", async () => {
+  const s = setUp(), t = await seated(s), many = s.conn.getMultipleAccountsInfo, { address } = await t.seat(), old = await many([address, SYSVAR_CLOCK_PUBKEY]); let first = true;
+  s.w.warp(40n); s.w.tick(s.x, PRICE);
+  Object.assign(s.conn, { getMultipleAccountsInfo: async (k: PublicKey[]) => { if (first && k[0].equals(address)) { first = false; return old; } return many(k); } });
+  expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true });
+  expect(first).toBe(false);
+});
+
 describe("`send` believes the chain, not the servers", () => {
   /** a transaction of the liar's own program that names the seat, writes the line of a fill and, `withOrder`, carries the signed order: the node shows it when it is asked for "liar" */
   function lie(s: S, withOrder: boolean, extra: (seat: PublicKey) => TransactionInstruction[] = () => []) {

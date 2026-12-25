@@ -120,6 +120,31 @@ describe.skipIf(!haveOrders)("OrderServers", () => {
     expect(t.size()).toBe(buy.qty);
   });
 
+  it("two servers are enough; what they say about another pool does not count", async () => {
+    const s = setUp(); s.desk.down.add(1);
+    const t = await seated(s), other = Keypair.generate().publicKey.toBase58();
+    s.desk.odd = (_, m, say) => { if (m.t === "hello") say({ t: "ready", pool: other, slot: "1", price: "1", capUsd: "1", minUsd: "1" }); return false; };
+    expect(await t.servers.look()).toEqual({ slot: s.w.slot, prices: [PRICE, PRICE], capUsd: s.desk.capUsd, minUsd: s.desk.minUsd });
+    expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true });
+    s.desk.odd = (from, m, say) => { if (m.t === "hello" && from === 0) { say({ t: "ready", pool: other, slot: "1", price: "1", capUsd: "1", minUsd: "1" }); return true; } return false; };
+    expect(await rejects(t.servers.look())).toMatch(/do not answer for this pool/);
+  });
+
+  it("nor does a low answer of one server count, a no for another order, or a node that fails while the order is on its way", async () => {
+    const s = setUp(), t = await seated(s), many = s.conn.getMultipleAccountsInfo; let fail = 0;
+    s.desk.odd = (from, m, say) => { if (from !== 2 || m.t !== "hello") return false; say({ t: "ready", pool: m.pool, slot: "1", price: "1", capUsd: "1", minUsd: "0" }); return true; };
+    expect(await t.servers.look()).toMatchObject({ slot: s.w.slot, capUsd: s.desk.capUsd, minUsd: s.desk.minUsd });
+    s.desk.odd = (from, m, say) => {
+      if (m.t !== "order") return false;
+      say({ t: "no", id: `${s.me}/1`, code: "worst", why: "" }); // about another order
+      if (from === 0) { fail = 1; setTimeout(() => s.desk.fill(m), 1_000); }
+      return true;
+    };
+    Object.assign(s.conn, { getMultipleAccountsInfo: async (k: PublicKey[]) => { if (fail === 1) { fail = 2; throw new Error("node down"); } return many(k); } });
+    expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true });
+    expect(fail).toBe(2);
+  });
+
   it("the program's own refusal comes back as its number", async () => {
     const s = setUp(), t = await seated(s), { seq } = await t.seat();
     const r = await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy, worst: PRICE });

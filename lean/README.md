@@ -92,7 +92,8 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
       } else {
         desk ??= await servers().catch(() => null);
         if (!desk) { // the way without them: the wish to close goes on the chain, and anybody (a keeper does) fills it at the next price
-          if (!seat.asked) await send([poolOrders.askClose(pool, { seat: address, signer: me, qty: poolOrders.ALL, worst })]);
+          const drop = poolOrders.dropClose(pool, { seat: address, signer: me }), over = seat.asked && (await client.getSlot()) > seat.askSlot + poolOrders.PUSH_LIFE; // too old to be filled
+          if (!seat.asked || over) await send([...(over ? [drop] : []), poolOrders.askClose(pool, { seat: address, signer: me, qty: poolOrders.ALL, worst })]);
           throw new Error("the price servers are away, so the close is asked on the chain. It takes about 20 seconds");
         }
         if (seat.asked) await send([poolOrders.dropClose(pool, { seat: address, signer: me })]); // a wish from an earlier run that nobody has filled
@@ -137,7 +138,8 @@ can fill it at a worse price, twice, or later than 25 slots (6 to 10 s) after yo
 Pass `servers.send` that key, `{ publicKey, sign(bytes) }` with a WebCrypto Ed25519 key. `setKey` adds a device or takes one away.
 
 **Without the price servers** nothing can be opened, and everything can be closed: `askClose(pool, { seat: seat.address, signer: wallet, qty: ALL })` writes the wish on the chain, and
-anybody fills it at one of the next prices with `settleClose` (a keeper does). After 10 s without a fill `dropClose` takes the wish back.
+anybody fills it at one of the next prices with `settleClose` (a keeper does). After 10 s without a fill `dropClose` takes the wish back. In a
+market of our own pushers a wish older than `PUSH_LIFE` slots can no longer be filled: drop it and ask again.
 
 **Where is my money?** `findSeats(connection, programs.riskController, wallet)` gives every seat of a wallet with its trading account and its pool, also when the market has ended and was closed:
 enough for `seatWithdraw`, which needs no price server. If a position is left in a market that is ending, `riskExit.buildExit` comes first, without any order.
