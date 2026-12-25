@@ -82,13 +82,13 @@ describe("what a record covers", () => {
 describe("closing in pieces, on a chain that answers as told", () => {
   const ix = [{}] as never;
   /** `sends`: what each order that is sent gets; `legs`: the leg before and after each landed order */
-  function chain(sends: (number | null | "ok")[], o: { leg?: bigint; after?: bigint; rest?: bigint; empty?: boolean; failBuild?: boolean; worth?: bigint } = {}) {
+  function chain(sends: (number | null | "ok")[], o: { leg?: bigint; after?: bigint; rest?: bigint; empty?: boolean; failBuild?: boolean; worth?: bigint; steps?: { op: string }[] } = {}) {
     let held = o.leg ?? 100n, sent = 0;
     const asked: bigint[] = [];
     return {
       asked, sent: () => sent,
       deps: {
-        build: async (q: bigint) => { if (o.failBuild) throw new Error("cannot"); asked.push(q); return { ixs: o.empty ? [] : ix, rest: o.rest }; },
+        build: async (q: bigint) => { if (o.failBuild) throw new Error("cannot"); asked.push(q); return { steps: o.steps ?? [], ixs: o.empty ? [] : ix, rest: o.rest }; },
         send: async () => { const r = sends[sent++] ?? 107; if (r !== "ok") return { landed: false, code: r }; held = o.after ?? held; return { landed: true, code: null }; },
         legQty: async () => held, pause: async () => {}, ...(o.worth === undefined ? {} : { worthQty: async () => o.worth! }),
       },
@@ -133,12 +133,26 @@ describe("closing in pieces, on a chain that answers as told", () => {
   });
   it("a leg that is gone after a refusal is flat", async () => {
     let n = 0;
-    const out = await fallback.exitWithSplitFallback({ build: async () => ({ ixs: ix }), send: async () => ({ landed: false, code: 5 }), legQty: async () => (n++ ? 0n : 100n), pause: async () => {} });
+    const out = await fallback.exitWithSplitFallback({ build: async () => ({ steps: [], ixs: ix }), send: async () => ({ landed: false, code: 5 }), legQty: async () => (n++ ? 0n : 100n), pause: async () => {} });
     expect([out.stop, out.flat]).toEqual(["flat", true]);
   });
   for (const [name, sends] of [["full close", ["ok"]], ["piece", [107, "ok"]]] as const) it(`after a landed ${name} that the node does not show, nothing more is sent`, async () => {
     const c = chain([...sends], { rest: 1n });
     expect([(await run(c)).stop, c.sent()]).toEqual(["unseen", sends.length]);
+  });
+  it("an order that ends a market is not sent, unless the caller said so", async () => {
+    const steps = [{ op: "refresh" }, { op: "windDown" }], no = chain(["ok"], { steps }), yes = chain(["ok"], { steps, rest: 0n });
+    expect([(await run(no)).stop, no.sent()]).toEqual(["needs-wind-down", 0]);
+    expect([(await fallback.exitWithSplitFallback({ ...yes.deps, windDown: true })).stop, yes.sent()]).toEqual(["flat", 1]);
+  });
+  it("nor is a piece that ends one", async () => {
+    const c = chain([107]), build = async (q: bigint) => ({ ...(await c.deps.build(q)), steps: q < 100n ? [{ op: "windDown" }] : [] });
+    expect([(await fallback.exitWithSplitFallback({ ...c.deps, build })).stop, c.sent()]).toEqual(["needs-wind-down", 1]);
+  });
+  it("a builder that keeps the steps to itself is refused: they may end a market", async () => {
+    const c = chain(["ok"]);
+    await expect(fallback.exitWithSplitFallback({ ...c.deps, build: async () => ({ ixs: ix }) as never })).rejects.toThrow(/steps/);
+    expect(c.sent()).toBe(0);
   });
   it("a close that leaves no rest is done, whatever the node says", async () => {
     expect((await run(chain(["ok"], { rest: 0n }))).flat).toBe(true);

@@ -7,6 +7,7 @@
  * can close itself needs none, so a holder can often leave in pieces; not always: then the outcome is `stop: "refused"`, and the
  * holder waits for the other side, a price move or a deposit. 107 / 108 can also mean that the holder is broke (Core Liquidate).
  * This helper does nothing else: it stops at any other refusal, and it sends only what `build(qty)` returns, so it opens no position.
+ * It never ends a market by itself: an order with a `windDown` step is sent only with `windDown: true`, else it stops with "needs-wind-down".
  *
  * Pure orchestration: the caller supplies `build(qty)` (client/risk-exit.ts `buildExit`, qty = MAXQ for the whole leg),
  * `send(ixs)` and `legQty()` (the holder's raw leg size now, 0 when flat). The chain decides every step.
@@ -22,7 +23,8 @@ const MAXQ = (1n << 64n) - 1n;
 export type SendResult = { landed: boolean; code: number | null };
 export interface ExitDeps {
   /** `rest`: contracts that these instructions leave open (`Exit.rest`). 0 = once they land the position is gone, whatever a node that lags says */
-  build(qty: bigint): Promise<{ ixs: TransactionInstruction[]; rest?: bigint }>;
+  build(qty: bigint): Promise<{ ixs: TransactionInstruction[]; steps: readonly { op: string }[]; rest?: bigint }>;
+  /** true: the user agreed that this exit may end a market for everybody (its price is too old) */ windDown?: boolean;
   send(ixs: TransactionInstruction[]): Promise<SendResult>;
   legQty(): Promise<bigint>;
   /** the contracts that the leg is worth now (client/risk-exit.ts `worthOf`), from which the pieces are cut. Less than `legQty` on a side that a
@@ -36,8 +38,9 @@ export interface ExitOutcome {
   /** the holder's leg is gone */ flat: boolean;
   /** units left (0 when flat) */ remaining: bigint;
   /** why it stopped when not flat: "refused" (the ladder of pieces ran out, or MAX_ROUNDS ran out after earlier rounds landed part of the leg: wait for the opposite side, a mark move or a top-up; `steps` tells which) "other" (a refusal this helper does not handle), "unseen" (an order landed and the node still shows the position as before: nothing more is sent on
-   *  such a read) or "unbuilt" (a further order could not be built; `error` says why) */
-  stop: "flat" | "refused" | "other" | "nothing-to-exit" | "unseen" | "unbuilt";
+   *  such a read), "unbuilt" (a further order could not be built; `error` says why) or "needs-wind-down" (the price is too old, and what is left
+   *  can only leave by ending the market for everybody: wait for a price, or ask the user and call again with `windDown: true`) */
+  stop: "flat" | "needs-wind-down" | "refused" | "other" | "nothing-to-exit" | "unseen" | "unbuilt";
   error?: string;
   steps: ExitStepLog[];
 }
@@ -57,6 +60,8 @@ export async function exitWithSplitFallback(d: ExitDeps): Promise<ExitOutcome> {
   const attempt = async (qty: bigint | "full") => {
     const b = await d.build(qty === "full" ? MAXQ : qty);
     if (!b.ixs.length) return null; // nothing to exit
+    if (!Array.isArray(b.steps)) throw new Error("build has to return the `steps` of buildExit too: they say whether the order ends a market");
+    if (!d.windDown && b.steps.some((s) => s.op === "windDown")) return "needs-wind-down" as const;
     const r = await d.send(b.ixs); steps.push({ qty, landed: r.landed, code: r.code }); return { ...r, rest: b.rest };
   };
   const landed = () => steps.some((x) => x.landed);
@@ -73,6 +78,7 @@ export async function exitWithSplitFallback(d: ExitDeps): Promise<ExitOutcome> {
     let full: Awaited<ReturnType<typeof attempt>>;
     try { full = await attempt("full"); } catch (e) { if (!landed()) throw e; return done("unbuilt", String((e as Error)?.message ?? e)); }
     if (full === null) return done("nothing-to-exit");
+    if (full === "needs-wind-down") return done(full);
     if (full.landed) {
       if (full.rest === 0n) return { flat: true, remaining: 0n, stop: "flat", steps };
       if (!(await seen(leg))) return done("unseen");
@@ -85,6 +91,7 @@ export async function exitWithSplitFallback(d: ExitDeps): Promise<ExitOutcome> {
       // a piece cannot be built any more, for example because the price has become too old meanwhile: the next full close knows the way for that
       try { r = await attempt(q); } catch { progressed = true; break; }
       if (r === null) return done("nothing-to-exit");
+      if (r === "needs-wind-down") return done(r);
       if (r.landed) { if (!(await seen(leg))) return done("unseen"); progressed = true; break; }
       if (!isHandOffRefusal(r.code)) return done("other");
     }

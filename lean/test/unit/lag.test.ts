@@ -1,7 +1,7 @@
 /** Nothing that is read is older than an own transaction, also when a node behind the RPC address lags. */
 import { describe, expect, it, vi } from "vitest";
 import { Keypair, PublicKey, SystemProgram, type Connection } from "@solana/web3.js";
-import { discoverPortfolios, noOlderThan, readTogether, sendIxs } from "../../src/index.js";
+import { LeanClient, discoverPortfolios, noOlderThan, readTogether, sendIxs } from "../../src/index.js";
 import { recordsOf } from "../../src/companions/records.js";
 
 const key = () => Keypair.generate().publicKey, clock = (slot: number) => { const data = Buffer.alloc(40); data.writeBigUInt64LE(BigInt(slot)); return { data, owner: PublicKey.default, lamports: 1 }; };
@@ -20,6 +20,10 @@ describe("a node that lags", () => {
     expect((await readTogether(node([90]).conn, [key()])).slot).toBe(90n); // nothing sent: any state is a state
     await sendIxs(conn, me, [SystemProgram.transfer({ fromPubkey: me.publicKey, toPubkey: key(), lamports: 1 })]);
     expect((await readTogether(conn, [key()])).slot).toBe(100n);
+  });
+  it("the slot too", async () => {
+    const { conn } = node([90, 100]); noOlderThan(conn, 100n);
+    expect(await new LeanClient(conn, { programs: {} } as never).getSlot()).toBe(100n);
   });
   it("lists: the node is told the slot, and asked again when it is behind", async () => {
     for (const list of [(c: Connection) => discoverPortfolios(c, key()), (c: Connection) => recordsOf(c, key(), key())]) {
