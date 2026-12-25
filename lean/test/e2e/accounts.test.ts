@@ -207,7 +207,7 @@ describe.skipIf(!haveElfs)("what the client refuses on its own", () => {
     const { w, order } = await trading(), d = w.deployment();
     await expect(new LeanClient(w.connection(), { ...d, programs: { ...d.programs, propAmm: null } }).openPosition(order)).rejects.toThrow(/no PropAmm/);
     const none = new LeanClient(w.connection(), { ...d, maker: null });
-    await expect(none.openPosition(order)).rejects.toThrow(/no maker for SOL/);
+    await expect(none.openPosition(order)).rejects.toThrow(/SOL has no PropAmm maker/);
     await expect(none.getMakerCtx()).rejects.toThrow(/deployment has no maker/);
   });
   it("a slippage outside 0 to 10000 bps", async () => {
