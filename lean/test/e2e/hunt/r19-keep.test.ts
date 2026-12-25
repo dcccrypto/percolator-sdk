@@ -27,7 +27,7 @@ describe("the quickstart gets out, the servers away and a crumb of the other sid
   it("the pool has marked the seat first: all of it is asked for, once, and goes at the next price", async () => {
     const { s, t } = await locked(); (await mark(s, t)).must(); expect(await t.seat()).toMatchObject({ forced: true, askQty: 0n });
     expect(await failed(s.go())).toMatch(/the pool itself closes this position now.*run this program again$/);
-    expect(await t.seat()).toMatchObject({ forced: true, askQty: po.ALL, askWorst: 0n });
+    expect(await t.seat()).toMatchObject({ forced: true, askQty: po.ALL, askWorst: (s.w.mark(s.x) * 95n) / 100n });
     const sent = s.sent.length; expect(await failed(s.go())).toMatch(/the pool itself closes this position now/); expect(s.sent.length).toBe(sent); // not again
     s.w.tick(s.x, PRICE, 20n); (await settle(s, t)).must(); expect(t.size()).toBe(0n);
     expect(await failed(s.go())).toBe("it went through"); expect(s.w.tokens(s.ata)).toBeGreaterThan(99n * U);
@@ -64,10 +64,10 @@ describe("send: a wish that the pool takes over uses no number", () => {
     const r = await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy });
     expect(t.size()).toBe(buy.qty); expect(asked).toBeGreaterThan(2); expect(r).toMatchObject({ filled: true });
   });
-  it("control: a mark that uses a number is counted: the order that it ended is answered", async () => {
-    const s = setUp(), t = await seated(s); expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true });
-    s.desk.odd = (_, m) => { if (m.t !== "order") return false; setTimeout(() => { s.w.warp(1n); void mark(s, t).then(() => s.w.warp(1n)); }, 50); return true; };
-    expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toEqual({ filled: false, code: "number" });
+  for (const old of [true, false]) it.skipIf(old && !process.env.LEAN_C30_ELF_DIR)(`control: ${old ? "a mark that uses a number (c30) is counted: the order that it ended is answered" : "a mark of c33 uses none: the order ends only with its last slot"}`, async () => {
+    const s = setUp(), t = await seated(s); if (old) put(s, BEFORE); expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true });
+    s.desk.odd = (_, m) => { if (m.t !== "order") return false; setTimeout(() => { s.w.warp(1n); void mark(s, t).then(() => s.w.warp(old ? 1n : 200n)); }, 50); return true; };
+    expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toEqual({ filled: false, code: old ? "number" : "late" });
   });
 });
 

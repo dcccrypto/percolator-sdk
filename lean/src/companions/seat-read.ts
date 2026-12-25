@@ -10,7 +10,7 @@ import { marginFor } from "../core2/math.js";
 import { sideOfMarket, simulateRefresh, termsOf } from "../core2/simulate.js";
 import { MAX_ONE_READ, listAccounts, readSnapshot, readTogether, type Reader } from "../core2/snapshot.js";
 import { baseImr, deriveRcPda, effCeil, isUserMarket, parseRiskCfg, type RiskCfg } from "./risk.js";
-import { ALL, ASK_LIFE, PUSH_DELAY, PUSH_LIFE, SEAT_MAGIC, SEAT_SIZE, askClose, closeLineBps, deriveSeat, openSeat, parseSeat, prepareSeatIxs, seatFields, seatRecord, dropClose, type Pool, type Seat } from "./orders.js";
+import { ALL, ASK_LIFE, PUSH_LIFE, SEAT_MAGIC, SEAT_SIZE, askClose, closeLineBps, deriveSeat, openSeat, parseSeat, prepareSeatIxs, seatFields, seatRecord, dropClose, type Pool, type Seat } from "./orders.js";
 
 export type FoundSeat = Seat & { address: PublicKey; /** all that a withdrawal, a close or `buildExit` names, out of the pool's own cfg */ pool: Pool; riskCfg: RiskCfg };
 /**
@@ -86,30 +86,28 @@ async function readWithMoney(conn: Reader, { pool, portfolio, address }: SeatRef
 }
 /** how long a wish of the owner is left alone before it is asked anew: twice the time in which a keeper fills it */
 const ASK_PATIENCE = 100n;
+/** controller c30 writes this into a seat that the pool closes, for "as much as the pool holds". It takes no wish and pays nothing out meanwhile */
+const OLD_FORCED = (1n << 63n) - 1n;
 /**
  * Closing a seat's whole position without the price servers: what to send now, if anything. Call it about every second until `open` is false, and send `ixs` when there are any (refused with
- * 1042 or 1052: the seat has changed in between, go on). Once is not enough: anybody may have the pool close a winner (`closeWinner`), and that closes only what
- * the pool holds of the other side, and what the owner asked for before. With `forcedAll` all of it is asked for then, at any price, which the pool's close keeps within 10 % of the market's; only as long as that close cannot have been filled yet, for on
- * a free seat such a wish has no limit. `forced`: the pool is closing it now. `open` stays true as long as a wish is on the seat, for it holds the money too. Throws when no such wish can be filled: the market is ending, nothing is left of the position, no price.
+ * 1042 or 1052: the seat has changed in between, go on). Once is not enough: a fill closes what the pool can take, and anybody may have the pool close a winner (`closeWinner`; `forced`: it does so now),
+ * which closes only what the pool holds of the other side and what the owner asked for. `worst` holds for all that is asked for here, not for the pool's own part, which goes at up to 10 % from the
+ * market's price. `open` stays true as long as a wish is on the seat, for it holds the money too. Throws when no wish can be filled: the market is ending, nothing is left of the position, no price.
  */
-export async function closeStep(conn: Reader, seat: SeatRef, a: { /** the wallet or a trading key */ signer: PublicKey; /** the worst price of a wish on a free seat. The pool's own close does not know it */ worst: bigint; /** true: while the pool closes the seat, all of it may go, at up to 10 % from the market's price. false: only the part that the pool closes, the rest later within `worst`; a stranger can then have the pool close it again before that, and so keep you waiting */ forcedAll: boolean }): Promise<{ open: boolean; forced: boolean; ixs: TransactionInstruction[] }> {
+export async function closeStep(conn: Reader, seat: SeatRef, a: { /** the wallet or a trading key */ signer: PublicKey; worst: bigint }): Promise<{ open: boolean; forced: boolean; ixs: TransactionInstruction[] }> {
   const { pool, portfolio, address } = seat, { s, own } = await readWithMoney(conn, seat), leg = s.portfolio(portfolio).legs.find((l) => l.market.equals(pool.market) && l.rawBasis > 0n);
-  const who = { seat: address, signer: a.signer }, say = (forced: boolean, ...ixs: TransactionInstruction[]) => ({ open: true, forced, ixs });
+  const who = { seat: address, signer: a.signer }, age = s.slot - own.askSlot, say = (forced: boolean, ...ixs: TransactionInstruction[]) => ({ open: true, forced, ixs });
   if (!leg) { // a wish can land when an order has closed the position already. The program lets go of it after its time
-    const over = own.forced ? s.slot > own.askSlot + PUSH_LIFE : s.unixTime > own.askTime + ASK_LIFE;
+    const over = own.forced ? age > PUSH_LIFE : s.unixTime > own.askTime + ASK_LIFE;
     return own.asked ? say(own.forced, ...(over ? [dropClose(pool, who)] : [])) : { open: false, forced: false, ixs: [] };
   }
-  const m = s.market(pool.market), long = leg.sideName === "long";
+  const m = s.market(pool.market), long = leg.sideName === "long", ask = askClose(pool, { ...who, qty: ALL, worst: a.worst });
   if (m.status !== STATUS.ACTIVE) throw new Error("the market is ending: riskExit.buildExit closes the position, without an order");
   if (effCeil(leg.rawBasis, long ? m.oiLong : m.oiShort, long ? m.rawBasisLong : m.rawBasisShort) === 0n) throw new Error("nothing is left of this position: riskExit.buildExit clears it away");
-  const age = s.slot - own.askSlot;
-  if (own.asked && age <= (own.forced ? PUSH_LIFE : ASK_PATIENCE)) {
-    // the older controller writes 2^63 - 1 for "as much as the pool holds" and takes no wish beside it
-    const all = !own.forced || own.askQty >= (1n << 63n) - 1n;
-    return all || !a.forcedAll || age >= PUSH_DELAY - 5n ? say(own.forced) : say(true, askClose(pool, { ...who, qty: ALL }));
-  }
+  // the owner's one wish beside the pool's own close; an `askWorst` without a quantity: they took it back
+  if (own.asked && age <= (own.forced ? PUSH_LIFE : ASK_PATIENCE)) return own.forced && own.askQty === 0n && own.askWorst === 0n ? say(true, ask) : say(own.forced);
   if (s.slot - m.lastOracleSlot > m.maxStaleness) throw new Error("this market has had no price for a long time, and a close needs one. If none comes any more, what is left is client.startWindDown({ market }), which ends the market for everybody, at its last price, and then riskExit.buildExit");
-  return say(false, ...(own.asked ? [dropClose(pool, who)] : []), askClose(pool, { ...who, qty: ALL, worst: a.worst }));
+  return say(false, ...(own.asked ? [dropClose(pool, who)] : []), ask);
 }
 
 /**
@@ -118,8 +116,8 @@ export async function closeStep(conn: Reader, seat: SeatRef, a: { /** the wallet
  */
 export async function seatWithdrawable(conn: Reader, seat: SeatRef): Promise<Withdrawable> {
   const { pool, portfolio } = seat, { s, cfg, own } = await readWithMoney(conn, seat);
-  if (own.asked) return { amount: 0n, reason: own.forced
-    ? "the pool closes this position at the next price: wait for that, or close it yourself (a reduce-only order, or closeStep without the price servers)"
+  if (own.asked && !(own.forced && own.askQty !== OLD_FORCED)) return { amount: 0n, reason: own.forced
+    ? "the pool closes this position at the next price: wait for that, or close it yourself (a reduce-only order)"
     : "you asked for a close: wait until it is filled, or take it back (dropClose) after ASK_LIFE seconds" };
   const p = s.portfolio(portfolio), core = withdrawable(p, s.markets, s.slot), r = simulateRefresh(p, s.markets, s.slot);
   const leg = r.ok ? r.portfolio.legs.find((l) => l.market.equals(pool.market) && l.rawBasis > 0n) : undefined;

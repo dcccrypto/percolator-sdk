@@ -84,10 +84,10 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
           closed = order.filled;
         }
         // the way without the servers: a close that is asked on the chain is filled at the next price by anybody (a keeper does). `closeStep` says what to send now, if anything:
-        // it has to be asked again and again, because the pool can take the seat over in the meantime and close a part of it only. `forcedAll`: all of it may go then, too
-        if (!closed) log("closing it on the chain: at most 5 % from the market's price, or 10 % if the pool itself closes it meanwhile");
+        // it has to be asked again and again, because a fill closes only what the pool can take, and the pool can take the seat over in the meantime
+        if (!closed) log("closing it on the chain: at most 5 % from the market's price, or 10 % for a part that the pool itself closes meanwhile");
         for (const end = Date.now() + wait; !closed; ) {
-          const step = await poolOrders.closeStep(connection, seat, { signer: me, worst, forcedAll: true });
+          const step = await poolOrders.closeStep(connection, seat, { signer: me, worst });
           if (step.ixs.length) await send(step.ixs).catch((e) => { if (![1042, 1052].includes(customErrorCode(e))) throw e; }); // the seat has changed in between: look again
           closed = !step.open;
           if (!closed && Date.now() >= end) throw new Error(step.forced ? "the pool itself closes this position now, at most 10 % from the market's price" : "the price servers do not close it now, so a close of it is asked on the chain, which takes about 20 seconds");

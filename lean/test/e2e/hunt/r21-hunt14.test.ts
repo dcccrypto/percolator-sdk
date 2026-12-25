@@ -18,7 +18,7 @@ const world = async (long = true) => {
   const mark = () => { hurt(s); return s.w.send([po.closeWinner(k, { seat, portfolio: t.account })]); };
   const settle = (me = true) => { const p = me ? t.account : theirs; return s.w.send([...[p, k.lpPortfolio].filter((q) => s.w.portfolio(q).legs.length).map((q) => po.fresh(k, q)), po.settleClose(k, { seat: me ? seat : theirSeat, portfolio: p, relayCfg: s.x.relayCfg, price: s.x.source })]); };
   const crumb = (qty = CRUMB) => { if (!at(false).asked) s.w.send([po.askClose(k, { seat: theirSeat, signer: other.publicKey, qty })], [other]); };
-  const step = (worst: bigint, forcedAll = true) => po.closeStep(s.conn, { pool: k, portfolio: t.account, address: seat }, { signer: s.me, worst, forcedAll });
+  const step = (worst: bigint) => po.closeStep(s.conn, { pool: k, portfolio: t.account, address: seat }, { signer: s.me, worst });
   return { s, t, k, other, seat, theirSeat, at, mark, settle, crumb, step };
 };
 /** price and quantity of a settled wish in the log */
@@ -26,7 +26,7 @@ const fillOf = (r: { ok: boolean; logs: string }) => { const l = r.ok && r.logs.
 const codeOf = (r: { logs: string }) => { const m = /custom program error: 0x([0-9a-f]+)/.exec(r.logs) ?? /"?Custom"?[ :(]+(\d+)/i.exec(r.logs); return m ? (r.logs.includes("0x" + m[1]) ? parseInt(m[1], 16) : Number(m[1])) : -1; };
 
 describe("random strangers, prices, waits; what is sent lands up to 4 slots after the read", () => {
-  for (const dir of ["", C30]) it(`controller ${dir ? "c30" : "c32"}`, async () => {
+  for (const dir of ["", C30]) it(`controller ${dir ? "c30" : "c33"}`, async () => {
     const tally = { fills: 0, forcedFills: 0, refused: 0, asks: 0, wide: 0, calmMost: 0, early: 0, left: 0 };
     for (let seed = 1; seed <= Number(process.env.SEEDS ?? 6); seed++) {
       let n = seed * 104_729; const r = () => ((n = (n * 1_103_515_245 + 12_345) % 2_147_483_648) / 2_147_483_648);
@@ -50,23 +50,41 @@ describe("random strangers, prices, waits; what is sent lands up to 4 slots afte
     expect(tally.fills).toBeGreaterThan(5); expect(tally.asks).toBeGreaterThan(3);
   }, 400_000);
 });
-describe("the pool closes the seat first, and the token's price is 9 % lower for a moment: `forcedAll` says whether all may go at that", () => {
-  const worst = (PRICE * 99n) / 100n, first = async (forcedAll: boolean) => {
-    const v = await world(), { s } = v; v.mark().must(); const q = await v.step(worst, forcedAll); expect(q).toMatchObject({ open: true, forced: true }); if (q.ixs.length) s.w.send(q.ixs, [s.wallet]).must();
-    s.w.tick(s.x, PRICE, 20n); s.w.warp(1n); s.w.post(s.x, (PRICE * 91n) / 100n); return { ...v, f: fillOf(v.settle())! };
-  };
-  it("yes: all of it, 9 % under the market's price", async () => { const { f, t } = await first(true); expect(f.px).toBe((PRICE * 91n) / 100n); expect(t.size()).toBe(0n); });
-  it("no: only the pool's part, and all the rest within `worst`, also when a stranger has the pool take the seat over once more", async () => {
-    const v = await first(false), { s, t, f } = v, all = t.size(); expect(f).toEqual({ px: (PRICE * 91n) / 100n, qty: CRUMB }); expect(all).toBe(buy.qty - CRUMB); v.crumb(); s.w.tick(s.x, PRICE, 20n); v.settle(false);
-    s.w.send((await v.step(worst, false)).ixs, [s.wallet]).must(); v.mark().must(); expect(v.at()).toMatchObject({ forced: true, askWorst: worst }); s.w.tick(s.x, PRICE, 20n);
+/** the pool has this much money */
+const poor = (v: Awaited<ReturnType<typeof world>>, cap: bigint) => { const { s, k } = v, d = s.w.data(k.lpPortfolio); expect(d.readBigUInt64LE(104)).toBe(s.w.portfolio(k.lpPortfolio).capital); d.writeBigUInt64LE(cap, 104); s.w.setData(k.lpPortfolio, k.percolator, d); };
+describe("the pool closes the seat first, and the token's price is 9 % lower for a moment", () => {
+  it("only the pool's part goes at that; all that closeStep asks for keeps `worst`, also when the pool takes the seat over once more", async () => {
+    const v = await world(), { s, t } = v, worst = (PRICE * 99n) / 100n; v.mark().must(); const q = await v.step(worst); expect(q).toMatchObject({ open: true, forced: true, ixs: [{}] }); s.w.send(q.ixs, [s.wallet]).must();
+    s.w.tick(s.x, PRICE, 20n); s.w.warp(1n); s.w.post(s.x, (PRICE * 91n) / 100n); expect(fillOf(v.settle())).toEqual({ px: (PRICE * 91n) / 100n, qty: CRUMB }); expect(t.size()).toBe(buy.qty - CRUMB);
+    expect(v.at()).toMatchObject({ asked: true, forced: false, askWorst: worst }); v.crumb(); s.w.tick(s.x, PRICE, 20n); v.settle(false); v.mark().must(); expect(v.at()).toMatchObject({ forced: true, askWorst: worst });
     expect(fillOf(v.settle())!.px).toBeGreaterThanOrEqual(worst); expect(t.size()).toBe(0n);
+  });
+  it("the wish lands after that close is over: it keeps its limit there too", async () => {
+    const v = await world(), { s } = v, worst = (PRICE * 95n) / 100n; v.mark().must(); s.w.warp(14n); const q = await v.step(worst); expect(q.forced).toBe(true); s.w.tick(s.x, PRICE, 6n); v.settle().must(); s.w.send(q.ixs, [s.wallet]).must(); expect(v.at()).toMatchObject({ asked: true, forced: false, askWorst: worst });
+  });
+  it("the owner took their one wish back: nothing more is sent until the pool's close is over", async () => {
+    const v = await world(), { s, k } = v; v.mark().must(); s.w.send((await v.step(PRICE / 2n)).ixs, [s.wallet]).must(); s.w.warp(60n); s.w.tick(s.x, PRICE); s.w.send([po.dropClose(k, { seat: v.seat, signer: s.me })], [s.wallet]).must();
+    expect(v.at()).toMatchObject({ forced: true, askQty: 0n }); expect(await v.step(PRICE / 2n)).toEqual({ open: true, forced: true, ixs: [] }); s.w.warp(po.PUSH_LIFE); s.w.tick(s.x, PRICE); s.w.send((await v.step(PRICE / 2n)).ixs, [s.wallet]).must(); expect(v.at()).toMatchObject({ forced: false, askQty: po.ALL });
+  });
+});
+describe("the pool has money for a part of the position only", () => {
+  for (const taken of [false, true]) it(`${taken ? "the pool closes the seat" : "a free seat"}: a fill closes that part, the rest stays asked within \`worst\` and goes when the pool has more`, async () => {
+    const v = await world(), { s, t } = v, worst = (PRICE * 95n) / 100n; poor(v, 3n * U); if (taken) v.mark().must(); s.w.send((await v.step(worst)).ixs, [s.wallet]).must();
+    s.w.tick(s.x, PRICE, 20n); v.settle().must(); const left = t.size(); expect(left).toBeGreaterThan(0n); expect(left).toBeLessThan(buy.qty / 2n);
+    expect(v.at()).toMatchObject({ asked: true, forced: false, askWorst: worst }); expect(await v.step(worst)).toEqual({ open: true, forced: false, ixs: [] });
+    poor(v, 1000n * U); s.w.warp(1n); s.w.post(s.x, PRICE / 2n); v.settle(); expect(t.size()).toBe(left); // half the price: not at that
+    for (let i = 0; i < 60 && (await v.step(worst)).open; i++) { const { ixs } = await v.step(worst); if (ixs.length) s.w.send(ixs, [s.wallet]).must(); s.w.tick(s.x, PRICE, 5n); v.settle(); } expect(t.size()).toBe(0n);
+  });
+  it("`poolPart`: a keeper settles only what the pool closes itself; the owner's wish stays", async () => {
+    const v = await world(), { s, t, k } = v; v.mark().must(); s.w.send((await v.step(PRICE / 2n)).ixs, [s.wallet]).must(); s.w.tick(s.x, PRICE, 20n);
+    s.w.send([po.fresh(k, t.account), po.fresh(k, k.lpPortfolio), po.settleClose(k, { seat: v.seat, portfolio: t.account, relayCfg: s.x.relayCfg, price: s.x.source, poolPart: true })]).must(); expect(t.size()).toBe(buy.qty - CRUMB); expect(v.at()).toMatchObject({ asked: true, forced: false, askWorst: PRICE / 2n });
   });
 });
 describe("a stranger who never lets go: settle, next crumb and mark in one go, each time as early as the program lets them", () => {
-  it("controller c32: out in the first round (c30 lets them keep it up; that is why c32 was made)", async () => {
+  it("controller c33: out in the first round (c30 lets them keep it up)", async () => {
     const v = await world(), { s, t } = v; v.mark(); s.w.send((await v.step((PRICE * 95n) / 100n)).ixs, [s.wallet]).must(); v.crumb(); s.w.tick(s.x, PRICE, 16n); v.settle(); expect(t.size()).toBe(0n);
   });
-  it("the quickstart gets out in one run, although it never finds the seat free (without `forcedAll` it would not)", async () => {
+  it("the quickstart gets out in one run, although it never finds the seat free", async () => {
     const v = await world(), { s, t } = v; s.desk.down.add(0).add(1).add(2); v.crumb(); s.w.tick(s.x, PRICE, 12n); v.mark().must(); let n = 0, rounds = 0; // each time in one go, so that nothing of the owner's lands in between
     const clock = setInterval(() => { if (t.size() === 0n) return; if (n++ % 2 === 0) s.w.tick(s.x, PRICE, 2n); v.crumb(); if (v.settle().ok) { rounds++; v.settle(false); if (t.size() > 0n) v.mark(); } }, 100);
     const said = await failed(s.go(null)); clearInterval(clock); expect(said).toBe("it went through"); expect(rounds).toBeGreaterThan(0); expect(s.w.tokens(s.ata)).toBeGreaterThan(99n * U);
@@ -80,7 +98,7 @@ describe("the position is closed by an order from another device between the rea
   };
   for (const forced of [false, true]) it(`closeStep stays \`open\` until ${forced ? "a wish that the pool holds" : "the wish"} is off the seat, and says so just when the program lets it go`, async () => {
     const v = await late(), { s, t, seat } = v; let sent = 0, open = true; const drop = () => s.w.send([po.dropClose(s.x.keys, { seat, signer: s.me })], [s.wallet]);
-    if (forced) { const d = s.w.data(seat); d[6] = 2; s.w.setData(seat, s.x.keys.program, d); }
+    if (forced) { const d = s.w.data(seat); d[6] = 2; d.fill(0, 112, 128); s.w.setData(seat, s.x.keys.program, d); }
     for (let i = 0; i < 400 && open; i++) {
       const n = await v.step(PRICE / 2n); open = n.open; if (open) expect(n.forced).toBe(forced);
       if (n.ixs.length) { sent++; s.w.send(n.ixs, [s.wallet]).must(); } else if (open) { expect(codeOf(drop())).toBe(1052); s.w.tick(s.x, PRICE, 1n); }

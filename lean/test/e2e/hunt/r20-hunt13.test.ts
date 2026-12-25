@@ -44,18 +44,16 @@ describe("the quickstart without the price servers, as a user runs it", () => {
   }, 90_000);
 });
 describe("closeStep: what it says to send", () => {
-  const worst = (PRICE * 95n) / 100n, step = async (s: S, t: T) => { const q = await t.seat(), r = await po.closeStep(s.conn, { pool: s.x.keys, portfolio: t.account, address: q.address }, { signer: s.me, worst, forcedAll: true }); return { ...r, ixs: r.ixs.map((x) => (x.data[0] === 15 ? ["ask", x.data.readBigUInt64LE(8) === po.ALL, x.data.readBigUInt64LE(16)] : x.data[0])) }; };
+  const worst = (PRICE * 95n) / 100n, step = async (s: S, t: T) => { const q = await t.seat(), r = await po.closeStep(s.conn, { pool: s.x.keys, portfolio: t.account, address: q.address }, { signer: s.me, worst }); return { ...r, ixs: r.ixs.map((x) => (x.data[0] === 15 ? ["ask", x.data.readBigUInt64LE(8) === po.ALL, x.data.readBigUInt64LE(16)] : x.data[0])) }; };
   it("a free seat, a wish of the owner, a close by the pool: young, later, too old; no position", async () => {
-    const { s, t } = await locked(), send = async () => { const q = await t.seat(), r = await po.closeStep(s.conn, { pool: s.x.keys, portfolio: t.account, address: q.address }, { signer: s.me, worst, forcedAll: true }); if (r.ixs.length) s.w.send(r.ixs, [s.wallet]).must(); };
+    const { s, t } = await locked(), send = async () => { const q = await t.seat(), r = await po.closeStep(s.conn, { pool: s.x.keys, portfolio: t.account, address: q.address }, { signer: s.me, worst }); if (r.ixs.length) s.w.send(r.ixs, [s.wallet]).must(); };
     expect(await step(s, t)).toEqual({ open: true, forced: false, ixs: [["ask", true, worst]] }); await send();
     expect(await step(s, t)).toEqual({ open: true, forced: false, ixs: [] });
     s.w.warp(101n); s.w.tick(s.x, PRICE); expect(await step(s, t)).toEqual({ open: true, forced: false, ixs: [17, ["ask", true, worst]] }); s.w.send([po.dropClose(s.x.keys, { seat: (await t.seat()).address, signer: s.me })], [s.wallet]).must();
-    (await mark(s, t)).must(); expect(await step(s, t)).toEqual({ open: true, forced: true, ixs: [["ask", true, 0n]] });
-    s.w.warp(9n - (s.w.slot - (await t.seat()).askSlot)); expect((await step(s, t)).ixs).toHaveLength(1);
-    s.w.warp(1n); expect(await step(s, t)).toEqual({ open: true, forced: true, ixs: [] }); // it can be filled soon: on a free seat a wish without a worst price has no limit
-    s.w.warp(140n); s.w.tick(s.x, PRICE, 0n); expect(await step(s, t)).toEqual({ open: true, forced: true, ixs: [] });
+    (await mark(s, t)).must(); expect(await step(s, t)).toEqual({ open: true, forced: true, ixs: [["ask", true, worst]] });
+    s.w.warp(150n - (s.w.slot - (await t.seat()).askSlot)); s.w.tick(s.x, PRICE, 0n); expect(await step(s, t)).toEqual({ open: true, forced: true, ixs: [["ask", true, worst]] }); // at any time: it keeps its limit wherever it lands
     s.w.warp(1n); expect(await step(s, t)).toEqual({ open: true, forced: false, ixs: [17, ["ask", true, worst]] }); await send();
-    (await mark(s, t)).must(); await send(); expect(await t.seat()).toMatchObject({ forced: true, askQty: po.ALL }); expect((await step(s, t)).ixs).toEqual([]);
+    (await mark(s, t)).must(); await send(); expect(await t.seat()).toMatchObject({ forced: true, askQty: po.ALL, askWorst: worst }); expect((await step(s, t)).ixs).toEqual([]);
     s.w.tick(s.x, PRICE, 20n); (await settle(s, t)).must(); expect(await step(s, t)).toEqual({ open: false, forced: false, ixs: [] });
   });
   it("the owner has asked for a part: that is left alone, then the step asks for all", async () => {
@@ -73,7 +71,7 @@ describe("the pool's close can be settled at any moment", () => {
     const l = await locked(), { s, t, other, theirSeat, theirs } = l; (await mark(s, t)).must(); s.w.tick(s.x, PRICE, 20n);
     const c = s.conn as never as { getLatestBlockhash: (...a: unknown[]) => Promise<unknown> }, real = c.getLatestBlockhash.bind(c); let once = race; // a keeper settles while the quickstart waited for the servers
     c.getLatestBlockhash = async (...a) => { if (once) { once = false; (await settle(s, t)).must(); } return real(...a); };
-    expect(await failed(s.go())).toMatch(/the pool itself closes this position now/); expect((await t.seat()).askQty).toBe(0n);
+    expect(await failed(s.go())).toMatch(/the pool itself closes this position now|a close of it is asked on the chain/); expect(await t.seat()).toMatchObject({ askQty: po.ALL, askWorst: (s.w.mark(s.x) * 95n) / 100n });
     // the other side goes into the pool, and the token's price is 25 % lower for a moment while the mark is where it was
     s.w.send([po.askClose(s.x.keys, { seat: theirSeat, signer: other.publicKey, qty: po.ALL })], [other]).must(); s.w.tick(s.x, PRICE, 20n); settleOf(s, theirSeat, theirs).must();
     s.w.warp(1n); s.w.post(s.x, (PRICE * 75n) / 100n); const m = s.w.mark(s.x), r = await settle(s, t); const line = r.logs.split("\n").find((x: string) => x.startsWith("Program log: 0xab, 0x2,"));
@@ -90,7 +88,7 @@ describe("in the 3 s in which the quickstart waits for servers that do not answe
   });
 });
 describe.skipIf(!process.env.LEAN_C30_ELF_DIR)("send, random uses of the number by ops 12, 15, 21 (fresh and taken over), alone and bundled with another seat's, logs whole, cut or gone", () => {
-  for (const dir of ["", process.env.LEAN_C30_ELF_DIR!]) it(`never the opposite of what happened, controller ${dir ? "c30" : "c31"}`, async () => {
+  for (const dir of ["", process.env.LEAN_C30_ELF_DIR!]) it(`never the opposite of what happened, controller ${dir ? "c30" : "c33"}`, async () => {
     let not = 0, open = 0, held = 0, taken = 0;
     for (let seed = 1; seed <= Number(process.env.SEEDS ?? 6); seed++) {
       let n = seed * 7919; const r = () => ((n = (n * 1_103_515_245 + 12_345) % 2_147_483_648) / 2_147_483_648);
@@ -119,10 +117,10 @@ describe("words", () => {
     const l = await locked(), { s, t } = l; put(s, process.env.LEAN_C30_ELF_DIR!); (await mark(s, t)).must(); const n = s.sent.length, said = await failed(s.go()); expect(s.sent.length).toBe(n);
     expect(said).toMatch(/the pool itself closes this position now/);
   });
-  it("README: more than 10 % between the token's price and the market's: the pool's part goes, the rest stays open, closeStep goes on", async () => {
-    const { s, t } = await locked(), seat = (await t.seat()).address; (await mark(s, t)).must(); s.w.send([po.askClose(s.x.keys, { seat, signer: s.me, qty: po.ALL })], [s.wallet]).must();
-    s.w.tick(s.x, PRICE, 20n); s.w.warp(1n); s.w.post(s.x, (PRICE * 85n) / 100n); (await settle(s, t)).must(); expect(t.size()).toBe(buy.qty - CRUMB); expect((await t.seat()).asked).toBe(false);
-    expect(await po.closeStep(s.conn, { pool: s.x.keys, portfolio: t.account, address: seat }, { signer: s.me, worst: PRICE / 2n, forcedAll: true })).toMatchObject({ open: true, forced: false, ixs: [{}] });
+  it("README: more than 10 % between the token's price and the market's: the pool's part goes, the rest stays open, the wish for it too", async () => {
+    const { s, t } = await locked(), seat = (await t.seat()).address; (await mark(s, t)).must(); s.w.send([po.askClose(s.x.keys, { seat, signer: s.me, qty: po.ALL, worst: PRICE / 2n })], [s.wallet]).must();
+    s.w.tick(s.x, PRICE, 20n); s.w.warp(1n); s.w.post(s.x, (PRICE * 85n) / 100n); (await settle(s, t)).must(); expect(t.size()).toBe(buy.qty - CRUMB); expect(await t.seat()).toMatchObject({ asked: true, forced: false, askWorst: PRICE / 2n });
+    expect(await po.closeStep(s.conn, { pool: s.x.keys, portfolio: t.account, address: seat }, { signer: s.me, worst: PRICE / 2n })).toEqual({ open: true, forced: false, ixs: [] });
   });
   it("all of it is already asked for: the reason of seatWithdrawable names only what the program takes", async () => {
     const { s, t } = await locked(), seat = (await t.seat()).address; (await mark(s, t)).must(); const ask = () => s.w.send([po.askClose(s.x.keys, { seat, signer: s.me, qty: po.ALL })], [s.wallet]); ask().must(); s.w.warp(1n);

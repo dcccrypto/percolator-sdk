@@ -59,12 +59,13 @@ describe("quickstart: is there always a way out", () => {
 });
 
 describe("seatWithdrawable", () => {
-  it("the pool closes the seat: the reason names something that the program lets the owner do", async () => {
-    const s = setUp(), t = await seated(s); await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy }); await forced(s, t); s.w.warp(60n);
-    const drop = () => s.w.send([po.dropClose(s.x.keys, { seat, signer: s.me })], [s.wallet]), seat = (await t.seat()).address, say = async () => (await po.seatWithdrawable(s.conn, await ref(s, t))).reason;
-    expect(await say()).toMatch(/the pool closes this position.*reduce-only.*closeStep/); expect(drop().code).toBe(1052);
-    s.w.warp(po.PUSH_LIFE); drop().must(); expect(await say() ?? "").not.toMatch(/close/);
-    s.w.send([po.askClose(s.x.keys, { seat, signer: s.me, qty: po.ALL })], [s.wallet]).must(); expect(await say()).toMatch(/you asked for a close.*ASK_LIFE/); expect(drop().code).toBe(1052);
+  for (const old of [true, false]) it.skipIf(old && !process.env.LEAN_C30_ELF_DIR)(`the pool closes the seat, controller ${old ? "c30: the reason names something that the program lets the owner do" : "c33: what is free goes out meanwhile"}`, async () => {
+    const s = setUp(), t = await seated(s); await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy }); if (old) { s.w.svm.addProgramFromFile(s.x.keys.program.toBase58() as never, `${process.env.LEAN_C30_ELF_DIR}/risk_controller.so`); s.w.warp(1n); } await forced(s, t); s.w.warp(60n); s.w.tick(s.x, PRICE);
+    const drop = () => s.w.send([po.dropClose(s.x.keys, { seat, signer: s.me })], [s.wallet]), seat = (await t.seat()).address, say = async () => po.seatWithdrawable(s.conn, await ref(s, t));
+    if (old) expect(await say()).toEqual({ amount: 0n, reason: expect.stringMatching(/the pool closes this position.*reduce-only/) });
+    else { const { amount, reason } = await say(); expect(reason).toBe(null); s.w.send(po.seatWithdraw(s.x.keys, { ...(await s.w.client.vaultAccounts()), wallet: s.me, portfolio: t.account, holds: true, dest: s.ata, tokenProgram: TOKEN_PROGRAM_ID, amount }), [s.wallet]).must(); expect(amount).toBeGreaterThan(50n * U); }
+    expect(drop().code).toBe(1052); s.w.warp(po.PUSH_LIFE); drop().must(); expect((await say()).reason ?? "").not.toMatch(/close/);
+    s.w.send([po.askClose(s.x.keys, { seat, signer: s.me, qty: po.ALL })], [s.wallet]).must(); expect((await say()).reason).toMatch(/you asked for a close.*ASK_LIFE/); expect(drop().code).toBe(1052);
   });
   it("a price that moves between read and send, with a position: how much too much", async () => {
     const s = setUp(), t = await seated(s); await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy, qty: U });
