@@ -19,9 +19,9 @@
   },
   "risk.ts": {
     "branch": "rw/pool-orders-clients",
-    "commit": "587958f69ebe569fbdca1a4b519f434810e5318a",
+    "commit": "9867724b6ddc6fa773e2e4e8b90aef4e11653de5",
     "uncommitted": false,
-    "sha256": "68ef06c6bccc8431b13e67cf6dad580fce652ce966c1b40b1726f89bb147e6ac"
+    "sha256": "d6875af24e731e6ff6f702b99d34b176c7f7a9fb1c13ef42ded0eb48edf90267"
   },
   "risk-exit.ts": {
     "branch": "rw/pool-orders-clients",
@@ -37,8 +37,8 @@
   },
   "orders.ts": {
     "branch": "rw/pool-orders-clients",
-    "commit": "70922cba5203756e7f07249518e3f6d35f878d06",
-    "uncommitted": true,
+    "commit": "9867724b6ddc6fa773e2e4e8b90aef4e11653de5",
+    "uncommitted": false,
     "sha256": "09842eefbde89aba9059a8ff9e98310ce96eaf0a2965e6121ca257b32298e3ed"
   }
 }

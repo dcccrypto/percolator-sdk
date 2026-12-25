@@ -73,7 +73,8 @@ export function prepareCfg(program: PublicKey, a: { market: PublicKey; creator: 
 export const deriveClosedDex = (program: PublicKey, percolator: PublicKey, mint: PublicKey) => PublicKey.findProgramAddressSync([Buffer.from("pldx"), percolator.toBuffer(), mint.toBuffer()], program)[0];
 /** is this Core dex closed? */
 export const dexIsClosed = (dexData: Uint8Array) => dexData[7] !== 0;
-/** Makes the closed dex: the rent (`lamports` = rent of 80 bytes), then op 26 three times (Allocate, Assign, Core's InitDex). Anybody may send it. */
+/** Makes the closed dex: the rent (`lamports` = rent of 80 bytes), then op 26 three times (Allocate, Assign, Core's InitDex). Anybody may send it.
+ *  All of it only for a new address: if a stranger did the first step or two, send only the missing ones; one too many is refused and nothing of the transaction stays. */
 export function makeDexIxs(program: PublicKey, a: { percolator: PublicKey; mint: PublicKey; payer: PublicKey; tokenProgram: PublicKey; lamports: number }) {
   const dex = deriveClosedDex(program, a.percolator, a.mint), vault = PublicKey.findProgramAddressSync([Buffer.from("dvlt"), dex.toBuffer()], a.percolator)[0];
   const step = () => new TransactionInstruction({ programId: program, data: Buffer.from([26]), keys: [w(dex), w(a.payer, true), r(a.percolator), r(a.mint), w(vault), r(a.tokenProgram), r(SystemProgram.programId)] });
