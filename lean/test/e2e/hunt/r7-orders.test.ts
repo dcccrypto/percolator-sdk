@@ -88,27 +88,37 @@ it("a node that is 40 slots behind when the order is made: its life is counted f
 
 describe("`send` believes the chain, not the servers", () => {
   /** a transaction of the liar's own program that names the seat, writes the line of a fill and, `withOrder`, carries the signed order: the node shows it when it is asked for "liar" */
-  function lie(s: S, withOrder: boolean, extra: (seat: PublicKey) => TransactionInstruction[] = () => []) {
+  function lie(s: S, withOrder: boolean, extra: (seat: PublicKey, own: PublicKey) => TransactionInstruction[] = () => []) {
     const was = s.conn.getTransaction.bind(s.conn), program = Keypair.generate().publicKey; let mine: unknown = null;
     Object.assign(s.conn, { getTransaction: async (sig: string, o: never) => (sig === "liar" ? mine : was(sig, o)) });
     s.desk.odd = (from, m, say) => {
       if (m.t !== "order" || from !== 0) return false;
+      s.w.warp(1n); // after the seat was read
       const o = po.parseOrder(Buffer.from(m.order, "base64")), bytes = withOrder ? Buffer.from(m.order, "base64") : Buffer.alloc(8), hex = (v: bigint) => `0x${v.toString(16)}`;
-      const tx = buildLegacyTx([new TransactionInstruction({ programId: program, data: bytes, keys: [{ pubkey: o.seat, isSigner: false, isWritable: false }] }), ...extra(o.seat)], { payer: s.w.payer.publicKey, blockhash: s.w.svm.latestBlockhash() });
+      const tx = buildLegacyTx([new TransactionInstruction({ programId: program, data: bytes, keys: [{ pubkey: o.seat, isSigner: false, isWritable: false }] }), ...extra(o.seat, program)], { payer: s.w.payer.publicKey, blockhash: s.w.svm.latestBlockhash() });
       tx.sign(s.w.payer);
       mine = { slot: Number(s.w.slot), transaction: { message: VersionedTransaction.deserialize(tx.serialize({ verifySignatures: false })).message }, meta: { err: null, logMessages: [`Program ${program} invoke [1]`, `Program log: 0xaa, ${hex(o.seq)}, 0x1, 0x1, 0x0`, `Program ${program} success`] } };
       say({ t: "sent", id: idOf(m), sig: "liar" });
       return true;
     };
   }
-  // an instruction of the RiskController that names the seat and changes nothing
-  const naming = (s: S) => (seat: PublicKey) => [new TransactionInstruction({ programId: s.x.keys.program, data: Buffer.from([14]), keys: Array.from({ length: 8 }, (_, i) => ({ pubkey: i === 7 ? seat : s.x.keys.cfg, isSigner: false, isWritable: false })) })];
-  for (const [name, withOrder, more] of [["names the number", false, false], ["carries the order", true, false], ["carries the order and names the program", true, true]] as const) it(`a server's own transaction that ${name} changes nothing`, async () => {
-    const s = setUp(), t = await seated(s); lie(s, withOrder, more ? naming(s) : undefined);
+  /** an instruction that looks like FastFill: `at` = where it names the seat */
+  const like = (programId: PublicKey, seat: PublicKey, at: number) => [new TransactionInstruction({ programId, data: Buffer.from([14]), keys: Array.from({ length: 8 }, (_, i) => ({ pubkey: i === at ? seat : programId, isSigner: false, isWritable: false })) })];
+  const cases: [string, boolean, (s: S) => ((seat: PublicKey, own: PublicKey) => TransactionInstruction[]) | undefined][] = [
+    ["names the number", false, () => undefined], ["carries the order", true, () => undefined],
+    ["carries the order and looks like a fill of the seat", true, () => (seat, own) => like(own, seat, 7)],
+    ["carries the order and the fill of another seat", true, (s) => (seat) => like(s.x.keys.program, seat, 6)],
+  ];
+  it.each(cases)("a server's own transaction that %s changes nothing", async (_, withOrder, more) => {
+    const s = setUp(), t = await seated(s); lie(s, withOrder, more(s));
     const r = await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy });
     expect(t.size()).toBe(buy.qty);
     expect(r).toMatchObject({ filled: true, qty: buy.qty });
     if (r.filled) { expect(r.px).toBeGreaterThan(PRICE); expect(r.signature).toMatch(/^tx/); }
+  });
+  it("a node whose list of the seat's transactions is empty: the signature that a server named is looked at", async () => {
+    const s = setUp(), t = await seated(s); Object.assign(s.conn, { getSignaturesForAddress: async () => [] });
+    expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true, qty: buy.qty });
   });
 });
 
