@@ -194,7 +194,8 @@ instructions, and `signersOf(ixs)` names who must sign them.
   fee. The gain is yours. Until then (`seat.forced`) you can close by an order of your own, but neither
   open nor withdraw. If nobody has filled it after `PUSH_LIFE` slots (a minute), `dropClose` takes it back.
 - **A whole position can be too much at once.** After a large move the pool may lack the money to take all of it back (errors 107, 108, 1031, 1035): close a part. For an older pool
-  `riskExitFallback.exitWithSplitFallback` does that; it never ends a market unless called with `windDown: true`. So do not promise that everybody can close everything at any time.
+  `riskExitFallback.exitWithSplitFallback` does that; it never ends a market unless called with `windDown: true`. The other way round, at a price more than 10 % from the market's, Core can refuse a
+  part (107) and take the whole. So do not promise that everybody can close everything at any time.
 - **An exit can end a market.** When nobody has priced it for `maxStaleness` slots, the last way out is Core's: `buildExit` then winds the market down, for everybody, and `steps` contains `windDown`.
   Say so before the user signs. In an older pool, what was opened with it still leaves at the mark first, as much as the pool can close.
 - **A node can be behind.** After `sendIxs`, and after a fill that `send` reports, nothing that is read over the same connection is older than that transaction. For a transaction that was sent another way (a wallet that sends by
