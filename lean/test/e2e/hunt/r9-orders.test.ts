@@ -14,14 +14,14 @@ for (const wish of [true, false]) it(`the servers answer hello but have no live 
   for (let i = 0; i < 4 && s.w.tokens(s.ata) === 0n; i++) { said.push(await failed(s.go())); const a = await t.seat().catch(() => null); asked.push(!!a?.asked); s.w.tick(s.x, PRICE, 60n); if (a?.asked) said.push(`keeper ${settle(s, a.address, t.account).ok}`); }
   expect(asked[0]).toBe(true); expect(s.w.tokens(s.ata), said.join("\n")).toBeGreaterThan(98n * U);
 });
-it("a close that the servers refuse is asked on the chain, whatever they say", async () => { // "far": their own prices are too far apart; "number", "asked", "key": they remember a block that is gone; 1050: the program refused the fill
-  for (const code of ["far", "busy", "late", "twice", "price", "spoil", "number", "asked", "key", "a word of tomorrow", 1050]) {
+it("a close that the servers refuse is asked on the chain, whatever they say", async () => { // "far": their own prices are too far apart; "number", "asked", "key", "flat": they remember a block that is gone; 1050: the program refused the fill
+  for (const code of ["far", "busy", "late", "twice", "price", "spoil", "number", "asked", "key", "flat", "a word of tomorrow", 1050]) {
     const { s, t } = await open(); s.desk.odd = (from, m) => { if (m.t !== "order") return false; if (typeof code === "number") { s.desk.say(from, { t: "failed", id: idOf(m), sig: "x", error: code }); if (from === 2) setTimeout(() => s.w.warp(30n), 50); } else s.desk.say(from, { t: "no", id: idOf(m), code, why: "", never: true }); return true; };
     expect(await failed(s.go()), String(code)).toMatch(/asked on the chain/); expect((await t.seat()).asked, String(code)).toBe(true);
   }
 });
-it("but not when the owner's own limit is what refuses, or nothing is open", async () => {
-  for (const code of ["worst", "flat"]) {
+it("but not when the owner's own limit is what refuses", async () => {
+  for (const code of ["worst"]) {
     const { s, t } = await open(); s.desk.odd = (from, m) => { if (m.t !== "order") return false; s.desk.say(from, { t: "no", id: idOf(m), code, why: "", never: true }); return true; };
     expect(await failed(s.go()), code).toMatch(/not closed/); expect((await t.seat()).asked, code).toBe(false);
   }

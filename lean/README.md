@@ -103,7 +103,7 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
         if (await desk?.look().catch(() => null)) {
           const order = await desk.send(connection, { wallet: me, key: wallet, buys: !long, qty: poolOrders.ALL, reduceOnly: true, worst });
           if (order.filled) log(`closed at ${usd(order.px)}`);
-          else if (["worst", "flat"].includes(order.code)) throw new Error(`not closed: ${words(order.code)}`);
+          else if (order.code === "worst") throw new Error(`not closed: ${words(order.code)}`); // your own limit: it would stop the other way too
           closed = order.filled;
         }
         if (!closed) { // the way without the servers
