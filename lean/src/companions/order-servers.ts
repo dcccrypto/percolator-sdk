@@ -21,7 +21,7 @@ export type OrderResult = { filled: true; signature: string; px: bigint; qty: bi
 /** what two of the servers say now: the lower of two answers, the middle one of three. `prices`: of each server that has one, 1e-6 USD */
 export interface Desk { slot: bigint; prices: bigint[]; capUsd: bigint; minUsd: bigint }
 
-const NEED = 2, /** slots that an order lives */ LIFE = 25n, /** signatures that one server may name */ HINTS = 2, /** transactions of a seat in one answer, and answers read */ MOST = 100, PAGES = 10, /** answers of one server about one order that are looked into at once */ WAKES = 4, ANSWER_MS = 3_000, LOOK_MS = 700, LATE_MS = 20_000, GIVE_UP_MS = 60_000;
+const NEED = 2, /** slots that an order lives */ LIFE = 25n, /** signatures that one server may name */ HINTS = 2, /** transactions of a seat in one answer, and answers read */ MOST = 100, PAGES = 10, /** answers of one server about one order that are looked into at once */ WAKES = 4, ANSWER_MS = 3_000, LOOK_MS = 700, LATE_MS = 45_000, GIVE_UP_MS = 60_000;
 const big = (v: unknown): bigint => { if (typeof v !== "string" || !/^\d{1,20}$/.test(v)) throw new Error("not a number"); return BigInt(v); };
 const sleep = (ms: number) => new Promise<void>((ok) => { setTimeout(ok, ms); });
 type Message = Record<string, unknown>;
@@ -55,6 +55,11 @@ export class OrderServers {
 
   /** The slot, prices and limits of now. `seat`: the servers load it, so its order goes faster. */
   async look(seat?: { address: PublicKey; portfolio: PublicKey }): Promise<Desk> {
+    const all = await this.ask(seat), two = (f: (x: (typeof all)[number]) => bigint) => all.map(f).sort((a, b) => (a < b ? 1 : -1))[NEED - 1];
+    return { slot: two((x) => x.slot), prices: all.map((x) => x.price).filter((p) => p > 0n), capUsd: two((x) => x.capUsd), minUsd: two((x) => x.minUsd) };
+  }
+  /** what each server says, two at least */
+  private async ask(seat?: { address: PublicKey; portfolio: PublicKey }) {
     const pool = this.pool.cfg.toBase58(), said = new Map<number, { slot: bigint; price: bigint; capUsd: bigint; minUsd: bigint }>();
     await new Promise<void>((ok) => {
       const end = () => { clearTimeout(t); this.hears.delete(hear); ok(); }, t = setTimeout(end, ANSWER_MS);
@@ -68,12 +73,13 @@ export class OrderServers {
       this.tell({ t: "hello", pool, ...(seat ? { seat: seat.address.toBase58(), portfolio: seat.portfolio.toBase58() } : {}) });
     });
     if (said.size < NEED) throw new Error("the price servers do not answer for this pool");
-    const all = [...said.values()], two = (f: (x: (typeof all)[number]) => bigint) => all.map(f).sort((a, b) => (a < b ? 1 : -1))[NEED - 1];
-    return { slot: two((x) => x.slot), prices: all.map((x) => x.price).filter((p) => p > 0n), capUsd: two((x) => x.capUsd), minUsd: two((x) => x.minUsd) };
+    return [...said.values()];
   }
+  /** The node says that this slot has come. Does one of the servers, too? Then a node that is wrong would have to have a server that lies with it */
+  private bornOut = (slot: bigint, all: readonly { slot: bigint }[]) => all.some((x) => x.slot >= slot);
 
   /**
-   * Signs one order with the seat's next number, sends it, and waits until the chain says that it filled or no longer can: about 2 s, at most about 15 s.
+   * Signs one order with the seat's next number, sends it, and waits until the chain says that it filled or no longer can: about 2 s, at most about 15 s, or a minute when the servers and the node contradict each other.
    * What is read over `conn` after a fill is not older than it.
    * `worst`: the most a buyer pays or the least a seller gets, the pool's cut in it. `qty` with `reduceOnly`: `ALL` = everything. Throws when it cannot be
    * known; the number then protects: sign again only after reading the seat's position, two orders with one number never both fill. Throws, with nothing
@@ -90,7 +96,8 @@ export class OrderServers {
     if (!seat) throw new Error("this wallet has no seat in the pool: newSeatIxs");
     if (seat.asked && !(seat.forced && a.reduceOnly)) return { filled: false, code: "asked" }; // while the pool closes the seat, its owner may close too
     if (!mayTrade(seat, a.key.publicKey, seat.slot)) return { filled: false, code: "key" };
-    const said = (await this.look(seat)).slot, own = seat.slot - 1n, slot = own > said && own <= said + LIFE ? own : said; // an old one shortens the order's life; one far ahead of what two servers say is wrong, and the order would live on when it seems over
+    const all = await this.ask(seat), said = all.map((x) => x.slot).sort((x, y) => (x < y ? 1 : -1))[NEED - 1], own = seat.slot - 1n; // the lower one of two answers cannot be ahead of the chain
+    const slot = own > said && this.bornOut(own - LIFE, all) ? own : said; // an old one shortens the order's life; with one far ahead the order would live on when it seems over
     const order: Order = { seat: seat.address, seq: seat.seq, qty: a.qty, worst: a.worst, buys: a.buys, reduceOnly: !!a.reduceOnly, madeSlot: slot, lastSlot: slot + LIFE };
     const bytes = orderMessage(order), sig = a.key instanceof Keypair ? signOrderIx(a.key, order).data.subarray(48, 112) : await a.key.sign(bytes);
     const id = `${seat.address.toBase58()}/${seat.seq}`, job = `${id}/${Buffer.from(sig.subarray(0, 8)).toString("hex")}`, no = new Map<number, string | number>(), never = new Set<number>(), told = new Map<string, number>(), woke = new Map<number, number>(), known = new Map<string, bigint>();
@@ -109,15 +116,15 @@ export class OrderServers {
       this.tell({ t: "order", pool: this.pool.cfg.toBase58(), order: bytes.toString("base64"), sig: Buffer.from(sig).toString("base64"), key: a.key.publicKey.toBase58(), portfolio: seat.portfolio.toBase58() });
       while (Date.now() < began + GIVE_UP_MS) {
         await Promise.race([sleep(LOOK_MS), new Promise<void>((ok) => { wake = ok; })]);
+        const now = await readSeat(conn, this.pool, a.wallet).catch(() => null), used = !!now && now.seq > seat.seq; // a node that stumbles is asked again
+        if (used) noOlderThan(conn, now.slot); // the next read shows what this one saw
         if (never.size === 3) return not(); // no two of them ever signed it, whatever has become of the seat
-        const now = await readSeat(conn, this.pool, a.wallet).catch(() => null); // a node that stumbles is asked again
         if (!now) continue;
-        if (now.seq > seat.seq) {
-          noOlderThan(conn, now.slot); // the next read shows what this one saw
-          const r = await findFill(conn, this.pool, { ...seat, used: now.seq - seat.seq, seen: now.slot }, bytes, told.keys(), known); if (r) return r; continue;
+        if (used) {
+          const r = await findFill(conn, this.pool, { ...seat, used: now.seq - seat.seq, seen: now.slot }, bytes, told.keys(), known, began + GIVE_UP_MS); if (r) return r; continue;
         }
-        // its last slot has passed: for the node, and for two of the servers as long as they answer. `not` looks at their words only now, they do not all come in one moment
-        if (now.slot > order.lastSlot && (Date.now() > began + LATE_MS || (await this.look().then((d) => d.slot, () => now.slot)) > order.lastSlot)) return not();
+        // its last slot has passed: for the node, and for a server while they answer, unless that takes much too long. `not` looks at their words only now, they do not all come in one moment
+        if (now.slot > order.lastSlot && (Date.now() > began + LATE_MS || await this.ask().then((x) => this.bornOut(order.lastSlot + 1n, x), () => true))) return not();
       }
     } finally { this.hears.delete(hear); }
     throw new Error("the node does not say what became of the order: read the seat's position before you send another one");
@@ -144,9 +151,9 @@ const closedUnder = (portfolio: PublicKey, lines: readonly string[]) => lines.fi
 /**
  * The number is used: by this order, or by something else (another device, a new key, a close asked on chain, a seat closed for its margin)? Null: not known yet, ask again.
  * `s`: the seat as it was read before the order was made; `told`: signatures that servers named, so only looked at, never believed. "number" is said only
- * when every transaction of the seat since then has been read and all uses of its number are among them. `known`: what was read before.
+ * when every transaction of the seat since then has been read and all uses of its number are among them. `known`: what was read before; `end`: until when it may read on.
  */
-async function findFill(conn: Connection, pool: Pool, s: { address: PublicKey; portfolio: PublicKey; seq: bigint; slot: bigint; /** how many numbers had been used at the slot `seen` */ used: bigint; seen: bigint }, order: Buffer, told: Iterable<string>, known: Map<string, bigint>): Promise<OrderResult | null> {
+async function findFill(conn: Connection, pool: Pool, s: { address: PublicKey; portfolio: PublicKey; seq: bigint; slot: bigint; /** how many numbers had been used at the slot `seen` */ used: bigint; seen: bigint }, order: Buffer, told: Iterable<string>, known: Map<string, bigint>, end: number): Promise<OrderResult | null> {
   /** the fill of this order, or how many numbers the transaction used; null: it cannot be read now */
   const look = async (signature: string): Promise<OrderResult | bigint | null> => {
     const tx = await conn.getTransaction(signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0 }).catch(() => null);
@@ -162,7 +169,9 @@ async function findFill(conn: Connection, pool: Pool, s: { address: PublicKey; p
     if (fills && !f) return null; // whose number it was cannot be read
     if (f?.seq === s.seq) return ours ? { filled: true, signature, px: f.px, qty: f.qty } : { filled: false, code: "number" };
     const used = ops.filter((ix) => ix.data[0] !== 21 || (!cut && asks(linesOf(id, logs, mine.indexOf(ix)))));
-    return BigInt(used.length + (cut ? 0 : closedUnder(s.portfolio, lines))) - (f && f.seq & REST_BIT ? 1n : 0n); // a resting order has a number of its own
+    const n = BigInt(used.length + (cut ? 0 : closedUnder(s.portfolio, lines))) - (f && f.seq & REST_BIT ? 1n : 0n); // a resting order has a number of its own
+    if (logs.length) known.set(signature, n); // without its lines it is read again, another node may have them
+    return n;
   };
   for (const x of told) { const r = await look(x); if (r && typeof r === "object") return r; }
   const list: ConfirmedSignatureInfo[] = []; let others = 0n, all = false;
@@ -173,12 +182,10 @@ async function findFill(conn: Connection, pool: Pool, s: { address: PublicKey; p
   }
   for (const x of list) { // the newest first
     if (x.err || BigInt(x.slot) < s.slot) continue;
+    if (Date.now() > end) return null;
     const r = known.get(x.signature) ?? await look(x.signature);
     if (r === null) all = false; else if (typeof r === "object") return r;
-    else {
-      known.set(x.signature, r);
-      if (BigInt(x.slot) > s.slot && BigInt(x.slot) < s.seen) others += r; // between the two reads of the seat. In the slot of a read: before or after it, nobody knows; the next look has a later one, and what is in the first slot is settled only by three `never`
-    }
+    else if (BigInt(x.slot) > s.slot && BigInt(x.slot) < s.seen) others += r; // between the two reads of the seat. In the slot of a read: before or after it, nobody knows; the next look has a later one, and what is in the first slot is settled only by three `never`
   }
   return all && others >= s.used ? { filled: false, code: "number" } : null;
 }

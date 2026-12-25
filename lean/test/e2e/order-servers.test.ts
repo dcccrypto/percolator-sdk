@@ -69,14 +69,14 @@ describe.skipIf(!haveOrders)("examples/quickstart.mjs", () => {
     expect(s.w.tokens(s.ata)).toBe(100n * U);
   });
 
-  for (const [code, says] of [["worst", /^not closed: .*Your money is/], ["price", /^the price servers do not close it now, so a close of it is asked on the chain.*Your money is/]] as const) it(`stopped with an open position (${code}): it says where the money is; run again, it closes and takes it out`, async () => {
+  for (const [code, says] of [["worst", /^not closed: .*Your money is/], ["price", /^0\.\d+ contracts are still open: a close of it is asked on the chain.*Your money is/]] as const) it(`stopped with an open position (${code}): it says where the money is; run again, it closes and takes it out`, async () => {
     const s = setUp(); let orders = 0;
     s.desk.odd = (_, m, say) => { if (m.t !== "order") return false; const o = po.parseOrder(Buffer.from(m.order, "base64")); if (!o.reduceOnly) return false; orders++; say({ t: "no", id: `${o.seat.toBase58()}/${o.seq}`, code, why: "", never: true }); return true; };
     expect(await rejects(s.go())).toMatch(says);
     expect(orders).toBe(3);
     s.desk.odd = null; s.w.tick(s.x, PRICE, 101n); // a wish on the chain that nobody fills is dropped after 100 slots
-    const { amount } = await s.go();
-    expect(s.w.tokens(s.ata)).toBe(amount);
+    const had = s.w.tokens(s.ata), { amount } = await s.go(); // what was free beside the open part came back in the first run
+    expect(s.w.tokens(s.ata)).toBe(had + amount); expect(had + amount).toBeGreaterThan(99n * U);
     expect(s.lines.filter((l) => l.startsWith("bought at"))).toHaveLength(1);
   });
 

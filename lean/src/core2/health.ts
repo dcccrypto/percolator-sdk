@@ -70,10 +70,6 @@ const marketOf = (markets: Markets, k: PublicKey): Market => {
   return m;
 };
 const isYoung = (m: Market, slot: bigint) => M.young(m.markPrice, slot, m.lastOracleSlot, m.maxStaleness);
-/** may anybody take this leg over? `after`: its portfolio, refreshed */
-const isEligible = (after: Portfolio, l: Portfolio["legs"][number], m: Market, slot: bigint, gains: bigint) =>
-  l.side !== SIDE.FLAT && m.status === STATUS.ACTIVE && isYoung(m, slot) && M.worth(sideOfMarket(m, l.side), l.rawBasis) > 0n &&
-  M.takeoverAllowed(after.capital, after.totalLockedMm, after.totalMm, { lock: l.lockedMm, mm: l.cachedMm, unpaid: l.posPnl }, gains);
 
 export function portfolioHealth(p: Portfolio, markets: Markets, slot: bigint): PortfolioHealth {
   const r = simulateRefresh(p, markets, slot);
@@ -94,7 +90,11 @@ export function portfolioHealth(p: Portfolio, markets: Markets, slot: bigint): P
     equity += pnl;
     mmAll += set.mm; imAll += set.im;
     const now = after.legs.find((x) => x.market.equals(l.market));
-    const young = isYoung(m, slot), eligible = !broke && !!now && isEligible(after, now, m, slot, gains);
+    const active = m.status === STATUS.ACTIVE, young = isYoung(m, slot);
+    const eligible = broke
+      ? false
+      : !!now && now.side !== SIDE.FLAT && active && young && M.worth(side, now.rawBasis) > 0n &&
+        M.takeoverAllowed(after.capital, after.totalLockedMm, after.totalMm, { lock: now.lockedMm, mm: now.cachedMm, unpaid: now.posPnl }, gains);
     return {
       market: l.market, marketId: l.marketId, side: l.side === SIDE.LONG ? "long" : l.side === SIDE.SHORT ? "short" : "flat",
       size, closeSize: l.side === SIDE.FLAT ? 0n : legCloseCapU64(l.rawBasis, totals(m, l.side).contracts, totals(m, l.side).units),
@@ -107,9 +107,10 @@ export function portfolioHealth(p: Portfolio, markets: Markets, slot: bigint): P
 }
 
 /**
- * The first price of `market` (other prices as they are, no funding) at which a position of the portfolio, this one or another, could be taken over or the
+ * The first price of `market` (other prices as they are, no funding) at which the position could be taken over or the
  * portfolio would be broke, or, with `lineBps`, would have less than this margin. Null: no such price, no position there, or a market that is not ACTIVE (its price does not move any more).
- * The present price, if that is already so.
+ * The present price, if that is already so. With positions in several markets (the open dex) this is about the one in `market`: another one can be taken over earlier, for the refresh serves
+ * them in the order of their markets. `portfolioHealth(..).legs` says of each whether it can be now.
  */
 export function liquidationPrice(p: Portfolio, markets: Markets, slot: bigint, market: PublicKey, lineBps?: (m: Market) => bigint): bigint | null {
   const m = marketOf(markets, market), leg = p.legs.find((l) => l.market.equals(market));
@@ -133,8 +134,7 @@ export function liquidationPrice(p: Portfolio, markets: Markets, slot: bigint, m
       const x = marketOf(r.markets, l.market);
       return x.status === STATUS.ACTIVE && isYoung(x, slot) ? plus(s, l.posPnl) : s;
     }, 0n);
-    // the refresh serves the legs in the order of their markets, so it can be another one that runs dry first
-    return r.portfolio.legs.some((l) => isEligible(r.portfolio, l, marketOf(r.markets, l.market), slot, gains));
+    return M.takeoverAllowed(r.portfolio.capital, r.portfolio.totalLockedMm, r.portfolio.totalMm, { lock: now.lockedMm, mm: now.cachedMm, unpaid: now.posPnl }, gains);
   };
   if (bad(m.markPrice)) return m.markPrice;
   /** `no`: a price for which `f` holds, `ok`: one for which it does not; the first that holds between them */

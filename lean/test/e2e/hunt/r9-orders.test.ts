@@ -11,7 +11,7 @@ for (const wish of [true, false]) it(`the servers answer hello but have no live 
   if (wish) { s.desk.down.add(0).add(1).add(2); said.push(await failed(s.go())); s.desk.down.clear(); s.w.tick(s.x, PRICE, 60n); }
   s.desk.odd = (from, m) => { if (m.t !== "order") return false; s.desk.say(from, { t: "no", id: idOf(m), code: "price", why: "", never: true }); return true; };
   const asked: boolean[] = [];
-  for (let i = 0; i < 4 && s.w.tokens(s.ata) === 0n; i++) { said.push(await failed(s.go())); const a = await t.seat().catch(() => null); asked.push(!!a?.asked); s.w.tick(s.x, PRICE, 60n); if (a?.asked) said.push(`keeper ${settle(s, a.address, t.account).ok}`); }
+  for (let i = 0; i < 4 && s.w.tokens(s.ata) < 98n * U; i++) { said.push(await failed(s.go())); const a = await t.seat().catch(() => null); asked.push(!!a?.asked); s.w.tick(s.x, PRICE, 60n); if (a?.asked) said.push(`keeper ${settle(s, a.address, t.account).ok}`); }
   expect(asked[0]).toBe(true); expect(s.w.tokens(s.ata), said.join("\n")).toBeGreaterThan(98n * U);
 });
 it("a close that the servers refuse is asked on the chain, whatever they say", async () => { // "far": their own prices are too far apart; "number", "asked", "key", "flat": they remember a block that is gone; 1050: the program refused the fill
@@ -28,7 +28,7 @@ it("but not when the owner's own limit is what refuses", async () => {
 });
 it("the same with the servers away", async () => {
   const { s, t } = await open(), said: string[] = []; s.desk.down.add(0).add(1).add(2);
-  for (let i = 0; i < 4 && s.w.tokens(s.ata) === 0n; i++) { said.push(await failed(s.go())); const a = await t.seat().catch(() => null); s.w.tick(s.x, PRICE, 20n); if (a?.asked) said.push(`keeper ${settle(s, a.address, t.account).ok}`); }
+  for (let i = 0; i < 4 && s.w.tokens(s.ata) < 98n * U; i++) { said.push(await failed(s.go())); const a = await t.seat().catch(() => null); s.w.tick(s.x, PRICE, 20n); if (a?.asked) said.push(`keeper ${settle(s, a.address, t.account).ok}`); }
   expect(s.w.tokens(s.ata)).toBeGreaterThan(98n * U);
 });
 it("the answer to the last transaction (closeSeat) is lost: what is said, and what the next run does", async () => {
@@ -43,10 +43,10 @@ it("a node of a group that is behind does not show the seat for one call (line 8
   const said = await failed(s.go()); expect(said).toBe("it went through"); expect(s.w.tokens(s.ata)).toBeGreaterThan(98n * U);
 });
 
-it("a wish is left alone for 100 slots with the servers away, then asked again", async () => {
+it("a wish is left alone while the program does not give it back, with the servers away; later the run takes out what is free and asks again", async () => {
   const { s, t } = await open(); s.desk.down.add(0).add(1).add(2); await failed(s.go()); const a = await t.seat();
-  s.w.warp(95n); await failed(s.go()); expect((await t.seat()).askSlot).toBe(a.askSlot);
-  s.w.warp(6n); await failed(s.go()); expect((await t.seat()).askSlot).toBeGreaterThan(a.askSlot);
+  s.w.warp(30n); await failed(s.go()); expect((await t.seat()).askSlot).toBe(a.askSlot);
+  s.w.warp(40n); await failed(s.go()); expect((await t.seat()).askSlot).toBeGreaterThan(a.askSlot);
 });
 
 describe("a no belongs to one order, not to its number", () => {

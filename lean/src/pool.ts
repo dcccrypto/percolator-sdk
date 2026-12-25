@@ -92,29 +92,32 @@ export async function readStake(conn: Reader, k: PoolPrograms, address: PublicKe
   if (!s) throw new Error(`the receipt ${address.toBase58()}: account not found`);
   return s;
 }
-/** null: there is no receipt (any more) */
-async function stakeAt(conn: Reader, k: PoolPrograms, address: PublicKey): Promise<{ stake: StakeView; read: OneRead } | null> {
+/** null: there is no receipt (any more), or with `bad`: it, its pool or its market is not what it should be. A node that does not answer throws all the same */
+async function stakeAt(conn: Reader, k: PoolPrograms, address: PublicKey, bad?: (why: string) => void): Promise<{ stake: StakeView; read: OneRead } | null> {
   let names: PublicKey[] = [];
   for (let i = 0; i < TRIES; i++) {
     const read = await readTogether(conn, [address, k.dex, ...names]);
-    if (isEmpty(read.account(address))) return null;
-    const receipt = checkedReceipt(read, address, k), has = (x: PublicKey) => names.some((n) => n.equals(x));
-    const at = has(receipt.pool) ? checkedPool(read, receipt.pool, k) : null, next = [receipt.pool, ...(at ? [at.pool.market] : [])];
-    if (!at || !has(at.pool.market)) { names = next; continue; }
-    const m = marketOrWhy(read.account(at.pool.market), at.pool, k); // the one with the pool's number: whatever else lies there has nothing to do with the shares
-    return { stake: stakeOf(address, receipt, view(read, receipt.pool, k, at, typeof m === "string" ? null : m)), read };
+    try {
+      if (isEmpty(read.account(address))) return null;
+      const receipt = checkedReceipt(read, address, k), has = (x: PublicKey) => names.some((n) => n.equals(x));
+      const at = has(receipt.pool) ? checkedPool(read, receipt.pool, k) : null, next = [receipt.pool, ...(at ? [at.pool.market] : [])];
+      if (!at || !has(at.pool.market)) { names = next; continue; }
+      const m = marketOrWhy(read.account(at.pool.market), at.pool, k); // the one with the pool's number: whatever else lies there has nothing to do with the shares
+      return { stake: stakeOf(address, receipt, view(read, receipt.pool, k, at, typeof m === "string" ? null : m)), read };
+    } catch (e) { if (!bad) throw e; bad((e as Error).message); return null; }
   }
   throw new Error("the node's answers do not fit together: read again");
 }
 /** All receipts of a holder with this Core and dex, each with its pool, also where the market is gone. `market`, `kind`: only those. `skipped`: a receipt that cannot be read, and why */
 export async function findStakes(conn: Connection, k: PoolPrograms, a: { owner: PublicKey; market?: PublicKey; kind?: PoolKind }, skipped?: (receipt: PublicKey, why: string) => void): Promise<StakeView[]> {
   const out: StakeView[] = [];
-  for (const row of await discoverReceipts(conn, k.insuranceModule, { owner: a.owner })) try {
-    const r = await readTogether(conn, [row.data.pool]), pool = parseInsPool(ownedData(r.account(row.data.pool), row.data.pool, k.insuranceModule, "the pool", "InsuranceModule"));
+  for (const row of await discoverReceipts(conn, k.insuranceModule, { owner: a.owner })) {
+    const r = await readTogether(conn, [row.data.pool]), bad = (why: string) => skipped?.(row.address, why); let pool;
+    try { pool = parseInsPool(ownedData(r.account(row.data.pool), row.data.pool, k.insuranceModule, "the pool", "InsuranceModule")); } catch (e) { bad((e as Error).message); continue; }
     if (!pool.percolator.equals(k.core) || !pool.dex.equals(k.dex) || (a.market && !pool.market.equals(a.market)) || (a.kind && NAMES[pool.poolKind] !== a.kind)) continue;
-    const s = await stakeAt(conn, k, row.address);
+    const s = await stakeAt(conn, k, row.address, bad);
     if (s) out.push(s.stake); // else it was closed since the list was made
-  } catch (e) { skipped?.(row.address, (e as Error).message); }
+  }
   return out;
 }
 function checkedReceipt(r: OneRead, address: PublicKey, k: PoolPrograms): ModuleInsReceipt {

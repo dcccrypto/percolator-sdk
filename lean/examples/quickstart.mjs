@@ -12,8 +12,12 @@ const MAX_COST_BPS = 500n;
 /** a refusal in words: of the price servers, of an add-on program, or of Core */
 const words = (code) => orderErrorText(code) ?? (typeof code === "string" ? `refused: ${code}` : describeCompanionError(code)?.name ?? explainLeanError({}, null, `custom program error: 0x${code.toString(16)}`).line);
 const why = (e) => (customErrorCode(e) === null ? e.message : words(customErrorCode(e)));
-/** what your price limit is counted from: the market's price as the node says it, or as the price servers do (the middle one of three), whichever is better for you. A node that is wrong does not set your limit alone */
-const fair = (mark, prices, buys) => { const p = prices.toSorted((a, b) => (a < b ? -1 : 1)), said = p.length < 2 ? mark : p[buys ? 1 : p.length - 2]; return said < mark === buys ? said : mark; };
+/** What your price limit is counted from: the market's price, as the node says it. A node that is wrong does not set your limit alone: it is never worse for you than the price of the servers (the middle one of
+ *  three) by more than `far` %. The market follows a fast token with a delay, so for a close that has to be a good deal */
+const fair = (mark, prices, buys, far) => {
+  const p = prices.toSorted((a, b) => (a < b ? -1 : 1)), said = p.length < 2 ? mark : (p[buys ? 1 : p.length - 2] * (buys ? 100n + far : 100n - far)) / 100n;
+  return said < mark === buys ? said : mark;
+};
 
 /** `wait`: how many ms it stays to see a close filled that is asked on the chain */
 export async function quickstart(connection, manifest, wallet, symbol, log = console.log, wait = 60_000) {
@@ -56,7 +60,7 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
       // from the market's (ORDER_GAP); on top of it comes the pool's cut. Refused because the price moved = nothing was bought: look again, twice at most
       for (let tries = 3; tries > 0; tries--) {
         const { market: { markPrice } } = await client.getMarket(symbol), qty = (20_000_000n * 1_000_000n) / markPrice; // 1 USDC, 1 contract and a price of 1 are all 1_000_000n
-        const { prices } = await desk.look(), worst = (fair(markPrice, prices, true) * (10_000n + poolOrders.ORDER_GAP) * (10_000n + costBps)) / 100_000_000n + 1n;
+        const { prices } = await desk.look(), worst = (fair(markPrice, prices, true, 0n) * (10_000n + poolOrders.ORDER_GAP) * (10_000n + costBps)) / 100_000_000n + 1n;
         log(`buying ${usd(qty)} contracts at about ${usd(markPrice)}: the pool asks at most ${percent} % on top, the worst price taken is ${usd(worst)}`);
         const order = await desk.send(connection, { wallet: me, key: wallet, buys: true, qty, worst });
         refused = order.filled ? null : words(order.code);
@@ -68,7 +72,7 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
     // close all of it. What was opened with the pool goes back at the price, without a cut
     const { pool, address, portfolio } = seat, position = (await client.getPositions(portfolio)).find((p) => p.market.equals(market));
     if (position) {
-      const long = position.side === "long", { market: now } = await client.getMarket(symbol), limit = (prices) => (fair(now.markPrice, prices, !long) * (long ? 95n : 105n)) / 100n;
+      const long = position.side === "long", { market: now } = await client.getMarket(symbol), limit = (prices) => (fair(now.markPrice, prices, !long, 20n) * (long ? 95n : 105n)) / 100n;
       log(`open: ${position.side} ${usd(position.size)} contracts, worth ${usd(position.notional)}`);
       // the market is ending: everybody leaves at its last price, without an order. Or the closing of a broke account has cut the position down to nothing: it is cleared away
       if (now.statusName !== "Active" || position.closeSize === 0n) {
@@ -113,8 +117,7 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
     // a market that has ended pays a gain only when somebody asks for it
     if ((await client.getPortfolio(portfolio)).legs.length && (await client.getMarket(symbol)).market.statusName === "Resolved") await send(await client.claimResolved({ portfolio, market }));
     const { legs } = await client.getPortfolio(portfolio);
-    let reason;
-    ({ amount, reason } = await poolOrders.seatWithdrawable(connection, seat));
+    ({ amount } = await poolOrders.seatWithdrawable(connection, seat));
     if (amount > 0n) await send(poolOrders.seatWithdraw(pool, { ...(await client.vaultAccounts()), wallet: me, portfolio, holds: legs.length > 0, dest: usdc, tokenProgram: TOKEN_PROGRAM_ID, amount }));
     log(`${usd(amount)} USDC back in the wallet`);
     if (late && legs.length) { // a part is still open: its margin stays here, and the close is asked again
@@ -125,7 +128,7 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
     }
     const rest = await client.getPortfolio(portfolio), owed = rest.legs.reduce((sum, l) => sum + l.posPnl, 0n);
     if (owed > 0n) log(`a gain of ${usd(owed)} USDC is still owed to you: run this program again later to take it out`);
-    if (!rest.legs.length && rest.capital > 0n) throw new Error(reason ?? `${usd(rest.capital)} USDC are still in it`);
+    if (!rest.legs.length && rest.capital > 0n) throw new Error(`${usd(rest.capital)} USDC are still in it`);
     if (!rest.legs.length) await send([poolOrders.closeSeat(pool, { wallet: me, portfolio })]) // empty: its rent comes back too
       .catch((e) => log(`the money is out, but the node does not say that the empty account is closed: ${why(e)}`));
   } catch (e) {
