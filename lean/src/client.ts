@@ -152,8 +152,13 @@ export class LeanClient {
   }
 
   // ------------------------------------------------------------ accounts and money
-  /** `portfolio` is a fresh keypair's public key: it signs. The rent is what the chain asks, unless `rentLamports` is given. */
+  /** In a closed dex a wallet has no trading account of its own, only the seat of a pool (`companions.poolOrders`). The chain refuses the rest; this says it before. */
+  private async onlySeatsIn(what: string): Promise<void> {
+    if ((await this.getDex()).closed) throw new Error(`${what}: not on this dex. It is closed: you trade here from a seat in a market's pool (companions.poolOrders.newSeatIxs), not from an account of your own`);
+  }
+  /** `portfolio` is a fresh keypair's public key: it signs. The rent is what the chain asks, unless `rentLamports` is given. Throws on a closed dex. */
   async createPortfolio(a: { owner: PublicKey; portfolio: PublicKey; payer?: PublicKey; rentLamports?: number }): Promise<TransactionInstruction[]> {
+    await this.onlySeatsIn("a trading account of a wallet");
     const lamports = a.rentLamports ?? (await this.conn.getMinimumBalanceForRentExemption(PORTFOLIO_SIZE));
     return [
       createProgramAccount({ payer: a.payer ?? a.owner, account: a.portfolio, programId: this.programs.percolator, space: PORTFOLIO_SIZE, lamports }),
@@ -207,11 +212,11 @@ export class LeanClient {
   // ------------------------------------------------------------ trading against the PropAmm
   private makerOf(symbol: string): LeanMakerRef {
     const m = this.ref(symbol).maker ?? this.deployment.maker;
-    if (!m) throw new Error(`no maker for ${symbol} in this deployment`);
+    if (!m) throw new Error(`${symbol} has no PropAmm maker: it trades against its pool (companions.poolOrders, or riskExit.buildTrade for a pool of version 7)`);
     return m;
   }
   private get propAmm(): PublicKey {
-    if (!this.programs.propAmm) throw new Error("this deployment has no PropAmm: markets of the Launcher trade against their pool (riskExit.buildTrade)");
+    if (!this.programs.propAmm) throw new Error("this deployment has no PropAmm: markets of the Launcher trade against their pool (companions.poolOrders, or riskExit.buildTrade for a pool of version 7)");
     return this.programs.propAmm;
   }
   /** the maker's settings: an account of this deployment's PropAmm */
@@ -330,8 +335,9 @@ export class LeanClient {
     if (!r.ok) throw new Error(r.code === 116 ? "the portfolio can pay what it owes: nothing to close" : `the program would refuse this now: ${r.reason}`);
     return [liquidatePortfolio(this.programs.percolator, { dex: this.deployment.dex, portfolio: a.portfolio, markets: marketsOf(p).map((x) => x.market) })];
   }
-  /** refresh both, then take over up to `contracts` of the loser's position in `market` */
+  /** refresh both, then take over up to `contracts` of the loser's position in `market`. Throws on a closed dex */
   async takeover(a: { loser: PublicKey; takerPortfolio: PublicKey; taker: PublicKey; market: PublicKey; contracts: bigint }): Promise<TransactionInstruction[]> {
+    await this.onlySeatsIn("taking over a position");
     const s = await this.snapshot([a.loser, a.takerPortfolio]), l = s.portfolio(a.loser), t = s.portfolio(a.takerPortfolio);
     return [
       ...this.refreshIx(a.loser, l),

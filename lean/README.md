@@ -170,6 +170,11 @@ them when the market has ended and was closed: enough for `seatWithdraw`, which 
 which it gets too little, or null (for a seat give `poolOrders.closeLine` as the third argument: see "Your margin gets too small"); `getPositions` size, side and worth. `getWithdrawable` leaves the initial margin of an open position in, which is more than the maintenance margin.
 For a seat ask `poolOrders.seatWithdrawable(connection, seat)`: its pool keeps the margin at its own leverage in, which is more again. With 2x and a position of 40 USDC, 20 USDC stay.
 
+**One dex, one client.** A manifest names one dex: one vault and the markets in it. Where a network has two (users' markets in one, markets on public feeds in the other), it has two manifests, and you make one
+`LeanClient` for each. The dex of users' markets is closed (`(await client.getDex()).closed`): only pools and their seats have trading accounts there. So no other wallet stands against a pool behind its back, and
+`createPortfolio` and `takeover` throw there before anything is sent. Everything on this page works from a seat. A seat in a dex that the network has left behind is not lost: `quickstart.mjs` with that
+dex's manifest finds it, closes and takes the money out.
+
 **Older pools** (`riskCfg.version` 7) take the order as a transaction: `riskExit.priceGate` (is it open, and what may it ask), `buildTrade`, `buildExit`. The builders of one kind throw for the other.
 
 All money, prices and sizes are whole numbers (bigint) with six decimals. Nothing here signs or sends except `sendIxs`: every other function gives back

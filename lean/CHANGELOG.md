@@ -19,6 +19,9 @@ and `buildExit` throws where it would need the program's Trade. `orderIxs` now w
 position its margin at the pool's leverage stays in, not only Core's, else the program refuses (1025). `Seat.forced`: the pool itself closes the position, and its owner cannot take that back for `PUSH_LIFE` slots, only close by an order
 of their own before.
 
+**Closed dex** (Core with byte 7 of the dex). Pools of users' markets are made in a dex in which only the RiskController opens trading accounts: pools and seats. `Dex.closed` says so; `createPortfolio` and
+`takeover` throw there with the reason. A manifest and a `LeanClient` stand for one dex: a network with two has two manifests.
+
 **Reading**
 - One way to read: `readTogether` (accounts and the clock out of one call) and `readSnapshot` (portfolios with all of their markets). Every account is checked for its program, size,
   marker, dex and market number before its bytes mean anything; answers that contradict each other are read again and then refused.

@@ -69,6 +69,16 @@ export interface Dials {
 export function prepareCfg(program: PublicKey, a: { market: PublicKey; creator: PublicKey }) {
   return new TransactionInstruction({ programId: program, data: Buffer.from([8]), keys: [w(deriveRiskCfg(program, a.market, a.creator)[0]), r(a.market), r(a.creator), r(SystemProgram.programId)] });
 }
+/** The closed dex of a Core program and a mint. In it only this program opens portfolios: pools and seats. */
+export const deriveClosedDex = (program: PublicKey, percolator: PublicKey, mint: PublicKey) => PublicKey.findProgramAddressSync([Buffer.from("pldx"), percolator.toBuffer(), mint.toBuffer()], program)[0];
+/** is this Core dex closed? */
+export const dexIsClosed = (dexData: Uint8Array) => dexData[7] !== 0;
+/** Makes the closed dex: the rent (`lamports` = rent of 80 bytes), then op 26 three times (Allocate, Assign, Core's InitDex). Anybody may send it. */
+export function makeDexIxs(program: PublicKey, a: { percolator: PublicKey; mint: PublicKey; payer: PublicKey; tokenProgram: PublicKey; lamports: number }) {
+  const dex = deriveClosedDex(program, a.percolator, a.mint), vault = PublicKey.findProgramAddressSync([Buffer.from("dvlt"), dex.toBuffer()], a.percolator)[0];
+  const step = () => new TransactionInstruction({ programId: program, data: Buffer.from([26]), keys: [w(dex), w(a.payer, true), r(a.percolator), r(a.mint), w(vault), r(a.tokenProgram), r(SystemProgram.programId)] });
+  return [SystemProgram.transfer({ fromPubkey: a.payer, toPubkey: dex, lamports: a.lamports }), step(), step(), step()];
+}
 /** What goes before InitRisk in the same transaction: always these three, whatever strangers sent to the address or called before.
  *  `lamports` = rent of `RC_CFG_SIZE` bytes. */
 export function prepareCfgIxs(program: PublicKey, a: { market: PublicKey; creator: PublicKey; payer: PublicKey; lamports: number }) {

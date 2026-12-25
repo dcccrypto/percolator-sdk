@@ -12,8 +12,8 @@ import { companions } from "../../../src/index.js";
 export { U, companions };
 export const po = companions.poolOrders, PRICE = ROUND + 37n;
 const quickstart = run as (c: Connection, manifest: unknown, wallet: Keypair, symbol: string, log: (s: string) => void) => Promise<{ account: PublicKey; amount: bigint }>;
-export function setUp(kind: "verified" | "user" = "user") {
-  const w = new LaunchWorld(undefined, ORDERS_DIR), x = kind === "verified" ? w.verified() : w.userMarket(), wallet = Keypair.generate(), me = wallet.publicKey, mint = w.mint.publicKey, ata = getAssociatedTokenAddressSync(mint, me);
+export function setUp(kind: "verified" | "user" = "user", dir = ORDERS_DIR, before = (_: LaunchWorld) => {}) {
+  const w = new LaunchWorld(undefined, dir); before(w); const x = kind === "verified" ? w.verified() : w.userMarket(), wallet = Keypair.generate(), me = wallet.publicKey, mint = w.mint.publicKey, ata = getAssociatedTokenAddressSync(mint, me);
   w.fund(me);
   w.send([createAssociatedTokenAccountInstruction(w.payer.publicKey, ata, me, mint), createMintToInstruction(mint, ata, w.admin.publicKey, 100n * U)], [w.admin]).must();
   for (let i = 0; i < 5; i++) w.tick(x, PRICE);
