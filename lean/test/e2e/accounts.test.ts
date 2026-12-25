@@ -4,7 +4,7 @@ import { Keypair, type Connection, type PublicKey, type TransactionInstruction }
 import { World, haveElfs, U, PRICE, type TestMarket, type Trader } from "./world.js";
 import {
   LeanClient, LegOff, MAX_PRICE, MktOff, PflOff, SIDE, STATUS, buildLegacyTx, closeMarket, discoverPortfolios, legacySize, loadMarkets,
-  passedMarkets, realizeFlatLegs, resolveMarket, setPortfolioMatcher, startWindDown, trade, type LeanMarketRef,
+  passedMarkets, resolveMarket, setPortfolioMatcher, startWindDown, trade, type LeanMarketRef,
 } from "../../src/index.js";
 import { SystemInstruction } from "@solana/web3.js";
 import { decodeMatcherOrders } from "../orders.js";
@@ -44,15 +44,17 @@ describe.skipIf(!haveElfs)("the maker's settings", () => {
 });
 
 describe.skipIf(!haveElfs)("portfolios and markets", () => {
-  it("realizeFlatLegs builds nothing for a portfolio that is not Core's", async () => {
-    const { w, sol, alice } = await trading(), fake = key(), core = w.programs.percolator, conn = w.connection();
+  it("realizeFlat builds nothing for a portfolio that is not of this Core and dex", async () => {
+    const { w, sol, alice } = await trading(), fake = key(), core = w.programs.percolator;
     patched(w, alice.portfolio, (d) => {
       const o = PflOff.headerSize; d[o] = 1; d[o + LegOff.side] = SIDE.FLAT; d.writeBigUInt64LE(sol.id, o + LegOff.marketId); sol.key.toBuffer().copy(d, o + LegOff.market); d.writeBigUInt64LE(50n * U, o + LegOff.posPnl);
     });
-    expect((await realizeFlatLegs(conn, alice.portfolio, { percolator: core })).length).toBe(1);
+    expect((await w.client.realizeFlat({ portfolio: alice.portfolio })).length).toBe(1);
     w.setData(fake, key(), w.data(alice.portfolio));
-    await expect(realizeFlatLegs(conn, fake, { percolator: core })).rejects.toThrow(/not an account of this deployment/);
-    expect(await realizeFlatLegs(conn, key(), { percolator: core })).toEqual([]);
+    await expect(w.client.realizeFlat({ portfolio: fake })).rejects.toThrow(/not an account of this deployment/);
+    w.setData(fake, core, w.data(alice.portfolio)); patched(w, fake, (d) => key().toBuffer().copy(d, 8));
+    await expect(w.client.realizeFlat({ portfolio: fake })).rejects.toThrow(/dex/);
+    expect(await w.client.realizeFlat({ portfolio: key() })).toEqual([]);
   });
   it("a market made again at the same address is not shown under the old name", async () => {
     const w = new World(), kp = Keypair.generate(), core = w.programs.percolator, old = w.addMarket("SOL", { maxStaleness: 10n }, PRICE, kp), client = w.client, alice = await w.trader(1_000n * U);
@@ -261,10 +263,10 @@ describe.skipIf(!haveElfs)("what the client refuses on its own", () => {
     const { w, sol, alice } = await trading();
     await expect(w.client.claimResolved({ portfolio: alice.portfolio, market: sol.key })).rejects.toThrow(/no place in that market/);
   });
-  it("realizeFlatLegs builds nothing while every place holds a position", async () => {
+  it("realizeFlat builds nothing while every place holds a position", async () => {
     const { w, alice, order } = await trading();
     w.send(await w.client.openPosition(order), [alice.kp]).must();
-    expect(await realizeFlatLegs(w.connection(), alice.portfolio, { percolator: w.programs.percolator })).toEqual([]);
+    expect(await w.client.realizeFlat({ portfolio: alice.portfolio })).toEqual([]);
   });
   it("a takeover is given the markets of both portfolios", async () => {
     const { w, sol, alice } = await trading(), other = w.addMarket("B"), bob = await w.trader(1_000n * U);

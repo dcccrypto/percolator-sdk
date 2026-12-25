@@ -7,10 +7,10 @@ export async function stake(connection, client, wallet, symbol, log = console.lo
   const owner = wallet.publicKey, usdc = getAssociatedTokenAddressSync(client.deployment.quoteMint, owner), send = (ixs, ...signers) => sendIxs(connection, wallet, ixs, signers);
   const { address: market } = await client.getMarket(symbol);
 
-  // what it gives now ({ shares, minShares, worth, .. }), and the same order signed. The receipt is a new account that signs once; its address is what you keep
+  // what it gives now ({ shares, minShares, worth, withdrawDelaySlots, .. }), and the same order signed. The receipt is a new account that signs once
   const quote = await client.previewPoolDeposit({ market, kind: "buffer", amount: 5_000_000n }), receipt = Keypair.generate();
   await send(await client.poolDeposit({ ...quote, owner, sourceToken: usdc, receipt: receipt.publicKey }), receipt);
-  const [mine] = await client.findStakes({ owner, market }); // finds it again without its address
+  const mine = await client.getStake(receipt.publicKey); // keep the address; client.findStakes({ owner }) finds all receipts of a wallet without it
 
   // out: ask, wait, take. The wait begins when you ask, and the last deposit has a waiting time of its own
   await send(await client.poolRequestWithdraw({ receipt: mine.address, owner }));

@@ -11,8 +11,9 @@
  *     because a refusal of the second would take the free one with it.
  *     The part that no record covers is an opening for the pool: it needs the price check (`openGate`), and throws while that would refuse.
  *   - ACTIVE, the position is worth no contract (a liquidation has cut its side): Core ClearPosition, then SyncRec for the record.
- *   - ACTIVE, the price is too old: who only closes at the mark needs no young price, so the Trade still works if the record covers all
- *     of it and the LP can close as much itself. Otherwise Core StartWindDown (anybody may call it), then as below.
+ *   - ACTIVE, the price is too old: who only closes at the mark needs no young price, so what the record covers still goes by a Trade if
+ *     the LP can close as much itself, and `rest` says what is left. When nothing can go that way: Core StartWindDown (anybody may call it),
+ *     then as below.
  *   - WINDDOWN: no order. Core ClearPosition, then SyncRec. No counterparty is needed; the whole position goes (a smaller `qty` is ignored).
  * A Core RefreshPortfolio of the holder comes first wherever Core asks for settled positions: before ClearPosition, and before a Trade
  * if the portfolio has a place in another market.
@@ -90,8 +91,8 @@ function gateOf(s: Snapshot, market: PublicKey, m: Market, cfg: rc.RiskCfg, proo
   const relay = parseRelayCfg(at.data), user = rc.isUserMarket(m);
   if (!deriveRelayPda(at.owner, proof.relayCfg)[0].equals(m.oracleAuth) || !relay.market.equals(market)) throw no("relayCfg is not the relay of this market");
   if (!relay.sourceAccount.equals(proof.feed)) throw no(`the relay reads ${relay.sourceAccount.toBase58()}, not ${proof.feed.toBase58()}`);
-  // the feed was closed, and somebody sent lamports to its address: still no price
-  const f = there?.owner.equals(relay.sourceOwner) ? there : null;
+  // no price: the feed was closed (and somebody sent lamports to its address), or it was made again under other pushers than the relay was set up with
+  const own = there?.owner.equals(relay.sourceOwner) ? there : null, f = own && user && own.data.length === FEED_SIZE && !parseFeed(own.data).set.toBuffer().equals(relay.sourceFeedId) ? null : own;
   if (relay.sourceType !== (user ? SOURCE_PUSH : SOURCE_PYTH_V2) || (f && user && f.data.length !== FEED_SIZE)) throw no("the price account is not of the kind that this market needs");
   let source: rc.SourceNow = { price: 0n, old: false, halted: relay.halt !== 0 };
   if (f && user) {
@@ -160,8 +161,8 @@ const EXIT_REFUSAL: Record<rc.Refusal, string> = {
   halted: "the market's price is halted", cap: "the market's open interest is over its cap", ended: "the market is ending", asleep: "the market's price has not been updated for a while",
 };
 /** Leave the market with `qty` contracts (default: everything). No steps = nothing to leave. `rest` above 0: the covered part goes now, the
- *  rest needs another call after it. On an old price a part that the pool cannot close by itself is refused here (throws): only a whole exit
- *  may wind the market down. The order is reduce-only; a part that no record covers pays the pool's spread, at most the edge of Core's band.
+ *  rest needs another call after it. On an old price, when no covered part can go, a wish to close a part is refused here (throws): only a
+ *  whole exit may wind the market down. The order is reduce-only; a part that no record covers pays the pool's spread, at most the edge of Core's band.
  *  Version 8 pool: throws where an order would be needed; what is left are the ways through Core (ended market, price too old, side cut). */
 export async function buildExit(conn: Reader, a: ExitCtx, qty: bigint = MAXQ): Promise<Exit> {
   if (qty <= 0n) throw new RangeError(`exit: qty must be above 0, got ${qty}`);
@@ -177,8 +178,8 @@ export async function buildExit(conn: Reader, a: ExitCtx, qty: bigint = MAXQ): P
   if (dead && m.status === STATUS.ACTIVE && worth > 0n && !old) throw new Error("the market was closed and made again at its address: this pool is the old one's, and it takes no order for the new one");
   let trade = m.status === STATUS.ACTIVE && worth > 0n && !dead;
   if (trade && old) { // only at the mark, and only if the LP can close the same amount itself and does not owe more than it has (Core: 107)
-    const lp = openLeg(L, a.market);
-    trade = !signedOnly(cfg) && covered >= ask && !!lp && lp.side !== leg.side && worthOf(m, lp) >= ask && rc.freshState(m, L, a.market).debt === 0n;
+    const lp = openLeg(L, a.market), part = covered < ask ? covered : ask;
+    trade = !signedOnly(cfg) && part > 0n && !!lp && lp.side !== leg.side && worthOf(m, lp) >= part && rc.freshState(m, L, a.market).debt === 0n;
   }
   if (trade && signedOnly(cfg)) throw new Error(`${SIGNED_ONLY}. It refuses the reduce-only Trade: a seat closes with a signed reduce-only order, or asks a close on chain (companions.poolOrders.askClose) when the price servers are away`);
   if (trade) {

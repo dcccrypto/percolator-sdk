@@ -32,7 +32,8 @@ describe.skipIf(!haveElfs)("the pool behind a market", () => {
   for (const kind of ["buffer", "insurance"] as const) it(`${kind}: put in, wait, take out, close`, async () => {
     const p = pooled(kind), { w } = p, c = w.client, h = holder(w);
     const q = await c.previewPoolDeposit({ ...p.at, amount: 100n * U });
-    expect([q.shares, q.minShares]).toEqual([100n * U - 1_000n, 99n * U - 990n]);
+    expect([q.shares, q.minShares, q.withdrawDelaySlots, q.cooldownSlots]).toEqual([100n * U - 1_000n, 99n * U - 990n, 20n, 10n]);
+    for (const [wait, n] of [["withdrawDelaySlots", 19n], ["cooldownSlots", 9n]] as const) await expect(put(p, h, 100n * U, { ...q, [wait]: n })).rejects.toThrow(new RegExp(`${wait}.*longer than the ${n}`));
     const sol = w.lamportsOf(h.kp.publicKey);
     (await put(p, h, 100n * U, q)).must();
     let s = await c.getStake(h.receipt.publicKey);
@@ -174,7 +175,8 @@ describe.skipIf(!haveElfs)("what the pool client refuses", () => {
   });
   it("the fewest shares taken is never 0, which the program would read as any", async () => {
     const { p, c } = await held();
-    expect((await c.previewPoolDeposit({ ...p.at, amount: U, maxSlippageBps: 10_000n })).minShares).toBe(1n);
+    const any = await c.previewPoolDeposit({ ...p.at, amount: U, maxSlippageBps: 10_000n });
+    expect([any.minShares, any.maxSlippageBps, (await c.previewPoolDeposit({ ...p.at, amount: U })).maxSlippageBps]).toEqual([1n, 10_000n, 100n]);
   });
   it("a deposit of 0", async () => {
     const { p, c } = await held();

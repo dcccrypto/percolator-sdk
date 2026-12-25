@@ -22,24 +22,27 @@ would need the program's Trade. `orderIxs` now wants the pool's parsed cfg (`ris
 - `CompanionClient.findMarketRecord`: each row has `kind` (`"verified"`, `"user"` or null) and `why`; user markets bring their feed. `getRiskPool(market, client.coreKeys)`: all accounts that an
   order against the pool names, from the market's address alone. `readRiskCfg` takes the Core and dex, and gives null for the cfg of an earlier market at the address.
 
-- After `sendIxs`, what is read over the same connection is never older than that transaction, whichever node answers.
+- After `sendIxs`, what is read over the same connection is never older than that transaction, whichever node answers. For a transaction that was sent another way, tell it the slot:
+  `noOlderThan(connection, slot)`. More than 99 markets (`getMarkets`), and portfolios of a scan with their markets (`marketsFor`), are several reads, so not of one moment.
+- `realizeFlatLegs` is now `client.realizeFlat({ portfolio })`.
 
 **Trading**
 - `openPosition` works the order out as the program would and throws when it would be refused; `previewTrade().result` says the same. `withdraw` throws above what is free now, `liquidate` on a healthy
-  account. A close is always built.
+  account. `riskExit.buildExit` is the way out of a Launcher market. `closePosition` (against the PropAmm) throws when the maker takes no orders, the price is too old, or the order is too small or too large for one fill.
 - Every order names its worst price. `riskExit.buildTrade` / `orderIxs` throw without `limitPx` (`riskController.NO_LIMIT` = any price); a `limitPrice` of 0 throws; `propAmmUpdate` wants `paused`.
   `openPosition({ ...preview, taker })` signs what was shown. Without a limit it is 1 % from the maker's price, for a close too: `1n` (long) or `MAX_PRICE` (short) closes at any price.
 - An order for more than the maker fills in one transaction throws, unless `partial` is set. An order that does not fit into a transaction throws and says what to do (`refresh: false`).
 - **Open gate**: an order that can open brings the price check, so the pool keys need `feedProof`; `riskExit.openGate(conn, pool, order)` says before whether it would be let in, with a text for the
   user, and `maxCostBps`, the most that the pool may ask on top of the mark: a `limitPx` has to leave room for it. It also says no in a market that is ending (`ended`) or whose mark is too old
   (`asleep`). `orderIxs` takes the parsed market (`m`) and the account at the record's address (`rec`, null = none). A close that the record covers goes without the check, at any age of the price.
-- `buildExit` sells first what the holder's record covers, at the mark; `rest` above 0 = send it, then call again. It winds a market down only for a whole exit on an old price. It names another market
+- `buildExit` sells first what the holder's record covers, at the mark; `rest` above 0 = send it, then call again. On an old price that part still goes first; only when
+  nothing can go at the mark does a whole exit wind the market down. It names another market
   whose old price is in the way, and winds that one down only when told (`windDownOthers`). `exitWithSplitFallback` waits until the node shows an order that landed, and says why it stopped. It tries smaller
-  pieces after 107, 108, 1031 and 1035.
+  pieces after 107, 108, 1031 and 1035. It ends no market unless called with `windDown: true` (`stop: "needs-wind-down"`), so its `build` has to return the `steps` too.
 - `closePortfolio` is async and takes what is left out in the same transaction (`destToken`): anybody can pay a little into an account to keep it from closing.
 
 **Pools of the InsuranceModule**: `getPool`, `getStake`, `findStakes`, `previewPoolDeposit`, `poolDeposit`, `poolRequestWithdraw`, `poolCancelRequest`, `poolWithdraw`, `poolClose`. The pool's address
-comes from the market or the receipt, never from outside. Each throws with the reason (and the slots that are left) when the program would refuse. A deposit that would be worth
+comes from the market or the receipt, never from outside. A quote names the pool's waiting times; `poolDeposit({ ...quote, .. })` throws when they have become longer. Each throws with the reason (and the slots that are left) when the program would refuse. A deposit that would be worth
 less than was put in, and a payout below the worth of the shares (insurance that is lent out, a gain after the request), throw unless the caller names the smaller sum. `findStakes({ owner })` also
 finds receipts of a market that is gone.
 

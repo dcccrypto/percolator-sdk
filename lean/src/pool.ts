@@ -34,7 +34,9 @@ export interface StakeView {
   /** what was asked for: the shares, the most that they can pay (fixed when it was asked), the first slot in which they can be taken */
   request: { shares: bigint; most: bigint; unlockSlot: bigint } | null;
 }
-export interface DepositQuote { market: PublicKey; kind: PoolKind; amount: bigint; /** shares for it now */ shares: bigint; /** the fewest shares taken */ minShares: bigint; /** what the shares are worth right after the deposit */ worth: bigint }
+export interface DepositQuote { market: PublicKey; kind: PoolKind; amount: bigint; /** shares for it now */ shares: bigint; /** the fewest shares taken */ minShares: bigint; /** what the shares are worth right after the deposit */ worth: bigint;
+  /** the waiting times of the pool, chosen by whoever made it: a withdrawal has to be asked for so many slots before, and so long after a deposit nothing leaves */
+  withdrawDelaySlots: bigint; cooldownSlots: bigint; maxSlippageBps: bigint }
 /** `payout`: what is paid now. `worth`: what the shares are a claim on. The payout is less when a part of the insurance is lent to winners, or when fees came in after the request: the shares are gone all the same */
 export interface PayoutQuote { shares: bigint; payout: bigint; worth: bigint; /** the least money taken */ minPayout: bigint }
 
@@ -129,7 +131,7 @@ export function quoteDeposit(p: PoolView, amount: bigint, maxSlippageBps?: bigin
   const worth = total === 0n ? shares : (shares * (p.cash + amount)) / (total + shares);
   // shares are whole: when one is dear, what is left over goes to the others
   if (total > 0n && worth < less(amount, maxSlippageBps)) throw new Error(`one share costs ${ceilDiv(p.cash, total)}, and shares are whole: ${amount} would give ${shares} of them, worth ${worth}. Put in a multiple of that price`);
-  return { market: p.market, kind: p.kind, amount, shares, minShares: less(shares, maxSlippageBps), worth };
+  return { market: p.market, kind: p.kind, amount, shares, minShares: less(shares, maxSlippageBps), worth, withdrawDelaySlots: p.withdrawDelaySlots, cooldownSlots: p.cooldownSlots, maxSlippageBps: maxSlippageBps ?? DEFAULT_POOL_SLIPPAGE_BPS };
 }
 /** What `shares` (default: all that can be taken) pay now. Throws with the reason when the program would refuse it. */
 export function quotePayout(s: StakeView, shares?: bigint, maxSlippageBps?: bigint): PayoutQuote {
@@ -152,13 +154,15 @@ const moneyOf = (r: OneRead, k: PoolPrograms): Money => { const d = parseDex(own
 const accounts = (k: PoolPrograms, p: PoolView, m: Money, receipt: PublicKey, owner: PublicKey) => ({ pool: p.address, receipt, owner, market: p.market, percolatorProgram: k.core, dex: k.dex, ...m });
 const mine = (s: StakeView, owner: PublicKey) => { if (!s.receipt.owner.equals(owner)) throw new Error(`the receipt ${s.address.toBase58()} belongs to ${s.receipt.owner.toBase58()}`); };
 
-export interface PoolDepositArgs extends Omit<DepositQuote, "shares" | "minShares" | "worth"> {
+export interface PoolDepositArgs extends Pick<DepositQuote, "market" | "kind" | "amount"> {
   owner: PublicKey; sourceToken: PublicKey;
   /** the holder's receipt in this pool, or a new key pair's public key (it signs): then the receipt is made first */ receipt: PublicKey;
   /** from the quote that the user saw. Without it: worked out now, less `maxSlippageBps` (default 1 %) */ minShares?: bigint; maxSlippageBps?: bigint;
+  /** from the quote: throws when the market's pool has longer waiting times by now */ withdrawDelaySlots?: bigint; cooldownSlots?: bigint;
 }
 export async function poolDepositIxs(conn: Reader, k: PoolPrograms, a: PoolDepositArgs, receiptRent: () => Promise<number>): Promise<TransactionInstruction[]> {
   const { pool, read } = await readPool(conn, k, a, [a.receipt]), q = quoteDeposit(pool, a.amount, a.maxSlippageBps), fresh = read.account(a.receipt) === null;
+  for (const wait of ["withdrawDelaySlots", "cooldownSlots"] as const) if (pool[wait] > (a[wait] ?? pool[wait])) throw new Error(`the pool keeps money for ${pool[wait]} slots now (${wait}), longer than the ${a[wait]} that were agreed to: ask for a new quote`);
   if (a.minShares !== undefined) above0(a.minShares, "minShares");
   if (a.minShares !== undefined && q.shares < a.minShares) throw new Error(`${a.amount} gives ${q.shares} shares now, fewer than the ${a.minShares} that were agreed to: ask for a new quote`);
   if (!fresh) {

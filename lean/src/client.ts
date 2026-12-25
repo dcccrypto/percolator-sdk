@@ -95,7 +95,7 @@ export class LeanClient {
     const dex = await this.getDex();
     return { dex: this.deployment.dex, mint: dex.quoteMint, vault: dex.vault };
   }
-  async getSlot(): Promise<bigint> { return BigInt(await this.conn.getSlot("confirmed")); }
+  async getSlot(): Promise<bigint> { return (await readTogether(this.conn, [])).slot; }
   /** throws when the market is closed, or when another one was made at its address */
   async getMarket(symbol: string): Promise<MarketState> {
     const ref = this.ref(symbol), r = await readTogether(this.conn, [ref.market]);
@@ -182,6 +182,11 @@ export class LeanClient {
   /** RefreshPortfolio with all of its markets. Empty when the portfolio has no places. Anybody may send it. */
   async refresh(a: { portfolio: PublicKey }): Promise<TransactionInstruction[]> {
     return this.refreshIx(a.portfolio, await this.requirePortfolio(a.portfolio));
+  }
+  /** `refresh` when it books something: the unpaid gain of a position that is closed already. Else nothing, also where there is no such account */
+  async realizeFlat(a: { portfolio: PublicKey }): Promise<TransactionInstruction[]> {
+    const p = await this.getPortfolio(a.portfolio);
+    return p?.legs.some((l) => l.side === SIDE.FLAT) ? this.refreshIx(a.portfolio, p) : [];
   }
   /** refresh, then withdraw. Default amount: all that may be withdrawn now. Throws when that is nothing, with the reason, or less than `amount`. */
   async withdraw(a: { portfolio: PublicKey; owner: PublicKey; destToken: PublicKey; amount?: bigint }): Promise<TransactionInstruction[]> {
@@ -358,13 +363,4 @@ export class LeanClient {
     if (s.market(a.market).status !== STATUS.RESOLVED) throw new Error("the market is not resolved yet: until then a refresh pays what the market has");
     return [claimResolved(this.programs.percolator, { market: a.market, portfolio: a.portfolio, place: leg.index })];
   }
-}
-
-/** the instructions that book a portfolio's closed positions (their unpaid gain), or none. Throws for an account that is not Core's. */
-export async function realizeFlatLegs(conn: Pick<Connection, "getMultipleAccountsInfo">, portfolio: PublicKey, a: { percolator: PublicKey }): Promise<TransactionInstruction[]> {
-  const i = (await readTogether(conn, [portfolio])).account(portfolio);
-  if (!i) return [];
-  const p = parsePortfolio(ownedData(i, portfolio, a.percolator, "portfolio"));
-  return p.legs.some((l) => l.side === SIDE.FLAT)
-    ? [refreshPortfolio(a.percolator, { dex: p.dex, portfolio, markets: marketsOf(p).map((x) => x.market) })] : [];
 }

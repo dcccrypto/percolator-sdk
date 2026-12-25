@@ -15,7 +15,8 @@ ESM only, Node >= 20.19, browser safe (a browser bundle needs a `buffer` polyfil
 ## From nothing to a closed trade
 
 You need: the address of an RPC node, the network's manifest (one JSON file with the public addresses), and a wallet file with some SOL and 100 of the
-network's USDC. This is `examples/quickstart.mjs`; run it with `node quickstart.mjs <rpc url> <manifest.json> <wallet.json> [symbol]`.
+network's USDC. The manifest names the programs and, under `markets`, each market by a symbol (`{ "COIN": { "market": "<address>", "marketId": "7" } }`); only the
+calls that take a symbol need that entry, `getRiskPool`, `openGate`, `buildTrade`, `buildExit` and the pool calls take a market's address. This is `examples/quickstart.mjs`; run it with `node quickstart.mjs <rpc url> <manifest.json> <wallet.json> [symbol]`.
 
 ```js
 // node quickstart.mjs <rpc url> <manifest.json> <wallet.json> [symbol]
@@ -97,9 +98,11 @@ send it. `companions.poolOrders` has the seat, the order's bytes, and what the w
 - **New positions are shut for a moment.** The pool takes them only while the market's price is young and close to the public one (errors 1034 and 106). `openGate` says so before, with a text for the
   user. None of these states stops a close of what was opened with the pool.
 - **A whole position can be too much at once.** After a large move the pool may lack the money to take all of it back (errors 107, 108, 1031, 1035). `riskExitFallback.exitWithSplitFallback`
-  closes in pieces and says what stays. So do not promise that everybody can close everything at any time.
-- **An exit can end a market.** When the price is too old and the pool cannot close the position by itself, `buildExit` winds the market down, for everybody: `steps` contains
-  `windDown`. Say so before the user signs.
+  closes in pieces and says what stays; it never ends a market unless called with `windDown: true` (it stops with `"needs-wind-down"`). So do not promise that everybody can close everything at any time.
+- **An exit can end a market.** When the price is too old, what was opened with the pool still leaves at the mark while the pool can close it. For the rest `buildExit` winds the market
+  down, for everybody: `steps` contains `windDown`. Say so before the user signs.
+- **A node can be behind.** After `sendIxs`, nothing that is read over the same connection is older than that transaction. For a transaction that was sent another way (a wallet that sends by
+  itself), call `noOlderThan(connection, slot)` with the slot it landed in.
 
 ## The pool behind a market
 
@@ -116,10 +119,10 @@ export async function stake(connection, client, wallet, symbol, log = console.lo
   const owner = wallet.publicKey, usdc = getAssociatedTokenAddressSync(client.deployment.quoteMint, owner), send = (ixs, ...signers) => sendIxs(connection, wallet, ixs, signers);
   const { address: market } = await client.getMarket(symbol);
 
-  // what it gives now ({ shares, minShares, worth, .. }), and the same order signed. The receipt is a new account that signs once; its address is what you keep
+  // what it gives now ({ shares, minShares, worth, withdrawDelaySlots, .. }), and the same order signed. The receipt is a new account that signs once
   const quote = await client.previewPoolDeposit({ market, kind: "buffer", amount: 5_000_000n }), receipt = Keypair.generate();
   await send(await client.poolDeposit({ ...quote, owner, sourceToken: usdc, receipt: receipt.publicKey }), receipt);
-  const [mine] = await client.findStakes({ owner, market }); // finds it again without its address
+  const mine = await client.getStake(receipt.publicKey); // keep the address; client.findStakes({ owner }) finds all receipts of a wallet without it
 
   // out: ask, wait, take. The wait begins when you ask, and the last deposit has a waiting time of its own
   await send(await client.poolRequestWithdraw({ receipt: mine.address, owner }));

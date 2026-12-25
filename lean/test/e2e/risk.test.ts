@@ -119,6 +119,12 @@ describe.skipIf(!haveAddons)("a position opened partly in Core", () => {
     p2p(w, x.market, a, b, 10n * U - own);
     await open(w, x, d, true, 20n * U);
     age(w, x);
+    if (own) { // what the record covers needs no price: it leaves at the mark, and the market goes on
+      const before = money(w, a), first = await exit(w, x, a);
+      expect(first).toMatchObject({ rest: 10n * U - own, steps: [{ op: "trade", qty: own, free: true }] });
+      send(w, first.ixs, a).must();
+      expect([size(w, a, x), w.market(x.market).status, money(w, a)]).toEqual([10n * U - own, 0, before]);
+    }
     const e = await exit(w, x, a);
     expect(ops(e)).toContain("windDown");
     send(w, e.ixs, a).must();
@@ -238,12 +244,26 @@ describe.skipIf(!haveAddons)("only accounts that the program takes (CORE-06)", (
 });
 
 describe.skipIf(!haveAddons)("closing in pieces (CORE-14)", () => {
-  it("a price that turns too old after the refused full close: the rest leaves through the wind-down", async () => {
+  for (const own of [0n, 5n * U]) it(`an old price, ${own / U} of 10 contracts covered: the market is not ended unless the caller said so`, async () => {
+    const w = new LaunchWorld(), x = w.verified(), [a, b] = await people(w, 2);
+    if (own) await open(w, x, a, true, own);
+    p2p(w, x.market, a, b, 10n * U - own);
+    let first = true, sent = 0;
+    const out = await riskExitFallback.exitWithSplitFallback({
+      build: (qty) => exit(w, x, a, qty),
+      send: async (ixs) => { if (first) { first = false; age(w, x); return { landed: false, code: 107 }; } sent++; const s = send(w, ixs, a); return { landed: s.ok, code: s.code }; },
+      legQty: async () => size(w, a, x), pause: async () => {},
+    });
+    expect(w.market(x.market).status).toBe(0);
+    expect(out).toMatchObject({ flat: false, stop: "needs-wind-down", remaining: 10n * U - own });
+    expect(sent).toBe(own ? 1 : 0);
+  });
+  it("a price that turns too old after the refused full close: the rest leaves through the wind-down, when the caller allows it", async () => {
     const w = new LaunchWorld(), x = w.verified(), [a, b] = await people(w, 2);
     p2p(w, x.market, a, b, 10n * U);
     let first = true;
     const out = await riskExitFallback.exitWithSplitFallback({
-      build: (qty) => exit(w, x, a, qty),
+      windDown: true, build: (qty) => exit(w, x, a, qty),
       send: async (ixs) => { if (first) { first = false; age(w, x); return { landed: false, code: 107 }; } const s = send(w, ixs, a); return { landed: s.ok, code: s.code }; },
       legQty: async () => size(w, a, x), pause: async () => {},
     });
@@ -263,7 +283,7 @@ describe.skipIf(!haveAddons)("closing in pieces (CORE-14)", () => {
   it("a piece that cannot be built after one has landed still gives the outcome of what was sent", async () => {
     let held = 100n, n = 0;
     const out = await riskExitFallback.exitWithSplitFallback({
-      build: async () => { if (++n > 2) throw new Error("the price is too old"); return { ixs: [SystemProgram.transfer({ fromPubkey: key(), toPubkey: key(), lamports: 1 })] }; },
+      build: async () => { if (++n > 2) throw new Error("the price is too old"); return { steps: [], ixs: [SystemProgram.transfer({ fromPubkey: key(), toPubkey: key(), lamports: 1 })] }; },
       send: async () => { if (n === 1) return { landed: false, code: 107 }; held -= 90n; return { landed: true, code: null }; },
       legQty: async () => held, pause: async () => {},
     });
@@ -312,6 +332,12 @@ describe.skipIf(!haveAddons)("the price accounts that openGate takes", () => {
     const w = new LaunchWorld(), x = w.userMarket();
     await change(w, x.source, () => {}, key());
     expect((await gate(w, x)).refusal).toBe("no-price");
+  });
+  it("a feed that was made again under other pushers is no price, and the program takes no order on it", async () => {
+    const w = new LaunchWorld(), x = w.userMarket(), [t] = await people(w, 1), ixs = await order(w, x, t, true, U);
+    await change(w, x.source, (d) => { key().toBuffer().copy(d, 40); });
+    expect((await gate(w, x)).refusal).toBe("no-price");
+    expect(send(w, ixs, t).code).toBe(1033);
   });
   it("a feed of another size", async () => {
     const w = new LaunchWorld(), x = w.userMarket();
