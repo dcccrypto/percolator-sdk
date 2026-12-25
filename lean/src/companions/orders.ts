@@ -99,6 +99,17 @@ export function lossBook(cfg: Uint8Array, x: { maxMoveBps: bigint; mark: bigint;
 /** A seat takes over (a part of) a position whose margin is too small. Before it: Core Refresh of both portfolios. */
 export const seatTakeover = (p: Pool, a: { seat: PublicKey; portfolio: PublicKey; signer: PublicKey; loser: PublicKey; qty: bigint }) => new TransactionInstruction({ programId: p.program, data: head(18, words(a.qty)),
   keys: [w(p.cfg), r(p.percolator), r(p.dex), w(p.market), w(a.loser), w(deriveTakerRec(p.program, p.cfg, a.loser)[0]), w(a.portfolio), w(a.seat), w(deriveTakerRec(p.program, p.cfg, a.portfolio)[0]), r(a.signer, true)] });
+/**
+ * Anybody: closes the seats whose margin is too small, up to 8 (7 in a transaction without a lookup table), and leaves out the others without an error. The largest
+ * first: the pool must hold the other side of all of a position. `source`: the relay's source account, as for `fastFill`. No Refresh before it.
+ */
+export const closeUnder = (p: Pool, a: { relayCfg: PublicKey; source: PublicKey; seats: { seat: PublicKey; portfolio: PublicKey }[] }) => {
+  if (a.seats.length < 1 || a.seats.length > 8) throw new Error("1 to 8 seats");
+  return new TransactionInstruction({ programId: p.program, data: Buffer.from([22]), keys: [w(p.cfg), r(p.percolator), r(p.dex), w(p.market), w(p.lpPortfolio), r(p.rcPda), r(a.relayCfg), r(a.source),
+    ...a.seats.flatMap((s) => [w(s.portfolio), w(s.seat), w(deriveTakerRec(p.program, p.cfg, s.portfolio)[0])])] });
+};
+/** What `closeUnder` did, out of a transaction's `[172, how, price, contracts, portfolio]` lines; `portfolio`: the first 8 bytes of its address. */
+export const UNDER = { event: 172n, closed: 1n, broke: 2n } as const;
 /** the empty seat and its portfolio go, their lamports come back to the wallet */
 export const closeSeat = (p: Pool, a: { wallet: PublicKey; portfolio: PublicKey }) => new TransactionInstruction({ programId: p.program, data: Buffer.from([19]), keys: [w(deriveSeat(p.program, p.cfg, a.wallet)[0]), r(p.cfg), w(a.wallet, true), r(p.percolator), w(a.portfolio)] });
 
