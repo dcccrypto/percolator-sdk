@@ -29,6 +29,7 @@ type Message = Record<string, unknown>;
 export class OrderServers {
   private readonly open = new Map<number, OrderSocket>();
   private readonly hears = new Set<(from: number, m: Message) => void>();
+  private readonly busy = new Set<string>();
   private constructor(private readonly pool: Pool) {}
 
   /** `urls`: `CompanionDeployment.orderServers`. Throws when fewer than two answer. `make`: where there is no global WebSocket (Node below 22). A closed line is not opened again: connect again. */
@@ -75,9 +76,16 @@ export class OrderServers {
    * Signs one order with the seat's next number, sends it, and waits until the chain says that it filled or no longer can: about 2 s, at most about 15 s.
    * What is read over `conn` after a fill is not older than it.
    * `worst`: the most a buyer pays or the least a seller gets, the pool's cut in it. `qty` with `reduceOnly`: `ALL` = everything. Throws when it cannot be
-   * known; the number then protects: sign again only after reading the seat's position, two orders with one number never both fill.
+   * known; the number then protects: sign again only after reading the seat's position, two orders with one number never both fill. Throws, with nothing
+   * signed, while an order of the same wallet waits for its answer here (a double click).
    */
   async send(conn: Connection, a: { wallet: PublicKey; key: Keypair | TradingKey; buys: boolean; qty: bigint; worst: bigint; reduceOnly?: boolean }): Promise<OrderResult> {
+    const who = a.wallet.toBase58();
+    if (this.busy.has(who)) throw new Error("an order of this wallet is still on its way: wait for its answer");
+    this.busy.add(who);
+    try { return await this.sendOne(conn, a); } finally { this.busy.delete(who); }
+  }
+  private async sendOne(conn: Connection, a: Parameters<OrderServers["send"]>[1]): Promise<OrderResult> {
     const seat = await readSeat(conn, this.pool, a.wallet);
     if (!seat) throw new Error("this wallet has no seat in the pool: newSeatIxs");
     if (seat.asked) return { filled: false, code: "asked" };
@@ -85,12 +93,12 @@ export class OrderServers {
     const said = (await this.look(seat)).slot, own = seat.slot - 1n, slot = own > said ? own : said; // neither can be ahead of the chain, and an old one would shorten the order's life
     const order: Order = { seat: seat.address, seq: seat.seq, qty: a.qty, worst: a.worst, buys: a.buys, reduceOnly: !!a.reduceOnly, madeSlot: slot, lastSlot: slot + LIFE };
     const bytes = orderMessage(order), sig = a.key instanceof Keypair ? signOrderIx(a.key, order).data.subarray(48, 112) : await a.key.sign(bytes);
-    const id = `${seat.address.toBase58()}/${seat.seq}`, no = new Map<number, string | number>(), never = new Set<number>(), told = new Map<string, number>();
+    const id = `${seat.address.toBase58()}/${seat.seq}`, job = `${id}/${Buffer.from(sig.subarray(0, 8)).toString("hex")}`, no = new Map<number, string | number>(), never = new Set<number>(), told = new Map<string, number>();
     let wake = () => {};
     const hear = (from: number, m: Message) => {
-      if (m.id !== id) return;
+      if (m.id !== id || (m.job !== undefined && m.job !== job)) return; // an order before this one can have had the same number
       if (typeof m.sig === "string" && [...told.values()].filter((x) => x === from).length < HINTS && !told.has(m.sig)) told.set(m.sig, from);
-      if (m.t === "no") { no.set(from, String(m.code)); if (m.never === true) never.add(from); }
+      if (m.t === "no") { no.set(from, String(m.code)); if (m.never === true && m.job === job) never.add(from); }
       else if (m.t === "failed") { if (Number.isInteger(m.error) && (m.error as number) >= 0) no.set(from, m.error as number); } else if (m.t !== "done") return;
       wake();
     };

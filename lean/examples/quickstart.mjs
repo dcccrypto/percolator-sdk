@@ -71,27 +71,32 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
       } else {
         const drop = poolOrders.dropClose(pool, { seat: address, signer: me });
         desk ??= await poolOrders.OrderServers.connect(addons.deployment.orderServers, pool).catch(() => null);
-        if (!(await desk?.look().catch(() => null))) { // the way without them: the wish to close goes on the chain, and anybody (a keeper does) fills it at the next price
-          const over = seat.asked && (await client.getSlot()) > seat.askSlot + 50n; // nobody has filled it in 20 seconds: ask again, a wish does not live long
-          if (!seat.asked || over) await send([...(over ? [drop] : []), poolOrders.askClose(pool, { seat: address, signer: me, qty: poolOrders.ALL, worst })]);
-          throw new Error("the price servers are away, so the close is asked on the chain. It takes about 20 seconds");
+        let closed = false;
+        if (await desk?.look().catch(() => null)) {
+          if (seat.asked) await send([drop]); // a wish from an earlier run that nobody has filled
+          const order = await desk.send(connection, { wallet: me, key: wallet, buys: !long, qty: poolOrders.ALL, reduceOnly: true, worst });
+          if (order.filled) log(`closed at ${usd(order.px)}`);
+          else if (!["late", "busy", "price"].includes(order.code)) throw new Error(`not closed: ${words(order.code)}`);
+          closed = order.filled;
         }
-        if (seat.asked) await send([drop]); // a wish from an earlier run that nobody has filled
-        const order = await desk.send(connection, { wallet: me, key: wallet, buys: !long, qty: poolOrders.ALL, reduceOnly: true, worst });
-        if (!order.filled) throw new Error(`not closed: ${words(order.code)}`);
-        log(`closed at ${usd(order.px)}`);
+        if (!closed) { // the way without the servers: the wish to close goes on the chain, and anybody (a keeper does) fills it at the next price
+          const { asked, askSlot } = await poolOrders.readSeat(connection, pool, me), over = asked && (await client.getSlot()) > askSlot + 100n; // nobody has filled it: ask again
+          if (!asked || over) await send([...(over ? [drop] : []), poolOrders.askClose(pool, { seat: address, signer: me, qty: poolOrders.ALL, worst })]);
+          throw new Error("the price servers do not close it now, so the close is asked on the chain. It takes about 20 seconds");
+        }
       }
     }
 
     // take out all that is free now. A gain is paid out of what the losing side has paid in, so a part of it can come later: then the seat stays
-    if ((await findSeat()).asked) await send([poolOrders.dropClose(pool, { seat: address, signer: me })]); // while a close is asked, nothing is paid out
+    if ((await poolOrders.readSeat(connection, pool, me))?.asked) await send([poolOrders.dropClose(pool, { seat: address, signer: me })]); // while a close is asked, nothing is paid out
     const { legs } = await client.getPortfolio(portfolio);
     ({ amount } = await client.getWithdrawable(portfolio));
     if (amount > 0n) await send(poolOrders.seatWithdraw(pool, { ...(await client.vaultAccounts()), wallet: me, portfolio, holds: legs.length > 0, dest: usdc, tokenProgram: TOKEN_PROGRAM_ID, amount }));
     log(`${usd(amount)} USDC back in the wallet`);
     const rest = await client.getPortfolio(portfolio), owed = rest.legs.reduce((sum, l) => sum + l.posPnl, 0n);
     if (owed > 0n) log(`a gain of ${usd(owed)} USDC is still owed to you: run this program again later to take it out`);
-    if (!rest.legs.length && rest.capital === 0n) await send([poolOrders.closeSeat(pool, { wallet: me, portfolio })]); // empty: its rent comes back too
+    if (!rest.legs.length && rest.capital === 0n) await send([poolOrders.closeSeat(pool, { wallet: me, portfolio })]) // empty: its rent comes back too
+      .catch((e) => log(`the money is out, but the node does not say that the empty account is closed: ${why(e)}`));
   } catch (e) {
     const where = seat ? "Your money is" : "If the deposit went through, your money is"; // the answer of the node can be lost
     throw new Error(account ? `${why(e)}. ${where} in the trading account ${account.toBase58()}: run this program again` : why(e), { cause: e });

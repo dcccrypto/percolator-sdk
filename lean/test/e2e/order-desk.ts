@@ -35,11 +35,15 @@ export class OrderDesk {
     queueMicrotask(() => { if (this.down.has(i)) { s.onerror?.({}); s.onclose?.(); } else { this.lines.get(i)!.add(s); s.onopen?.(); } });
     return s;
   };
-  say(from: number, x: object) { for (const s of this.lines.get(from)!) s.onmessage?.({ data: JSON.stringify(x) }); }
+  /** every answer names the order that came last under its number, as the servers do, if the row does not name one itself */
+  private readonly jobs = new Map<string, string>();
+  private stamp(x: object) { return JSON.stringify({ job: this.jobs.get((x as Msg).id), ...x }); }
+  say(from: number, x: object) { for (const s of this.lines.get(from)!) s.onmessage?.({ data: this.stamp(x) }); }
   private all(x: object) { [0, 1, 2].forEach((i) => this.say(i, x)); }
   private hear(from: number, m: Msg, s: Socket) {
     this.got.push({ from, m });
-    if (this.odd?.(from, m, (x) => s.onmessage?.({ data: JSON.stringify(x) }))) return;
+    if (m.t === "order") { const o = po.parseOrder(Buffer.from(m.order, "base64")), id = `${o.seat.toBase58()}/${o.seq}`; this.jobs.set(id, `${id}/${Buffer.from(m.sig, "base64").subarray(0, 8).toString("hex")}`); }
+    if (this.odd?.(from, m, (x) => s.onmessage?.({ data: this.stamp(x) }))) return;
     if (m.t === "hello") return s.onmessage?.({ data: JSON.stringify({ t: "ready", pool: m.pool, slot: `${this.w.slot}`, price: `${this.price}`, capUsd: `${this.capUsd}`, minUsd: `${this.minUsd}` }) });
     if (m.t !== "order" || this.taken.has(m.order)) return;
     this.taken.add(m.order);

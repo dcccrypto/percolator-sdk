@@ -69,12 +69,12 @@ describe.skipIf(!haveOrders)("examples/quickstart.mjs", () => {
     expect(s.w.tokens(s.ata)).toBe(100n * U);
   });
 
-  it("stopped with an open position: it says where the money is; run again, it closes and takes it out", async () => {
+  for (const [code, says] of [["asked", /^not closed: .*Your money is/], ["price", /^the price servers do not close it now, so the close is asked on the chain.*Your money is/]] as const) it(`stopped with an open position (${code}): it says where the money is; run again, it closes and takes it out`, async () => {
     const s = setUp(); let orders = 0;
-    s.desk.odd = (_, m, say) => { if (m.t !== "order") return false; const o = po.parseOrder(Buffer.from(m.order, "base64")); if (!o.reduceOnly) return false; orders++; say({ t: "no", id: `${o.seat.toBase58()}/${o.seq}`, code: "price", why: "", never: true }); return true; };
-    expect(await rejects(s.go())).toMatch(/^not closed: There is no live price right now.*Your money is in the trading account \w+: run this program again$/);
+    s.desk.odd = (_, m, say) => { if (m.t !== "order") return false; const o = po.parseOrder(Buffer.from(m.order, "base64")); if (!o.reduceOnly) return false; orders++; say({ t: "no", id: `${o.seat.toBase58()}/${o.seq}`, code, why: "", never: true }); return true; };
+    expect(await rejects(s.go())).toMatch(says);
     expect(orders).toBe(3);
-    s.desk.odd = null;
+    s.desk.odd = null; s.w.tick(s.x, PRICE, 30n); // a wish on the chain can be dropped after 10 s
     const { amount } = await s.go();
     expect(s.w.tokens(s.ata)).toBe(amount);
     expect(s.lines.filter((l) => l.startsWith("bought at"))).toHaveLength(1);
