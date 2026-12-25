@@ -56,6 +56,10 @@ describe("send: a no is final only when it is", () => {
     s.desk.odd = (from, m, tell) => { if (m.t !== "order") return false; if (from === 0 && !i) { const o = po.parseOrder(Buffer.from(m.order, "base64")), id = `${o.seat.toBase58()}/${o.seq}`; i = setInterval(() => tell({ t: "done", id }), 5); } return true; };
     setTimeout(() => { s.w.warp(35n); }, 1_500); expect(await send(s, t)).toEqual({ filled: false, code: "late" }); clearInterval(i!); expect(reads).toBeLessThan(12);
   }, 30_000);
+  it("the word of a server makes it look at once, not at the next pause", async () => {
+    const s = setUp(), t = await seated(s), real = setTimeout; vi.stubGlobal("setTimeout", ((f: () => void, ms?: number) => real(f, ms === 700 ? 12_000 : ms)) as never); // the pause between two looks, made long
+    const from = Date.now(); try { expect(await send(s, t)).toMatchObject({ filled: true }); } finally { vi.unstubAllGlobals(); } expect(Date.now() - from).toBeLessThan(9_000);
+  }, 30_000);
 });
 
 /** the node of the user is two: after the keeper's fill, the call with this number is answered by the one that is behind */
