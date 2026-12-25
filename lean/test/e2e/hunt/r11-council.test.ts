@@ -29,3 +29,17 @@ it("our fill, and the node has cut its log: `send` throws and never says that it
   c.getTransaction = async (...a) => { const r = await real(...a); return r && { ...r, meta: { ...r.meta, logMessages: (r.meta.logMessages ?? []).filter((l) => !l.startsWith("Program log: 0xaa,")).concat("Log truncated") } }; };
   await expect(t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).rejects.toThrow(/has filled .* read the seat's position/); expect(t.size()).toBe(buy.qty);
 });
+
+it("another device changes a key and then fills an order with the number after it: both uses count, so the answer is \"number\"", async () => {
+  const s = setUp(), t = await seated(s), seat = await t.seat(); let done = false;
+  s.desk.odd = (_, m) => {
+    if (m.t !== "order") return false; if (done) return true; done = true;
+    setTimeout(() => {
+      s.w.warp(1n); s.w.send([po.setKey(s.x.keys, { wallet: s.me, place: 1 })], [s.wallet]).must(); s.w.warp(1n); const slot = s.w.slot;
+      const d = po.signOrderIx(s.wallet, { seat: seat.address, seq: seat.seq + 1n, qty: U / 10n, worst: (PRICE * 103n) / 100n, buys: true, madeSlot: slot, lastSlot: slot + 25n }).data;
+      expect(s.desk.fill({ ...m, order: d.subarray(112).toString("base64"), sig: d.subarray(48, 112).toString("base64"), key: s.me.toBase58() }).ok).toBe(true); s.w.warp(1n);
+    }, 50);
+    return true;
+  };
+  expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toEqual({ filled: false, code: "number" }); expect(t.size()).toBe(U / 10n);
+});
