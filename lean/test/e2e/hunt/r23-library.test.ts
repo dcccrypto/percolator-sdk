@@ -26,10 +26,10 @@ describe("send: a no is final only when it is", () => {
     const s = setUp(), t = await seated(s); let quiet = false; s.desk.odd = (_, m) => { if (m.t === "order") { quiet = true; s.w.warp(m === null ? 0n : 15n); return true; } return quiet; };
     expect(await send(s, t)).toEqual({ filled: false, code: "late" });
   }, 30_000);
-  for (const say of [true, false]) it(`something else uses the number in the very slot in which the seat was read, ${say ? "and all three servers say that they never signed" : "and the servers say nothing"}`, async () => {
-    const s = setUp(), t = await seated(s); let once = false;
+  for (const say of [true, false]) it(`something else uses the number in the very slot in which the seat was read, ${say ? "and all three servers say that they never signed" : "and the servers say nothing: then nobody knows"}`, async () => {
+    const s = setUp(), t = await seated(s); let once = false, polls = 0; const list = s.conn.getSignaturesForAddress.bind(s.conn); s.conn.getSignaturesForAddress = (async (...a: Parameters<typeof list>) => { polls++; return list(...a); });
     s.desk.odd = (_, m, tell) => { if (m.t !== "order") return false; if (!once) { once = true; s.w.send([po.setKey(s.x.keys, { wallet: s.me, place: 0 })], [s.wallet]).must(); s.w.warp(say ? 1n : 60n); } if (say) tell({ t: "no", id: idOf(m), code: "number", never: true }); return true; };
-    const from = Date.now(); expect(await send(s, t)).toEqual({ filled: false, code: "number" }); expect(Date.now() - from).toBeLessThan(5_000);
+    const stop = giveUp(() => polls > 2), got = await send(s, t).catch((e: Error) => e.message); stop(); if (say) { expect(got).toEqual({ filled: false, code: "number" }); expect(polls).toBe(0); } else expect(got).toMatch(/the node does not say what became of the order/);
   }, 30_000);
   it("... but not while the order can still fill: then it waits, and tells the fill", async () => {
     const s = setUp(), t = await seated(s); let m0: Record<string, string> | null = null; const list = s.conn.getSignaturesForAddress.bind(s.conn); let hide = true;

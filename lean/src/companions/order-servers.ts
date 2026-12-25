@@ -114,7 +114,7 @@ export class OrderServers {
         if (!now) continue;
         if (now.seq > seat.seq) {
           noOlderThan(conn, now.slot); // the next read shows what this one saw
-          const r = await findFill(conn, this.pool, { ...seat, used: now.seq - seat.seq, seen: now.slot, over: now.slot > order.lastSlot + LIFE }, bytes, told.keys(), known); if (r) return r; continue;
+          const r = await findFill(conn, this.pool, { ...seat, used: now.seq - seat.seq, seen: now.slot }, bytes, told.keys(), known); if (r) return r; continue;
         }
         // its last slot has passed: for the node, and for two of the servers as long as they answer. `not` looks at their words only now, they do not all come in one moment
         if (now.slot > order.lastSlot && (Date.now() > began + LATE_MS || (await this.look().then((d) => d.slot, () => now.slot)) > order.lastSlot)) return not();
@@ -144,10 +144,9 @@ const closedUnder = (portfolio: PublicKey, lines: readonly string[]) => lines.fi
 /**
  * The number is used: by this order, or by something else (another device, a new key, a close asked on chain, a seat closed for its margin)? Null: not known yet, ask again.
  * `s`: the seat as it was read before the order was made; `told`: signatures that servers named, so only looked at, never believed. "number" is said only
- * when every transaction of the seat since then has been read and all uses of its number are among them. `over`: the order's last slot is long past, so its
- * fill would be in the list. `known`: what was read before.
+ * when every transaction of the seat since then has been read and all uses of its number are among them. `known`: what was read before.
  */
-async function findFill(conn: Connection, pool: Pool, s: { address: PublicKey; portfolio: PublicKey; seq: bigint; slot: bigint; /** how many numbers had been used at the slot `seen` */ used: bigint; seen: bigint; over: boolean }, order: Buffer, told: Iterable<string>, known: Map<string, bigint>): Promise<OrderResult | null> {
+async function findFill(conn: Connection, pool: Pool, s: { address: PublicKey; portfolio: PublicKey; seq: bigint; slot: bigint; /** how many numbers had been used at the slot `seen` */ used: bigint; seen: bigint }, order: Buffer, told: Iterable<string>, known: Map<string, bigint>): Promise<OrderResult | null> {
   /** the fill of this order, or how many numbers the transaction used; null: it cannot be read now */
   const look = async (signature: string): Promise<OrderResult | bigint | null> => {
     const tx = await conn.getTransaction(signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0 }).catch(() => null);
@@ -178,7 +177,7 @@ async function findFill(conn: Connection, pool: Pool, s: { address: PublicKey; p
     if (r === null) all = false; else if (typeof r === "object") return r;
     else {
       known.set(x.signature, r);
-      if ((s.over || BigInt(x.slot) > s.slot) && BigInt(x.slot) < s.seen) others += r; // between the two reads of the seat. In the slot of a read: before or after it, nobody knows; the next look has a later one, and in the first slot it counts when the order is over
+      if (BigInt(x.slot) > s.slot && BigInt(x.slot) < s.seen) others += r; // between the two reads of the seat. In the slot of a read: before or after it, nobody knows; the next look has a later one, and what is in the first slot is settled only by three `never`
     }
   }
   return all && others >= s.used ? { filled: false, code: "number" } : null;

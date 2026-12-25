@@ -57,6 +57,7 @@ describe("the pool closes the seat first, and the token's price is 9 % lower for
     const v = await world(), { s, t } = v, worst = (PRICE * 99n) / 100n; v.mark().must(); const q = await v.step(worst); expect(q).toMatchObject({ open: true, forced: true, ixs: [{}] }); s.w.send(q.ixs, [s.wallet]).must();
     s.w.tick(s.x, PRICE, 20n); s.w.warp(1n); s.w.post(s.x, (PRICE * 91n) / 100n); expect(fillOf(v.settle())).toEqual({ px: (PRICE * 91n) / 100n, qty: CRUMB }); expect(t.size()).toBe(buy.qty - CRUMB);
     expect(v.at()).toMatchObject({ asked: true, forced: false, askWorst: worst }); v.crumb(); s.w.tick(s.x, PRICE, 20n); v.settle(false); v.mark().must(); expect(v.at()).toMatchObject({ forced: true, askWorst: worst });
+    s.w.tick(s.x, PRICE, 16n); // since c34 a price for it is made 15 slots after the mark
     expect(fillOf(v.settle())!.px).toBeGreaterThanOrEqual(worst); expect(t.size()).toBe(0n);
   });
   it("the wish lands after that close is over: it keeps its limit there too", async () => {
