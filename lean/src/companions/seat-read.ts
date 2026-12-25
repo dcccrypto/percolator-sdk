@@ -8,8 +8,8 @@ import { withdrawable, type Withdrawable } from "../core2/health.js";
 import { STATUS } from "../core2/constants.js";
 import { marginFor } from "../core2/math.js";
 import { sideOfMarket, simulateRefresh, termsOf } from "../core2/simulate.js";
-import { MAX_ONE_READ, listAccounts, readSnapshot, readTogether, type Reader } from "../core2/snapshot.js";
-import { baseImr, deriveRcPda, effCeil, isUserMarket, parseRiskCfg, type RiskCfg } from "./risk.js";
+import { MAX_ONE_READ, listAccounts, noOlderThan, readSnapshot, readTogether, type Reader } from "../core2/snapshot.js";
+import { baseImr, closeCap, deriveRcPda, effCeil, isUserMarket, parseRiskCfg, type RiskCfg } from "./risk.js";
 import { ALL, ASK_LIFE, PUSH_LIFE, SEAT_MAGIC, SEAT_SIZE, askClose, closeLineBps, deriveSeat, openSeat, parseSeat, prepareSeatIxs, seatFields, seatRecord, dropClose, type Pool, type Seat } from "./orders.js";
 
 export type FoundSeat = Seat & { address: PublicKey; /** all that a withdrawal, a close or `buildExit` names, out of the pool's own cfg */ pool: Pool; riskCfg: RiskCfg };
@@ -101,11 +101,13 @@ export async function closeStep(conn: Reader, seat: SeatRef, a: { /** the wallet
   const who = { seat: address, signer: a.signer }, say = (...ixs: TransactionInstruction[]) => ({ open: true, forced, ixs });
   if (!leg) { // a wish can land when an order has closed the position already. The program lets go of it after its time
     const over = !forced && !(wish && s.unixTime <= own.askTime + ASK_LIFE);
-    return own.asked ? say(...(over ? [dropClose(pool, who)] : [])) : { open: false, forced, ixs: [] };
+    if (own.asked) return say(...(over ? [dropClose(pool, who)] : []));
+    noOlderThan(conn, s.slot); // somebody else has closed it: what is read next is not from before that
+    return { open: false, forced, ixs: [] };
   }
   const m = s.market(pool.market), long = leg.sideName === "long";
   if (m.status !== STATUS.ACTIVE) throw new Error("the market is ending: riskExit.buildExit closes the position, without an order");
-  if (effCeil(leg.rawBasis, long ? m.oiLong : m.oiShort, long ? m.rawBasisLong : m.rawBasisShort) === 0n) throw new Error("nothing is left of this position: riskExit.buildExit clears it away");
+  if (closeCap(leg.rawBasis, long ? m.oiLong : m.oiShort, long ? m.rawBasisLong : m.rawBasisShort) === 0n) throw new Error("nothing is left of this position: riskExit.buildExit clears it away");
   if (wish && s.slot - own.ownSlot <= ASK_PATIENCE) return say();
   if (s.slot - m.lastOracleSlot > m.maxStaleness) throw new Error("this market has had no price for a long time, and a close needs one. If none comes any more, what is left is client.startWindDown({ market }), which ends the market for everybody, at its last price, and then riskExit.buildExit");
   return say(...(wish ? [dropClose(pool, who)] : []), askClose(pool, { ...who, qty: ALL, worst: a.worst }));

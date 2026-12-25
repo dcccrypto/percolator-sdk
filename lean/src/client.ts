@@ -12,7 +12,7 @@ import {
 } from "./core2/ix.js";
 import { errorHelp } from "./core2/errors.js";
 import { Refused } from "./core2/u64.js";
-import { createProgramAccount } from "./core2/create.js";
+import { createProgramAccount, rentAt } from "./core2/create.js";
 import { marketsOf, openMarketsOf, passedMarkets } from "./core2/markets.js";
 import { discoverPortfolios, loadMarkets, type Row } from "./core2/reads.js";
 import {
@@ -159,7 +159,7 @@ export class LeanClient {
   /** `portfolio` is a fresh keypair's public key: it signs. The rent is what the chain asks, unless `rentLamports` is given. Throws on a closed dex. */
   async createPortfolio(a: { owner: PublicKey; portfolio: PublicKey; payer?: PublicKey; rentLamports?: number }): Promise<TransactionInstruction[]> {
     await this.onlySeatsIn("a trading account of a wallet");
-    const lamports = a.rentLamports ?? (await this.conn.getMinimumBalanceForRentExemption(PORTFOLIO_SIZE));
+    const lamports = a.rentLamports ?? (await rentAt(this.conn, PORTFOLIO_SIZE));
     return [
       createProgramAccount({ payer: a.payer ?? a.owner, account: a.portfolio, programId: this.programs.percolator, space: PORTFOLIO_SIZE, lamports }),
       initPortfolio(this.programs.percolator, { dex: this.deployment.dex, portfolio: a.portfolio, owner: a.owner }),
@@ -311,15 +311,15 @@ export class LeanClient {
   async getPool(a: { market: PublicKey; kind: PoolKind }): Promise<PoolView> { return (await readPool(this.conn, this.poolPrograms, a)).pool; }
   /** One holder's receipt with its pool: what it is worth, what is asked for, from which slot it can be taken. */
   async getStake(receipt: PublicKey): Promise<StakeView> { return (await readStake(this.conn, this.poolPrograms, receipt)).stake; }
-  /** all receipts of a holder; `market` and `kind`: only those. A receipt stays in the list when its market is gone */
-  findStakes(a: { owner: PublicKey; market?: PublicKey; kind?: PoolKind }): Promise<StakeView[]> { return findStakes(this.conn, this.poolPrograms, a); }
+  /** all receipts of a holder; `market` and `kind`: only those. A receipt stays in the list when its market is gone. `skipped`: one that cannot be read, and why */
+  findStakes(a: { owner: PublicKey; market?: PublicKey; kind?: PoolKind }, skipped?: (receipt: PublicKey, why: string) => void): Promise<StakeView[]> { return findStakes(this.conn, this.poolPrograms, a, skipped); }
   /** What a deposit gives now, and the fewest shares taken. It is also the order to sign: `poolDeposit({ ...quote, owner, sourceToken, receipt })`. */
   async previewPoolDeposit(a: { market: PublicKey; kind: PoolKind; amount: bigint; maxSlippageBps?: bigint }): Promise<DepositQuote> {
     return quoteDeposit(await this.getPool(a), a.amount, a.maxSlippageBps);
   }
   /** Put money into the pool of a market. `receipt`: the holder's own in this pool, or a new key pair's public key, which then signs. */
   poolDeposit(a: PoolDepositArgs): Promise<TransactionInstruction[]> {
-    return poolDepositIxs(this.conn, this.poolPrograms, a, () => this.conn.getMinimumBalanceForRentExemption(MODULE_INS_RECEIPT_SIZE));
+    return poolDepositIxs(this.conn, this.poolPrograms, a, () => rentAt(this.conn, MODULE_INS_RECEIPT_SIZE));
   }
   /** Ask for shares (default all). What they can pay at most is fixed now; losses until the withdrawal still count. */
   poolRequestWithdraw(a: { receipt: PublicKey; owner: PublicKey; shares?: bigint }): Promise<TransactionInstruction[]> { return poolRequestIxs(this.conn, this.poolPrograms, a); }

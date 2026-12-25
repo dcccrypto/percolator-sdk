@@ -106,15 +106,15 @@ async function stakeAt(conn: Reader, k: PoolPrograms, address: PublicKey): Promi
   }
   throw new Error("the node's answers do not fit together: read again");
 }
-/** All receipts of a holder with this Core and dex, each with its pool, also where the market is gone. `market`, `kind`: only those */
-export async function findStakes(conn: Connection, k: PoolPrograms, a: { owner: PublicKey; market?: PublicKey; kind?: PoolKind }): Promise<StakeView[]> {
+/** All receipts of a holder with this Core and dex, each with its pool, also where the market is gone. `market`, `kind`: only those. `skipped`: a receipt that cannot be read, and why */
+export async function findStakes(conn: Connection, k: PoolPrograms, a: { owner: PublicKey; market?: PublicKey; kind?: PoolKind }, skipped?: (receipt: PublicKey, why: string) => void): Promise<StakeView[]> {
   const out: StakeView[] = [];
-  for (const row of await discoverReceipts(conn, k.insuranceModule, { owner: a.owner })) {
+  for (const row of await discoverReceipts(conn, k.insuranceModule, { owner: a.owner })) try {
     const r = await readTogether(conn, [row.data.pool]), pool = parseInsPool(ownedData(r.account(row.data.pool), row.data.pool, k.insuranceModule, "the pool", "InsuranceModule"));
     if (!pool.percolator.equals(k.core) || !pool.dex.equals(k.dex) || (a.market && !pool.market.equals(a.market)) || (a.kind && NAMES[pool.poolKind] !== a.kind)) continue;
     const s = await stakeAt(conn, k, row.address);
     if (s) out.push(s.stake); // else it was closed since the list was made
-  }
+  } catch (e) { skipped?.(row.address, (e as Error).message); }
   return out;
 }
 function checkedReceipt(r: OneRead, address: PublicKey, k: PoolPrograms): ModuleInsReceipt {

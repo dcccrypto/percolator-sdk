@@ -53,6 +53,7 @@ async function readOnce(conn: Reader, keys: readonly PublicKey[]): Promise<OneRe
   if (!clock || clock.data.length < 40) throw new Error("the node did not give the clock: read again");
   const got = new Map(list.map((address, i): [string, ReadAccount | null] => {
     const a = infos[i];
+    if (a && !(a.lamports >= 0)) throw new Error(`the node says that ${address.toBase58()} holds ${a.lamports} lamports: ask another node`);
     return [address.toBase58(), a ? { address, owner: a.owner, lamports: a.lamports, data: Buffer.from(a.data) } : null];
   }));
   return {
