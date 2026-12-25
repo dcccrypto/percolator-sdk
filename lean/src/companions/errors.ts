@@ -34,7 +34,7 @@ const WRONG_ORDER = "Something is wrong with this order. Nothing happened.";
 const ORDER_TEXT: Readonly<Record<(typeof OERR)[keyof typeof OERR], string>> = {
   1040: "This pool takes signed orders only.", // to an app: a bug in it, the program's Trade does not work in this pool
   1041: WRONG_ORDER, 1043: WRONG_ORDER, 1047: WRONG_ORDER, 1053: WRONG_ORDER,
-  1042: "You asked for a close. Wait for it, or cancel it after 10 seconds.",
+  1042: "A close of this position is on its way. Wait for it, or cancel it after 10 seconds.",
   1044: "This device may no longer trade. Sign once with your wallet.",
   1045: "Another device was faster. Look at your position and try again.",
   1046: "Too slow. Nothing happened, try again.",

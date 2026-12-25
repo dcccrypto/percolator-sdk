@@ -22,17 +22,17 @@ You need: Node 22 or newer, the address of an RPC node, the network's manifest (
 ```js
 // node quickstart.mjs <rpc url> <manifest.json> <wallet.json> [symbol]        (Node 22 or newer)
 // Reads a market, puts 100 USDC in, buys for about 20, closes, and takes the money out again. The wallet needs some SOL for fees and 100 of the network's USDC.
-// If it stops half way, it says why. Run it again: it finds your trading account, closes what is open and takes the money out.
+// If it stops half way, it says why. Run it again: it finds your seat, closes what is open and takes the money out, also without the price servers.
 import { readFileSync } from "node:fs";
-import { Connection, Keypair } from "@solana/web3.js";
+import { Connection, Keypair, PublicKey } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { CompanionClient, LeanClient, companions, companionsFromManifest, customErrorCode, deploymentFromManifest, describeCompanionError, explainLeanError, sendIxs } from "@percolator/lean";
 
-const { poolOrders, orderErrorText } = companions;
+const { poolOrders, riskExit, orderErrorText } = companions;
 // What a pool may ask on top of the price is chosen by whoever made the pool. Above 5 % this program does not trade
 const MAX_COST_BPS = 500n;
 /** a refusal in words: of the price servers, of an add-on program, or of Core */
-const words = (code) => orderErrorText(code) ?? describeCompanionError(Number(code))?.name ?? explainLeanError({}, null, `custom program error: 0x${Number(code).toString(16)}`).line;
+const words = (code) => orderErrorText(code) ?? (typeof code === "string" ? `refused: ${code}` : describeCompanionError(code)?.name ?? explainLeanError({}, null, `custom program error: 0x${code.toString(16)}`).line);
 const why = (e) => (customErrorCode(e) === null ? e.message : words(customErrorCode(e)));
 
 export async function quickstart(connection, manifest, wallet, symbol, log = console.log) {
@@ -42,34 +42,32 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
   const client = new LeanClient(connection, deploymentFromManifest(manifest)), usdc = getAssociatedTokenAddressSync(client.deployment.quoteMint, me);
   const addons = new CompanionClient(connection, companionsFromManifest(manifest));
 
-  // read a market, and the pool that takes the other side of every trade in it
-  const { address, market } = await client.getMarket(symbol);
-  const pool = await addons.getRiskPool(address, client.coreKeys);
-  if (!pool) throw new Error(`${symbol} has no pool`);
-  log(`${symbol}: price ${usd(market.markPrice)}, open interest ${usd(market.oiLong)} contracts`);
-
-  // your seat in this pool: it owns your trading account there. Only your wallet can take money out of it
-  let seat = await poolOrders.readSeat(connection, pool, me), refused = null, amount = 0n;
-  const servers = await poolOrders.OrderServers.connect(addons.deployment.orderServers, pool);
+  // your seat in the pool of this market, if you have one: it owns your trading account there, and only your wallet can take money out of it
+  const market = new PublicKey(manifest.markets[symbol].market), servers = () => poolOrders.OrderServers.connect(addons.deployment.orderServers, seat.pool);
+  const findSeat = async () => (await poolOrders.findSeats(connection, addons.programs.riskController, me)).find((s) => s.pool.market.equals(market));
+  let seat = await findSeat(), account = seat?.portfolio, desk = null, refused = null, amount = 0n;
   try {
     if (!seat) {
+      // read the market, and the pool that takes the other side of every trade in it
+      const { market: now } = await client.getMarket(symbol), pool = await addons.getRiskPool(market, client.coreKeys);
+      if (!pool) throw new Error(`${symbol} has no pool`);
+      log(`${symbol}: price ${usd(now.markPrice)}, open interest ${usd(now.oiLong)} contracts`);
+
       // the cost, before any money moves
       const costBps = pool.riskCfg.spreadBps + pool.riskCfg.utilMaxBps, percent = Number(costBps) / 100;
       if (costBps > MAX_COST_BPS) throw new Error(`this pool may ask up to ${percent} % on top of the price: too much`);
-      const { minUsd } = await servers.look();
+      desk = await poolOrders.OrderServers.connect(addons.deployment.orderServers, pool);
+      const { minUsd } = await desk.look(), has = await connection.getTokenAccountBalance(usdc).then((b) => BigInt(b.value.amount), () => 0n);
       if (minUsd > 20_000_000n) throw new Error(`the smallest order here is ${usd(minUsd)} USDC`);
-
-      const has = await connection.getTokenAccountBalance(usdc).then((b) => BigInt(b.value.amount), () => 0n);
       if (has < 100_000_000n) throw new Error(`the wallet has ${usd(has)} USDC (${client.deployment.quoteMint.toBase58()}), 100 are needed`);
 
       // seat, trading account and 100 USDC in it: one transaction
-      const account = Keypair.generate();
-      await send([
-        ...poolOrders.newSeatIxs(pool, { wallet: me, portfolio: account.publicKey }),
-        ...(await client.deposit({ portfolio: account.publicKey, depositor: me, sourceToken: usdc, amount: 100_000_000n })),
-      ], account);
-      seat = await poolOrders.readSeat(connection, pool, me);
-      log(`your trading account: ${account.publicKey.toBase58()}, with 100 USDC in it`);
+      const fresh = Keypair.generate(), deposit = await client.deposit({ portfolio: fresh.publicKey, depositor: me, sourceToken: usdc, amount: 100_000_000n });
+      account = fresh.publicKey;
+      await send([...poolOrders.newSeatIxs(pool, { wallet: me, portfolio: account }), ...deposit], fresh);
+      seat = await findSeat();
+      if (!seat) throw new Error("the node does not show the new seat yet");
+      log(`your trading account: ${account.toBase58()}, with 100 USDC in it`);
 
       // open for about 20 USDC. An order is signed, not sent as a transaction: the servers put the next price to it and send it. That price is at most 1 %
       // from the market's (ORDER_GAP); on top of it comes the pool's cut. Refused because the price moved = nothing was bought: look again, twice at most
@@ -77,7 +75,7 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
         const { market: { markPrice } } = await client.getMarket(symbol), qty = (20_000_000n * 1_000_000n) / markPrice; // 1 USDC, 1 contract and a price of 1 are all 1_000_000n
         const worst = (markPrice * (10_000n + poolOrders.ORDER_GAP) * (10_000n + costBps)) / 100_000_000n + 1n;
         log(`buying ${usd(qty)} contracts at about ${usd(markPrice)}: the pool asks at most ${percent} % on top, the worst price taken is ${usd(worst)}`);
-        const order = await servers.send(connection, { wallet: me, key: wallet, buys: true, qty, worst });
+        const order = await desk.send(connection, { wallet: me, key: wallet, buys: true, qty, worst });
         refused = order.filled ? null : words(order.code);
         if (order.filled) log(`bought at ${usd(order.px)}`);
         if (order.filled || !["worst", "far", "late", "busy", "price"].includes(order.code)) break;
@@ -85,27 +83,38 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
     }
 
     // close all of it. What was opened with the pool goes back at the price, without a cut
-    const position = (await client.getPositions(seat.portfolio)).find((p) => p.market.equals(address));
+    const { pool, address, portfolio } = seat, position = (await client.getPositions(portfolio)).find((p) => p.market.equals(market));
     if (position) {
-      const long = position.side === "long", { market: { markPrice } } = await client.getMarket(symbol);
+      const long = position.side === "long", { market: now } = await client.getMarket(symbol), worst = (now.markPrice * (long ? 95n : 105n)) / 100n;
       log(`open: ${position.side} ${usd(position.size)} contracts, worth ${usd(position.notional)}`);
-      const order = await servers.send(connection, { wallet: me, key: wallet, buys: !long, qty: poolOrders.ALL, reduceOnly: true, worst: (markPrice * (long ? 95n : 105n)) / 100n });
-      if (!order.filled) throw new Error(`not closed: ${words(order.code)}`);
-      log(`closed at ${usd(order.px)}`);
+      if (now.statusName !== "Active") { // the market is ending: everybody leaves at its last price, without an order
+        await send((await riskExit.buildExit(connection, { ...pool, holderPortfolio: portfolio, holderOwner: address })).ixs);
+      } else {
+        desk ??= await servers().catch(() => null);
+        if (!desk) { // the way without them: the wish to close goes on the chain, and anybody (a keeper does) fills it at the next price
+          if (!seat.asked) await send([poolOrders.askClose(pool, { seat: address, signer: me, qty: poolOrders.ALL, worst })]);
+          throw new Error("the price servers are away, so the close is asked on the chain. It takes about 20 seconds");
+        }
+        if (seat.asked) await send([poolOrders.dropClose(pool, { seat: address, signer: me })]); // a wish from an earlier run that nobody has filled
+        const order = await desk.send(connection, { wallet: me, key: wallet, buys: !long, qty: poolOrders.ALL, reduceOnly: true, worst });
+        if (!order.filled) throw new Error(`not closed: ${words(order.code)}`);
+        log(`closed at ${usd(order.px)}`);
+      }
     }
 
     // take out all that is free now. A gain is paid out of what the losing side has paid in, so a part of it can come later: then the seat stays
-    const withdrawable = await client.getWithdrawable(seat.portfolio), { legs } = await client.getPortfolio(seat.portfolio);
-    amount = withdrawable.amount;
-    if (amount > 0n) await send(poolOrders.seatWithdraw(pool, { ...(await client.vaultAccounts()), wallet: me, portfolio: seat.portfolio, holds: legs.length > 0, dest: usdc, tokenProgram: TOKEN_PROGRAM_ID, amount }));
+    const { legs } = await client.getPortfolio(portfolio);
+    ({ amount } = await client.getWithdrawable(portfolio));
+    if (amount > 0n) await send(poolOrders.seatWithdraw(pool, { ...(await client.vaultAccounts()), wallet: me, portfolio, holds: legs.length > 0, dest: usdc, tokenProgram: TOKEN_PROGRAM_ID, amount }));
     log(`${usd(amount)} USDC back in the wallet`);
-    const rest = await client.getPortfolio(seat.portfolio);
-    if (!rest.legs.length && rest.capital === 0n) await send([poolOrders.closeSeat(pool, { wallet: me, portfolio: seat.portfolio })]); // empty: its rent comes back too
+    const rest = await client.getPortfolio(portfolio), owed = rest.legs.reduce((sum, l) => sum + l.posPnl, 0n);
+    if (owed > 0n) log(`a gain of ${usd(owed)} USDC is still owed to you: run this program again later to take it out`);
+    if (!rest.legs.length && rest.capital === 0n) await send([poolOrders.closeSeat(pool, { wallet: me, portfolio })]); // empty: its rent comes back too
   } catch (e) {
-    throw new Error(seat ? `${why(e)}. Your money is in the trading account ${seat.portfolio.toBase58()}: run this program again` : why(e), { cause: e });
-  } finally { servers.close(); }
+    throw new Error(account ? `${why(e)}. Your money is in the trading account ${account.toBase58()}: run this program again` : why(e), { cause: e });
+  } finally { desk?.close(); }
   if (refused) throw new Error(`the order was not filled, and the money is back in the wallet: ${refused}`);
-  return { account: seat.portfolio, amount };
+  return { account, amount };
 }
 
 if (process.argv[1]?.endsWith("quickstart.mjs")) {
@@ -118,7 +127,8 @@ if (process.argv[1]?.endsWith("quickstart.mjs")) {
 user signs, and stop above what is fair. Closing what was opened with the pool pays none of it. Core's trade fee comes on top of both.
 
 **How an order fills.** You sign 96 bytes (`worst` is in them), three servers get them, and two of them put the first price made after your order next to it and send one transaction. Nobody
-can fill it at a worse price, twice, or later than about 6 s after you signed. `send` believes the chain, not the servers: `filled: true` means that the transaction is there.
+can fill it at a worse price, twice, or later than 25 slots (6 to 10 s) after you signed. One of the servers may lie: `send` says `filled: true` only for a transaction that is on the chain, and
+`filled: false` only when the order can never fill any more. With a server away, that takes until the order's last slot.
 
 **Other orders.** Sell short with `buys: false`; `worst` is then the least you take: `markPrice * (10_000n - ORDER_GAP) * (10_000n - costBps) / 100_000_000n`. Close a part with
 `reduceOnly: true` and a `qty`. To turn a position round, close it first: in one order the closing part would pay the pool's cut too.
@@ -129,6 +139,9 @@ Pass `servers.send` that key, `{ publicKey, sign(bytes) }` with a WebCrypto Ed25
 **Without the price servers** nothing can be opened, and everything can be closed: `askClose(pool, { seat: seat.address, signer: wallet, qty: ALL })` writes the wish on the chain, and
 anybody fills it at one of the next prices with `settleClose` (a keeper does). After 10 s without a fill `dropClose` takes the wish back.
 
+**Where is my money?** `findSeats(connection, programs.riskController, wallet)` gives every seat of a wallet with its trading account and its pool, also when the market has ended and was closed:
+enough for `seatWithdraw`, which needs no price server. If a position is left in a market that is ending, `riskExit.buildExit` comes first, without any order.
+
 **Older pools** (`riskCfg.version` 7) take the order as a transaction: `riskExit.priceGate` (is it open, and what may it ask), `buildTrade`, `buildExit`. The builders of one kind throw for the other.
 
 All money, prices and sizes are whole numbers (bigint) with six decimals. Nothing here signs or sends except `sendIxs`: every other function gives back
@@ -136,8 +149,9 @@ instructions, and `signersOf(ixs)` names who must sign them.
 
 ## What can go wrong, and how you see it
 
-- **An order is refused.** `send` gives `{ filled: false, code }`: a word of the servers, or the program's number. `orderErrorText(code)` is the sentence for the user. Nothing happened, and you can sign
-  again. If it throws instead, the node could not say what became of the order: read the position first. Two orders with one number never both fill.
+- **An order is refused.** `send` gives `{ filled: false, code }`: a word that two servers said, or the program's number. `orderErrorText(code)` is the sentence for the user. This order can never fill any
+  more, so you can sign again; after `"number"` (another device, or a close asked on chain, was faster) look at the position first. If `send` throws, the node could not say what became of the order: read
+  the position before you sign again.
 - **Most other refusals come before anything is sent.** Trades against the PropAmm, deposits, withdrawals and exits are worked out as the program would, from what the node shows now, and throw
   with the reason as a sentence. Reads throw when an account is not what the manifest says, or when a node's answers do not fit together: read again.
 - **The chain refuses a transaction**, because something changed until the block. `sendIxs` throws the node's error; `customErrorCode(e)` is the number, `explainLeanError` says what a number of
@@ -149,7 +163,7 @@ instructions, and `signersOf(ixs)` names who must sign them.
   `riskExitFallback.exitWithSplitFallback` does that; it never ends a market unless called with `windDown: true`. So do not promise that everybody can close everything at any time.
 - **An exit can end a market.** When nobody has priced it for `maxStaleness` slots, the last way out is Core's: `buildExit` then winds the market down, for everybody, and `steps` contains `windDown`.
   Say so before the user signs. In an older pool, what was opened with it still leaves at the mark first, as much as the pool can close.
-- **A node can be behind.** After `sendIxs`, nothing that is read over the same connection is older than that transaction. For a transaction that was sent another way (a wallet that sends by
+- **A node can be behind.** After `sendIxs`, and after a fill that `send` reports, nothing that is read over the same connection is older than that transaction. For a transaction that was sent another way (a wallet that sends by
   itself), call `noOlderThan(connection, slot)` with the slot it landed in.
 
 ## The pool behind a market

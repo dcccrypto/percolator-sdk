@@ -1,58 +1,62 @@
 /**
- * The launched stack on a local RPC node, for trying the README's quickstart as a newcomer would, with real blocks and a real connection.
- *   surfpool start --no-tui --no-deploy --offline --no-studio -p 25900 -w 25901
- *   LEAN_ELF_DIR=.. LEAN_ADDON_ELF_DIR=.. npx tsx test/localnet.ts http://127.0.0.1:25900 OUTDIR
- * It makes one verified market (PYTH) and one user market (COIN) in LiteSVM, copies all accounts to the node, writes OUTDIR/manifest.json and
- * OUTDIR/wallet.json (SOL and 1,000 of the test money), and then is the keeper: new prices and cranks until it is stopped.
+ * The launched stack on a local validator, for trying the README's quickstart as a newcomer would: real blocks, a real connection, real price servers.
+ *   LEAN_ELF_DIR=.. LEAN_ORDERS_ELF_DIR=.. VAL=solana-test-validator npx tsx test/localnet.ts 25900 OUTDIR
+ *   for i in 0 1 2: CFG=OUTDIR/server$i.json, percolator-lean/companions/orders-server/server.ts
+ * It makes a user market (COIN) with a pool in LiteSVM, starts the validator (ports from the first argument on) with all its accounts, writes OUTDIR/manifest.json,
+ * OUTDIR/wallet.json (SOL and 1,000 of the test money) and a config for each price server, and then is the keeper and the servers' price feed until it is stopped.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
-import { address } from "@solana/kit";
+import { spawn } from "node:child_process";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type ServerResponse } from "node:http";
+import { address, lamports } from "@solana/kit";
 import { createAssociatedTokenAccountInstruction, createMintToInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
-import { Connection, Keypair, type TransactionInstruction } from "@solana/web3.js";
+import { Connection, Keypair } from "@solana/web3.js";
 import { sendIxs } from "../src/index.js";
+import { deriveRelayRoot } from "../src/companions/feedrelay.js";
 import { policyTagOf, post } from "../src/companions/pushfeed.js";
-import { LaunchWorld, type Launched } from "./e2e/launch-world.js";
+import { LaunchWorld, ORDERS_DIR } from "./e2e/launch-world.js";
 import { stackManifest } from "./e2e/manifest.js";
 import { PRICE, U } from "./e2e/world.js";
 
-const [rpc, out] = process.argv.slice(2), conn = new Connection(rpc, "confirmed");
-const call = async (method: string, params: unknown[]) => {
-  const r = (await (await fetch(rpc, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })).json()) as { error?: unknown };
-  if (r.error) throw new Error(`${method}: ${JSON.stringify(r.error)}`);
-};
-const slot = await conn.getSlot("confirmed"), time = (await conn.getBlockTime(slot))!;
-const w = new LaunchWorld({ slot: BigInt(slot), time: BigInt(time) }), markets = { PYTH: w.verified(), COIN: w.userMarket() };
-const wallet = Keypair.generate(), mint = w.mint.publicKey, ata = getAssociatedTokenAddressSync(mint, wallet.publicKey);
-w.fund(wallet.publicKey);
+const port = Number(process.argv[2]), out = process.argv[3], local = (n: number, scheme = "ws") => `${scheme}://127.0.0.1:${port + n}`, now = () => BigInt(Math.floor(Date.now() / 1000));
+const w = new LaunchWorld({ slot: 1_000n, time: now() - 600n }, ORDERS_DIR), COIN = w.userMarket();
+const wallet = Keypair.generate(), mint = w.mint.publicKey, ata = getAssociatedTokenAddressSync(mint, wallet.publicKey), rich = (k: Keypair) => w.svm.airdrop(address(k.publicKey.toBase58()), lamports(10_000_000_000n));
+[wallet, ...w.pushers].forEach(rich);
 w.send([createAssociatedTokenAccountInstruction(w.payer.publicKey, ata, wallet.publicKey, mint), createMintToInstruction(mint, ata, w.admin.publicKey, 1_000n * U)], [w.admin]).must();
 
-const OWNERS = ["11111111111111111111111111111111", "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "BPFLoaderUpgradeab1e11111111111111111111111", ...Object.values(w.programs).map(String), ...Object.values(w.addons).map(String),
-  w.sourceOwner.toBase58()];
-const rows = OWNERS.flatMap((o) => w.svm.getProgramAccounts(address(o)));
-rows.sort((a, b) => Number(a.executable) - Number(b.executable)); // a program's code before the program
-for (const a of rows)
-  await call("surfnet_setAccount", [a.address, { lamports: Number(a.lamports), owner: a.programAddress, executable: a.executable, data: Buffer.from(a.data).toString("hex"), rentEpoch: 0 }]);
+rmSync(out, { recursive: true, force: true }); mkdirSync(`${out}/accounts`, { recursive: true });
+const secret = (name: string, k: Keypair) => writeFileSync(`${out}/${name}.json`, JSON.stringify([...k.secretKey]), { mode: 0o600 });
+const OWNERS = ["11111111111111111111111111111111", "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "BPFLoaderUpgradeab1e11111111111111111111111", ...Object.values(w.programs).map(String), ...Object.values(w.addons).map(String)];
+for (const a of OWNERS.flatMap((o) => w.svm.getProgramAccounts(address(o)))) {
+  const data = Buffer.from(a.data);
+  if (a.programAddress === OWNERS[2] && data[0] === 3) data.writeBigUInt64LE(0n, 4); // LiteSVM deploys at a slot of the far future: a validator would not run it
+  writeFileSync(`${out}/accounts/${a.address}.json`, JSON.stringify({ pubkey: a.address, account: { lamports: Number(a.lamports), data: [data.toString("base64"), "base64"], owner: a.programAddress, executable: a.executable, rentEpoch: 0, space: data.length } }));
+}
+writeFileSync(`${out}/manifest.json`, JSON.stringify({ ...stackManifest(w, { COIN }), orderServers: [2, 3, 4].map((n) => local(n)) }, null, 1));
+secret("wallet", wallet);
+const { feedProof: _, ...pool } = COIN.keys;
+writeFileSync(`${out}/markets.json`, JSON.stringify([{ pool, relayCfg: COIN.relayCfg, relayRoot: deriveRelayRoot(w.addons.feedRelay)[0], pusherSet: w.set.publicKey, capUsd: `${1_000_000n * U}`, minUsd: `${U}` }]));
+w.pushers.forEach((k, i) => {
+  secret(`key${i}`, k);
+  writeFileSync(`${out}/server${i}.json`, JSON.stringify({ idx: i, port: port + 2 + i, peers: [2, 3, 4].map((n) => local(n)), rpc: local(0, "http"), wss: local(1), feed: local(5, "http"), keys: w.pushers.map((p) => p.publicKey), keyFile: `${out}/key${i}.json`, markets: `${out}/markets.json` }));
+});
 
-mkdirSync(out, { recursive: true });
-writeFileSync(`${out}/manifest.json`, JSON.stringify(stackManifest(w, markets), null, 1));
-writeFileSync(`${out}/wallet.json`, JSON.stringify([...wallet.secretKey]), { mode: 0o600 });
-console.log(`${rows.length} accounts copied; ${out}/manifest.json, ${out}/wallet.json`);
+const chain = spawn(process.env.VAL ?? "solana-test-validator", ["--reset", "--quiet", "--ledger", `${out}/ledger`, "--rpc-port", `${port}`, "--faucet-port", `${port + 6}`, "--gossip-port", `${port + 7}`, "--dynamic-port-range", `${port + 10}-${port + 45}`,
+  "--bind-address", "127.0.0.1", "--warp-slot", `${w.slot + 40n}`, "--account-dir", `${out}/accounts`], { stdio: "ignore" });
+chain.on("exit", (code) => { console.log(`the validator ended: ${code}`); process.exit(1); });
+for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => { chain.removeAllListeners(); chain.kill(); process.exit(0); });
 
-const pyth = async (x: Launched, price: bigint) => {
-  const s = await conn.getSlot("confirmed"), t = await conn.getBlockTime(s), d = w.data(x.source);
-  d.writeBigInt64LE(price, 73); d.writeBigInt64LE(BigInt(t!), 93); d.writeBigUInt64LE(BigInt(s), 125);
-  await call("surfnet_setAccount", [x.source.toBase58(), { data: d.toString("hex") }]);
-};
-const pushed = async (x: Launched, price: bigint): Promise<TransactionInstruction[]> => {
-  const s = await conn.getSlot("confirmed"), pubTime = BigInt((await conn.getBlockTime(s))!);
-  return w.pushers.map((k, i) => post(w.addons.pushFeed, { pusher: k.publicKey, set: w.set.publicKey, keyIdx: i, entries: [{ feed: x.source, price, conf: 0n, pubTime, policyTag: policyTagOf(Buffer.alloc(32, 7)) }] }));
-};
+/** the servers' price feed: a line for every new price */
+const readers = new Set<ServerResponse>(); let price = PRICE;
+createServer((q, r) => { if (!q.url?.startsWith("/ticks")) return void r.end(); readers.add(r); r.on("close", () => readers.delete(r)); }).listen(port + 5, "127.0.0.1");
+setInterval(() => { for (const r of readers) r.write(`${JSON.stringify({ m: COIN.keys.cfg, px: `${price}`, at: Date.now() })}\n`); }, 300);
+
+const conn = new Connection(local(0, "http"), "confirmed");
 for (let i = 0; ; i++) {
-  const price = PRICE + (BigInt(i % 7) * PRICE) / 10_000n;
+  price = PRICE + (BigInt(i % 7) * PRICE) / 10_000n;
   try {
-    await pyth(markets.PYTH, price);
-    await sendIxs(conn, w.payer, [w.crankIx(markets.PYTH)]);
-    await sendIxs(conn, w.payer, [...(await pushed(markets.COIN, price)), w.crankIx(markets.COIN)], w.pushers);
+    const pubTime = BigInt((await conn.getBlockTime(await conn.getSlot("confirmed")))!), entry = { feed: COIN.source, price, conf: 0n, pubTime, policyTag: policyTagOf(Buffer.alloc(32, 7)) };
+    await sendIxs(conn, w.payer, [...w.pushers.map((k, idx) => post(w.addons.pushFeed, { pusher: k.publicKey, set: w.set.publicKey, keyIdx: idx, entries: [entry] })), w.crankIx(COIN)], w.pushers);
     if (i % 20 === 0) console.log(`round ${i}: price ${price}`);
   } catch (e) { console.log(`round ${i}: ${(e as Error).message.slice(0, 200)}`); }
   await new Promise((r) => setTimeout(r, 1_500));

@@ -3,7 +3,7 @@
  * A trader's app signs an order; the price servers put their prices and signatures next to it and send one transaction.
  */
 import { Ed25519Program, Keypair, PublicKey, SYSVAR_INSTRUCTIONS_PUBKEY, SystemProgram, TransactionInstruction } from "@solana/web3.js";
-import { deriveTakerRec, initRec } from "./risk.js";
+import { RC_CFG_ORDERS, deriveTakerRec, initRec, isUserMarket, parseRiskCfg } from "./risk.js";
 import type { PoolKeys } from "./risk-exit.js";
 import { refreshPortfolio } from "../core2/ix.js";
 
@@ -12,7 +12,7 @@ const r = (pubkey: PublicKey, isSigner = false) => ({ pubkey, isSigner, isWritab
 const words = (...x: bigint[]) => { const b = Buffer.alloc(8 * x.length); x.forEach((v, i) => b.writeBigUInt64LE(v, 8 * i)); return b; };
 const head = (op: number, rest: Buffer = Buffer.alloc(0)) => { const b = Buffer.alloc(8); b[0] = op; return Buffer.concat([b, rest]); };
 
-export const SEAT_SIZE = 320, KEYS = 4, SEAT_SEED = Buffer.from("seat"), ORDER_SIZE = 96, ORDER_TAG = Buffer.from("PLORDER1");
+export const SEAT_MAGIC = 0x54534c50, SEAT_SIZE = 320, KEYS = 4, SEAT_SEED = Buffer.from("seat"), ORDER_SIZE = 96, ORDER_TAG = Buffer.from("PLORDER1");
 export const FRESH_SLOTS = 10n, ASK_DELAY = 3n, ASK_LIFE = 10n, PUSH_DELAY = 15n, PUSH_AGE = 60n, PUSH_LIFE = 150n, /** bps between the mark and a price, for openings */ ORDER_GAP = 100n;
 export const OERR = { ordersOnly: 1040, badSeat: 1041, busy: 1042, badOrder: 1043, notTrader: 1044, usedUp: 1045, expired: 1046, badQuote: 1047, apart: 1048, worstPrice: 1049, far: 1050, full: 1051, notYet: 1052, notOrders: 1053, notHit: 1054, calm: 1055 } as const;
 
@@ -75,17 +75,23 @@ export function fastFill(p: Pool, a: { seat: PublicKey; portfolio: PublicKey; re
   const d = Buffer.alloc(48); d[0] = 14; a.quotes.forEach((q, i) => { d[1 + i] = q.keyIdx; d.writeBigUInt64LE(q.price, 8 + 8 * i); }); d.writeBigUInt64LE(a.capUsd, 32); d.writeBigUInt64LE(a.seenSlot, 40);
   return new TransactionInstruction({ programId: p.program, data: d, keys: [...fillKeys(p, a.seat, a.portfolio), r(a.relayCfg), r(a.relayRoot), r(a.pusherSet), r(SYSVAR_INSTRUCTIONS_PUBKEY), r(a.source), ...a.quotes.map((q) => r(q.key, true))] });
 }
-export const askClose = (p: Pool, a: { seat: PublicKey; signer: PublicKey; qty: bigint; worst?: bigint }) => new TransactionInstruction({ programId: p.program, data: head(15, words(a.qty, a.worst ?? 0n)), keys: [w(a.seat), r(p.cfg), r(a.signer, true)] });
+/** The wish to close, written on chain. `worst`: the least a seller or the most a buyer accepts; left out = any price */
+export function askClose(p: Pool, a: { seat: PublicKey; signer: PublicKey; qty: bigint; worst?: bigint }) {
+  if (a.worst !== undefined && a.worst <= 0n) throw new RangeError("askClose: a worst price is above 0; leave it out for any price");
+  return new TransactionInstruction({ programId: p.program, data: head(15, words(a.qty, a.worst ?? 0n)), keys: [w(a.seat), r(p.cfg), r(a.signer, true)] });
+}
 /** `price`: a Pyth price account with the first update of the right second, or the market's PushFeed feed */
 export const settleClose = (p: Pool, a: { seat: PublicKey; portfolio: PublicKey; relayCfg: PublicKey; price: PublicKey }) => new TransactionInstruction({ programId: p.program, data: Buffer.from([16]), keys: [...fillKeys(p, a.seat, a.portfolio), r(a.relayCfg), r(a.price)] });
 export const dropClose = (p: Pool, a: { seat: PublicKey; signer: PublicKey }) => new TransactionInstruction({ programId: p.program, data: Buffer.from([17]), keys: [w(a.seat), r(p.cfg), r(a.signer, true)] });
-/** Anybody, when `lossBook(..).closeWinners`: the seat's position is against the pool's, so it is closed at the next price, as after `askClose` at any price. Then `settleClose`. */
+/** Anybody, when `lossBook(..)?.closeWinners`: the seat's position is against the pool's, so it is closed at the next price, as after `askClose` at any price. Then `settleClose`. */
 export const closeWinner = (p: Pool, a: { seat: PublicKey; portfolio: PublicKey }) => new TransactionInstruction({ programId: p.program, data: Buffer.from([21]), keys: [w(p.cfg), r(p.market), r(p.lpPortfolio), w(a.seat), r(a.portfolio)] });
 /**
  * What the pool of a user's market lost lately (docs/pool-orders.md, "Whoever can move the price"), as the next fill will count it. `cfg`: the pool's account; `equity`: the
  * pool's settled money (capital + locked margin); `position`: its contracts, long above 0. `room`: how much, in collateral atoms, a side of the market may be worth now.
+ * Null: this pool has no book (a market on a public feed, by its `maxMoveBps`, or a pool of version 7).
  */
-export function lossBook(cfg: Uint8Array, x: { mark: bigint; slot: bigint; equity: bigint; position: bigint }): { loss: bigint; room: bigint; closeWinners: boolean } {
+export function lossBook(cfg: Uint8Array, x: { maxMoveBps: bigint; mark: bigint; slot: bigint; equity: bigint; position: bigint }): { loss: bigint; room: bigint; closeWinners: boolean } | null {
+  if (parseRiskCfg(Buffer.from(cfg)).version !== RC_CFG_ORDERS || !isUserMarket(x)) return null;
   const q = (o: number) => Buffer.from(cfg).readBigUInt64LE(o), P = 1_000_000n, max0 = (v: bigint) => (v > 0n ? v : 0n), dt = max0(x.slot - q(408));
   const gone = x.position * (q(400) - x.mark), fade = ((x.equity / 10n) * (dt < 216_000n ? dt : 216_000n)) / 216_000n, was = max0(q(392) - fade);
   const loss = gone > 0n ? was + (gone + P - 1n) / P : max0(was - -gone / P); return { loss, room: 2n * max0(x.equity / 10n - loss), closeWinners: loss > x.equity / 5n };
@@ -106,7 +112,7 @@ export function parseSeat(p: Pool, wallet: PublicKey, address: PublicKey, a: { o
 /** Any seat of this program, for programs that serve many. */
 export function seatFields(program: PublicKey, a: { owner: PublicKey; data: Buffer | Uint8Array }): Seat {
   const b = Buffer.from(a.data);
-  if (!a.owner.equals(program) || b.length !== SEAT_SIZE || b.readUInt32LE(0) !== 0x54534c50 || b[5] !== 1 || b[6] > 1) throw new Error("not a seat");
+  if (!a.owner.equals(program) || b.length !== SEAT_SIZE || b.readUInt32LE(0) !== SEAT_MAGIC || b[5] !== 1 || b[6] > 1) throw new Error("not a seat");
   const k = (i: number) => new PublicKey(b.subarray(i, i + 32)), u = (i: number) => b.readBigUInt64LE(i);
   return { bump: b[4], asked: b[6] === 1, seq: u(8), wallet: k(16), rcfg: k(48), portfolio: k(80), askQty: u(112), askWorst: u(120), askSlot: u(128), askTime: u(136), restBase: u(304), restUsed: u(312),
     keys: [0, 1, 2, 3].map((i) => ({ place: i, key: k(144 + 40 * i), end: u(176 + 40 * i) })).filter((x) => !x.key.equals(PublicKey.default)) };

@@ -10,7 +10,7 @@ PropAmm, Launcher, FeedRelay, PushFeed, RiskController with the open gate. The o
 **Not in this package**: BetaGate, BufferTranche, PositionCustody and position NFTs, LongTailVault, the Reward module, EarnTranche, PercolatorVault, OracleAmm, keeper helpers
 (`clearWorthless`), `COMPANION_OPS` and the instruction decoders. Their clients stay beside their programs. `companions.<add-on>` offers the names that `src/companions/public/` lists, no more.
 
-**Pools that take signed orders** (RiskController cfg version 8: every pool that is made from now on). New: `companions.poolOrders`: the trader's seat (`newSeatIxs`, `readSeat`), the order that a
+**Pools that take signed orders** (RiskController cfg version 8: every pool that is made from now on). New: `companions.poolOrders`: the trader's seat (`newSeatIxs`, `readSeat`, `findSeats`), the order that a
 wallet or a trading key signs, `OrderServers` (`connect`, `look`, `send`: to the three price servers of `manifest.orderServers`, with the chain's answer), and what a wallet or a keeper sends
 itself. `companions.orderErrorText`: errors 1040 to 1055 and the servers' words as sentences. `parseRiskCfg` reads version 8. On such a pool `riskExit.buildTrade`, `orderIxs` and `priceGate` throw,
 and `buildExit` throws where it would need the program's Trade. `orderIxs` now wants the pool's parsed cfg (`riskCfg`) for every pool. Version 7 pools work as before.

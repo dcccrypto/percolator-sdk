@@ -19,8 +19,15 @@ export class OrderDesk {
   /** before a fill is made */ before: (() => void) | null = null;
   private readonly lines = new Map<number, Set<Socket>>([0, 1, 2].map((i) => [i, new Set<Socket>()]));
   private readonly taken = new Set<string>();
-  private readonly landed: { sig: string; keys: PublicKey[]; tx: VersionedTransaction; logs: string[] }[] = [];
-  constructor(readonly w: LaunchWorld, readonly x: Launched) {}
+  /** every transaction that landed in the world since the desk opened */ readonly landed: { sig: string; keys: PublicKey[]; tx: VersionedTransaction; logs: string[]; slot: bigint }[] = [];
+  constructor(readonly w: LaunchWorld, readonly x: Launched) {
+    const send = w.sendSigned.bind(w);
+    w.sendSigned = (tx) => {
+      const slot = w.slot, r = send(tx), v = VersionedTransaction.deserialize(tx.serialize());
+      if (r.ok) this.landed.push({ sig: `tx${this.landed.length}`, keys: v.message.staticAccountKeys, tx: v, logs: r.logs.split("\n"), slot });
+      return r;
+    };
+  }
 
   readonly make = (url: string): Socket => {
     const i = this.urls.indexOf(url), s: Socket = { onopen: null, onmessage: null, onclose: null, onerror: null, close: () => { this.lines.get(i)!.delete(s); s.onclose?.(); }, send: (t) => { queueMicrotask(() => this.hear(i, JSON.parse(t) as Msg, s)); } };
@@ -51,15 +58,14 @@ export class OrderDesk {
       fastFill(x.keys, { seat: o.seat, portfolio, relayCfg: x.relayCfg, relayRoot: deriveRelayRoot(w.addons.feedRelay)[0], pusherSet: w.set.publicKey, source: x.source,
         quotes: keys.map((k, i) => ({ keyIdx: i, key: k.publicKey, price: this.price })), capUsd: this.capUsd, seenSlot: w.slot }));
     tx.sign(w.payer, ...keys);
-    const r = w.sendSigned(tx), v = VersionedTransaction.deserialize(tx.serialize()), sig = `fill${this.landed.length}`;
-    if (r.ok) this.landed.push({ sig, keys: v.message.staticAccountKeys, tx: v, logs: r.logs.split("\n") });
-    return { ...r, sig };
+    const r = w.sendSigned(tx);
+    return { ...r, sig: r.ok ? this.landed.at(-1)!.sig : "refused" };
   }
-  /** the world's node, and what it knows of the fills */
+  /** the world's node, and the transactions that it knows */
   node<C extends Connection>(c: C): C {
     return Object.assign(c, {
       getSignaturesForAddress: async (k: PublicKey) => this.landed.filter((t) => t.keys.some((x) => x.equals(k))).map((t) => ({ signature: t.sig, err: null })).reverse(),
-      getTransaction: async (sig: string) => { const t = this.landed.find((q) => q.sig === sig); return t ? { transaction: { message: t.tx.message }, meta: { err: null, logMessages: t.logs } } : null; },
+      getTransaction: async (sig: string) => { const t = this.landed.find((q) => q.sig === sig); return t ? { slot: Number(t.slot), transaction: { message: t.tx.message }, meta: { err: null, logMessages: t.logs } } : null; },
     });
   }
 }
