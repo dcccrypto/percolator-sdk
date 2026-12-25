@@ -39,6 +39,14 @@ describe("D: the token has risen more than 5 % past the market's price", () => {
   }, 30_000);
 });
 
+describe("D: the token has fallen more than 5 % below the market's price", () => {
+  for (const down of [96n, 94n, 85n]) it(`servers at ${down} %, a short closes`, async () => {
+    const s = setUp(), t = await seated(s); expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy, buys: false, worst: PRICE / 2n })).toMatchObject({ filled: true }); s.desk.price = (PRICE * down) / 100n;
+    s.desk.odd = (_, m, tell) => { if (m.t !== "order") return false; const o = po.parseOrder(Buffer.from(m.order, "base64")), mark = s.w.mark(s.x), base = mark > s.desk.price ? mark : s.desk.price; if (base <= o.worst) return false; tell({ t: "no", id: idOf(m), code: "worst", never: true }); return true; };
+    const r = await s.go(0).catch((e: Error) => e.message); expect(r).toMatchObject({ amount: expect.any(BigInt) }); expect(s.lines.join("\n")).toMatch(/open: short/); expect(s.lines.join("\n")).toMatch(/closed at/);
+  }, 30_000);
+});
+
 describe("E: after 'number' the next read", () => {
   it(`is not older than what used the number`, async () => {
     const s = setUp(), t = await seated(s), sv = t.servers, c = new LeanClient(s.conn, deploymentFromManifest(s.manifest)), multi = s.conn.getMultipleAccountsInfo.bind(s.conn) as Multi; let did = false, lag = 0; const keys = [t.account, s.x.market, (await t.seat()).address, SYSVAR_CLOCK_PUBKEY], before = await multi(keys), was = new Map(keys.map((k, i) => [k.toBase58(), before[i]]));

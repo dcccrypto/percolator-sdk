@@ -19,7 +19,8 @@ import { stackManifest } from "./e2e/manifest.js";
 import { PRICE, U } from "./e2e/world.js";
 
 const port = Number(process.argv[2]), out = process.argv[3], local = (n: number, scheme = "ws") => `${scheme}://127.0.0.1:${port + n}`, now = () => BigInt(Math.floor(Date.now() / 1000));
-const w = new LaunchWorld({ slot: 1_000n, time: now() - 600n }, ORDERS_DIR), COIN = w.userMarket();
+// the validator starts its clock now and adds 400 ms for each slot that it skips: few of them, or it is far ahead of the servers, which then do not start
+const w = new LaunchWorld({ slot: 1n, time: now() - 600n }, ORDERS_DIR), COIN = w.userMarket();
 const wallet = Keypair.generate(), mint = w.mint.publicKey, ata = getAssociatedTokenAddressSync(mint, wallet.publicKey), rich = (k: Keypair) => w.svm.airdrop(address(k.publicKey.toBase58()), lamports(10_000_000_000n));
 [wallet, ...w.pushers].forEach(rich);
 w.send([createAssociatedTokenAccountInstruction(w.payer.publicKey, ata, wallet.publicKey, mint), createMintToInstruction(mint, ata, w.admin.publicKey, 1_000n * U)], [w.admin]).must();
@@ -42,7 +43,7 @@ w.pushers.forEach((k, i) => {
 });
 
 const chain = spawn(process.env.VAL ?? "solana-test-validator", ["--reset", "--quiet", "--ledger", `${out}/ledger`, "--rpc-port", `${port}`, "--faucet-port", `${port + 6}`, "--gossip-port", `${port + 7}`, "--dynamic-port-range", `${port + 10}-${port + 45}`,
-  "--bind-address", "127.0.0.1", "--warp-slot", `${w.slot + 40n}`, "--account-dir", `${out}/accounts`], { stdio: "ignore" });
+  "--bind-address", "127.0.0.1", "--warp-slot", `${w.slot + 2n}`, "--account-dir", `${out}/accounts`], { stdio: "ignore" });
 chain.on("exit", (code) => { console.log(`the validator ended: ${code}`); process.exit(1); });
 for (const s of ["SIGINT", "SIGTERM"] as const) process.on(s, () => { chain.removeAllListeners(); chain.kill(); process.exit(0); });
 

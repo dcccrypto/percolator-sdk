@@ -128,7 +128,7 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
     }
     const rest = await client.getPortfolio(portfolio), owed = rest.legs.reduce((sum, l) => sum + l.posPnl, 0n);
     if (owed > 0n) log(`a gain of ${usd(owed)} USDC is still owed to you: run this program again later to take it out`);
-    if (!late && (await client.getPositions(portfolio)).some((p) => p.closeSize > 0n)) throw new Error("a position is open: an order from before has filled just now");
+    if ((await client.getPositions(portfolio)).length) throw new Error("a position is open"); // an order from before can have filled just now
     if (!rest.legs.length && rest.capital > 0n) throw new Error(`${usd(rest.capital)} USDC are still in it`);
     if (!rest.legs.length) await send([poolOrders.closeSeat(pool, { wallet: me, portfolio })]) // empty: its rent comes back too
       .catch((e) => log(`the money is out, but the node does not say that the empty account is closed: ${why(e)}`));
