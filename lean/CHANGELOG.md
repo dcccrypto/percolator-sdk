@@ -17,7 +17,7 @@ and `buildExit` throws where it would need the program's Trade. `orderIxs` now w
 `poolOrders.closeLine(market)` is the margin under which anybody may close a seat against its pool (on a user's market more than Core's maintenance margin): give it to
 `getLiquidationPrice` as the third argument for the trading account of a seat. `poolOrders.seatWithdrawable(connection, seat)` is what a seat can take out now: with an open
 position its margin at the pool's leverage stays in, not only Core's, else the program refuses (1025). `Seat.forced`: the pool itself closes the position, and its owner cannot take that back for `PUSH_LIFE` slots, only close by an order
-of their own before, or ask once for all of it (`askClose` with `ALL`). Then `Seat.askQty` is what the owner asked for, 0 if nothing.
+of their own before, or ask for all of it too (`askClose`; controller c33). Then `Seat.askQty` is what the owner asked for, 0 if nothing.
 `poolOrders.closeStep` is the way out without the price servers: called every second, it says what to send, whatever the pool or a stranger does to the seat meanwhile (controller c33;
 on the older c30 a stranger can keep a position open by having the pool close it again and again).
 

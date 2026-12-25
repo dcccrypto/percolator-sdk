@@ -47,7 +47,7 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
   if (!manifest.markets[symbol]) throw new Error(`the manifest has no market ${symbol}, only ${Object.keys(manifest.markets).join(", ")}`);
   const market = new PublicKey(manifest.markets[symbol].market);
   const findSeat = async () => (await poolOrders.findSeats(connection, addons.programs.riskController, me)).find((s) => s.pool.market.equals(market));
-  let seat = await findSeat(), account = seat?.portfolio, desk = null, refused = null, amount = 0n;
+  let seat = await findSeat(), account = seat?.portfolio, desk = null, refused = null, late = null, amount = 0n;
   try {
     if (!seat) {
       // read the market, and the pool that takes the other side of every trade in it
@@ -108,12 +108,12 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
         // the way without the servers: a close that is asked on the chain is filled at the next price by anybody (a keeper does). `closeStep` says what to send now, if anything:
         // it has to be asked again and again, because a fill closes only what the pool can take, and the pool can take the seat over in the meantime
         if (!closed) log("closing it on the chain: at most 5 % from the market's price, or 10 % for a part that the pool itself closes meanwhile");
-        for (const end = Date.now() + wait; !closed; ) {
+        for (const end = Date.now() + wait; !closed && !late; ) {
           const step = await poolOrders.closeStep(connection, seat, { signer: me, worst });
           if (step.ixs.length) await send(step.ixs).catch((e) => { if (![1042, 1052].includes(customErrorCode(e))) throw e; }); // the seat has changed in between: look again
           closed = !step.open;
-          if (!closed && Date.now() >= end) throw new Error(step.forced ? "the pool itself closes this position now, at most 10 % from the market's price" : "the price servers do not close it now, so a close of it is asked on the chain, which takes about 20 seconds");
-          if (!closed) await new Promise((ok) => setTimeout(ok, 1000));
+          if (!closed && Date.now() >= end) late = { worst, say: step.forced ? "the pool itself closes this position now, at most 10 % from the market's price" : "a close of it is asked on the chain: it takes about 20 seconds, or longer while the pool has no money for all of it" };
+          else if (!closed) await new Promise((ok) => setTimeout(ok, 1000));
         }
       }
     }
@@ -123,7 +123,10 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
       for (const end = Date.now() + wait; ; await new Promise((ok) => setTimeout(ok, 1000))) {
         const no = await send([poolOrders.dropClose(pool, { seat: address, signer: me })]).then(() => null, (e) => e);
         if (!no) break;
-        if (customErrorCode(no) !== 1052 || Date.now() >= end) throw no;
+        if (customErrorCode(no) !== 1052) throw no;
+        if (Date.now() < end) continue;
+        if (late) break;
+        throw no;
       }
     }
     // a market that has ended pays a gain only when somebody asks for it
@@ -132,6 +135,11 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
     ({ amount } = await poolOrders.seatWithdrawable(connection, seat));
     if (amount > 0n) await send(poolOrders.seatWithdraw(pool, { ...(await client.vaultAccounts()), wallet: me, portfolio, holds: legs.length > 0, dest: usdc, tokenProgram: TOKEN_PROGRAM_ID, amount }));
     log(`${usd(amount)} USDC back in the wallet`);
+    if (late && legs.length) { // a part is still open: its margin stays here, and the close is asked again
+      const { ixs } = await poolOrders.closeStep(connection, seat, { signer: me, worst: late.worst });
+      if (ixs.length) await send(ixs);
+      throw new Error(`${usd((await client.getPositions(portfolio))[0].closeSize)} contracts are still open: ${late.say}`);
+    }
     const rest = await client.getPortfolio(portfolio), owed = rest.legs.reduce((sum, l) => sum + l.posPnl, 0n);
     if (owed > 0n) log(`a gain of ${usd(owed)} USDC is still owed to you: run this program again later to take it out`);
     if (!rest.legs.length && rest.capital === 0n) await send([poolOrders.closeSeat(pool, { wallet: me, portfolio })]) // empty: its rent comes back too
@@ -165,7 +173,7 @@ Pass `servers.send` that key, `{ publicKey, sign(bytes) }` with a WebCrypto Ed25
 
 **Without the price servers** nothing can be opened, and everything can be closed: a wish to close is written on the chain. `closeStep(connection, seat, { signer: wallet.publicKey, worst })` says what to
 send for that now, if anything. Call it every second until `open` is false, as the program above does. Once is not enough: a fill closes as much as the pool has the money for, and the pool can close the
-seat itself in the meantime, which a stranger can bring about. **That part goes at up to 10 % from the market's price, whatever your `worst` says**; the rest keeps your `worst`. (`askClose` is the bare instruction.) About 15 slots after the wish (12 s in a verified market) anybody can fill it at the market's price of then; a keeper does, and you can do it yourself (each `fresh` only when that account holds a position):
+seat itself in the meantime, which a stranger can bring about. **That part goes at up to 10 % from the market's price, whatever your `worst` says**; the rest keeps your `worst`. (`askClose` is the bare instruction. Its wish also ends when somebody settles it at a price past `worst`: nothing is closed then, and it has to be asked again.) About 15 slots after the wish (12 s in a verified market) anybody can fill it at the market's price of then; a keeper does, and you can do it yourself (each `fresh` only when that account holds a position):
 
 ```js
 const { relayCfg, feed: price } = (await addons.getRiskPool(market, client.coreKeys)).feedProof;
@@ -174,7 +182,8 @@ await sendIxs(connection, wallet, [poolOrders.fresh(pool, seat.portfolio), poolO
 ```
 
 Error 1052 means not yet, or too late: in a market of our own pushers a wish can be filled for `PUSH_LIFE` slots, in a verified one between `ASK_DELAY` and `ASK_LIFE`, 12 to 20 s after it. Then, or when you change your mind after 20 s,
-`dropClose` takes it back, and you can ask again. While a wish of yours is open, nothing can be withdrawn.
+`dropClose` takes it back, and you can ask again. While a wish of yours is open, nothing can be withdrawn, unless the pool closes the seat as well. If the pool stays without the money for all of it: `dropClose`, take out what `seatWithdrawable` says, ask again; the
+program above does that when its time is up. Then only the margin stays behind what is still open.
 
 **Where is my money?** `findSeats(connection, programs.riskController, wallet)` gives every seat of a wallet: `address`, `portfolio` (its trading account), `pool`, `riskCfg` (what the pool may ask). It also finds
 them when the market has ended and was closed: enough for `seatWithdraw`, which needs no price server. If a position is left in a market that is ending, `riskExit.buildExit` comes first, without any order.
@@ -213,7 +222,7 @@ instructions, and `signersOf(ixs)` names who must sign them.
 - **The pool closes a winning position.** When a user's market has cost its pool too much (`lossBook(..).closeWinners`), anybody may have the positions against it closed at the next price, without a
   fee. That price is the token's or the market's, whichever is worse for you, and at most 10 % from the market's: the gain is yours, less at most 10 % of the position. Until then
   (`seat.forced`) you can close by an order of your own, with your own worst price, and withdraw what is free, but not open. The pool closes only as much as it holds of the other side;
-  `closeStep` asks for the rest too, within your own `worst`. What the pool has no money for stays open, and so does the rest while the token's price is past your `worst`: go on calling it. If nobody has filled it, the pool's close is over after `PUSH_LIFE` slots (a minute).
+  `closeStep` asks for the rest too, within your own `worst`. What the pool has no money for stays open, and so does the rest while the token's price is past your `worst`: go on calling it. It can be filled for `PUSH_LIFE` slots (a minute). After that `dropClose` or `closeStep` frees the seat; until then it can neither open nor be closed.
 - **A position gets smaller by itself.** When one side of a user's market holds more than half of its pool's money, anybody may close two seats against each other, at the token's price and without a fee. That
   price is at most 1 % from the market's, so it costs at most 1 % of the part that is closed. So close with `reduceOnly: true` and `qty: ALL`, which never turns a position round that was cut in the meantime.
 - **A position can be cut down to nothing.** When an account goes broke with more than it has, Core shortens the positions on the other side. One that is left with no contract (`getPositions`: `closeSize` 0) is worth

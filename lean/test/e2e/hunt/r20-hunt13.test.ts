@@ -37,9 +37,9 @@ describe("the quickstart without the price servers, as a user runs it", () => {
     const { s, t } = await locked(), stop = running(s, async () => { if (t.size() > 0n) await settle(s, t); }), at = Date.now();
     const said = await failed(s.go(null)); await stop(); expect(said).toBe("it went through"); expect(Date.now() - at).toBeLessThan(20_000); expect(s.w.tokens(s.ata)).toBeGreaterThan(99n * U);
   }, 90_000);
-  it("what is sent is refused because the seat has just changed (1042): it looks again", async () => {
+  it("what is sent is refused because another device has just asked (1042): it looks again", async () => {
     const { s, t } = await locked(), c = s.conn as never as { getLatestBlockhash: (...a: unknown[]) => Promise<unknown> }, real = c.getLatestBlockhash.bind(c); let once = true;
-    c.getLatestBlockhash = async (...a) => { if (once) { once = false; (await mark(s, t)).must(); } return real(...a); }; // between the read and the wish with a worst price
+    c.getLatestBlockhash = async (...a) => { if (once) { once = false; s.w.send([po.askClose(s.x.keys, { seat: (await t.seat()).address, signer: s.me, qty: po.ALL, worst: PRICE / 2n })], [s.wallet]).must(); } return real(...a); }; // between the read and the wish
     const stop = running(s, async () => { if (t.size() > 0n) await settle(s, t); }), said = await failed(s.go(null)); await stop(); expect(once).toBe(false); expect(said).toBe("it went through");
   }, 90_000);
 });

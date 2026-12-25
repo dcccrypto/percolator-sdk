@@ -25,7 +25,7 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
   if (!manifest.markets[symbol]) throw new Error(`the manifest has no market ${symbol}, only ${Object.keys(manifest.markets).join(", ")}`);
   const market = new PublicKey(manifest.markets[symbol].market);
   const findSeat = async () => (await poolOrders.findSeats(connection, addons.programs.riskController, me)).find((s) => s.pool.market.equals(market));
-  let seat = await findSeat(), account = seat?.portfolio, desk = null, refused = null, amount = 0n;
+  let seat = await findSeat(), account = seat?.portfolio, desk = null, refused = null, late = null, amount = 0n;
   try {
     if (!seat) {
       // read the market, and the pool that takes the other side of every trade in it
@@ -86,12 +86,12 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
         // the way without the servers: a close that is asked on the chain is filled at the next price by anybody (a keeper does). `closeStep` says what to send now, if anything:
         // it has to be asked again and again, because a fill closes only what the pool can take, and the pool can take the seat over in the meantime
         if (!closed) log("closing it on the chain: at most 5 % from the market's price, or 10 % for a part that the pool itself closes meanwhile");
-        for (const end = Date.now() + wait; !closed; ) {
+        for (const end = Date.now() + wait; !closed && !late; ) {
           const step = await poolOrders.closeStep(connection, seat, { signer: me, worst });
           if (step.ixs.length) await send(step.ixs).catch((e) => { if (![1042, 1052].includes(customErrorCode(e))) throw e; }); // the seat has changed in between: look again
           closed = !step.open;
-          if (!closed && Date.now() >= end) throw new Error(step.forced ? "the pool itself closes this position now, at most 10 % from the market's price" : "the price servers do not close it now, so a close of it is asked on the chain, which takes about 20 seconds");
-          if (!closed) await new Promise((ok) => setTimeout(ok, 1000));
+          if (!closed && Date.now() >= end) late = { worst, say: step.forced ? "the pool itself closes this position now, at most 10 % from the market's price" : "a close of it is asked on the chain: it takes about 20 seconds, or longer while the pool has no money for all of it" };
+          else if (!closed) await new Promise((ok) => setTimeout(ok, 1000));
         }
       }
     }
@@ -101,7 +101,10 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
       for (const end = Date.now() + wait; ; await new Promise((ok) => setTimeout(ok, 1000))) {
         const no = await send([poolOrders.dropClose(pool, { seat: address, signer: me })]).then(() => null, (e) => e);
         if (!no) break;
-        if (customErrorCode(no) !== 1052 || Date.now() >= end) throw no;
+        if (customErrorCode(no) !== 1052) throw no;
+        if (Date.now() < end) continue;
+        if (late) break;
+        throw no;
       }
     }
     // a market that has ended pays a gain only when somebody asks for it
@@ -110,6 +113,11 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
     ({ amount } = await poolOrders.seatWithdrawable(connection, seat));
     if (amount > 0n) await send(poolOrders.seatWithdraw(pool, { ...(await client.vaultAccounts()), wallet: me, portfolio, holds: legs.length > 0, dest: usdc, tokenProgram: TOKEN_PROGRAM_ID, amount }));
     log(`${usd(amount)} USDC back in the wallet`);
+    if (late && legs.length) { // a part is still open: its margin stays here, and the close is asked again
+      const { ixs } = await poolOrders.closeStep(connection, seat, { signer: me, worst: late.worst });
+      if (ixs.length) await send(ixs);
+      throw new Error(`${usd((await client.getPositions(portfolio))[0].closeSize)} contracts are still open: ${late.say}`);
+    }
     const rest = await client.getPortfolio(portfolio), owed = rest.legs.reduce((sum, l) => sum + l.posPnl, 0n);
     if (owed > 0n) log(`a gain of ${usd(owed)} USDC is still owed to you: run this program again later to take it out`);
     if (!rest.legs.length && rest.capital === 0n) await send([poolOrders.closeSeat(pool, { wallet: me, portfolio })]) // empty: its rent comes back too
