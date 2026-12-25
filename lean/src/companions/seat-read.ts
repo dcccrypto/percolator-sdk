@@ -1,11 +1,12 @@
 /** The seat of a wallet in a pool that takes signed orders: making it, and reading it the one way. */
 import type { Connection, PublicKey, TransactionInstruction } from "@solana/web3.js";
 import bs58 from "bs58";
+import type { Market } from "../core2/accounts.js";
 import { PORTFOLIO_SIZE } from "../core2/constants.js";
 import { createProgramAccount, rentExempt } from "../core2/create.js";
 import { MAX_ONE_READ, listAccounts, readTogether, type Reader } from "../core2/snapshot.js";
-import { deriveRcPda, parseRiskCfg, type RiskCfg } from "./risk.js";
-import { SEAT_MAGIC, SEAT_SIZE, deriveSeat, openSeat, parseSeat, prepareSeatIxs, seatFields, seatRecord, type Pool, type Seat } from "./orders.js";
+import { deriveRcPda, isUserMarket, parseRiskCfg, type RiskCfg } from "./risk.js";
+import { SEAT_MAGIC, SEAT_SIZE, closeLineBps, deriveSeat, openSeat, parseSeat, prepareSeatIxs, seatFields, seatRecord, type Pool, type Seat } from "./orders.js";
 
 export type FoundSeat = Seat & { address: PublicKey; /** all that a withdrawal, a close or `buildExit` names, out of the pool's own cfg */ pool: Pool; riskCfg: RiskCfg };
 /**
@@ -33,6 +34,9 @@ export async function findSeats(conn: Connection, program: PublicKey, wallet: Pu
   }
   return out;
 }
+
+/** The margin, in bps of the position's worth, under which anybody may close a seat against its pool: on a user's market a quarter of the way from the maintenance to the initial margin. */
+export const closeLine = (m: Pick<Market, "imBps" | "mmBps" | "maxMoveBps">): bigint => closeLineBps({ book: isUserMarket(m), imBps: m.imBps, mmBps: m.mmBps });
 
 /**
  * Null when the wallet has no seat in this pool (also while only its empty account is being prepared). Throws when what is there is not this wallet's

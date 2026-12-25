@@ -50,6 +50,8 @@ describe("errors of signed orders", () => {
       expect(orderErrorText(code)).toMatch(/\.$/);
     }
     for (const code of [1025, 1039, 1056, 0]) expect(orderErrorText(code)).toBeNull();
+    for (const code of [1042, 1052]) expect(orderErrorText(code)).toContain(`after ${po.ASK_LIFE} seconds`);
+    expect(orderErrorText("twice")).toMatch(/may still fill/); expect(orderErrorText("flat")).toMatch(/no position/);
     expect(orderErrorText(1049)).toBe("The price passed your limit. Nothing happened.");
   });
 });

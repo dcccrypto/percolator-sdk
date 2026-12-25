@@ -177,6 +177,7 @@ describe("the add-on accounts", () => {
   it("the limited price starts only from 10,000 and then moves at most a tenth in one step, both ways", () => {
     expect([limitPrice(0n, 9_999n, 1n), limitPrice(0n, 10_000n, 1n)]).toEqual([0n, 10_000n]);
     expect([limitPrice(15_000n, 99_000n, 1_000_000n), limitPrice(15_000n, 1n, 150n)]).toEqual([16_500n, 13_500n]);
+    expect([limitPrice(12n, 1n, 150n), limitPrice(10n, 1n, 150n), limitPrice(10n, 30n, 150n)]).toEqual([11n, 10n, 11n]); // never under 10: from there no step leads back
   });
   it("a relay's plan is near when the halved rate leaves no room at all", () => { expect(pricePlan(100_000_000n, 1_000_000n, 0n, 0n, 0n, true).near).toBe(true); });
   it("a relay with a feed id of another length is not set up", () => {

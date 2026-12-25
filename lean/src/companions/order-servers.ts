@@ -88,7 +88,7 @@ export class OrderServers {
   private async sendOne(conn: Connection, a: Parameters<OrderServers["send"]>[1]): Promise<OrderResult> {
     const seat = await readSeat(conn, this.pool, a.wallet);
     if (!seat) throw new Error("this wallet has no seat in the pool: newSeatIxs");
-    if (seat.asked) return { filled: false, code: "asked" };
+    if (seat.asked && !(seat.forced && a.reduceOnly)) return { filled: false, code: "asked" }; // while the pool closes the seat, its owner may close too
     if (!mayTrade(seat, a.key.publicKey, seat.slot)) return { filled: false, code: "key" };
     const said = (await this.look(seat)).slot, own = seat.slot - 1n, slot = own > said ? own : said; // neither can be ahead of the chain, and an old one would shorten the order's life
     const order: Order = { seat: seat.address, seq: seat.seq, qty: a.qty, worst: a.worst, buys: a.buys, reduceOnly: !!a.reduceOnly, madeSlot: slot, lastSlot: slot + LIFE };
@@ -132,8 +132,8 @@ function linesOf(program: string, logs: readonly string[]): string[] {
   }
   return out;
 }
-/** the ops of the program that use up a seat's next number, each one, and where they name the seat: FastFill, SeatTakeover, SetKey, AskClose, CloseWinner */
-const NUMBER_OPS: Readonly<Record<number, number>> = { 14: 7, 18: 7, 12: 0, 15: 0, 21: 3 };
+/** the ops of the program that use up a seat's next number, each one, and where they name the seat: FastFill, SetKey, AskClose, CloseWinner */
+const NUMBER_OPS: Readonly<Record<number, number>> = { 14: 7, 12: 0, 15: 0, 21: 3 };
 /** `CloseUnder` (op 22) names up to 8 seats and leaves those out that have margin enough; its event names the one it closed: `log64(172, how, price, quantity, first 8 bytes of the portfolio)` */
 const closedUnder = (portfolio: PublicKey, lines: readonly string[]) => lines.filter((l) => l.startsWith("Program log: 0xac, ") && BigInt(l.slice(l.lastIndexOf(" ") + 1)) === portfolio.toBuffer().readBigUInt64LE(0)).length;
 /**

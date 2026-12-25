@@ -57,7 +57,7 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
         const order = await desk.send(connection, { wallet: me, key: wallet, buys: true, qty, worst });
         refused = order.filled ? null : words(order.code);
         if (order.filled) log(`bought at ${usd(order.px)}`);
-        if (order.filled || !["worst", "far", "late", "busy", "price"].includes(order.code)) break;
+        if (order.filled || !["worst", "far", "late", "busy", "twice", "price"].includes(order.code)) break;
       }
     }
 
@@ -69,20 +69,25 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
       if (now.statusName !== "Active") { // the market is ending: everybody leaves at its last price, without an order
         await send((await riskExit.buildExit(connection, { ...pool, holderPortfolio: portfolio, holderOwner: address })).ixs);
       } else {
+        // a close that is asked on the chain is filled at the next price by anybody (a keeper does). One that nobody has filled is taken back here
+        const wish = await poolOrders.readSeat(connection, pool, me), asks = "a close of it is asked on the chain, which takes about 20 seconds";
         const drop = poolOrders.dropClose(pool, { seat: address, signer: me });
+        if (wish.asked && !wish.forced) { // `forced`: the pool itself closes this position. An order of yours can still close it before
+          if (wish.slot <= wish.askSlot + 100n) throw new Error(asks);
+          await send([drop]);
+        }
         desk ??= await poolOrders.OrderServers.connect(addons.deployment.orderServers, pool).catch(() => null);
         let closed = false;
         if (await desk?.look().catch(() => null)) {
-          if (seat.asked) await send([drop]); // a wish from an earlier run that nobody has filled
           const order = await desk.send(connection, { wallet: me, key: wallet, buys: !long, qty: poolOrders.ALL, reduceOnly: true, worst });
           if (order.filled) log(`closed at ${usd(order.px)}`);
-          else if (!["late", "busy", "price"].includes(order.code)) throw new Error(`not closed: ${words(order.code)}`);
+          else if (!["late", "busy", "twice", "price", "spoil"].includes(order.code)) throw new Error(`not closed: ${words(order.code)}`);
           closed = order.filled;
         }
-        if (!closed) { // the way without the servers: the wish to close goes on the chain, and anybody (a keeper does) fills it at the next price
-          const { asked, askSlot } = await poolOrders.readSeat(connection, pool, me), over = asked && (await client.getSlot()) > askSlot + 100n; // nobody has filled it: ask again
-          if (!asked || over) await send([...(over ? [drop] : []), poolOrders.askClose(pool, { seat: address, signer: me, qty: poolOrders.ALL, worst })]);
-          throw new Error("the price servers do not close it now, so the close is asked on the chain. It takes about 20 seconds");
+        if (!closed) { // the way without the servers
+          if (wish.forced && wish.slot <= wish.askSlot + poolOrders.PUSH_LIFE) throw new Error("the pool itself closes this position now, at the market's price");
+          await send([...(wish.forced ? [drop] : []), poolOrders.askClose(pool, { seat: address, signer: me, qty: poolOrders.ALL, worst })]);
+          throw new Error(`the price servers do not close it now, so ${asks}`);
         }
       }
     }

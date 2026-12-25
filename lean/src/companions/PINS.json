@@ -1,9 +1,9 @@
 {
   "launcher.ts": {
     "branch": "rw/pool-orders-clients",
-    "commit": "074ac7628cfd7b19bc15dc797883fb48594abb33",
+    "commit": "f88e6a6260a1c2685522313f8bd0150267627e67",
     "uncommitted": false,
-    "sha256": "504cabcd710ee030615f9a661ec36a5cf0da2eaff499e990f40b9a2390088f7f"
+    "sha256": "b6d3a3361564d08bcd83a0cf95f06a1ad824d410ebb010e441b521baf8a6f047"
   },
   "feedrelay.ts": {
     "branch": "rw/pool-orders-clients",
@@ -13,9 +13,9 @@
   },
   "pushfeed.ts": {
     "branch": "rw/pool-orders-clients",
-    "commit": "689827399007ab94e7b57e100bc319505c98387b",
+    "commit": "f88e6a6260a1c2685522313f8bd0150267627e67",
     "uncommitted": false,
-    "sha256": "019d890f2c639b7c96b7a104e5f9a3c56863ea6597bd18ff53c44070855b5ba7"
+    "sha256": "c9316d09c5d6fdc7b98152d2fef0c37581c5e61dab6bdf8d536274da9ea013f1"
   },
   "risk.ts": {
     "branch": "rw/pool-orders-clients",
@@ -37,8 +37,8 @@
   },
   "orders.ts": {
     "branch": "rw/pool-orders-clients",
-    "commit": "a03045a49a1365275685db96b1f3ac47f6a303bb",
+    "commit": "d4ace67e4a1277806d040b79cc8dfa1714f75825",
     "uncommitted": false,
-    "sha256": "c1618cb43ca0b1bc687470b207b47dd43e4a148f78e76e78985bd2b6cd5457a1"
+    "sha256": "740071ad0a62ccc862f2990089b19593be3267a3e9f229f548afbafe9f0099c0"
   }
 }

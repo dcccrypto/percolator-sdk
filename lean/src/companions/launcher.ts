@@ -139,7 +139,7 @@ export const MIN_BUF_COOLDOWN = 150n, MIN_BUF_DELAY = 1500n;
 
 /** Op 2. Anybody may call it; everything the market accrued is paid out at once. `bufPool`: the market's `bufferAuth`. While it has fewer
  *  than `MIN_POOL_SHARES` shares (or was not made yet) the buffer's part goes to the protocol. */
-export const MIN_POOL_SHARES = 1_000_000n;
+export const MIN_POOL_SHARES = 20_000n;
 export function distribute(lp: PublicKey, a: {
   cfg: PublicKey; record: PublicKey; percolator: PublicKey; dex: PublicKey; market: PublicKey; splitPda: PublicKey;
   mint: PublicKey; dexVault: PublicKey; protocolTok: PublicKey; creatorTok: PublicKey; tokenProgram: PublicKey; bufTok: PublicKey; bufPool: PublicKey;

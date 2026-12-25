@@ -79,14 +79,14 @@ describe.skipIf(!haveOrders)("a pool that takes signed orders", () => {
     takeOut(w, x, t, 1_000n * U).must();
     expect(w.tokens(t.tokens)).toBe(1_000n * U);
 
-    // a close asked on chain holds other orders back; after 10 s it can be dropped
+    // a close asked on chain holds other orders back; after 20 s it can be dropped
     const ask = () => w.send([po.askClose(x.keys, { seat: t.address, signer: t.key.publicKey, qty: po.ALL })], [t.key]).must();
     const drop = () => w.send([po.dropClose(x.keys, { seat: t.address, signer: t.key.publicKey })], [t.key]);
     ask();
     expect(await t.seat()).toMatchObject({ asked: true, askQty: po.ALL, askWorst: 0n });
     expect((await fill(w, x, t, { buys: true, qty: U })).code).toBe(po.OERR.busy);
     expect(drop().code).toBe(po.OERR.notYet);
-    w.warp(40n);
+    w.warp(60n);
     drop().must();
     expect((await t.seat()).asked).toBe(false);
 
@@ -109,7 +109,7 @@ describe.skipIf(!haveOrders)("a pool that takes signed orders", () => {
 
     // the close without price servers: anybody settles it at the first price after the wish
     ask();
-    w.tick(x, PRICE, 20n);
+    w.tick(x, PRICE, 32n); // 12 s: the first price after ASK_DELAY
     w.send([...fresh(w, x, t), po.settleClose(x.keys, { seat: t.address, portfolio: t.portfolio, relayCfg: x.relayCfg, price: x.source })]).must();
     expect(leg(w, t, x)).toBeUndefined();
     expect((await t.seat()).asked).toBe(false);

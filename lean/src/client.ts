@@ -138,10 +138,13 @@ export class LeanClient {
     const s = await this.snapshot([portfolio]);
     return portfolioHealth(s.portfolio(portfolio), s.markets, s.slot);
   }
-  /** null: no price does it, no position there, or the market does not take prices any more */
-  async getLiquidationPrice(portfolio: PublicKey, symbol: string): Promise<bigint | null> {
+  /**
+   * null: no price does it, no position there, or the market does not take prices any more. `lineBps`: for the trading account of a seat give
+   * `companions.poolOrders.closeLine`, because a pool closes a seat of a user's market before Core would.
+   */
+  async getLiquidationPrice(portfolio: PublicKey, symbol: string, lineBps?: (m: Market) => bigint): Promise<bigint | null> {
     const s = await this.snapshot([portfolio], [symbol]);
-    return liquidationPrice(s.portfolio(portfolio), s.markets, s.slot, this.ref(symbol).market);
+    return liquidationPrice(s.portfolio(portfolio), s.markets, s.slot, this.ref(symbol).market, lineBps);
   }
   async getWithdrawable(portfolio: PublicKey): Promise<Withdrawable> {
     const s = await this.snapshot([portfolio]);

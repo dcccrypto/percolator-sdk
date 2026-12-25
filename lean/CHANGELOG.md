@@ -14,6 +14,9 @@ PropAmm, Launcher, FeedRelay, PushFeed, RiskController with the open gate. The o
 wallet or a trading key signs, `OrderServers` (`connect`, `look`, `send`: to the three price servers of `manifest.orderServers`, with the chain's answer), and what a wallet or a keeper sends
 itself. `companions.orderErrorText`: errors 1040 to 1055 and the servers' words as sentences. `parseRiskCfg` reads version 8. On such a pool `riskExit.buildTrade`, `orderIxs` and `priceGate` throw,
 and `buildExit` throws where it would need the program's Trade. `orderIxs` now wants the pool's parsed cfg (`riskCfg`) for every pool. Version 7 pools work as before.
+`poolOrders.closeLine(market)` is the margin under which anybody may close a seat against its pool (on a user's market more than Core's maintenance margin): give it to
+`getLiquidationPrice` as the third argument for the trading account of a seat. `Seat.forced`: the pool itself closes the position, and its owner cannot take that back for `PUSH_LIFE` slots, only close by an order
+of their own before.
 
 **Reading**
 - One way to read: `readTogether` (accounts and the clock out of one call) and `readSnapshot` (portfolios with all of their markets). Every account is checked for its program, size,
