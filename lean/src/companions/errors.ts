@@ -38,7 +38,7 @@ const ORDER_TEXT: Readonly<Record<(typeof OERR)[keyof typeof OERR], string>> = {
   1044: "This device may no longer trade. Sign once with your wallet.",
   1045: "Another device was faster. Look at your position and try again.",
   1046: "Too slow. Nothing happened, try again.",
-  1048: "The price is moving fast. Openings wait a moment.", 1050: "The price is moving fast. Openings wait a moment.",
+  1048: "The price is moving fast. Nothing happened, try again in a moment.", 1050: "The price is moving fast. Nothing happened, try again in a moment.",
   1049: "The price passed your limit. Nothing happened.",
   1051: "This market is full. Try a smaller order.",
   1052: `Not yet, try again in a moment. A close that was asked on the chain waits for a price made after it. It can be cancelled after ${ASK_LIFE} seconds, and one that the pool asked for only after a minute.`, // settleClose (too early, or too late: ask again), dropClose, closeSeat in the slot of openSeat

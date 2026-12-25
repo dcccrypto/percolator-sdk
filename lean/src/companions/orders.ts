@@ -93,7 +93,7 @@ export const closeWinner = (p: Pool, a: { seat: PublicKey; portfolio: PublicKey 
 export function lossBook(cfg: Uint8Array, x: { maxMoveBps: bigint; mark: bigint; slot: bigint; equity: bigint; position: bigint }): { loss: bigint; room: bigint; closeWinners: boolean } | null {
   if (parseRiskCfg(Buffer.from(cfg)).version !== RC_CFG_ORDERS || !isUserMarket(x)) return null;
   const q = (o: number) => Buffer.from(cfg).readBigUInt64LE(o), P = 1_000_000n, max0 = (v: bigint) => (v > 0n ? v : 0n), dt = max0(x.slot - q(408));
-  const gone = x.position * (q(400) - x.mark), fade = ((x.equity / 10n) * (dt < 216_000n ? dt : 216_000n)) / 216_000n, was = max0(q(392) - fade);
+  const gone = x.position * (q(400) - x.mark), fade = ((x.equity / 10n) * (dt < 78_840_000n ? dt : 78_840_000n)) / 216_000n, was = max0(q(392) - fade);
   const loss = gone > 0n ? was + (gone + P - 1n) / P : max0(was - -gone / P); return { loss, room: 2n * max0(x.equity / 10n - loss), closeWinners: loss > x.equity / 5n || ((x.position < 0n ? -x.position : x.position) * x.mark + P - 1n) / P > x.equity / 2n };
 }
 /** The margin (bps of the position's value) under which `closeUnder` closes a seat. On a user's market (`book`: `lossBook` is not null) that is before Core's own line. */

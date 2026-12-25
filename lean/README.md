@@ -103,7 +103,7 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
         if (await desk?.look().catch(() => null)) {
           const order = await desk.send(connection, { wallet: me, key: wallet, buys: !long, qty: poolOrders.ALL, reduceOnly: true, worst });
           if (order.filled) log(`closed at ${usd(order.px)}`);
-          else if (!["late", "busy", "twice", "price", "spoil"].includes(order.code)) throw new Error(`not closed: ${words(order.code)}`);
+          else if (!["late", "busy", "twice", "far", "price", "spoil"].includes(order.code)) throw new Error(`not closed: ${words(order.code)}`);
           closed = order.filled;
         }
         if (!closed) { // the way without the servers
@@ -185,13 +185,14 @@ instructions, and `signersOf(ixs)` names who must sign them.
   Core or the InsuranceModule means, `describeCompanionError` names one of the other add-ons.
 - **The price moves between your click and the fill.** Every order names its worst price: `worst` in a signed order, `limitPx` in `buildTrade` and `buildExit` (there without one, a part that was not
   opened with the pool closes at any price). For trades against the PropAmm, sign what was shown: `openPosition({ ...preview, taker })`. A pool deposit and withdrawal name the least they accept.
-- **New positions are shut for a moment**, when the market's price and the servers' are more than 1 % apart (`far`), or nobody has a live price (`price`). Closing has no such limit.
+- **New positions are shut for a moment**, when the market's price and the servers' are more than 1 % apart (`far`), or nobody has a live price (`price`). Closing waits only while the
+  servers' own prices are more than 0.5 % apart, and can be asked on the chain then.
 - **Your margin gets too small.** `client.deposit` into the seat's trading account adds money. Under `poolOrders.closeLine(market)` (the maintenance
   margin; on a user's market a quarter of the way from there to the initial margin, so 12.5 % with 10 and 20) anybody may close the position against the pool, at the market's price less Core's
   liquidation fee or at the source's price, whichever is worse, never for more than the seat has. What is left stays yours. An order that you signed before no longer fills then (`"number"`).
 - **The pool closes a winning position.** When a user's market has cost its pool too much (`lossBook(..).closeWinners`), anybody may have the positions against it closed at the next price, without a
-  fee. The gain is yours. Until then (`seat.forced`, a minute at most) you can close by an order of your own, but not open, not withdraw and not take
-  the pool's close back.
+  fee. The gain is yours. Until then (`seat.forced`) you can close by an order of your own, but neither
+  open nor withdraw. If nobody has filled it after `PUSH_LIFE` slots (a minute), `dropClose` takes it back.
 - **A whole position can be too much at once.** After a large move the pool may lack the money to take all of it back (errors 107, 108, 1031, 1035): close a part. For an older pool
   `riskExitFallback.exitWithSplitFallback` does that; it never ends a market unless called with `windDown: true`. So do not promise that everybody can close everything at any time.
 - **An exit can end a market.** When nobody has priced it for `maxStaleness` slots, the last way out is Core's: `buildExit` then winds the market down, for everybody, and `steps` contains `windDown`.

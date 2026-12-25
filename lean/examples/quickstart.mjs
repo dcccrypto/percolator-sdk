@@ -81,7 +81,7 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
         if (await desk?.look().catch(() => null)) {
           const order = await desk.send(connection, { wallet: me, key: wallet, buys: !long, qty: poolOrders.ALL, reduceOnly: true, worst });
           if (order.filled) log(`closed at ${usd(order.px)}`);
-          else if (!["late", "busy", "twice", "price", "spoil"].includes(order.code)) throw new Error(`not closed: ${words(order.code)}`);
+          else if (!["late", "busy", "twice", "far", "price", "spoil"].includes(order.code)) throw new Error(`not closed: ${words(order.code)}`);
           closed = order.filled;
         }
         if (!closed) { // the way without the servers

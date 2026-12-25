@@ -37,8 +37,8 @@
   },
   "orders.ts": {
     "branch": "rw/pool-orders-clients",
-    "commit": "d4ace67e4a1277806d040b79cc8dfa1714f75825",
+    "commit": "fb73cd3db289ccb8c4ca6b4d9bc40e08330e1e75",
     "uncommitted": false,
-    "sha256": "740071ad0a62ccc862f2990089b19593be3267a3e9f229f548afbafe9f0099c0"
+    "sha256": "354d78395c080b78c89c09d6a32a1ac12f34b19cd0e0b5cb3a4405abd0a44d21"
   }
 }

@@ -14,6 +14,12 @@ for (const wish of [true, false]) it(`the servers answer hello but have no live 
   for (let i = 0; i < 4 && s.w.tokens(s.ata) === 0n; i++) { said.push(await failed(s.go())); const a = await t.seat().catch(() => null); asked.push(!!a?.asked); s.w.tick(s.x, PRICE, 60n); if (a?.asked) said.push(`keeper ${settle(s, a.address, t.account).ok}`); }
   expect(asked[0]).toBe(true); expect(s.w.tokens(s.ata), said.join("\n")).toBeGreaterThan(98n * U);
 });
+it("a close that the servers refuse for a reason of theirs is asked on the chain, each time", async () => { // "far": their own prices are too far apart
+  for (const code of ["far", "busy", "late", "twice", "price", "spoil"]) {
+    const { s, t } = await open(); s.desk.odd = (from, m) => { if (m.t !== "order") return false; s.desk.say(from, { t: "no", id: idOf(m), code, why: "", never: true }); return true; };
+    expect(await failed(s.go()), code).toMatch(/asked on the chain/); expect((await t.seat()).asked, code).toBe(true);
+  }
+});
 it("the same with the servers away", async () => {
   const { s, t } = await open(), said: string[] = []; s.desk.down.add(0).add(1).add(2);
   for (let i = 0; i < 4 && s.w.tokens(s.ata) === 0n; i++) { said.push(await failed(s.go())); const a = await t.seat().catch(() => null); s.w.tick(s.x, PRICE, 20n); if (a?.asked) said.push(`keeper ${settle(s, a.address, t.account).ok}`); }
