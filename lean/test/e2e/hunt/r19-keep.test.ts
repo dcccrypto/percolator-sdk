@@ -43,7 +43,7 @@ describe("send: a wish that the pool takes over uses no number", () => {
   const evil = Keypair.generate().publicKey, ask = "Program log: 0xab, 0x1, 0x0, 0x64, 0x1";
   /** [what else is in the transaction that takes the wish over, with another seat's wish?, what the node makes of its log] */
   const cases: [string, boolean, (logs: string[], pool: string) => string[]][] = [
-    ["", false, (l) => l], [" in one transaction with a wish of another seat", true, (l) => l],
+    ["", false, (l) => l], [" with its worst price", false, (l) => l], [" in one transaction with a wish of another seat", true, (l) => l],
     [" in one transaction with a wish of another seat, and the first lines are cut out of the log", true, (l, pool) => ["Log truncated", ...l.slice(l.indexOf(`Program ${pool} success`) + 1)]],
     [" after another program has asked for a close from inside", false, (l, pool) => [`Program ${evil} invoke [1]`, `Program ${pool} invoke [2]`, ask, `Program ${pool} success`, `Program ${evil} success`, ...l]],
   ];
@@ -57,7 +57,7 @@ describe("send: a wish that the pool takes over uses no number", () => {
     s.desk.odd = (_, m) => { if (m.t !== "order") return false; if (done) return true; done = true; setTimeout(() => {
       s.w.warp(1n); expect(s.desk.fill(m).ok).toBe(true); hidden = s.desk.landed.at(-1)!.sig; s.w.warp(1n);
       const before = po.parseSeat(k, s.me, seat, { owner: k.program, data: s.w.data(seat) }).seq;
-      s.w.send([po.askClose(k, { seat, signer: s.me, qty: po.ALL })], [s.wallet]).must(); s.w.warp(1n); hurt(s);
+      s.w.send([po.askClose(k, { seat, signer: s.me, qty: po.ALL, worst: name.includes("worst") ? PRICE / 2n : undefined })], [s.wallet]).must(); s.w.warp(1n); hurt(s);
       s.w.send([po.closeWinner(k, { seat, portfolio: t.account }), ...(both ? [po.askClose(k, { seat: po.deriveSeat(k.program, k.cfg, other.publicKey)[0], signer: other.publicKey, qty: po.ALL })] : [])], both ? [other] : []).must(); taken = s.desk.landed.at(-1)!.sig; s.w.warp(1n);
       expect(po.parseSeat(k, s.me, seat, { owner: k.program, data: s.w.data(seat) })).toMatchObject({ forced: true, askQty: po.ALL, seq: before + 1n });
     }, 50); return true; };

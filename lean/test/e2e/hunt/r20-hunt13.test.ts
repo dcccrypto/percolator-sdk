@@ -46,10 +46,10 @@ describe("the quickstart without the price servers, as a user runs it", () => {
 describe("closeStep: what it says to send", () => {
   const worst = (PRICE * 95n) / 100n, step = async (s: S, t: T) => { const q = await t.seat(), r = await po.closeStep(s.conn, { pool: s.x.keys, portfolio: t.account, address: q.address }, { signer: s.me, worst }); return { ...r, ixs: r.ixs.map((x) => (x.data[0] === 15 ? ["ask", x.data.readBigUInt64LE(8) === po.ALL, x.data.readBigUInt64LE(16)] : x.data[0])) }; };
   it("a free seat, a wish of the owner, a close by the pool: young, later, too old; no position", async () => {
-    const { s, t } = await locked(), send = async () => { const q = await t.seat(), r = await po.closeStep(s.conn, { pool: s.x.keys, portfolio: t.account, address: q.address }, { signer: s.me, worst }); s.w.send(r.ixs, [s.wallet]).must(); };
+    const { s, t } = await locked(), send = async () => { const q = await t.seat(), r = await po.closeStep(s.conn, { pool: s.x.keys, portfolio: t.account, address: q.address }, { signer: s.me, worst }); if (r.ixs.length) s.w.send(r.ixs, [s.wallet]).must(); };
     expect(await step(s, t)).toEqual({ open: true, forced: false, ixs: [["ask", true, worst]] }); await send();
     expect(await step(s, t)).toEqual({ open: true, forced: false, ixs: [] });
-    s.w.warp(101n); s.w.tick(s.x, PRICE); expect(await step(s, t)).toEqual({ open: true, forced: false, ixs: [17, ["ask", true, worst]] }); await send();
+    s.w.warp(101n); s.w.tick(s.x, PRICE); expect(await step(s, t)).toEqual({ open: true, forced: false, ixs: [17, ["ask", true, worst]] }); s.w.send([po.dropClose(s.x.keys, { seat: (await t.seat()).address, signer: s.me })], [s.wallet]).must();
     (await mark(s, t)).must(); expect(await step(s, t)).toEqual({ open: true, forced: true, ixs: [["ask", true, 0n]] });
     s.w.warp(9n - (s.w.slot - (await t.seat()).askSlot)); expect((await step(s, t)).ixs).toHaveLength(1);
     s.w.warp(1n); expect(await step(s, t)).toEqual({ open: true, forced: true, ixs: [] }); // it can be filled soon: on a free seat a wish without a worst price has no limit

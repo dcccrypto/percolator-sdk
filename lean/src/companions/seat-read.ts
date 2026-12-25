@@ -88,8 +88,8 @@ async function readWithMoney(conn: Reader, { pool, portfolio, address }: SeatRef
 const ASK_PATIENCE = 100n;
 /**
  * Closing a seat's whole position without the price servers: what to send now, if anything. Call it about every second until `open` is false, and send `ixs` when there are any (refused with
- * 1042 or 1052: the seat has changed in between, go on). Once is not enough: anybody may have the pool close a winner (`closeWinner`), which ends a wish with a worst price and closes only what
- * the pool holds of the other side. Then all of it is asked for at any price, which the pool's close keeps within 10 % of the market's; only as long as that close cannot have been filled yet, for on
+ * 1042 or 1052: the seat has changed in between, go on). Once is not enough: anybody may have the pool close a winner (`closeWinner`), and that closes only what
+ * the pool holds of the other side, and what the owner asked for before. Without such a wish all of it is asked for at any price, which the pool's close keeps within 10 % of the market's; only as long as that close cannot have been filled yet, for on
  * a free seat such a wish has no limit. `worst`: for the wish of a free seat. `forced`: the pool is closing it now. Throws when no such wish can be filled: the market is ending, nothing is left of the position, no price.
  */
 export async function closeStep(conn: Reader, seat: SeatRef, a: { /** the wallet or a trading key */ signer: PublicKey; worst: bigint }): Promise<{ open: boolean; forced: boolean; ixs: TransactionInstruction[] }> {

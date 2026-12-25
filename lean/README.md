@@ -157,8 +157,8 @@ on the chain, and `filled: false` only when the order can never fill any more. I
 Pass `servers.send` that key, `{ publicKey, sign(bytes) }` with a WebCrypto Ed25519 key. `setKey` adds a device or takes one away.
 
 **Without the price servers** nothing can be opened, and everything can be closed: a wish to close is written on the chain. `closeStep(connection, seat, { signer: wallet.publicKey, worst })` says what to
-send for that now, if anything. Call it every second until `open` is false, as the program above does. Once is not enough: when the pool closes the seat itself in the meantime, which a stranger can bring about, a
-wish with a worst price ends, and the pool closes only what it holds of the other side. (`askClose` is the bare instruction.) About 15 slots after the wish (12 s in a verified market) anybody can fill it at the market's price of then; a keeper does, and you can do it yourself (each `fresh` only when that account holds a position):
+send for that now, if anything. Call it every second until `open` is false, as the program above does. Once is not enough: the pool can close the seat itself in the meantime, which a stranger can bring about,
+and then a part of the position can be left. (`askClose` is the bare instruction.) About 15 slots after the wish (12 s in a verified market) anybody can fill it at the market's price of then; a keeper does, and you can do it yourself (each `fresh` only when that account holds a position):
 
 ```js
 const { relayCfg, feed: price } = (await addons.getRiskPool(market, client.coreKeys)).feedProof;
