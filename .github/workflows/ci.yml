@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, 'lean/**', 'rw/**']
 
 permissions:
   contents: read
@@ -59,8 +59,8 @@ jobs:
       - run: pnpm test
 
   lean-sdk:
-    # @percolator/lean (./lean): thin typed API over a byte-pinned vendor of aeyakovenko/percolator-cli src/lean.
-    # Unit tests only; the live-validator integration test needs the local surfpool stack (lean/README.md).
+    # @percolator/lean (./lean): the client of the rewritten Core and the add-on clients (hashes in lean/src/companions/PINS.json).
+    # Offline tests only; the tests on the real programs need their builds (lean/README.md).
     runs-on: ubuntu-latest
     defaults:
       run:

@@ -1,8 +1,54 @@
 # Changelog
 
-All notable changes to `@percolator/lean`. Each entry names the Core revision and the companion commit the client is written for.
+All notable changes to `@percolator/lean`. Each entry names the Core revision the client is written for; `src/companions/PINS.json` names the commit of every add-on client.
 
-## Unreleased
+## 0.2.0-beta.0 (unreleased, branch rw/core-rewrite)
+
+Speaks only the rewritten Core (`coreRules: "rewrite-v1"`; Toly 78333d06 + percolator-lean rw/devnet-pin2) and the programs of the long-tail launch: OracleAdapter, InsuranceModule,
+PropAmm, Launcher, FeedRelay, PushFeed, RiskController with the open gate. The older Core rules are on the SDK's main branch.
+
+**Not in this package**: BetaGate, BufferTranche, PositionCustody and position NFTs, LongTailVault, the Reward module, EarnTranche, PercolatorVault, OracleAmm, keeper helpers
+(`clearWorthless`), `COMPANION_OPS` and the instruction decoders. Their clients stay beside their programs. `companions.<add-on>` offers the names that `src/companions/public/` lists, no more.
+
+**Reading**
+- One way to read: `readTogether` (accounts and the clock out of one call) and `readSnapshot` (portfolios with all of their markets). Every account is checked for its program, size,
+  marker, dex and market number before its bytes mean anything; answers that contradict each other are read again and then refused.
+- `getMarkets` leaves out a market that is closed (any stranger can close an empty one with an old price) or was made again at its address, whatever lies there now; `getMarkets((symbol, why) => ..)`
+  is told which. `getMarket(symbol)` throws for it. One odd account never stops a list (`findStakes` too).
+- `deploymentFromManifest`: `propAmm` is optional; `rewardModule` and `rewardCfg` are gone. New: `companionsFromManifest`.
+- `CompanionClient.findMarketRecord`: each row has `kind` (`"verified"`, `"user"` or null) and `why`; user markets bring their feed. `getRiskPool(market, client.coreKeys)`: all accounts that an
+  order against the pool names, from the market's address alone. `readRiskCfg` takes the Core and dex, and gives null for the cfg of an earlier market at the address.
+
+- After `sendIxs`, what is read over the same connection is never older than that transaction, whichever node answers. For a transaction that was sent another way, tell it the slot:
+  `noOlderThan(connection, slot)`. More than 99 markets (`getMarkets`), `getRiskPool`, `findStakes` and `findMarketRecord` are several reads, so not of one moment; the builders read again.
+- `marketsFor` is gone: `snapshot([portfolio])` gives a portfolio, its markets and the slot of one moment.
+- `realizeFlatLegs` is now `client.realizeFlat({ portfolio })`.
+
+**Trading**
+- `openPosition` works the order out as the program would and throws when it would be refused; `previewTrade().result` says the same. `withdraw` throws above what is free now, `liquidate` on a healthy
+  account. `riskExit.buildExit` is the way out of a Launcher market. `closePosition` (against the PropAmm) throws when the maker takes no orders, the price is too old, or the order is too small or too large for one fill.
+- Every order names its worst price. `riskExit.buildTrade` / `orderIxs` throw without `limitPx` (`riskController.NO_LIMIT` = any price); a `limitPrice` of 0 throws; `propAmmUpdate` wants `paused`.
+  `openPosition({ ...preview, taker })` signs what was shown. Without a limit it is 1 % from the maker's price, for a close too: `1n` (long) or `MAX_PRICE` (short) closes at any price.
+- An order for more than the maker fills in one transaction throws, unless `partial` is set. An order that does not fit into a transaction throws and says what to do (`refresh: false`).
+- **Open gate**: an order that can open brings the price check, so the pool keys need `feedProof`; `riskExit.priceGate(conn, pool, order)` says before whether the pool is open at this price and under the market's cap (it does not judge the pool's size or the trader's money), with a text for the
+  user, and `maxCostBps`, the most that the pool may ask on top of the mark: a `limitPx` has to leave room for it. It also says no in a market that is ending (`ended`) or whose mark is too old
+  (`asleep`). `orderIxs` takes the parsed market (`m`) and the account at the record's address (`rec`, null = none). A close that the record covers goes without the check, at any age of the price.
+- `buildExit` sells first what the holder's record covers, at the mark; `rest` above 0 = send it, then call again. On an old price as much of it as the pool can close still goes; only when
+  nothing can go at the mark does a whole exit wind the market down. It names another market
+  whose old price is in the way, and winds that one down only when told (`windDownOthers`). `exitWithSplitFallback` waits until the node shows an order that landed, and says why it stopped. It tries smaller
+  pieces after 107, 108, 1031 and 1035. It ends no market unless called with `windDown: true` (`stop: "needs-wind-down"`), so its `build` has to return the `steps` too.
+- `closePortfolio` is async and takes what is left out in the same transaction (`destToken`): anybody can pay a little into an account to keep it from closing.
+
+**Pools of the InsuranceModule**: `getPool`, `getStake`, `findStakes`, `previewPoolDeposit`, `poolDeposit`, `poolRequestWithdraw`, `poolCancelRequest`, `poolWithdraw`, `poolClose`. The pool's address
+comes from the market or the receipt, never from outside. A quote names the pool's waiting times; `poolDeposit({ ...quote, .. })` throws when they have become longer. Each throws with the reason (and the slots that are left) when the program would refuse. A deposit that would be worth
+less than was put in, and a payout below the worth of the shares (insurance that is lent out, a gain after the request), throw unless the caller names the smaller sum. `findStakes({ owner })` also
+finds receipts of a market that is gone.
+
+**Numbers**: what does not fit its field throws, in every encoder. `slotsToText(slots, msPerSlot)` has no built-in slot time; `readSlotMs` asks the node. `liquidationPrice` is null in a market that takes no
+prices any more and searches up to the highest price. In a resolved market a gain counts as what ClaimResolved pays for it. Errors are named from the table of the program that failed; the
+PropAmm and the InsuranceModule use Core's numbers too.
+
+## Before the rewrite
 
 - EarnTranche v11 (`coreRules: "portfolio-v1"`, vault without a withdraw delay): no batches. `TrancheView.direct`, ticket status `set-aside`, `TicketRow.direct` (how much can be collected now, `maxShares` in tranche shares), `directCollect` / `directPayout`; no cover check at request; deposits only at the start of a round (1100). Settled batches are final after a week (was a day); `slotsToText` shows days from 48 h; error 1117 `noBatch`. A direct withdrawal pays the class value on the vault's paid capital; profit the vault was not paid yet is not part of it. `leg-v1` is unchanged.
 - Earn, owners who never collect: `TrancheView.launch.payFirst` / `.reason`, `overdue`, `readOpenTickets`, `planPayOwners`, `planSettleQueue`. A batch that somebody else settled no longer blocks the next one: whoever goes on pays its owners first. `closable` is also true while a settle is not on record yet.

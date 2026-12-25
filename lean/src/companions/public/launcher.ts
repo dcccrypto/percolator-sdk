@@ -1,0 +1,6 @@
+/** What this package offers of the Launcher client (`../launcher.ts`): launching and activating a market, reading its record. Whether a market is one of ours: `CompanionClient.findMarketRecord`. */
+export {
+  CANON, CANON_MARK, ORACLE_CLASS, FEED_REGISTRY_SIZE, LAUNCHER_CFG_SIZE, MARKET_RECORD_SIZE, PYTH_PUSH_PROGRAM,
+  deriveSplitPda, deriveBufferPool, launchMarket, activate, markHeadroomOk, parseLauncherCfg, parseMarketRecord, pythPriceE6, registryIndex,
+} from "../launcher.js";
+export type { LaunchParams } from "../launcher.js";
