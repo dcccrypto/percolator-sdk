@@ -77,7 +77,7 @@ const put = (s: S, dir: string) => { const file = join(dir, "risk_controller.so"
 describe.skipIf(BEFORE === "")("the controller is replaced in place while the pool closes a seat", () => {
   for (const servers of [true, false]) it(`the quickstart gets out, the price servers ${servers ? "up" : "away"}`, async () => {
     const { s, t } = await locked(); put(s, BEFORE); (await mark(s, t)).must(); expect(await t.seat()).toMatchObject({ forced: true, askQty: (1n << 63n) - 1n }); put(s, ORDERS_DIR);
-    if (servers) { s.desk.down.clear(); s.w.tick(s.x, PRICE); } else { expect(await failed(s.go())).toMatch(/the pool itself closes this position now/); expect((await t.seat()).askQty).toBe(po.ALL); s.w.tick(s.x, PRICE, 20n); (await settle(s, t)).must(); expect(t.size()).toBe(0n); }
+    if (servers) { s.desk.down.clear(); s.w.tick(s.x, PRICE); } else { expect(await failed(s.go())).toMatch(/the pool itself closes this position now/); expect((await t.seat()).askQty).toBe((1n << 63n) - 1n); s.w.tick(s.x, PRICE, 20n); (await settle(s, t)).must(); expect(t.size()).toBe(0n); }
     expect(await failed(s.go())).toBe("it went through"); expect(s.w.tokens(s.ata)).toBeGreaterThan(98n * U); expect(await po.findSeats(s.conn, s.x.keys.program, s.me)).toEqual([]);
   });
 });

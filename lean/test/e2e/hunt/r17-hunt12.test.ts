@@ -62,7 +62,7 @@ describe("seatWithdrawable", () => {
   it("the pool closes the seat: the reason names something that the program lets the owner do", async () => {
     const s = setUp(), t = await seated(s); await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy }); await forced(s, t); s.w.warp(60n);
     const drop = () => s.w.send([po.dropClose(s.x.keys, { seat, signer: s.me })], [s.wallet]), seat = (await t.seat()).address, say = async () => (await po.seatWithdrawable(s.conn, await ref(s, t))).reason;
-    expect(await say()).toMatch(/the pool closes this position.*reduce-only.*PUSH_LIFE/); expect(drop().code).toBe(1052);
+    expect(await say()).toMatch(/the pool closes this position.*reduce-only.*closeStep/); expect(drop().code).toBe(1052);
     s.w.warp(po.PUSH_LIFE); drop().must(); expect(await say() ?? "").not.toMatch(/close/);
     s.w.send([po.askClose(s.x.keys, { seat, signer: s.me, qty: po.ALL })], [s.wallet]).must(); expect(await say()).toMatch(/you asked for a close.*ASK_LIFE/); expect(drop().code).toBe(1052);
   });

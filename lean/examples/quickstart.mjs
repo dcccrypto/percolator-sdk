@@ -13,7 +13,8 @@ const MAX_COST_BPS = 500n;
 const words = (code) => orderErrorText(code) ?? (typeof code === "string" ? `refused: ${code}` : describeCompanionError(code)?.name ?? explainLeanError({}, null, `custom program error: 0x${code.toString(16)}`).line);
 const why = (e) => (customErrorCode(e) === null ? e.message : words(customErrorCode(e)));
 
-export async function quickstart(connection, manifest, wallet, symbol, log = console.log) {
+/** `wait`: how many ms it stays to see a close filled that is asked on the chain */
+export async function quickstart(connection, manifest, wallet, symbol, log = console.log, wait = 60_000) {
   const me = wallet.publicKey, send = (ixs, ...signers) => sendIxs(connection, wallet, ixs, signers), usd = (x) => Number(x) / 1e6;
 
   // connect: which programs, accounts and price servers there are comes from the manifest
@@ -71,14 +72,10 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
       if (now.statusName !== "Active" || position.closeSize === 0n) {
         await send((await riskExit.buildExit(connection, { ...pool, holderPortfolio: portfolio, holderOwner: address })).ixs);
       } else {
-        // a close that is asked on the chain is filled at the next price by anybody (a keeper does). One that nobody has filled is taken back here
-        const wish = await poolOrders.readSeat(connection, pool, me), asks = "a close of it is asked on the chain, which takes about 20 seconds";
-        const drop = poolOrders.dropClose(pool, { seat: address, signer: me });
-        if (wish.asked && !wish.forced) { // `forced`: the pool itself closes this position. An order of yours can still close it before
-          if (wish.slot <= wish.askSlot + 100n) throw new Error(asks);
-          await send([drop]);
-        }
-        desk ??= await poolOrders.OrderServers.connect(addons.deployment.orderServers, pool).catch(() => null);
+        // an order to the price servers fills in seconds. They refuse it while a close of your own is asked on the chain; one that nobody has filled for long is taken back
+        const wish = await poolOrders.readSeat(connection, pool, me), own = wish.asked && !wish.forced, old = own && wish.slot > wish.askSlot + 100n;
+        if (old) await send([poolOrders.dropClose(pool, { seat: address, signer: me })]);
+        if (!own || old) desk ??= await poolOrders.OrderServers.connect(addons.deployment.orderServers, pool).catch(() => null);
         let closed = false;
         if (await desk?.look().catch(() => null)) {
           const order = await desk.send(connection, { wallet: me, key: wallet, buys: !long, qty: poolOrders.ALL, reduceOnly: true, worst });
@@ -86,17 +83,14 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
           else if (order.code === "worst") throw new Error(`not closed: ${words(order.code)}`); // your own limit: it would stop the other way too
           closed = order.filled;
         }
-        if (!closed) { // the way without the servers
-          if (wish.forced && wish.slot <= wish.askSlot + poolOrders.PUSH_LIFE) {
-            // it closes only as much as it holds of the other side. Its owner may ask for all, once, at any price
-            if (wish.askQty !== poolOrders.ALL) await send([poolOrders.askClose(pool, { seat: address, signer: me, qty: poolOrders.ALL })]);
-            throw new Error("the pool itself closes this position now, at most 10 % from the market's price");
-          }
-          if ((await client.getSlot()) - now.lastOracleSlot > now.maxStaleness) { // that way needs a price too
-            throw new Error("the price servers do not close it, and this market has had no price for a long time. What is left is client.startWindDown({ market }), which ends the market for everybody, at its last price. After it, this program brings your money");
-          }
-          await send([...(wish.forced ? [drop] : []), poolOrders.askClose(pool, { seat: address, signer: me, qty: poolOrders.ALL, worst })]);
-          throw new Error(`the price servers do not close it now, so ${asks}`);
+        // the way without the servers: a close that is asked on the chain is filled at the next price by anybody (a keeper does). `closeStep` says what to send now, if anything:
+        // it has to be asked again and again, because the pool can take the seat over in the meantime and close a part of it only
+        for (const end = Date.now() + wait; !closed; ) {
+          const step = await poolOrders.closeStep(connection, seat, { signer: me, worst });
+          if (step.ixs.length) await send(step.ixs).catch((e) => { if (![1042, 1052].includes(customErrorCode(e))) throw e; }); // the seat has changed in between: look again
+          closed = !step.open;
+          if (!closed && Date.now() >= end) throw new Error(step.forced ? "the pool itself closes this position now, at most 10 % from the market's price" : "the price servers do not close it now, so a close of it is asked on the chain, which takes about 20 seconds");
+          if (!closed) await new Promise((ok) => setTimeout(ok, 1000));
         }
       }
     }

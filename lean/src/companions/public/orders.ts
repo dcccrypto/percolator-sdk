@@ -11,5 +11,5 @@ export {
   settleClose, lossBook, closeWinner, fresh,
 } from "../orders.js";
 export type { Order, Pool, Seat } from "../orders.js";
-export { closeLine, findSeats, readSeat, newSeatIxs, seatWithdrawable, type FoundSeat } from "../seat-read.js";
+export { closeLine, findSeats, readSeat, newSeatIxs, closeStep, seatWithdrawable, type FoundSeat } from "../seat-read.js";
 export { OrderServers, type Desk, type OrderSocket, type OrderResult, type TradingKey } from "../order-servers.js";

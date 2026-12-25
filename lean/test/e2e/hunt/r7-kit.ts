@@ -11,7 +11,7 @@ import { quickstart as run } from "../../../examples/quickstart.mjs";
 import { companions } from "../../../src/index.js";
 export { U, companions };
 export const po = companions.poolOrders, PRICE = ROUND + 37n;
-const quickstart = run as (c: Connection, manifest: unknown, wallet: Keypair, symbol: string, log: (s: string) => void) => Promise<{ account: PublicKey; amount: bigint }>;
+const quickstart = run as (c: Connection, manifest: unknown, wallet: Keypair, symbol: string, log: (s: string) => void, wait?: number) => Promise<{ account: PublicKey; amount: bigint }>;
 export function setUp(kind: "verified" | "user" = "user", dir = ORDERS_DIR, before = (_: LaunchWorld) => {}) {
   const w = new LaunchWorld(undefined, dir); before(w); const x = kind === "verified" ? w.verified() : w.userMarket(), wallet = Keypair.generate(), me = wallet.publicKey, mint = w.mint.publicKey, ata = getAssociatedTokenAddressSync(mint, me);
   w.fund(me);
@@ -24,7 +24,7 @@ export function setUp(kind: "verified" | "user" = "user", dir = ORDERS_DIR, befo
     confirmTransaction: async () => ({ context: { slot: Number(w.slot) }, value: { err: null } }),
   }) as unknown as Connection);
   vi.stubGlobal("WebSocket", class { constructor(url: string) { return desk.make(url) as never; } });
-  const manifest = { ...stackManifest(w, { COIN: x }), orderServers: desk.urls }, go = () => quickstart(conn, manifest, wallet, "COIN", (s) => lines.push(s));
+  const manifest = { ...stackManifest(w, { COIN: x }), orderServers: desk.urls }, /** one look, without waiting for a close that is asked on the chain, unless told; null: as long as a user who runs it */ go = (wait: number | null = 0) => quickstart(conn, manifest, wallet, "COIN", (s) => lines.push(s), wait ?? undefined);
   return { w, x, wallet, me, ata, desk, conn, lines, sent, manifest, go };
 }
 export type S = ReturnType<typeof setUp>;
