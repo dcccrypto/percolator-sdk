@@ -113,12 +113,12 @@ describe("\"number\" is said only when every transaction of the seat since the o
 });
 
 it("an instruction and a line of another program that look like a new key and the end of the seat (CloseUnder) count for nothing", async () => {
-  const s = setUp(), t = await seated(s), list = s.conn.getSignaturesForAddress.bind(s.conn), get = s.conn.getTransaction.bind(s.conn), liar = Keypair.generate().publicKey; let n = 0, fill = "";
-  s.desk.odd = (from, m) => { if (m.t !== "order") return false; if (from === 0) { s.w.warp(1n); fill = s.desk.fill(m).sig; } return true; };
+  const s = setUp(), t = await seated(s), list = s.conn.getSignaturesForAddress.bind(s.conn), get = s.conn.getTransaction.bind(s.conn), liar = Keypair.generate().publicKey; let n = 0, fill = "", at = 0;
+  s.desk.odd = (from, m) => { if (m.t !== "order") return false; if (from === 0) { s.w.warp(1n); at = Number(s.w.slot); s.w.warp(1n); fill = s.desk.fill(m).sig; } return true; }; // the liar's lands after the order was made and before the fill
   const tx = buildLegacyTx([new TransactionInstruction({ programId: liar, data: Buffer.from([12]), keys: [{ pubkey: (await t.seat()).address, isSigner: false, isWritable: true }] })], { payer: s.w.payer.publicKey, blockhash: s.w.svm.latestBlockhash() }); tx.sign(s.w.payer);
-  const mine = () => ({ slot: Number(s.w.slot), transaction: { message: VersionedTransaction.deserialize(tx.serialize()).message }, meta: { err: null, logMessages: [`Program ${liar} invoke [1]`, `Program log: 0xac, 0x1, 0x1, 0x1, 0x${t.account.toBuffer().readBigUInt64LE(0).toString(16)}`, `Program ${liar} success`] } });
+  const mine = () => ({ slot: at, transaction: { message: VersionedTransaction.deserialize(tx.serialize()).message }, meta: { err: null, logMessages: [`Program ${liar} invoke [1]`, `Program log: 0xac, 0x1, 0x1, 0x1, 0x${t.account.toBuffer().readBigUInt64LE(0).toString(16)}`, `Program ${liar} success`] } });
   Object.assign(s.conn, {
-    getSignaturesForAddress: async (k: PublicKey) => { const all = await list(k); return [{ signature: "liar", slot: Number(s.w.slot), err: null }, ...(++n < 4 ? all.filter((x) => x.signature !== fill) : all)]; },
+    getSignaturesForAddress: async (k: PublicKey) => { const all = await list(k); return [{ signature: "liar", slot: at, err: null }, ...(++n < 4 ? all.filter((x) => x.signature !== fill) : all)]; },
     getTransaction: async (sig: string, o: never) => (sig === "liar" ? mine() : get(sig, o)),
   });
   expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true, signature: fill });
