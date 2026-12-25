@@ -84,9 +84,10 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
           closed = order.filled;
         }
         // the way without the servers: a close that is asked on the chain is filled at the next price by anybody (a keeper does). `closeStep` says what to send now, if anything:
-        // it has to be asked again and again, because the pool can take the seat over in the meantime and close a part of it only
+        // it has to be asked again and again, because the pool can take the seat over in the meantime and close a part of it only. `forcedAll`: all of it may go then, too
+        if (!closed) log("closing it on the chain: at most 5 % from the market's price, or 10 % if the pool itself closes it meanwhile");
         for (const end = Date.now() + wait; !closed; ) {
-          const step = await poolOrders.closeStep(connection, seat, { signer: me, worst });
+          const step = await poolOrders.closeStep(connection, seat, { signer: me, worst, forcedAll: true });
           if (step.ixs.length) await send(step.ixs).catch((e) => { if (![1042, 1052].includes(customErrorCode(e))) throw e; }); // the seat has changed in between: look again
           closed = !step.open;
           if (!closed && Date.now() >= end) throw new Error(step.forced ? "the pool itself closes this position now, at most 10 % from the market's price" : "the price servers do not close it now, so a close of it is asked on the chain, which takes about 20 seconds");
@@ -96,7 +97,13 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
     }
 
     // take out all that is free now. A gain is paid out of what the losing side has paid in, so a part of it can come later: then the seat stays
-    if ((await poolOrders.readSeat(connection, pool, me))?.asked) await send([poolOrders.dropClose(pool, { seat: address, signer: me })]); // while a close is asked, nothing is paid out
+    if ((await poolOrders.readSeat(connection, pool, me))?.asked) { // while a close is asked, nothing is paid out. It can be taken back after 20 seconds (1052: too early)
+      for (const end = Date.now() + wait; ; await new Promise((ok) => setTimeout(ok, 1000))) {
+        const no = await send([poolOrders.dropClose(pool, { seat: address, signer: me })]).then(() => null, (e) => e);
+        if (!no) break;
+        if (customErrorCode(no) !== 1052 || Date.now() >= end) throw no;
+      }
+    }
     // a market that has ended pays a gain only when somebody asks for it
     if ((await client.getPortfolio(portfolio)).legs.length && (await client.getMarket(symbol)).market.statusName === "Resolved") await send(await client.claimResolved({ portfolio, market }));
     const { legs } = await client.getPortfolio(portfolio);
