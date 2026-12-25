@@ -52,7 +52,7 @@ describe("closeStep: what it says to send", () => {
     s.w.warp(101n); s.w.tick(s.x, PRICE); expect(await step(s, t)).toEqual({ open: true, forced: false, ixs: [17, ["ask", true, worst]] }); s.w.send([po.dropClose(s.x.keys, { seat: (await t.seat()).address, signer: s.me })], [s.wallet]).must();
     (await mark(s, t)).must(); expect(await step(s, t)).toEqual({ open: true, forced: true, ixs: [["ask", true, worst]] });
     s.w.warp(150n - (s.w.slot - (await t.seat()).askSlot)); s.w.tick(s.x, PRICE, 0n); expect(await step(s, t)).toEqual({ open: true, forced: true, ixs: [["ask", true, worst]] }); // at any time: it keeps its limit wherever it lands
-    s.w.warp(1n); expect(await step(s, t)).toEqual({ open: true, forced: false, ixs: [17, ["ask", true, worst]] }); await send();
+    s.w.warp(1n); expect(await step(s, t)).toEqual({ open: true, forced: false, ixs: [["ask", true, worst]] }); await send(); s.w.warp(60n); s.w.tick(s.x, PRICE); s.w.send([po.dropClose(s.x.keys, { seat: (await t.seat()).address, signer: s.me })], [s.wallet]).must();
     (await mark(s, t)).must(); await send(); expect(await t.seat()).toMatchObject({ forced: true, askQty: po.ALL, askWorst: worst }); expect((await step(s, t)).ixs).toEqual([]);
     s.w.tick(s.x, PRICE, 20n); (await settle(s, t)).must(); expect(await step(s, t)).toEqual({ open: false, forced: false, ixs: [] });
   });

@@ -76,8 +76,7 @@ export function fastFill(p: Pool, a: { seat: PublicKey; portfolio: PublicKey; re
   return new TransactionInstruction({ programId: p.program, data: d, keys: [...fillKeys(p, a.seat, a.portfolio), r(a.relayCfg), r(a.relayRoot), r(a.pusherSet), r(SYSVAR_INSTRUCTIONS_PUBKEY), r(a.source), ...a.quotes.map((q) => r(q.key, true))] });
 }
 /** The wish to close, written on chain. `worst`: the least a seller or the most a buyer accepts; left out = any price. It stays until all of it is filled or it is dropped: one
- *  fill closes as much as the pool can take. While the pool closes the seat (`Seat.forced`) only `qty: ALL` is accepted, once, and once more without `worst` (1042 else): then as much goes as the
- *  pool can take, and not only its own part, which no `worst` stops */
+ *  fill closes as much as the pool can take. One wish at a time (1042 else), also while the pool closes the seat (`Seat.forced`): the pool's part goes in any case and does not wait for the wish */
 export function askClose(p: Pool, a: { seat: PublicKey; signer: PublicKey; qty: bigint; worst?: bigint }) {
   if (a.worst !== undefined && a.worst <= 0n) throw new RangeError("askClose: a worst price is above 0; leave it out for any price");
   return new TransactionInstruction({ programId: p.program, data: head(15, words(a.qty, a.worst ?? 0n)), keys: [w(a.seat), r(p.cfg), r(a.signer, true)] });
@@ -86,7 +85,7 @@ export function askClose(p: Pool, a: { seat: PublicKey; signer: PublicKey; qty: 
 export const settleClose = (p: Pool, a: { seat: PublicKey; portfolio: PublicKey; relayCfg: PublicKey; price: PublicKey; poolPart?: boolean }) => new TransactionInstruction({ programId: p.program, data: Buffer.from(a.poolPart ? [16, 1] : [16]), keys: [...fillKeys(p, a.seat, a.portfolio), r(a.relayCfg), r(a.price)] });
 /** the owner takes the wish back, ASK_LIFE seconds after it (1052 before). While the pool closes the seat only the owner's own part goes, the pool's stays */
 export const dropClose = (p: Pool, a: { seat: PublicKey; signer: PublicKey }) => new TransactionInstruction({ programId: p.program, data: Buffer.from([17]), keys: [w(a.seat), r(p.cfg), r(a.signer, true)] });
-/** Anybody, when `lossBook(..)?.closeWinners`: the seat's position is against the pool's, so it is closed at the next price, as after `askClose` at any price, as far as the pool holds the other side, or as far as the owner asked for if that is more and the price holds their worst price. Its owner cannot drop it. An own wish that can still be filled keeps its size, its worst price and its `askSlot`; one that is over does not come back. It uses no number. Then `settleClose`. */
+/** Anybody, when `lossBook(..)?.closeWinners`: the seat's position is against the pool's, so it is closed at the next price, as after `askClose` at any price, as far as the pool holds the other side, or as far as the owner asked for if that is more and the price holds their worst price. Its owner cannot drop it. An own wish that can still be filled keeps its size, its worst price and its slot; one that is over does not come back. It uses no number. Then `settleClose`. */
 export const closeWinner = (p: Pool, a: { seat: PublicKey; portfolio: PublicKey }) => new TransactionInstruction({ programId: p.program, data: Buffer.from([21]), keys: [w(p.cfg), r(p.market), r(p.lpPortfolio), w(a.seat), r(a.portfolio), w(deriveTakerRec(p.program, p.cfg, a.portfolio)[0])] });
 /**
  * What the pool of a user's market lost lately (docs/pool-orders.md, "Whoever can move the price"), as the next fill will count it. `cfg`: the pool's account; `equity`: the
@@ -131,7 +130,7 @@ export const UNDER = { event: 172n, closed: 1n, broke: 2n, two: 3n } as const;
 /** the empty seat and its portfolio go, their lamports come back to the wallet; not in the slot in which it was opened (1052) */
 export const closeSeat = (p: Pool, a: { wallet: PublicKey; portfolio: PublicKey }) => new TransactionInstruction({ programId: p.program, data: Buffer.from([19]), keys: [w(deriveSeat(p.program, p.cfg, a.wallet)[0]), r(p.cfg), w(a.wallet, true), r(p.percolator), w(a.portfolio)] });
 
-export type Seat = { bump: number; /** a close on chain is open */ asked: boolean; /** and it is the pool's (`closeWinner`): it ends `PUSH_LIFE` slots after `askSlot` at the latest */ forced: boolean; seq: bigint; wallet: PublicKey; rcfg: PublicKey; portfolio: PublicKey; /** while `forced`: what the owner asked for beside the pool's part, 0: nothing yet, or taken back (then `askWorst` is 1, and there is no second one) */ askQty: bigint; /** 0: any price. It never stops the pool's part */ askWorst: bigint; askSlot: bigint; askTime: bigint; /** the 64 numbers of resting orders that are valid now begin here; bit i of restUsed: filled or cancelled */ restBase: bigint; restUsed: bigint; keys: { place: number; key: PublicKey; end: bigint }[] };
+export type Seat = { bump: number; /** a close on chain is open */ asked: boolean; /** and it is the pool's (`closeWinner`): it ends `PUSH_LIFE` slots after `askSlot` at the latest */ forced: boolean; seq: bigint; wallet: PublicKey; rcfg: PublicKey; portfolio: PublicKey; /** while `forced`: what the owner asked for beside the pool's part, 0: nothing */ askQty: bigint; /** 0: any price. It never stops the pool's part */ askWorst: bigint; /** while `forced`: when the pool's close began */ askSlot: bigint; /** when the owner asked: a price fills the wish from 15 slots after it on */ ownSlot: bigint; askTime: bigint; /** the 64 numbers of resting orders that are valid now begin here; bit i of restUsed: filled or cancelled */ restBase: bigint; restUsed: bigint; keys: { place: number; key: PublicKey; end: bigint }[] };
 /** The seat of `wallet` in this pool, out of an account as an RPC node gives it: program, address and pool are checked. */
 export function parseSeat(p: Pool, wallet: PublicKey, address: PublicKey, a: { owner: PublicKey; data: Buffer | Uint8Array }): Seat {
   const s = seatFields(p.program, a);
@@ -143,7 +142,7 @@ export function seatFields(program: PublicKey, a: { owner: PublicKey; data: Buff
   const b = Buffer.from(a.data);
   if (!a.owner.equals(program) || b.length !== SEAT_SIZE || b.readUInt32LE(0) !== SEAT_MAGIC || b[5] !== 1 || b[6] > 2) throw new Error("not a seat");
   const k = (i: number) => new PublicKey(b.subarray(i, i + 32)), u = (i: number) => b.readBigUInt64LE(i);
-  return { bump: b[4], asked: b[6] !== 0, forced: b[6] === 2, seq: u(8), wallet: k(16), rcfg: k(48), portfolio: k(80), askQty: u(112), askWorst: u(120), askSlot: u(128), askTime: u(136), restBase: u(304), restUsed: u(312),
+  return { bump: b[4], asked: b[6] !== 0, forced: b[6] === 2, seq: u(8), wallet: k(16), rcfg: k(48), portfolio: k(80), askQty: u(112), askWorst: u(120), askSlot: u(128), ownSlot: u(128) + BigInt(b[7]), askTime: u(136), restBase: u(304), restUsed: u(312),
     keys: [0, 1, 2, 3].map((i) => ({ place: i, key: k(144 + 40 * i), end: u(176 + 40 * i) })).filter((x) => !x.key.equals(PublicKey.default)) };
 }
 /** the free numbers for resting orders; `mine`: orders that this device has signed and that are still open count as taken. None left: `cancelResting` with "all" */

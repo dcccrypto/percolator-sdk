@@ -96,18 +96,19 @@ const OLD_FORCED = (1n << 63n) - 1n;
  */
 export async function closeStep(conn: Reader, seat: SeatRef, a: { /** the wallet or a trading key */ signer: PublicKey; worst: bigint }): Promise<{ open: boolean; forced: boolean; ixs: TransactionInstruction[] }> {
   const { pool, portfolio, address } = seat, { s, own } = await readWithMoney(conn, seat), leg = s.portfolio(portfolio).legs.find((l) => l.market.equals(pool.market) && l.rawBasis > 0n);
-  const who = { seat: address, signer: a.signer }, age = s.slot - own.askSlot, say = (forced: boolean, ...ixs: TransactionInstruction[]) => ({ open: true, forced, ixs });
+  /** the pool closes the seat, and that can still be filled; beside it, or alone, a wish of the owner with a time of its own */
+  const forced = own.forced && s.slot - own.askSlot <= PUSH_LIFE, wish = own.asked && own.askQty !== 0n;
+  const who = { seat: address, signer: a.signer }, say = (...ixs: TransactionInstruction[]) => ({ open: true, forced, ixs });
   if (!leg) { // a wish can land when an order has closed the position already. The program lets go of it after its time
-    const over = own.forced ? age > PUSH_LIFE : s.unixTime > own.askTime + ASK_LIFE;
-    return own.asked ? say(own.forced, ...(over ? [dropClose(pool, who)] : [])) : { open: false, forced: false, ixs: [] };
+    const over = !forced && !(wish && s.unixTime <= own.askTime + ASK_LIFE);
+    return own.asked ? say(...(over ? [dropClose(pool, who)] : [])) : { open: false, forced, ixs: [] };
   }
-  const m = s.market(pool.market), long = leg.sideName === "long", ask = askClose(pool, { ...who, qty: ALL, worst: a.worst });
+  const m = s.market(pool.market), long = leg.sideName === "long";
   if (m.status !== STATUS.ACTIVE) throw new Error("the market is ending: riskExit.buildExit closes the position, without an order");
   if (effCeil(leg.rawBasis, long ? m.oiLong : m.oiShort, long ? m.rawBasisLong : m.rawBasisShort) === 0n) throw new Error("nothing is left of this position: riskExit.buildExit clears it away");
-  // the owner's one wish beside the pool's own close; an `askWorst` without a quantity: they took it back
-  if (own.asked && age <= (own.forced ? PUSH_LIFE : ASK_PATIENCE)) return own.forced && own.askQty === 0n && own.askWorst === 0n ? say(true, ask) : say(own.forced);
+  if (wish && (s.slot - own.ownSlot <= ASK_PATIENCE || (forced && own.askQty === OLD_FORCED))) return say();
   if (s.slot - m.lastOracleSlot > m.maxStaleness) throw new Error("this market has had no price for a long time, and a close needs one. If none comes any more, what is left is client.startWindDown({ market }), which ends the market for everybody, at its last price, and then riskExit.buildExit");
-  return say(false, ...(own.asked ? [dropClose(pool, who)] : []), ask);
+  return say(...(wish ? [dropClose(pool, who)] : []), askClose(pool, { ...who, qty: ALL, worst: a.worst }));
 }
 
 /**
