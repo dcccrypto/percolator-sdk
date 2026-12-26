@@ -48,19 +48,19 @@ describe("what became of a transaction, asked over HTTP", () => {
     const conn = { getLatestBlockhash: async () => ({ blockhash: PublicKey.default.toBase58(), lastValidBlockHeight: 10 }), sendRawTransaction: async () => "sig", confirmTransaction: async () => { throw new Error("Signature sig has expired: block height exceeded."); },
       getSignatureStatuses: async (_: string[], o: { searchTransactionHistory: boolean }) => { if (o.searchTransactionHistory) deep++; const x = said[Math.min(n++, said.length - 1)]; if (!x) throw new Error("fetch failed"); if ((x as unknown) === "never") return new Promise<never>(() => {}); return { context: { slot: x.slot }, value: [x.st && { confirmations: 1, ...x.st }] }; },
       getEpochInfo: async () => { const x = height(h++); if (!x) throw new Error("fetch failed"); return (x as unknown) === "never" ? new Promise<never>(() => {}) : x; } } as unknown as Connection;
-    try { const end = sendIxs(conn, me, [SystemProgram.transfer({ fromPubkey: me.publicKey, toPubkey: key(), lamports: 1 })]).catch((e: Error) => e.message); await vi.runAllTimersAsync(); return { end: await end, asked: n, heights: h, deep }; } finally { vi.useRealTimers(); }
+    try { const end = sendIxs(conn, me, [SystemProgram.transfer({ fromPubkey: me.publicKey, toPubkey: key(), lamports: 1 })]).catch((e: Error) => e.message); await vi.advanceTimersByTimeAsync(1); const left = vi.getTimerCount(); await vi.runAllTimersAsync(); return { left, end: await end, asked: n, heights: h, deep }; } finally { vi.useRealTimers(); }
   };
   const fine = () => ({ blockHeight: 5, absoluteSlot: 105 }), over = () => ({ blockHeight: 11, absoluteSlot: 111 }), none = { slot: 100, st: null }, ok = (slot: number, confirmationStatus = "confirmed", err: unknown = null) => ({ slot, st: { slot, err, confirmationStatus } });
   it("it has landed: unknown first, then processed, then confirmed; a call that fails is asked again", async () => {
-    expect(await ask([none, null, none, ok(101, "processed"), ok(102)], fine)).toMatchObject({ end: "sig", asked: 5, heights: 0 }); expect(await ask([ok(102, "finalized")], fine)).toMatchObject({ end: "sig", asked: 1 });
+    expect(await ask([none, null, none, ok(101, "processed"), ok(102)], fine)).toMatchObject({ end: "sig", asked: 5, heights: 0 }); expect(await ask([ok(102, "finalized")], fine)).toMatchObject({ end: "sig", asked: 1, left: 0 }); // no timer that keeps a program alive
   });
   it("it failed: only when that is confirmed", async () => {
     const err = { InstructionError: [2, { Custom: 107 }] }; expect((await ask([ok(101, "processed", err), ok(101)], fine)).end).toBe("sig"); expect((await ask([ok(101, "processed", err), ok(101, "confirmed", err)], fine)).end).toMatch(/failed: .*107/);
   });
   it("expired only when its blockhash is over and a node that is that far does not know it", async () => {
-    expect((await ask([{ slot: 143, st: null }], over)).end).toMatch(/has expired/); expect((await ask([{ slot: 142, st: null }], over)).end).toMatch(/does not say whether/); expect((await ask([{ slot: 200, st: null }], () => ({ blockHeight: 10, absoluteSlot: 200 }))).end).toMatch(/does not say whether/);
+    expect((await ask([{ slot: 143, st: null }], over)).end).toMatch(/has expired/); expect((await ask([{ slot: 142, st: null }], over)).end).toMatch(/does not say whether/); expect((await ask([{ slot: 900, st: null }], () => ({ blockHeight: 10, absoluteSlot: 200 }))).end).toMatch(/does not say whether/);
     const late = await ask([...Array(30).fill({ slot: 110, st: null }), ok(109)], over); expect(late).toMatchObject({ end: "sig", asked: 31 }); expect(late.deep).toBeGreaterThan(10); // the one that answers is behind
-    expect((await ask([...Array(12).fill({ slot: 120, st: { slot: 109, err: null, confirmationStatus: "processed" } }), ok(109)], over)).end).toBe("sig");
+    expect((await ask([...Array(12).fill({ slot: 150, st: { slot: 109, err: null, confirmationStatus: "processed" } }), ok(109)], over)).end).toBe("sig");
   });
   it("it lands in the last slot that counts, and one that answers stands for 30 slots on a fork that is dying: never expired", async () => {
     const r = await ask([...Array(12).fill(none), ...Array.from({ length: 30 }, (_, i) => ({ slot: 112 + i, st: null })), ok(110)], over); expect(r).toMatchObject({ end: "sig", asked: 43 });

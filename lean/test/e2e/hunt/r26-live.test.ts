@@ -75,6 +75,11 @@ describe("nobody fills a close that was asked on the chain", () => {
   for (const long of [true, false]) it(`${long ? "a long" : "a short"}: the price is past the user's own limit: no \`settle\`, for it would only end the wish; it comes with the price`, async () => {
     const px = (PRICE * (long ? 94n : 106n)) / 100n, { s, t, step } = await wished(px, long), ixs: TransactionInstruction[] | undefined = (await step()).settle; expect(ixs).toBeUndefined(); s.w.warp(3n); s.w.post(s.x, PRICE); s.w.send((await step()).settle!).must(); expect(t.size()).toBe(0n);
   });
+  it("the pushers' price is back and the market's own is still past the limit: the worse one counts, so no `settle` yet", async () => {
+    const { s, t, step } = await alone(); for (let i = 0; i < 9; i++) s.w.tick(s.x, (PRICE * 94n) / 100n, 14n); expect(s.w.mark(s.x)).toBeLessThan((PRICE * 95n) / 100n);
+    s.w.send((await step()).ixs, [s.wallet]).must(); s.w.warp(16n); s.w.post(s.x, PRICE); expect(await step()).toMatchObject({ ixs: [], crank: [{}] }); expect((await step()).settle).toBeUndefined();
+    for (let i = 0; i < 9 && !(await step()).settle; i++) { s.w.warp(7n); s.w.post(s.x, PRICE); s.w.send((await step()).crank!).must(); } s.w.send((await step()).settle!).must(); expect(t.size()).toBe(0n);
+  });
   it("the pool closes the seat, and the wish has no limit or one that is past: the pool's part goes all the same", async () => {
     const { s, t, seat, step } = await alone(); s.w.send((await step()).ixs, [s.wallet]).must(); mark(s, t, seat); s.w.warp(16n); s.w.post(s.x, (PRICE * 94n) / 100n); s.w.send((await step()).settle!).must(); expect(t.size()).toBeLessThan(buy.qty);
   });
