@@ -45,8 +45,8 @@ describe("nobody fills a close that was asked on the chain", () => {
     const { s, t, seat, step } = await alone(); mark(s, t, seat); const at = (await t.seat()).askSlot; s.w.warp(at + 145n - s.w.slot); s.w.send((await step()).ixs, [s.wallet]).must(); expect(await t.seat()).toMatchObject({ askSlot: at, ownSlot: at + 145n });
     s.w.warp(6n); s.w.post(s.x, PRICE); expect((await step()).settle).toBeUndefined(); s.w.warp(9n); s.w.post(s.x, PRICE); s.w.send((await step()).settle!).must(); expect(t.size()).toBe(0n);
   });
-  it("a feed that says 0: neither `settle` nor `crank`", async () => {
-    const { s, step } = await wished((PRICE * 101n) / 100n), px = (PRICE * 101n) / 100n; s.w.warp(3n); s.w.post(s.x, px); const d = s.w.data(s.x.source); expect(await step()).toMatchObject({ crank: [{}], settle: [{}, {}, {}] }); d.writeBigUInt64LE(0n, 8); s.w.setData(s.x.source, s.w.addons.pushFeed, d); expect(await step()).toEqual({ open: true, forced: false, ixs: [] });
+  for (const long of [true, false]) it(`${long ? "a long" : "a short"}, a feed that says 0: neither \`settle\` nor \`crank\``, async () => {
+    const px = (PRICE * (long ? 101n : 99n)) / 100n, { s, step } = await wished(px, long); s.w.warp(3n); s.w.post(s.x, px); const d = s.w.data(s.x.source); expect(await step()).toMatchObject({ crank: [{}], settle: [{}, {}, {}] }); d.writeBigUInt64LE(0n, 8); s.w.setData(s.x.source, s.w.addons.pushFeed, d); expect(await step()).toEqual({ open: true, forced: false, ixs: [] });
   });
   it("a position that nobody has touched for long: `settle` makes both accounts new first", async () => {
     const { s, t, step } = await wished(PRICE, true, 4_000n); s.w.crank(s.x).must(); s.w.send((await step()).settle!).must(); expect(t.size()).toBe(0n);

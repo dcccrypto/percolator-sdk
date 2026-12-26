@@ -57,7 +57,7 @@ for (const long of [true, false]) {
   it(`${side}: a market with margins of 30 % and 10 %: 15 % against the user closes at once, but not nearer than 10 % beside the pool's own close`, async () => {
     const wide = (w: S["w"]) => { const o = w as unknown as { launch: (...x: unknown[]) => unknown; pool: (...x: unknown[]) => unknown }, f = o.launch.bind(w), g = o.pool.bind(w); o.launch = (k, s, i, terms, r) => f(k, s, i, { ...(terms as object), imBps: 3000n }, r); o.pool = (x, money, d) => g(x, money, { ...(d as object), lev: [200n, 250n, 300n] }); }, any = long ? 1n : PRICE * 9n;
     const a = await alone(long, true, wide); expect(a.s.w.market(a.s.x.market)).toMatchObject({ imBps: 3000n, mmBps: 1000n }); expect(await close(a, () => at(long, -150n), true, 60, any)).toMatchObject({ settles: 1, cranks: 0, size: 0n });
-    const b = await alone(long, false, wide); byPool(b); b.s.w.warp(3n); b.s.w.post(b.s.x, at(long, -150n)); expect((await b.step(any)).crank).toBeDefined();
+    const b = await alone(long, false, wide); byPool(b); b.s.w.warp(140n); b.s.w.send((await b.step(any)).ixs, [b.s.wallet]).must(); b.s.w.warp(12n); b.s.w.post(b.s.x, at(long, -150n)); const r = await b.step(any); expect(r.crank).toBeDefined(); expect(r.settle).toBeUndefined();
   }, 60_000);
   it(`${side}: 9 % against the user: no crank`, async () => { const a = await alone(long); a.s.w.warp(9n); a.s.w.post(a.s.x, at(long, -90n)); expect((await a.step()).crank).toBeUndefined(); });
 }
@@ -75,7 +75,18 @@ it("the edge of 10 % with a pool that holds nothing: exactly there it fills, one
 it("a wish beside or after the pool's own close, 12 % away: whatever the pool holds, it waits, and the crank brings it nearer", async () => {
   const a = await alone(), { s, t, k, seat } = a; s.w.send((await a.step(1n)).ixs, [s.wallet]).must(); s.w.warp(16n); s.w.post(s.x, at(true, -120n)); expect(await a.step(1n)).toMatchObject({ settle: [{}, {}, {}] }); expect((await a.step(1n)).crank).toBeUndefined();
   const d = s.w.data(seat); d[7] = 1; s.w.setData(seat, k.program, d); expect((await t.seat()).near).toBe(true); const r = await a.step(1n); expect(r.settle).toBeUndefined(); expect(r.crank).toBeDefined();
-  expect(s.w.send([po.fresh(k, t.account), po.fresh(k, k.lpPortfolio), po.settleClose(k, { seat, portfolio: t.account, relayCfg: s.x.relayCfg, price: s.x.source })]).code).toBe(1052); d[7] = 0; s.w.setData(seat, k.program, d); byPool(a); s.w.warp(3n); expect((await a.step(1n)).crank).toBeDefined();
+  expect(s.w.send([po.fresh(k, t.account), po.fresh(k, k.lpPortfolio), po.settleClose(k, { seat, portfolio: t.account, relayCfg: s.x.relayCfg, price: s.x.source })]).code).toBe(1052); });
+for (const long of [true, false]) {
+  it(`${long ? "a long" : "a short"}, 15 % against the user, while the pool closes the seat: no crank, each one would make the pool's part worse`, async () => {
+    const out = []; for (const use of [false, true]) { const a = await alone(long); byPool(a); out.push(await close(a, () => at(long, -150n), use, 40, long ? 1n : PRICE * 9n)); } expect(out[1]).toEqual(out[0]); expect(out[1]).toMatchObject({ cranks: 0, size: 0n }); expect(out[1].worth).toBeGreaterThan(97_700_000n);
+  }, 60_000);
+  it(`${long ? "a long" : "a short"}: a dip of 15 % past the user's limit, and the pool holds nothing: no crank while the wish could not fill anyway`, async () => {
+    const r = await close(await alone(long, true), (i) => (i > 0 && i < 30 ? at(long, -150n) : PRICE), true, 80); expect(r.size).toBe(0n); expect(r.cranks).toBeLessThan(2); expect(r.worth).toBeGreaterThan(99_700_000n);
+  }, 60_000);
+}
+it("the pool's close is over and the wish beside it is 12 % away: it waits for cranks, the program would refuse it", async () => {
+  const a = await alone(), { s, t, k, seat } = a; byPool(a); const f = (await t.seat()).askSlot; s.w.warp(140n); s.w.send((await a.step(1n)).ixs, [s.wallet]).must(); s.w.warp(f + 156n - s.w.slot); s.w.post(s.x, at(true, -120n)); const r = await a.step(1n); expect([!!r.crank, !!r.settle]).toEqual([true, false]);
+  expect(s.w.send([po.fresh(k, t.account), po.fresh(k, k.lpPortfolio), po.settleClose(k, { seat, portfolio: t.account, relayCfg: s.x.relayCfg, price: s.x.source })]).code).toBe(1052); expect(await close(a, () => at(true, -120n), true, 60, 1n)).toMatchObject({ size: 0n });
 });
 it("7 % against the user, no keeper, the price servers are there: closed by an order", async () => {
   const { s, t } = await alone(), px = at(true, -70n), step = () => { s.w.warp(3n); s.w.post(s.x, px); }; s.desk.down.clear(); s.desk.price = px; s.conn.sendRawTransaction = (async (raw: Uint8Array) => { s.w.sendSigned(Transaction.from(raw)).must(); return "sig"; }) as never;
