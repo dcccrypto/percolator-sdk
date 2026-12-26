@@ -112,14 +112,14 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
           else if (order.code === "worst") throw new Error(`not closed: ${words(order.code)}`); // your own limit: it would stop the other way too
           closed = order.filled;
         }
-        // the way without the servers: a close that is asked on the chain is filled at the next price by anybody: a keeper, or you (`settle`, for which it needs `feedProof`). `closeStep` says what to send now:
+        // the way without the servers: a close that is asked on the chain is filled at the next price by anybody: a keeper, or you (`crank` and `settle`, for which it needs `feedProof`). `closeStep` says what to send now:
         // it has to be asked again and again, because a fill closes only what the pool can take, and the pool can take the seat over in the meantime
         if (!closed) log("closing it on the chain: at most 5 % from the market's price, or 10 % for a part that the pool itself closes meanwhile");
         const feedProof = closed ? undefined : (await addons.getRiskPool(market, client.coreKeys).catch(() => null))?.feedProof;
         for (const end = Date.now() + wait; !closed && !late; ) {
           const step = await poolOrders.closeStep(connection, seat, { signer: me, worst, feedProof });
           if (step.ixs.length) await send(step.ixs).catch((e) => { if (![1042, 1052].includes(customErrorCode(e))) throw e; }); // the seat has changed in between: look again
-          if (step.settle) await send(step.settle).catch(() => {}); // refused: somebody was first, or it needs the next price
+          for (const ixs of [step.crank, step.settle]) if (ixs) await send(ixs).catch(() => {}); // refused: somebody was first, or it needs the next price
           closed = !step.open;
           if (!closed && Date.now() >= end) late = { worst, say: step.forced ? "the pool itself closes this position now, at most 10 % from the market's price" : "a close of it is asked on the chain: it takes about 20 seconds, or longer while the pool has no money for all of it" };
           else if (!closed) await new Promise((ok) => setTimeout(ok, 1000));
@@ -185,7 +185,7 @@ Pass `servers.send` that key, `{ publicKey, sign(bytes) }` with a WebCrypto Ed25
 
 **Without the price servers** nothing can be opened, and everything can be closed: a wish to close is written on the chain. `closeStep(connection, seat, { signer: wallet.publicKey, worst })` says what to
 send for that now, if anything. Call it every second until `open` is false, as the program above does. Once is not enough: a fill closes as much as the pool has the money for, and the pool can close the
-seat itself in the meantime, which a stranger can bring about. **That part goes at up to 10 % from the market's price, whatever your `worst` says**; the rest keeps your `worst`. (`askClose` is the bare instruction. Its wish also ends when somebody settles it at a price past `worst`: nothing is closed then, and it has to be asked again.) About 15 slots after the wish (12 s in a verified market) anybody can fill it at the market's price of then: a keeper, or you. In a market of our own pushers `closeStep(.., { signer, worst, feedProof })` gives you the instructions as `settle` as soon as there is a price for them: send them, and ignore a refusal (a keeper was first, or it needs the next price). By hand, in any market (each `fresh` only when that account holds a position):
+seat itself in the meantime, which a stranger can bring about. **That part goes at up to 10 % from the market's price, whatever your `worst` says**; the rest keeps your `worst`. (`askClose` is the bare instruction. Its wish also ends when somebody settles it at a price past `worst`: nothing is closed then, and it has to be asked again.) About 15 slots after the wish (12 s in a verified market) anybody can fill it: a keeper, or you. It goes at the worse of two prices of then, the pushers' and the market's own, and the market's own moves only when somebody cranks it, about 0.07 % for each slot since the last crank and at most 0.9 %: a gain that it has not reached yet is not paid. In a market of our own pushers `closeStep(.., { signer, worst, feedProof })` gives you both when no keeper does them: `crank`, and `settle` as soon as there is a price for it. Send each in a transaction of its own, and ignore a refusal (a keeper was first, or it needs the next price). By hand, in any market (each `fresh` only when that account holds a position):
 
 ```js
 const { relayCfg, feed: price } = (await addons.getRiskPool(market, client.coreKeys)).feedProof;

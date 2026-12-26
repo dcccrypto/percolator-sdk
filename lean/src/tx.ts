@@ -31,15 +31,16 @@ export function signersOf(ixs: TransactionInstruction[]): PublicKey[] {
   return [...out.values()];
 }
 /** ms between two questions; the block height only with every eighth. A blockhash lives for about a minute */
-const POLL_MS = 500, HEIGHT_EVERY = 8, GIVE_UP_MS = 180_000;
+const POLL_MS = 500, HEIGHT_EVERY = 8, GIVE_UP_MS = 180_000, /** an answer that takes longer is none */ ANSWER_MS = 20_000, /** slots after which a node cannot be on a fork any more that the others have left */ FORK_SLOTS = 32;
+const orNull = <T>(ask: Promise<T>): Promise<T | null> => { let t: ReturnType<typeof setTimeout>; return Promise.race([ask, new Promise<null>((ok) => { t = setTimeout(() => ok(null), ANSWER_MS); })]).catch(() => null).finally(() => clearTimeout(t)); };
 /** The node's word on a transaction, over HTTP alone: many nodes and proxies have no websocket, and there `confirmTransaction` calls a transaction expired that has landed. Who sends it again pays twice. */
 async function landed(conn: Connection, sig: string, lastValidBlockHeight: number): Promise<SignatureStatus> {
-  let over: number | null = null; // a slot in which the blockhash no longer counted
+  let over: number | null = null; // the blockhash no longer counted long before this slot
   for (let i = 1, end = Date.now() + GIVE_UP_MS; Date.now() < end; i++) {
-    const all = await conn.getSignatureStatuses([sig], { searchTransactionHistory: over !== null }).catch(() => null), it = all?.value[0];
+    const all = await orNull(conn.getSignatureStatuses([sig], { searchTransactionHistory: over !== null })), it = all?.value[0];
     if (it && it.confirmationStatus !== "processed") return it;
     if (all && !it && over !== null && all.context.slot >= over) throw new Error(`transaction ${sig} has expired: it has not landed and no longer can`);
-    if (over === null && i % HEIGHT_EVERY === 0) { const now = await conn.getEpochInfo("confirmed").catch(() => null); if (now?.blockHeight && now.blockHeight > lastValidBlockHeight) over = now.absoluteSlot; }
+    if (over === null && i % HEIGHT_EVERY === 0) { const now = await orNull(conn.getEpochInfo("confirmed")); if (now?.blockHeight && now.blockHeight > lastValidBlockHeight) over = now.absoluteSlot + FORK_SLOTS; }
     await new Promise((ok) => { setTimeout(ok, POLL_MS); });
   }
   throw new Error(`the node does not say whether transaction ${sig} has landed: look it up before you send anything again`);

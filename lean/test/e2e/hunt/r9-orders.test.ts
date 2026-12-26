@@ -12,7 +12,7 @@ for (const wish of [true, false]) it(`the servers answer hello but have no live 
   s.desk.odd = (from, m) => { if (m.t !== "order") return false; s.desk.say(from, { t: "no", id: idOf(m), code: "price", why: "", never: true }); return true; };
   const asked: boolean[] = [];
   for (let i = 0; i < 4 && s.w.tokens(s.ata) < 98n * U; i++) { said.push(await failed(s.go())); const a = await t.seat().catch(() => null); asked.push(!!a?.asked); s.w.tick(s.x, PRICE, 60n); if (a?.asked) said.push(`keeper ${settle(s, a.address, t.account).ok}`); }
-  expect(asked[0]).toBe(true); expect(s.w.tokens(s.ata), said.join("\n")).toBeGreaterThan(98n * U);
+  expect(asked[0]).toBe(!wish); /* the wish of the run before is old enough: the program fills it itself */ expect(s.w.tokens(s.ata), said.join("\n")).toBeGreaterThan(98n * U);
 });
 it("a close that the servers refuse is asked on the chain, whatever they say", async () => { // "far": their own prices are too far apart; "number", "asked", "key", "flat": they remember a block that is gone; 1050: the program refused the fill
   for (const code of ["far", "busy", "late", "twice", "price", "spoil", "number", "asked", "key", "flat", "a word of tomorrow", 1050]) {
