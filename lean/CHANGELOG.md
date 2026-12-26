@@ -23,6 +23,9 @@ of their own before, or ask for all of it too (`askClose`; controller c33). Then
 `poolOrders.closeStep` is the way out without the price servers: called every second, it says what to send, whatever the pool or a stranger does to the seat meanwhile (controller c33;
 on the older c30 a stranger can keep a position open by having the pool close it again and again).
 
+**A second launcher cfg** (`singletons.launcherCfgBuffer`, optional): markets launched under it send the creator's share of the fees to the market's loss buffer. `companionsFromManifest` takes it by its exact
+name into `launcherCfgs`; without it nothing changes.
+
 **Closed dex** (Core with byte 7 of the dex). Pools of users' markets are made in a dex in which only the RiskController opens trading accounts: pools and seats. `Dex.closed` says so; `createPortfolio` and
 `takeover` throw there with the reason. A manifest and a `LeanClient` stand for one dex: a network with two has two manifests.
 
