@@ -1,7 +1,8 @@
 /** Nothing that is read is older than an own transaction, also when a node behind the RPC address lags. */
 import { describe, expect, it, vi } from "vitest";
 import { Keypair, PublicKey, SystemProgram, type Connection } from "@solana/web3.js";
-import { LeanClient, discoverPortfolios, noOlderThan, readTogether, sendIxs } from "../../src/index.js";
+import { LeanClient, discoverPortfolios, noOlderThan, readSlotMs, readTogether, sendIxs } from "../../src/index.js";
+import { rentAt } from "../../src/core2/create.js";
 import { recordsOf } from "../../src/companions/records.js";
 
 const key = () => Keypair.generate().publicKey, clock = (slot: number) => { const data = Buffer.alloc(40); data.writeBigUInt64LE(BigInt(slot)); return { data, owner: PublicKey.default, lamports: 1 }; };
@@ -71,5 +72,21 @@ describe("what became of a transaction, asked over HTTP", () => {
   });
   it("a node that says nothing: no word of expired, look it up first", async () => {
     for (const h of [over, () => null]) { const r = await ask([null], h); expect(r.end).toMatch(/does not say whether transaction sig has landed: look it up before you send/); expect(r.asked).toBeLessThan(400); }
+  });
+});
+
+/** the final review, F1: a connection can stall for ever */
+describe("a question that the node never answers ends", () => {
+  const me = Keypair.generate(), never = () => new Promise<never>(() => {}), send = (c: Connection) => sendIxs(c, me, [SystemProgram.transfer({ fromPubkey: me.publicKey, toPubkey: key(), lamports: 1 })]);
+  for (const [what, ask, secs, says] of [
+    ["getMultipleAccountsInfo", (c) => readTogether(c, [key()]), 20, /has not answered for 20 seconds: read again/], ["getProgramAccounts", (c) => discoverPortfolios(c, key()), 60, /has not answered for 60 seconds/],
+    ["getMinimumBalanceForRentExemption", (c) => rentAt(c, 100), 20, /has not answered/], ["getRecentPerformanceSamples", (c) => readSlotMs(c), 20, /has not answered/],
+    ["getLatestBlockhash", send, 20, /has not answered/], ["sendRawTransaction", send, 20, /does not say what became of it: read your accounts before you send anything again/],
+  ] as [string, (c: Connection) => Promise<unknown>, number, RegExp][]) it(`${what}: after ${secs} seconds`, async () => {
+    vi.useFakeTimers();
+    try {
+      let said = ""; void ask(Object.assign(node([100]).conn, { [what]: never })).catch((e: Error) => { said = e.message; });
+      await vi.advanceTimersByTimeAsync(secs * 1000 - 1); expect(said).toBe(""); await vi.advanceTimersByTimeAsync(1); expect(said).toMatch(says); expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
   });
 });

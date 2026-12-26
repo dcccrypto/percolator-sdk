@@ -94,23 +94,27 @@ const OLD_FORCED = (1n << 63n) - 1n;
 const CRANK_PATIENCE = 2n;
 /**
  * What a user can send when no keeper does, in a market of our own pushers. A close goes at the worse of the pushers' price and the market's own. `crank` moves the market's own, by at most 0.9 %, towards a price that follows the
- * pushers' by about 0.07 % a slot (`limPrice`): so it is there only when it helps this user, when the market has had no price for too long, and when the price is `far` against them, but not past their `worst`.
+ * pushers' by about 0.07 % a slot (`limPrice`): so it is there only when it helps this user, and when a close needs it and is not past their `worst`: the price is `far` against them, or the market is `old`, without a price for `maxStaleness`. Core then trades at the market's own price alone, so a crank that goes against the user waits until
+ * the wish could be filled but for that.
  * `settle` is SettleClose of the wish on the seat, once the price is late enough for it: not there as long as the program would refuse it (1052), or would end the wish without a close, because the price is past its `worst` or `far`.
  */
-function byHand(s: Snapshot, own: Seat, m: Market, long: boolean, { pool, portfolio, address }: SeatRef, proof?: FeedProof): { crank?: TransactionInstruction[]; settle?: TransactionInstruction[] } {
+function byHand(s: Snapshot, own: Seat, m: Market, long: boolean, { pool, portfolio, address }: SeatRef, proof?: FeedProof): { crank?: TransactionInstruction[]; settle?: TransactionInstruction[] } | null {
   const relay = proof && s.account(proof.relayCfg), there = proof && s.account(proof.feed);
-  if (!relay || there?.data.length !== FEED_SIZE) return {}; // on Pyth's prices each one is an account of its own
+  if (!relay || there?.data.length !== FEED_SIZE) return null; // on Pyth's prices each one is an account of its own
   const { price, limPrice, publishSlot } = parseFeed(there.data), mark = m.markPrice, at = [own.askSlot, own.ownSlot], px = long === price < mark ? price : mark;
-  if (price === 0n || s.slot - publishSlot > PUSH_AGE) return {};
-  const still = s.slot - m.lastOracleSlot, helps = long ? price > mark && limPrice > mark : price < mark && limPrice < mark;
+  const still = s.slot - m.lastOracleSlot, halted = parseRelayCfg(relay.data).halt !== 0, old = still > m.maxStaleness;
+  if (price === 0n || s.slot - publishSlot > PUSH_AGE || (halted && old)) return null;
+  const helps = long ? price > mark && limPrice > mark : price < mark && limPrice < mark, hurts = long ? limPrice < mark : limPrice > mark, ripe = own.asked && at.some((x) => publishSlot >= x + PUSH_DELAY && s.slot <= x + PUSH_LIFE);
   /** The pool closes what it holds of the other side at any price. The rest only as near to the market's price as Core trades (10 % with the usual margins), and beside or after its own close never further than 10 %. Its own close waits for no crank as long as it can be filled: each one would make it worse */
   const lives = own.forced && s.slot - own.askSlot <= PUSH_LIFE, band = m.imBps - m.mmBps, width = (own.forced || own.near) && band > 1_000n ? 1_000n : band, holds = s.portfolio(pool.lpPortfolio).legs.some((l) => l.market.equals(pool.market) && l.rawBasis > 0n && (l.sideName === "long") !== long);
-  const far = (long ? mark - px : px - mark) * 10_000n > mark * width && (own.near || (own.forced && !lives) || !holds);
+  const wide = (long ? mark - px : px - mark) * 10_000n > mark * width, far = wide && (own.near || (own.forced && !lives) || !holds);
   /** `worst` does not hold for the part that the pool closes, as long as that can be filled, and it goes first unless only the wish's time has come */
-  const byPool = lives && !(own.askQty !== 0n && publishSlot >= own.ownSlot + PUSH_DELAY && publishSlot < own.askSlot + PUSH_DELAY), past = !byPool && own.askWorst !== 0n && (long ? px < own.askWorst : px > own.askWorst);
+  const byPool = lives && !(own.askQty !== 0n && publishSlot >= own.ownSlot + PUSH_DELAY && publishSlot < own.askSlot + PUSH_DELAY), over = own.askWorst !== 0n && (long ? px < own.askWorst : px > own.askWorst), past = over && !byPool;
+  /** can something be filled now? Without anything on the other side the pool's close ends at least, and the owner's own wish stands alone. While the pool's time has not come, the owner's goes alone, never further than 10 % */
+  const fills = byPool || (!over && !far && !(wide && own.forced));
   return {
-    ...(still > CRANK_PATIENCE && (helps || (far && !past) || still > m.maxStaleness) && parseRelayCfg(relay.data).halt === 0 && { crank: [crank(relay.owner, { cfg: proof.relayCfg, market: pool.market, source: proof.feed, relayPda: m.oracleAuth, percolator: pool.percolator })] }),
-    ...(own.asked && !past && (byPool || !far) && at.some((x) => publishSlot >= x + PUSH_DELAY && s.slot <= x + PUSH_LIFE)
+    ...(still > CRANK_PATIENCE && !halted && (helps || (far && !past) || (old && (!hurts || (ripe && fills && px !== mark)))) && { crank: [crank(relay.owner, { cfg: proof.relayCfg, market: pool.market, source: proof.feed, relayPda: m.oracleAuth, percolator: pool.percolator })] }),
+    ...(ripe && fills && (!old || px === mark)
       && { settle: [...[portfolio, pool.lpPortfolio].filter((p) => s.portfolio(p).legs.length > 0).map((p) => fresh(pool, p)), settleClose(pool, { seat: address, portfolio, relayCfg: proof.relayCfg, price: proof.feed })] }),
   };
 }
@@ -138,9 +142,9 @@ export async function closeStep(conn: Reader, seat: SeatRef, a: { /** the wallet
   if (m.status !== STATUS.ACTIVE) throw new Error("the market is ending: riskExit.buildExit closes the position, without an order");
   if (closeCap(leg.rawBasis, long ? m.oiLong : m.oiShort, long ? m.rawBasisLong : m.rawBasisShort) === 0n) throw new Error("nothing is left of this position: riskExit.buildExit clears it away");
   const hand = byHand(s, own, m, long, seat, a.feedProof);
-  if (wish && s.slot - own.ownSlot <= ASK_PATIENCE) return { ...say(), ...hand };
-  if (s.slot - m.lastOracleSlot > m.maxStaleness) if (hand.crank) return { ...say(), crank: hand.crank }; else throw new Error("this market has had no price for a long time, and a close needs one. If none comes any more, what is left is client.startWindDown({ market }), which ends the market for everybody, at its last price, and then riskExit.buildExit");
-  return { ...say(...(wish ? [dropClose(pool, who)] : []), askClose(pool, { ...who, qty: ALL, worst: a.worst })), ...(hand.crank && { crank: hand.crank }) };
+  if (wish && (s.slot - own.ownSlot <= ASK_PATIENCE || hand?.settle)) return { ...say(), ...hand };
+  if (s.slot - m.lastOracleSlot > m.maxStaleness) if (hand?.crank) return { ...say(), crank: hand.crank }; else if (!hand) throw new Error("this market has had no price for a long time, and a close needs one. If none comes any more, what is left is client.startWindDown({ market }), which ends the market for everybody, at its last price, and then riskExit.buildExit");
+  return { ...say(...(wish ? [dropClose(pool, who)] : []), askClose(pool, { ...who, qty: ALL, worst: a.worst })), ...(hand?.crank && { crank: hand.crank }) };
 }
 
 /**

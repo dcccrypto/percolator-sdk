@@ -1,6 +1,7 @@
 /** Minimal transaction plumbing: a legacy transaction with a compute budget, and sign + send + confirm. */
 import { ComputeBudgetProgram, Connection, Keypair, PublicKey, Transaction, TransactionInstruction, type SignatureStatus } from "@solana/web3.js";
 import { noOlderThan } from "./core2/snapshot.js";
+import { ANSWER_MS, inTime } from "./core2/wait.js";
 
 export function buildLegacyTx(ixs: TransactionInstruction[], o: { payer: PublicKey; blockhash: string; computeUnits?: number }): Transaction {
   const tx = new Transaction();
@@ -31,8 +32,8 @@ export function signersOf(ixs: TransactionInstruction[]): PublicKey[] {
   return [...out.values()];
 }
 /** ms between two questions; the block height only with every eighth. A blockhash lives for about a minute */
-const POLL_MS = 500, HEIGHT_EVERY = 8, GIVE_UP_MS = 180_000, /** an answer that takes longer is none */ ANSWER_MS = 20_000, /** slots after which a node cannot be on a fork any more that the others have left */ FORK_SLOTS = 32;
-const orNull = <T>(ask: Promise<T>): Promise<T | null> => { let t: ReturnType<typeof setTimeout>; return Promise.race([ask, new Promise<null>((ok) => { t = setTimeout(() => ok(null), ANSWER_MS); })]).catch(() => null).finally(() => clearTimeout(t)); };
+const POLL_MS = 500, HEIGHT_EVERY = 8, GIVE_UP_MS = 180_000, /** slots after which a node cannot be on a fork any more that the others have left */ FORK_SLOTS = 32;
+const orNull = <T>(ask: Promise<T>): Promise<T | null> => inTime(ask).catch(() => null);
 /** The node's word on a transaction, over HTTP alone: many nodes and proxies have no websocket, and there `confirmTransaction` calls a transaction expired that has landed. Who sends it again pays twice. */
 async function landed(conn: Connection, sig: string, lastValidBlockHeight: number): Promise<SignatureStatus> {
   let over: number | null = null; // the blockhash no longer counted long before this slot
@@ -47,10 +48,11 @@ async function landed(conn: Connection, sig: string, lastValidBlockHeight: numbe
 }
 /** Sign, send, confirm. What is read over `conn` afterwards is not older than the transaction. Throws the RPC error unchanged (use customErrorCode / explainLeanError on it). */
 export async function sendIxs(conn: Connection, payer: Keypair, ixs: TransactionInstruction[], extraSigners: Keypair[] = [], o: { computeUnits?: number; skipPreflight?: boolean } = {}): Promise<string> {
-  const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash("confirmed");
+  const { blockhash, lastValidBlockHeight } = await inTime(conn.getLatestBlockhash("confirmed"));
   const tx = buildLegacyTx(ixs, { payer: payer.publicKey, blockhash, computeUnits: o.computeUnits });
   tx.sign(payer, ...extraSigners.filter((k) => !k.publicKey.equals(payer.publicKey)));
-  const sig = await conn.sendRawTransaction(tx.serialize(), { skipPreflight: o.skipPreflight ?? false, preflightCommitment: "confirmed" });
+  const sig = await inTime(conn.sendRawTransaction(tx.serialize(), { skipPreflight: o.skipPreflight ?? false, preflightCommitment: "confirmed" }), ANSWER_MS,
+    "the node took the transaction and does not say what became of it: read your accounts before you send anything again");
   const it = await landed(conn, sig, lastValidBlockHeight);
   if (it.err) throw new Error(`transaction ${sig} failed: ${JSON.stringify(it.err)}`);
   noOlderThan(conn, BigInt(it.slot));
@@ -62,7 +64,7 @@ export async function sendIxs(conn: Connection, payer: Keypair, ixs: Transaction
  * between networks (400 is the plan; devnet has run at 240), so a wait that is shown has to be worked out with it.
  */
 export async function readSlotMs(conn: Pick<Connection, "getRecentPerformanceSamples">): Promise<number> {
-  const all = await conn.getRecentPerformanceSamples(10), slots = all.reduce((n, x) => n + x.numSlots, 0), secs = all.reduce((n, x) => n + x.samplePeriodSecs, 0);
+  const all = await inTime(conn.getRecentPerformanceSamples(10)), slots = all.reduce((n, x) => n + x.numSlots, 0), secs = all.reduce((n, x) => n + x.samplePeriodSecs, 0);
   if (!(slots > 0 && secs > 0)) throw new Error("the node has no samples of its slot time");
   return (secs * 1000) / slots;
 }

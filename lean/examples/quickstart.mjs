@@ -76,7 +76,7 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
       // a close goes at the worse of the market's price and the pushers', so the limit counts from that one. The market's own stands still while nobody cranks it
       const { feedProof } = (await addons.getRiskPool(market, client.coreKeys).catch(() => null)) ?? {}, feed = feedProof && (await connection.getAccountInfo(feedProof.feed).catch(() => null))?.data;
       const said = feed?.length === companions.pushFeed.FEED_SIZE ? companions.pushFeed.parseFeed(feed).price : 0n, price = said > 0n && said < now.markPrice === long ? said : now.markPrice;
-      const limit = (prices) => (fair(price, prices, !long, 20n) * (long ? 95n : 105n)) / 100n;
+      const from = (prices) => fair(price, prices, !long, 20n), limit = (prices) => (from(prices) * (long ? 95n : 105n)) / 100n;
       log(`open: ${position.side} ${usd(position.size)} contracts, worth ${usd(position.notional)}`);
       // the market is ending: everybody leaves at its last price, without an order. Or the closing of a broke account has cut the position down to nothing: it is cleared away
       if (now.statusName !== "Active" || position.closeSize === 0n) {
@@ -96,13 +96,13 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
         }
         // the way without the servers: a close that is asked on the chain is filled at the next price by anybody: a keeper, or you (`crank` and `settle`, for which it needs `feedProof`). `closeStep` says what to send now:
         // it has to be asked again and again, because a fill closes only what the pool can take, and the pool can take the seat over in the meantime
-        if (!closed) log(`closing it on the chain at ${usd(worst)} or better, 5 % from the worse of the market's price and the pushers'; a part that the pool itself closes meanwhile goes at most 10 % from the market's`);
+        if (!closed) log(`closing it on the chain at ${usd(worst)} or better, 5 % from ${usd(from(see?.prices ?? []))}; a part that the pool itself closes meanwhile goes at most 10 % from the market's`);
         for (const end = Date.now() + wait; !closed && !late; ) {
           const step = await poolOrders.closeStep(connection, seat, { signer: me, worst, feedProof });
           if (step.ixs.length) await send(step.ixs).catch((e) => { if (![1042, 1052].includes(customErrorCode(e))) throw e; }); // the seat has changed in between: look again
           for (const ixs of [step.crank, step.settle]) if (ixs) await send(ixs).catch(() => {}); // refused: somebody was first, or it needs the next price
           closed = !step.open;
-          if (!closed && Date.now() >= end) late = { worst, say: step.forced ? "the pool itself closes this position now, at most 10 % from the market's price" : "a close of it is asked on the chain: it takes about 20 seconds, or longer while the pool has no money for all of it" };
+          if (!closed && Date.now() >= end) late = { worst, say: step.forced ? "the pool itself closes this position now, at most 10 % from the market's price" : `a close of it is asked on the chain at ${usd(worst)} or better: it takes about 20 seconds, or longer while the market's price has not come to that or the pool has no money for all of it` };
           else if (!closed) await new Promise((ok) => setTimeout(ok, 1000));
         }
       }

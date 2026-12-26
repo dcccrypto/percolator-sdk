@@ -98,7 +98,7 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
       // a close goes at the worse of the market's price and the pushers', so the limit counts from that one. The market's own stands still while nobody cranks it
       const { feedProof } = (await addons.getRiskPool(market, client.coreKeys).catch(() => null)) ?? {}, feed = feedProof && (await connection.getAccountInfo(feedProof.feed).catch(() => null))?.data;
       const said = feed?.length === companions.pushFeed.FEED_SIZE ? companions.pushFeed.parseFeed(feed).price : 0n, price = said > 0n && said < now.markPrice === long ? said : now.markPrice;
-      const limit = (prices) => (fair(price, prices, !long, 20n) * (long ? 95n : 105n)) / 100n;
+      const from = (prices) => fair(price, prices, !long, 20n), limit = (prices) => (from(prices) * (long ? 95n : 105n)) / 100n;
       log(`open: ${position.side} ${usd(position.size)} contracts, worth ${usd(position.notional)}`);
       // the market is ending: everybody leaves at its last price, without an order. Or the closing of a broke account has cut the position down to nothing: it is cleared away
       if (now.statusName !== "Active" || position.closeSize === 0n) {
@@ -118,13 +118,13 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
         }
         // the way without the servers: a close that is asked on the chain is filled at the next price by anybody: a keeper, or you (`crank` and `settle`, for which it needs `feedProof`). `closeStep` says what to send now:
         // it has to be asked again and again, because a fill closes only what the pool can take, and the pool can take the seat over in the meantime
-        if (!closed) log(`closing it on the chain at ${usd(worst)} or better, 5 % from the worse of the market's price and the pushers'; a part that the pool itself closes meanwhile goes at most 10 % from the market's`);
+        if (!closed) log(`closing it on the chain at ${usd(worst)} or better, 5 % from ${usd(from(see?.prices ?? []))}; a part that the pool itself closes meanwhile goes at most 10 % from the market's`);
         for (const end = Date.now() + wait; !closed && !late; ) {
           const step = await poolOrders.closeStep(connection, seat, { signer: me, worst, feedProof });
           if (step.ixs.length) await send(step.ixs).catch((e) => { if (![1042, 1052].includes(customErrorCode(e))) throw e; }); // the seat has changed in between: look again
           for (const ixs of [step.crank, step.settle]) if (ixs) await send(ixs).catch(() => {}); // refused: somebody was first, or it needs the next price
           closed = !step.open;
-          if (!closed && Date.now() >= end) late = { worst, say: step.forced ? "the pool itself closes this position now, at most 10 % from the market's price" : "a close of it is asked on the chain: it takes about 20 seconds, or longer while the pool has no money for all of it" };
+          if (!closed && Date.now() >= end) late = { worst, say: step.forced ? "the pool itself closes this position now, at most 10 % from the market's price" : `a close of it is asked on the chain at ${usd(worst)} or better: it takes about 20 seconds, or longer while the market's price has not come to that or the pool has no money for all of it` };
           else if (!closed) await new Promise((ok) => setTimeout(ok, 1000));
         }
       }
@@ -188,7 +188,7 @@ Pass `servers.send` that key, `{ publicKey, sign(bytes) }` with a WebCrypto Ed25
 
 **Without the price servers** nothing can be opened, and everything can be closed: a wish to close is written on the chain. `closeStep(connection, seat, { signer: wallet.publicKey, worst })` says what to
 send for that now, if anything. Call it every second until `open` is false, as the program above does. Once is not enough: a fill closes as much as the pool has the money for, and the pool can close the
-seat itself in the meantime, which a stranger can bring about. **That part goes at up to 10 % from the market's price, whatever your `worst` says**; the rest keeps your `worst`. (`askClose` is the bare instruction. Its wish also ends when somebody settles it at a price past `worst`: nothing is closed then, and it has to be asked again.) About 15 slots after the wish (12 s in a verified market) anybody can fill it: a keeper, or you. It goes at the worse of two prices of then, the pushers' and the market's own, and the market's own moves only when somebody cranks it: at most 0.9 % each time, towards a price that follows the pushers' by about 0.07 % a slot. A gain that it has not reached yet is not paid. In a market of our own pushers `closeStep(.., { signer, worst, feedProof })` gives you both when no keeper does them: `crank` when it helps your close, and `settle` as soon as there is a price for it (wait with it while `crank` is there, if you want the rest of a gain). Count `worst` from the worse of the two prices (`pushFeed.parseFeed`), as the program above does: while nobody cranks, a limit that is counted from the market's own can stay out of reach. Send each in a transaction of its own, and ignore a refusal (a keeper was first, or it needs the next price). By hand, in any market (each `fresh` only when that account holds a position):
+seat itself in the meantime, which a stranger can bring about. **That part goes at up to 10 % from the market's price, whatever your `worst` says**; the rest keeps your `worst`. (`askClose` is the bare instruction. Its wish also ends when somebody settles it at a price past `worst`: nothing is closed then, and it has to be asked again.) About 15 slots after the wish (12 s in a verified market) anybody can fill it: a keeper, or you. It goes at the worse of two prices of then, the pushers' and the market's own, and the market's own moves only when somebody cranks it: at most 0.9 % each time, towards a price that follows the pushers' by about 0.07 % a slot. A gain that it has not reached yet is not paid. In a market of our own pushers `closeStep(.., { signer, worst, feedProof })` gives you both when no keeper does them: `crank` when it helps your close or the close needs it, and `settle` as soon as there is a price for it (wait with it while `crank` is there, if you want the rest of a gain). Count `worst` from the worse of the two prices (`pushFeed.parseFeed`), as the program above does: while nobody cranks, a limit that is counted from the market's own can stay out of reach. Send each in a transaction of its own, and ignore a refusal (a keeper was first, or it needs the next price). By hand, in any market (each `fresh` only when that account holds a position):
 
 ```js
 const { relayCfg, feed: price } = (await addons.getRiskPool(market, client.coreKeys)).feedProof;
@@ -215,8 +215,8 @@ dex's manifest finds it, closes and takes the money out, as long as the market h
 
 **Older pools** (`riskCfg.version` 7) take the order as a transaction: `riskExit.priceGate` (is it open, and what may it ask), `buildTrade`, `buildExit`. The builders of one kind throw for the other.
 
-All money, prices and sizes are whole numbers (bigint) with six decimals. Nothing here signs or sends except `sendIxs`: every other function gives back
-instructions, and `signersOf(ixs)` names who must sign them.
+All money, prices and sizes are whole numbers (bigint) with six decimals. Two functions sign and send: `sendIxs` a transaction, and `send` of `OrderServers` an order.
+Every other one gives back instructions, and `signersOf(ixs)` names who must sign them.
 
 ## What can go wrong, and how you see it
 
@@ -237,7 +237,7 @@ instructions, and `signersOf(ixs)` names who must sign them.
 - **The pool closes a winning position.** When a user's market has cost its pool too much (`lossBook(..).closeWinners`), anybody may have the positions against it closed at the next price, without a
   fee. That price is the token's or the market's, whichever is worse for you, and at most 10 % from the market's: the gain is yours, less at most 10 % of the position. Until then
   (`seat.forced`) you can close by an order of your own, with your own worst price, and withdraw what is free, but not open. The pool closes only as much as it holds of the other side;
-  `closeStep` asks for the rest too, within your own `worst`. What the pool has no money for stays open, and so does the rest while the token's price is past your `worst`: go on calling it. It can be filled for `PUSH_LIFE` slots (a minute). After that `dropClose` or `closeStep` frees the seat; until then it can neither open nor be closed.
+  `closeStep` asks for the rest too, within your own `worst`. What the pool has no money for stays open, and so does the rest while the token's price is past your `worst`: go on calling it. It can be filled for `PUSH_LIFE` slots (a minute). After that `dropClose` or `closeStep` frees the seat. Until then the seat can open nothing, and `closeSeat` does not give its account back.
 - **A position gets smaller by itself.** When one side of a user's market holds more than half of its pool's money, anybody may close two seats against each other, at the token's price and without a fee. That
   price is at most 1 % from the market's, so it costs at most 1 % of the part that is closed. So close with `reduceOnly: true` and `qty: ALL`, which never turns a position round that was cut in the meantime.
 - **A position can be cut down to nothing.** When an account goes broke with more than it has, Core shortens the positions on the other side. One that is left with no contract (`getPositions`: `closeSize` 0) is worth
@@ -250,7 +250,7 @@ instructions, and `signersOf(ixs)` names who must sign them.
 - **A node can be behind.** After `sendIxs`, and after a fill that `send` reports, nothing that is read over the same connection is older than that transaction. For a transaction that was sent another way (a wallet that sends by
   itself), call `noOlderThan(connection, slot)` with the slot it landed in.
 - **You trust your node.** One that lies can hide a fill or show you a position that is not there, so use one that you or somebody you trust runs. Some lies are caught: a slot or a price limit that two price
-  servers do not bear out, a rent of more than twice the known one, an account that belongs to another program.
+  servers do not bear out (while they are silent, a slot that it does not say again), a rent of more than twice the known one, an account that belongs to another program.
 
 ## The pool behind a market
 

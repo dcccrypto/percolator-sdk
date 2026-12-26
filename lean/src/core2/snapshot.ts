@@ -7,6 +7,7 @@ import { PublicKey, SYSVAR_CLOCK_PUBKEY, SystemProgram, type Connection, type Ge
 import { parseMarket, parsePortfolio, type Market, type Portfolio } from "./accounts.js";
 import { i64, u64 } from "./bytes.js";
 import { SIDE, STATUS } from "./constants.js";
+import { ANSWER_MS, inTime } from "./wait.js";
 
 export type Reader = Pick<Connection, "getMultipleAccountsInfo">;
 export interface ReadAccount { address: PublicKey; owner: PublicKey; lamports: number; data: Buffer }
@@ -37,7 +38,7 @@ export async function readTogether(conn: Reader, keys: readonly PublicKey[]): Pr
 export async function listAccounts(conn: Pick<Connection, "getProgramAccounts">, program: PublicKey, filters: GetProgramAccountsFilter[]): ReturnType<Connection["getProgramAccounts"]> {
   for (let i = 1; ; i++) {
     const floor = floors.get(conn);
-    try { return await conn.getProgramAccounts(program, { commitment: "confirmed", filters, ...(floor ? { minContextSlot: Number(floor) } : {}) }); } catch (e) {
+    try { return await inTime(conn.getProgramAccounts(program, { commitment: "confirmed", filters, ...(floor ? { minContextSlot: Number(floor) } : {}) }), 3 * ANSWER_MS); } catch (e) {
       const behind = (e as { code?: unknown })?.code === -32016 || /minimum context slot/i.test(String((e as Error)?.message));
       if (!floor || !behind || i === LAG_TRIES) throw e;
     }
@@ -47,7 +48,7 @@ export async function listAccounts(conn: Pick<Connection, "getProgramAccounts">,
 async function readOnce(conn: Reader, keys: readonly PublicKey[]): Promise<OneRead> {
   const list = [...new Map(keys.map((k) => [k.toBase58(), k])).values()];
   if (list.length > MAX_ONE_READ) throw new RangeError(`${list.length} accounts: one read takes at most ${MAX_ONE_READ}`);
-  const infos = await conn.getMultipleAccountsInfo([...list, SYSVAR_CLOCK_PUBKEY], "confirmed");
+  const infos = await inTime(conn.getMultipleAccountsInfo([...list, SYSVAR_CLOCK_PUBKEY], "confirmed"));
   if (!Array.isArray(infos) || infos.length !== list.length + 1) throw new Error(`the node answered ${infos?.length ?? 0} of ${list.length + 1} accounts: read again`);
   const clock = infos[list.length];
   if (!clock || clock.data.length < 40) throw new Error("the node did not give the clock: read again");
