@@ -12,7 +12,7 @@ import { MAX_ONE_READ, listAccounts, noOlderThan, readSnapshot, readTogether, ty
 import { crank, parseRelayCfg } from "./feedrelay.js";
 import { FEED_SIZE, parseFeed } from "./pushfeed.js";
 import { baseImr, closeCap, deriveRcPda, effCeil, isUserMarket, parseRiskCfg, type FeedProof, type RiskCfg } from "./risk.js";
-import { ALL, ASK_LIFE, PUSH_AGE, PUSH_DELAY, PUSH_LIFE, SEAT_MAGIC, SEAT_SIZE, askClose, closeLineBps, deriveSeat, openSeat, parseSeat, prepareSeatIxs, seatFields, seatRecord, dropClose, fresh, settleClose, type Pool, type Seat } from "./orders.js";
+import { ALL, ASK_LIFE, FORCE_AGE, PUSH_AGE, PUSH_DELAY, PUSH_LIFE, SEAT_MAGIC, SEAT_SIZE, askClose, closeLineBps, deriveSeat, openSeat, parseSeat, prepareSeatIxs, seatFields, seatRecord, dropClose, fresh, settleClose, type Pool, type Seat } from "./orders.js";
 
 export type FoundSeat = Seat & { address: PublicKey; /** all that a withdrawal, a close or `buildExit` names, out of the pool's own cfg */ pool: Pool; riskCfg: RiskCfg };
 /**
@@ -60,14 +60,11 @@ export async function readSeat(conn: Reader, pool: Pick<Pool, "program" | "cfg">
  * A seat for `wallet`, with its trading account at the new address `portfolio` and the pool's record of it: one transaction, signed by both, with room for
  * the first deposit. `key`: a trading key that may trade until slot `keyEnd` and can never withdraw; without one the wallet signs every order.
  */
-export const newSeatIxs = (pool: Pool, a: { wallet: PublicKey; portfolio: PublicKey; key?: PublicKey; keyEnd?: bigint }): TransactionInstruction[] => {
-  if (!a.key !== !a.keyEnd) throw new Error("newSeatIxs: `key` and `keyEnd`, its last slot, belong together");
-  return [
-    ...prepareSeatIxs(pool, { wallet: a.wallet, payer: a.wallet, lamports: rentExempt(SEAT_SIZE) }),
-    createProgramAccount({ payer: a.wallet, account: a.portfolio, programId: pool.percolator, space: PORTFOLIO_SIZE }),
-    openSeat(pool, a), seatRecord(pool, { payer: a.wallet, portfolio: a.portfolio }),
-  ];
-};
+export const newSeatIxs = (pool: Pool, a: { wallet: PublicKey; portfolio: PublicKey; key?: PublicKey; keyEnd?: bigint }): TransactionInstruction[] => [
+  ...prepareSeatIxs(pool, { wallet: a.wallet, payer: a.wallet, lamports: rentExempt(SEAT_SIZE) }),
+  createProgramAccount({ payer: a.wallet, account: a.portfolio, programId: pool.percolator, space: PORTFOLIO_SIZE }),
+  openSeat(pool, a), seatRecord(pool, { payer: a.wallet, portfolio: a.portfolio }),
+];
 
 /** The leverage (x100) that a pool allows at `slot`: its own ceiling, or that of a risk report that still holds (Lean `lInForce`). */
 export function leverageInForce(c: Pick<RiskCfg, "ceilX100" | "repSlot" | "reportTtl" | "repLCap" | "lTier">, slot: bigint): bigint {
@@ -101,21 +98,22 @@ const CRANK_PATIENCE = 2n;
 function byHand(s: Snapshot, own: Seat, m: Market, long: boolean, { pool, portfolio, address }: SeatRef, proof?: FeedProof): { crank?: TransactionInstruction[]; settle?: TransactionInstruction[] } | null {
   const relay = proof && s.account(proof.relayCfg), there = proof && s.account(proof.feed);
   if (!relay || there?.data.length !== FEED_SIZE) return null; // on Pyth's prices each one is an account of its own
-  const { price, limPrice, publishSlot } = parseFeed(there.data), mark = m.markPrice, at = [own.askSlot, own.ownSlot], px = long === price < mark ? price : mark;
+  const { price, limPrice, publishSlot } = parseFeed(there.data), mark = m.markPrice, px = long === price < mark ? price : mark;
   const still = s.slot - m.lastOracleSlot, halted = parseRelayCfg(relay.data).halt !== 0, old = still > m.maxStaleness;
-  if (price === 0n || s.slot - publishSlot > PUSH_AGE || (halted && old)) return null;
-  const helps = long ? price > mark && limPrice > mark : price < mark && limPrice < mark, hurts = long ? limPrice < mark : limPrice > mark, ripe = own.asked && at.some((x) => publishSlot >= x + PUSH_DELAY && s.slot <= x + PUSH_LIFE);
+  /** is the price late enough for a wish of slot `at`, that one's time not over, and the price at most `most` slots old? */
+  const age = s.slot - publishSlot, ripe = (at: bigint, most: bigint) => publishSlot >= at + PUSH_DELAY && s.slot <= at + PUSH_LIFE && age <= most, lives = own.forced && s.slot - own.askSlot <= PUSH_LIFE;
+  if (price === 0n || age > (lives ? FORCE_AGE : PUSH_AGE) || (halted && old)) return null;
+  const helps = long ? price > mark && limPrice > mark : price < mark && limPrice < mark, hurts = long ? limPrice < mark : limPrice > mark;
   /** The pool closes what it holds of the other side at any price. The rest only as near to the market's price as Core trades (10 % with the usual margins), and beside or after its own close never further than 10 %. Its own close waits for no crank as long as it can be filled: each one would make it worse */
-  const lives = own.forced && s.slot - own.askSlot <= PUSH_LIFE, band = m.imBps - m.mmBps, width = (own.forced || own.near) && band > 1_000n ? 1_000n : band, holds = s.portfolio(pool.lpPortfolio).legs.some((l) => l.market.equals(pool.market) && l.rawBasis > 0n && (l.sideName === "long") !== long);
+  const band = m.imBps - m.mmBps, width = (own.forced || own.near) && band > 1_000n ? 1_000n : band, holds = s.portfolio(pool.lpPortfolio).legs.some((l) => l.market.equals(pool.market) && l.rawBasis > 0n && (l.sideName === "long") !== long);
   const wide = (long ? mark - px : px - mark) * 10_000n > mark * width, far = wide && (own.near || (own.forced && !lives) || !holds);
   /** `worst` does not hold for the part that the pool closes, as long as that can be filled, and it goes first unless only the wish's time has come */
   const byPool = lives && !(own.askQty !== 0n && publishSlot >= own.ownSlot + PUSH_DELAY && publishSlot < own.askSlot + PUSH_DELAY), over = own.askWorst !== 0n && (long ? px < own.askWorst : px > own.askWorst), past = over && !byPool;
   /** can something be filled now? Without anything on the other side the pool's close ends at least, and the owner's own wish stands alone. While the pool's time has not come, the owner's goes alone, never further than 10 % */
-  const fills = byPool || (!over && !far && !(wide && own.forced));
+  const fills = byPool ? ripe(own.askSlot, FORCE_AGE) : own.asked && ripe(own.ownSlot, PUSH_AGE) && !over && !far && !(wide && own.forced);
   return {
-    ...(still > CRANK_PATIENCE && !halted && (helps || (far && !past) || (old && (!hurts || (ripe && fills && px !== mark)))) && { crank: [crank(relay.owner, { cfg: proof.relayCfg, market: pool.market, source: proof.feed, relayPda: m.oracleAuth, percolator: pool.percolator })] }),
-    ...(ripe && fills && (!old || px === mark)
-      && { settle: [...[portfolio, pool.lpPortfolio].filter((p) => s.portfolio(p).legs.length > 0).map((p) => fresh(pool, p)), settleClose(pool, { seat: address, portfolio, relayCfg: proof.relayCfg, price: proof.feed })] }),
+    ...(still > CRANK_PATIENCE && age <= PUSH_AGE && !halted && (helps || (far && !past) || (old && (!hurts || (fills && px !== mark)))) && { crank: [crank(relay.owner, { cfg: proof.relayCfg, market: pool.market, source: proof.feed, relayPda: m.oracleAuth, percolator: pool.percolator })] }),
+    ...(fills && (!old || px === mark) && { settle: [...[portfolio, pool.lpPortfolio].filter((p) => s.portfolio(p).legs.length > 0).map((p) => fresh(pool, p)), settleClose(pool, { seat: address, portfolio, relayCfg: proof.relayCfg, price: proof.feed })] }),
   };
 }
 /**

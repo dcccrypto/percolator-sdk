@@ -104,3 +104,30 @@ for (const long of [true, false]) it(`${long ? "a long" : "a short"}: the pool h
   s.w.warp(2n); s.w.post(s.x, PRICE); const { settle } = await step(); expect(settle).toHaveLength(3); s.w.warp(2n); s.w.post(s.x, part(long, -120n)); expect(await step()).toMatchObject({ forced: true, ixs: [] }); expect((await step()).settle).toBeUndefined(); expect(s.w.send(settle!).code).toBe(1052);
   s.w.warp(2n); s.w.post(s.x, part(long, -90n)); s.w.send((await step()).settle!).must(); expect(t.size()).toBe(0n);
 });
+
+describe("controller c35: the pool's close takes a price of up to 100 slots, and goes on when op 21 comes again", () => {
+  const closing = async (long: boolean, wish: boolean) => {
+    const s = setUp(), t = await seated(s), k = s.x.keys; expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy, buys: long, worst: part(long, 30n) })).toMatchObject({ filled: true }); const address = (await t.seat()).address, step = () => po.closeStep(s.conn, { pool: k, portfolio: t.account, address }, { signer: s.me, worst: part(long, -50n), feedProof: k.feedProof });
+    const d = s.w.data(k.cfg); d.writeBigUInt64LE(40_000n * U, 392); d.writeBigUInt64LE(s.w.mark(s.x), 400); d.writeBigUInt64LE(s.w.slot, 408); s.w.setData(k.cfg, k.program, d); const op21 = () => s.w.send([po.closeWinner(k, { seat: address, portfolio: t.account })]); op21().must();
+    if (wish) s.w.send((await step()).ixs, [s.wallet]).must(); return { s, t, k, address, step, op21 };
+  };
+  for (const long of [true, false]) it(`${long ? "a long" : "a short"}: a price of 61 to 100 slots fills it, one of 101 does not; what the owner asked for beside it needs one of 60`, async () => {
+    const { s, t, address, step } = await closing(long, true); s.w.warp(16n); s.w.post(s.x, PRICE); s.w.warp(60n); const ixs = (await step()).settle!; expect(ixs).toHaveLength(3); s.w.warp(1n); expect((await step()).settle).toBeDefined(); expect((await step()).crank).toBeUndefined(); // the relay takes none so old
+    s.w.warp(39n); const last = await step(); expect(last.settle).toBeDefined(); s.w.warp(1n); expect((await step()).settle).toBeUndefined(); expect(s.w.send(last.settle!).code).toBe(1052); s.w.post(s.x, PRICE); s.w.send((await step()).settle!).must(); expect(t.size()).toBe(0n); expect(address).toBeDefined();
+  });
+  it("the owner's own wish alone: 60 slots, not 61", async () => {
+    const s = setUp(), t = await seated(s), k = s.x.keys; expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true }); const ref = { pool: k, portfolio: t.account, address: (await t.seat()).address }, step = () => po.closeStep(s.conn, ref, { signer: s.me, worst: part(true, -50n), feedProof: k.feedProof });
+    s.w.send((await step()).ixs, [s.wallet]).must(); s.w.warp(16n); s.w.post(s.x, PRICE); s.w.warp(60n); const { settle } = await step(); expect(settle).toBeDefined(); s.w.warp(1n); expect((await step()).settle).toBeUndefined(); expect(s.w.send(settle!).code).toBe(1052);
+  });
+  it("op 21 again: refused before, then the seat's slot moves, `forced` stays, and the price of just now fills it at once", async () => {
+    const { s, t, op21, step, k } = await closing(true, false), at = (await t.seat()).askSlot; s.w.warp(po.FORCE_AGAIN[0] - 1n); expect(op21().code).toBe(1042); s.w.warp(1n); s.w.post(s.x, PRICE); op21().must();
+    expect(await t.seat()).toMatchObject({ forced: true, askSlot: s.w.slot - po.FORCE_BACK }); expect((await t.seat()).askSlot).toBeGreaterThan(at); const r = await step(); expect(r.forced).toBe(true); expect(r.ixs).toHaveLength(1);
+    s.w.send(r.ixs, [s.wallet]).must(); s.w.send((await step()).settle!).must(); expect(s.w.portfolio(t.account).legs.length === 0 || t.size() < buy.qty).toBe(true); expect(k).toBeDefined();
+  });
+});
+
+it("a key without its last slot, or the other way round, is refused before anything is sent: `openSeat`, `setKey` and `newSeatIxs`", () => {
+  const s = setUp(), key = s.me, k = s.x.keys;
+  for (const odd of [{ key }, { key, keyEnd: 0n }, { keyEnd: 5n }]) for (const make of [() => po.setKey(k, { wallet: s.me, place: 1, ...odd }), () => po.openSeat(k, { wallet: s.me, portfolio: key, ...odd }), () => po.newSeatIxs(k, { wallet: s.me, portfolio: key, ...odd })]) expect(make).toThrow(/belong together/);
+  expect(po.setKey(k, { wallet: s.me, place: 1 }).data).toHaveLength(48); expect(po.setKey(k, { wallet: s.me, place: 1, key, keyEnd: 9n }).data.readBigUInt64LE(8)).toBe(9n);
+});

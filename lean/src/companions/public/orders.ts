@@ -4,7 +4,7 @@
  * Errors: `orderErrorText`.
  */
 export {
-  SEAT_SIZE, KEYS, ORDER_SIZE, ORDER_TAG, ALL, MAX_PRICE, MOST_SLOTS, REST_BIT, FRESH_SLOTS, ASK_DELAY, ASK_LIFE, PUSH_DELAY, PUSH_AGE, PUSH_LIFE, ORDER_GAP, OERR,
+  SEAT_SIZE, KEYS, ORDER_SIZE, ORDER_TAG, ALL, MAX_PRICE, MOST_SLOTS, REST_BIT, FRESH_SLOTS, ASK_DELAY, ASK_LIFE, PUSH_DELAY, PUSH_AGE, PUSH_LIFE, FORCE_AGE, FORCE_AGAIN, FORCE_BACK, ORDER_GAP, OERR,
   deriveSeat, parseSeat, seatFields, mayTrade, restFree, restOpen, fillEvent,
   orderMessage, parseOrder, orderIx, signOrderIx,
   prepareSeatIxs, openSeat, seatRecord, setKey, seatWithdraw, cancelResting, askClose, dropClose, closeSeat,
