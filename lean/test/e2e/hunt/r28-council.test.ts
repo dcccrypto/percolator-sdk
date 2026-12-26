@@ -1,7 +1,7 @@
 /** rows of the final review (rw-final-sdk-1226-r1), F1 to F5 and its notes */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Keypair, type PublicKey } from "@solana/web3.js";
-import { CompanionClient, LeanClient, companionsFromManifest, deploymentFromManifest } from "../../../src/index.js";
+import { CompanionClient, LeanClient, companionsFromManifest, deploymentFromManifest, noOlderThan } from "../../../src/index.js";
 import { setDials } from "../../../src/companions/risk.js";
 import { PRICE, U, buy, failed, idOf, po, seated, setUp, type S } from "./r7-kit.js";
 const realSet = setTimeout, realNow = Date.now.bind(Date), X = 25;
@@ -21,6 +21,11 @@ describe("F1: a node that never answers one question", () => {
     expect(hung).toBeGreaterThan(0); expect(Date.now() - t0).toBeLessThan(66_000); node[what] = old; s.desk.odd = null;
     expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, buys: false, qty: po.ALL, reduceOnly: true, worst: (PRICE * 95n) / 100n })).toMatchObject({ filled: true });
   }, 60_000);
+  it("a node that is slow and behind (one look at the seat is asked up to 40 times): send still ends within its minute", async () => {
+    const s = setUp(), t = await seated(s), node = s.conn as never as Record<string, Call>, old = node.getMultipleAccountsInfo.bind(s.conn); let sent = false; faster();
+    s.desk.odd = (_, m) => { if (m.t === "order" && !sent) { sent = true; noOlderThan(s.conn, s.w.slot + 1_000n); } return m.t === "order"; }; node.getMultipleAccountsInfo = async (...a) => { if (sent) await new Promise((ok) => realSet(ok, 15_000 / X)); return old(...a); };
+    const t0 = Date.now(); expect(await failed(t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy }))).toMatch(/node does not say what became of the order/); expect(Date.now() - t0).toBeLessThan(66_000);
+  }, 30_000);
   it("before anything is signed: it throws, and the wallet may order again", async () => {
     const s = setUp(), t = await seated(s), node = s.conn as never as Record<string, Call>, old = node.getMultipleAccountsInfo.bind(s.conn); faster(); node.getMultipleAccountsInfo = () => new Promise(() => {});
     expect(await failed(t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy }))).toMatch(/has not answered for 20 seconds/); node.getMultipleAccountsInfo = old;
@@ -125,6 +130,11 @@ describe("controller c35: the pool's close takes a price of up to 100 slots, and
   it("the owner's own wish alone: 60 slots, not 61", async () => {
     const s = setUp(), t = await seated(s), k = s.x.keys; expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true }); const ref = { pool: k, portfolio: t.account, address: (await t.seat()).address }, step = () => po.closeStep(s.conn, ref, { signer: s.me, worst: part(true, -50n), feedProof: k.feedProof });
     s.w.send((await step()).ixs, [s.wallet]).must(); s.w.warp(16n); s.w.post(s.x, PRICE); s.w.warp(60n); const { settle } = await step(); expect(settle).toBeDefined(); s.w.warp(1n); expect((await step()).settle).toBeUndefined(); expect(s.w.send(settle!).code).toBe(1052);
+  });
+  it("beside the pool's close, while only the wish's time has come: the price fills it for 60 slots, not for 100", async () => {
+    const s = setUp(), t = await seated(s), k = s.x.keys; expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true }); const address = (await t.seat()).address, step = () => po.closeStep(s.conn, { pool: k, portfolio: t.account, address }, { signer: s.me, worst: part(true, -50n), feedProof: k.feedProof });
+    s.w.send((await step()).ixs, [s.wallet]).must(); s.w.warp(16n); s.w.post(s.x, PRICE); s.w.warp(4n); const d = s.w.data(k.cfg); d.writeBigUInt64LE(40_000n * U, 392); d.writeBigUInt64LE(s.w.mark(s.x), 400); d.writeBigUInt64LE(s.w.slot, 408); s.w.setData(k.cfg, k.program, d); s.w.send([po.closeWinner(k, { seat: address, portfolio: t.account })]).must();
+    s.w.warp(56n); const last = await step(); expect(last).toMatchObject({ forced: true, ixs: [] }); expect(last.settle).toHaveLength(3); s.w.warp(1n); expect((await step()).settle).toBeUndefined(); expect(s.w.send(last.settle!).code).toBe(1052); expect(t.size()).toBe(buy.qty);
   });
   it("op 21 again: refused before, then the seat's slot moves, `forced` stays, and the price of just now fills it at once", async () => {
     const { s, t, op21, step, k } = await closing(true, false), at = (await t.seat()).askSlot; s.w.warp(po.FORCE_AGAIN[0] - 1n); expect(op21().code).toBe(1042); s.w.warp(1n); s.w.post(s.x, PRICE); op21().must();
