@@ -104,7 +104,7 @@ describe("a node that is two", () => {
 });
 
 describe("single wrong numbers of a node", () => {
-  for (const [lie, want] of [[1_000_000n, (PRICE * 80n) / 100n], [PRICE * 3n, PRICE * 3n]] as const) it(`the quickstart sells: the node says ${lie}, the servers ${PRICE}; the limit is not far worse than theirs`, async () => {
+  for (const [lie, want] of [[1_000_000n, (PRICE * 80n) / 100n], [PRICE * 3n, PRICE /* the pushers' */]] as const) it(`the quickstart sells: the node says ${lie}, the servers ${PRICE}; the limit is not far worse than theirs`, async () => {
     const s = setUp(), t = await seated(s); expect(await send(s, t)).toMatchObject({ filled: true }); let worst = 0n; s.desk.odd = (_, m) => { if (m.t === "order") worst ||= po.parseOrder(Buffer.from(m.order, "base64")).worst; return false; };
     const real = s.conn.getMultipleAccountsInfo.bind(s.conn) as Multi; s.conn.getMultipleAccountsInfo = (async (k: PublicKey[], c?: never) => { const out = await real(k, c), i = k.findIndex((x) => x.equals(s.x.market)); if (i >= 0 && k.length === 2) { const d = Buffer.from(out[i]!.data); d.writeBigUInt64LE(lie, MktOff.markPrice); out[i] = { ...out[i]!, data: d }; } return out; }) as Multi;
     await s.go(0).catch(() => {}); expect(worst).toBe((want * 95n) / 100n);
