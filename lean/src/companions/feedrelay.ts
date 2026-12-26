@@ -118,10 +118,10 @@ export const userTermsOk = (t: { maxMoveBps: bigint; imBps: bigint; mmBps: bigin
 export const userMaxOi = (capUsd: bigint, limPrice: bigint): bigint => (limPrice === 0n ? 0n : (capUsd * 1_000_000n) / limPrice);
 /** The source type that RegisterSource, Push and the launcher's Activate accept. */
 export const relayAcceptsType = (t: number): boolean => t === SOURCE_PYTH_V2;
-/** Relay root (fix round 3): canonical PDA ["frrt"] of the relay program, 10,048 B, up to 56 source entries of 176 B. */
+/** Relay root (fix round 3): canonical PDA ["frrt"] of the relay program, 10,048 B, up to 55 source entries of 176 B, then the address of our RiskController. */
 export const ROOT_SEED = Buffer.from("frrt");
 export const ROOT_SIZE = 10_048;
-export const ROOT_MAX = 56;
+export const ROOT_MAX = 55;
 /** (128 + 10,048) * 3480 * 2: the rent-exempt minimum of the relay root (FeedRelay.lean `ROOT_RENT`). */
 export const ROOT_RENT = 70_824_960n;
 export const deriveRelayRoot = (relayProgram: PublicKey): [PublicKey, number] => PublicKey.findProgramAddressSync([ROOT_SEED], relayProgram);
@@ -190,10 +190,12 @@ export function setHalt(rp: PublicKey, a: { cfg: PublicKey; guardian: PublicKey;
  *  `holdNotActive`). So a bundled [crank, close] after halt-then-WINDDOWN fails, and a close alone works. A crank the gate refuses is a hold: no Core call, only the EWMA is written (once per slot, `ewmaTag`); `crankCount` and
  *  Core's `lastOracleSlot` are left as they are (see `crankLanded`). On an ACTIVE market whose source passes the checks, a crank in a slot where Core already
  *  took an update (dt = 0) is a hold. Failures include: the checks above, Toly's parser (e.g. stale 300), 975-978 (root / identity), 973, wide confidence 965,
- *  and any refusal by Core's UpdateOracle (spec §Instructions, op 3). */
-export function crank(rp: PublicKey, a: { cfg: PublicKey; market: PublicKey; source: PublicKey; relayPda: PublicKey; percolator: PublicKey; root?: PublicKey }) {
+ *  and any refusal by Core's UpdateOracle (spec §Instructions, op 3).
+ *  **On a market with `SOURCE_PUSH` pass `pool`** (its RiskController config and the pool's portfolio; an `orders.Pool` fits): with positions in the market the crank is refused
+ *  without them (984). While the pool is at its stop the mark does not move further against it (`orders.markWaits`): the crank succeeds and the mark stays. */
+export function crank(rp: PublicKey, a: { cfg: PublicKey; market: PublicKey; source: PublicKey; relayPda: PublicKey; percolator: PublicKey; root?: PublicKey; pool?: { cfg: PublicKey; lpPortfolio: PublicKey } }) {
   return new TransactionInstruction({ programId: rp,
-    keys: [w(a.cfg), w(a.market), r(a.source), r(a.relayPda), r(a.percolator), r(a.root ?? deriveRelayRoot(rp)[0])], data: Buffer.from([3]) });
+    keys: [w(a.cfg), w(a.market), r(a.source), r(a.relayPda), r(a.percolator), r(a.root ?? deriveRelayRoot(rp)[0]), ...(a.pool ? [r(a.pool.cfg), r(a.pool.lpPortfolio)] : [])], data: Buffer.from([3]) });
 }
 
 /** Op 4 (InitRoot; `ownerChainlink` and `ownerSwitchboard` are today `pushProg` and `pushSet`): creates THE relay root PDA ["frrt"] (an address that already holds lamports: Allocate in one call, Assign and initialise in the next); `authority` must be the relay program's upgrade authority and sign.
@@ -234,6 +236,11 @@ export function setPush(rp: PublicKey, a: { registrar: PublicKey; pushProg: Publ
   return new TransactionInstruction({ programId: rp, keys: [w(a.root ?? deriveRelayRoot(rp)[0]), r(a.registrar, true)], data: d });
 }
 
+/** Op 8 (SetControl): the registrar names our RiskController, once and for all. Before that no market of `SOURCE_PUSH` can be made and none with positions can be cranked. */
+export function setControl(rp: PublicKey, a: { registrar: PublicKey; control: PublicKey; root?: PublicKey }) {
+  return new TransactionInstruction({ programId: rp, keys: [w(a.root ?? deriveRelayRoot(rp)[0]), r(a.registrar, true)], data: pack({ u8: 8 }, { zero: 7 }, { key: a.control }) });
+}
+
 /** Relay root (RootOff / EntOff in FeedRelay.lean). */
 export function parseRelayRoot(b: Buffer) {
   if (b.length !== ROOT_SIZE || b.readUInt32LE(0) !== 0x54525246) throw new Error("not a relay root");
@@ -242,7 +249,7 @@ export function parseRelayRoot(b: Buffer) {
   const entries = Array.from({ length: count }, (_, i) => { const e = 192 + i * 176;
     return { feedAccount: pk(b, e), feedOwner: pk(b, e + 32), feedId: b.subarray(e + 64, e + 96), ctl1: b.subarray(e + 96, e + 128), ctl2: b.subarray(e + 128, e + 160),
       feedType: b[e + 160], status: b[e + 161], shard: b.readUInt16LE(e + 162), regSlot: b.readBigUInt64LE(e + 168) }; });
-  return { version: b[4], bump: b[5], count, registrar: pk(b, 16), pythPushProg: pk(b, 48), ownerPyth: pk(b, 80), ownerChainlink: pk(b, 112), ownerSwitchboard: pk(b, 144), /** the same bytes, as they are used */ pushProg: pk(b, 112), pushSet: pk(b, 144), entries };
+  return { version: b[4], bump: b[5], count, registrar: pk(b, 16), pythPushProg: pk(b, 48), ownerPyth: pk(b, 80), ownerChainlink: pk(b, 112), ownerSwitchboard: pk(b, 144), /** the same bytes, as they are used */ pushProg: pk(b, 112), pushSet: pk(b, 144), /** our RiskController (`setControl`) */ control: pk(b, 9872), entries };
 }
 
 const u64 = (b: Buffer, o: number) => b.readBigUInt64LE(o);
@@ -252,6 +259,8 @@ export const EVT_CRANK = 123n;
 export const EVT_HOLD = 127n;
 /** Fix round 9: an `EVT_HOLD` log with target 0 is the not-ACTIVE hold (a live hold has target > 0 since the source price must be positive). */
 export const holdNotActive = (log: readonly bigint[]): boolean => log.length >= 5 && log[0] === EVT_HOLD && log[1] === 0n;
+/** The mark of a user's market waits: its pool is at its stop, and its winners are closed first (`orders.closeWinner`, `settleClose`). Logged with the price that it would go to. */
+export const EVT_WAIT = 129n;
 /** Whether a crank executed: the cfg's `crankCount` grew (a hold leaves it unchanged). */
 export const crankLanded = (before: { crankCount: bigint }, after: { crankCount: bigint }): boolean => after.crankCount > before.crankCount;
 /** Toly's `ewmaBlendU64` (OracleAdapter.lean:386-399 @ d8dee78): move `prev` toward `spot` by `ceil(|spot - prev| * alpha / 1e4)`, never past it. */
@@ -275,15 +284,18 @@ export function smoothSource(prev: bigint, raw: bigint, alphaBps: bigint, maxDev
 export const ewmaLagAtoms = (alphaBps: bigint, v: bigint): bigint => (alphaBps === 0n || alphaBps >= 10_000n ? 0n : ((10_000n - alphaBps) * v + alphaBps - 1n) / alphaBps);
 export function parseRelayCfg(b: Buffer) {
   if (b.length !== RELAY_CFG_SIZE || b.readUInt32LE(0) !== 0x594c5246) throw new Error("not a RelayCfg");
-  return { version: b[4], sourceType: b[5], mode: b[6], halt: b[7], percolator: pk(b, 8), feed: pk(b, 40),
+  return { version: b[4], sourceType: b[5], mode: b[6], halt: b[7], percolator: pk(b, 8), /** mode 0: the feed that it writes; mode 1: the market's dex, zero in a relay from before that */ feed: pk(b, 40),
     sourceAccount: pk(b, 72), sourceOwner: pk(b, 104), sourceFeedId: b.subarray(136, 168), guardian: pk(b, 168),
     maxSourceAge: u64(b, 200), maxConfBps: u64(b, 208), lastPushSlot: u64(b, 216), pushCount: u64(b, 224),
     market: pk(b, 232), marketId: u64(b, 264), pdaBump: b[272], ewmaAlphaBps: u64(b, 280), ewmaMaxDevBps: u64(b, 288),
     ewmaPrice: u64(b, 296), multBps: u64(b, 304), minFundDt: u64(b, 312), crankCount: u64(b, 320), /** running total, K units (1/10,000 price unit) */ cumFundK: u64(b, 328),
     /** mode 1: the carry numerator over `FUND_CARRY_DEN` (fix round 2) and its direction (`carrySign`). */
     fundCarry: u64(b, 336), carrySign: b[344], /** v2: the source's relay-root entry */ rootIdx: b[346],
+    /** `SOURCE_PUSH`: the slot of the mark's last move and what was left of its allowance then (`paceRoom`) */ paceSlot: u64(b, 216), paceLeft: u64(b, 224),
     /** fix round 7: low 32 bits of (slot + 1) of the slot whose crank last blended the EWMA (0 = none) */ ewmaTag: b.readUInt32LE(348) };
 }
+/** How far the mark of a user's market may go now, in price units (Lean `paceRoomU`): a 1500th for each slot, 50 of them at most. */
+export const paceRoom = (c: { paceSlot: bigint; paceLeft: bigint }, mark: bigint, slot: bigint): bigint => { const dt = slot > c.paceSlot ? slot - c.paceSlot : 0n, got = c.paceLeft + mark * (dt < 50n ? dt : 50n), most = mark * 50n; return (got < most ? got : most) / 1500n; };
 /** Toly's Custom FEED (OracleAdapter.lean FeedOff): magic "FEED"@0, price@8, conf@16, publishSlot@24. */
 export function parseFeed(b: Buffer) {
   if (b.length !== FEED_SIZE || b.readUInt32LE(0) !== 0x44454546) throw new Error("not a FEED");

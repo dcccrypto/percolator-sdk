@@ -46,6 +46,7 @@ export const LERR = {
   oracleTerms: 1090, feedNotPinned: 1091, badVersion: 1092,
   feedNotRegistered: 1094, markTerms: 1095, badRegistry: 1096, stillValid: 1097, notPushFeed: 1099,
   markOffFeed: 1130, notPinnable: 1131, markResolution: 1132, mktNotActive: 1133, markHeadroom: 1134, markStale: 1135,
+  badRiskCfg: 1136,
 } as const;
 /** v10 (council lean-launcher-r6) liveness terms of a verified mark (Launcher.lean CANON_MAX_MARK_AGE / CANON_MAX_MARK). */
 export const CANON_LIVE = { maxMarkAge: 150n, maxMark: 500_000_000_000n, /** v10 r8: Launcher.lean CANON_MAX_MARK_DEV_BPS (bps of the source price) */ maxMarkDevBps: 200n } as const;
@@ -72,7 +73,10 @@ export function deriveBufferPool(insuranceModule: PublicKey, market: PublicKey, 
   return PublicKey.findProgramAddressSync([Buffer.from("bufp"), market.toBuffer(), n.subarray(0, 8), n.subarray(8, 16)], insuranceModule);
 }
 
-/** Op 0. `protocolBps + bufferBps <= 10_000`; the creator receives the rest. */
+/** The one split of the trading fee of a new launch, bps; the creator gets the rest, 16 %. */
+export const FEE_SPLIT = { protocolBps: 2000n, bufferBps: 1600n, liquidityBps: 4800n } as const;
+
+/** Op 0. `protocolBps + bufferBps + liquidityBps <= 10_000`; the creator receives the rest. */
 export function initLauncher(lp: PublicKey, a: {
   cfg: PublicKey; percolator: PublicKey; dex: PublicKey; protocolOwner: PublicKey; insuranceModule: PublicKey; oracleAdapter: PublicKey;
   protocolBps: bigint; bufferBps: bigint; minTradeFeeBps: bigint; bufCooldown: bigint; bufDelay: bigint; feedOwners: PublicKey[];
@@ -86,17 +90,20 @@ export function initLauncher(lp: PublicKey, a: {
   gateCfg?: PublicKey;
   /** the Pyth push-oracle program (zero disables Pyth registration). */
   pythPushProg?: PublicKey;
+  /** the part of the pools' liquidity, and the RiskController whose pools get it; without it the split is the older one, of three parts. */
+  liquidity?: { bps: bigint; riskController: PublicKey };
 }) {
-  const d = Buffer.alloc(240);   // Launcher.lean InitIx
+  const d = Buffer.alloc(a.liquidity ? 248 : 240);   // Launcher.lean InitIx
   [a.protocolBps, a.bufferBps, a.minTradeFeeBps, a.bufCooldown, a.bufDelay].forEach((v, i) => d.writeBigUInt64LE(v, 8 + 8 * i));
   if (a.feedOwners.length > 3) throw new Error("initLauncher: feedOwners length above 3");
   a.feedOwners.forEach((k, i) => k.toBuffer().copy(d, 48 + 32 * i));
   a.gateCfg?.toBuffer().copy(d, 144);
   a.feedRelay?.toBuffer().copy(d, 176);
   a.pythPushProg?.toBuffer().copy(d, 208);
+  if (a.liquidity) d.writeBigUInt64LE(a.liquidity.bps, 240);
   return new TransactionInstruction({ programId: lp,
     keys: [w(a.cfg, true), r(a.percolator), r(a.dex), r(a.protocolOwner), r(a.insuranceModule), r(a.oracleAdapter),
-      r(lp), r(deriveProgramData(lp)), r(a.authority, true), w(a.registry, true)], data: d });
+      r(lp), r(deriveProgramData(lp)), r(a.authority, true), w(a.registry, true), ...(a.liquidity ? [r(a.liquidity.riskController)] : [])], data: d });
 }
 
 /** The terms of a market. There is no first price here: the market has none until its oracle gives one. */
@@ -137,19 +144,41 @@ export function launchMarket(lp: PublicKey, a: {
  *  waits of a launcher are in its cfg (`parseLauncherCfg`: bufCooldown, bufDelay). */
 export const MIN_BUF_COOLDOWN = 150n, MIN_BUF_DELAY = 1500n;
 
-/** Op 2. Anybody may call it; everything the market accrued is paid out at once. `bufPool`: the market's `bufferAuth`. While it has fewer
- *  than `MIN_POOL_SHARES` shares (or was not made yet) the buffer's part goes to the protocol. */
+/** Op 2. Anybody may call it; everything the market accrued is paid out at once (`feeParts` says to whom). `bufPool`: the market's `bufferAuth`.
+ *  `liquidity`: for every record with `liquidityBps` above 0: the pool's config (`deriveRiskCfg` in risk.ts) and, once the pool is there, its portfolio
+ *  (`lpPfl` at byte 104 of the config). Send it in the transaction of every deposit into the buffer, before the deposit: whoever comes in has a
+ *  share of what waits otherwise. */
 export const MIN_POOL_SHARES = 20_000n;
 export function distribute(lp: PublicKey, a: {
   cfg: PublicKey; record: PublicKey; percolator: PublicKey; dex: PublicKey; market: PublicKey; splitPda: PublicKey;
   mint: PublicKey; dexVault: PublicKey; protocolTok: PublicKey; creatorTok: PublicKey; tokenProgram: PublicKey; bufTok: PublicKey; bufPool: PublicKey;
+  liquidity?: { cfg: PublicKey; portfolio?: PublicKey | null };
 }) {
   return new TransactionInstruction({
     programId: lp,
     keys: [r(a.cfg), w(a.record), r(a.percolator), r(a.dex), w(a.market), r(a.splitPda), r(a.mint), w(a.dexVault),
-      w(a.protocolTok), w(a.creatorTok), r(a.tokenProgram), w(a.bufTok), r(a.bufPool)],
+      w(a.protocolTok), w(a.creatorTok), r(a.tokenProgram), w(a.bufTok), r(a.bufPool),
+      ...(a.liquidity ? [r(a.liquidity.cfg), ...(a.liquidity.portfolio ? [w(a.liquidity.portfolio)] : [])] : [])],
     data: Buffer.from([2]),
   });
+}
+/** Who gets what of `fees`, as the program pays it (Launcher.lean `splitProtocol`, `planBuffer`, `splitLiquidity`, `splitCreator`).
+ *  `buffer`: the buffer can be paid (the market is ACTIVE or WINDDOWN, its pool is its own by `isOurBufferPool` and has `MIN_POOL_SHARES` or more); `pool`: the creator's liquidity pool is there. */
+export function feeParts(rec: { protocolBps: bigint; bufferBps: bigint; liquidityBps: bigint }, fees: bigint, x: { buffer: boolean; pool: boolean }) {
+  const part = (bps: bigint) => (fees * bps) / 10_000n, lb = rec.liquidityBps, buffer = x.buffer ? part(rec.bufferBps) : 0n;
+  const protocol = part(rec.protocolBps) + (lb === 0n && !x.buffer ? part(rec.bufferBps) : 0n);
+  const liquidity = lb === 0n || !x.pool ? 0n : fees - protocol - buffer - part(10_000n - rec.protocolBps - rec.bufferBps - lb);
+  return { protocol, buffer, liquidity, creator: fees - protocol - buffer - liquidity };
+}
+/** the InsuranceModule's pool account: its size, magic and field offsets (`InsuranceModule.Rec.Pool`; `parseInsPool` in core2/accounts.ts reads all of it) */
+const IM_POOL = { size: 168, magic: 0x50534e49, kind: 5, percolator: 24, dex: 56, market: 88, mint: 120, marketId: 160 } as const;
+/** Is this account the buffer pool of this market (Launcher.lean `bufOurs`)? The address alone does not say it: a market's key can have been used
+ *  before, on another dex or for an older market. Ask before you show, fill or pay a buffer. `market`: the Core account, `cfg`: `parseLauncherCfg`. */
+export function isOurBufferPool(cfg: ReturnType<typeof parseLauncherCfg>, market: { key: PublicKey; data: Buffer }, pool: { owner: PublicKey; data: Buffer } | null): boolean {
+  if (!pool || !pool.owner.equals(cfg.insuranceModule) || pool.data.length !== IM_POOL.size) return false;
+  const p = pool.data;
+  return p.readUInt32LE(0) === IM_POOL.magic && p[IM_POOL.kind] === 1 && pk(p, IM_POOL.market).equals(market.key) && u64(p, IM_POOL.marketId) === u64(market.data, 8)
+    && pk(p, IM_POOL.percolator).equals(cfg.percolator) && pk(p, IM_POOL.dex).equals(cfg.dex) && pk(p, IM_POOL.mint).equals(cfg.quoteMint);
 }
 
 /** one instruction byte: a number outside 0..255 is an error, not its last eight bits */
@@ -325,13 +354,13 @@ export function parseLauncherCfg(b: Buffer) {
   return { version: b[4], feedRegistry: pk(b, 472), pythPushProg: pk(b, 504), percolator: pk(b, 8), dex: pk(b, 40), quoteMint: pk(b, 72), protocolOwner: pk(b, 104),
     insuranceModule: pk(b, 136), oracleAdapter: pk(b, 168), protocolBps: u64(b, 200), bufferBps: u64(b, 208),
     minTradeFeeBps: u64(b, 216), bufCooldown: u64(b, 224), bufDelay: u64(b, 232), marketCount: u64(b, 240),
-    feedOwners: [pk(b, 248), pk(b, 280), pk(b, 312)], betaGate: pk(b, 344), feedRelay: pk(b, 376) };
+    feedOwners: [pk(b, 248), pk(b, 280), pk(b, 312)], betaGate: pk(b, 344), feedRelay: pk(b, 376), riskController: pk(b, 408), liquidityBps: u64(b, 440) };
 }
 export function parseMarketRecord(b: Buffer) {
   if (b.length !== MARKET_RECORD_SIZE || b.readUInt32LE(0) !== 0x524d4c50) throw new Error("not a MarketRecord");
   return { splitBump: b[4], verified: b[5], oracleClass: b[6], oracleBump: b[7], cfg: pk(b, 8), market: pk(b, 40), creator: pk(b, 72), marketId: u64(b, 104),
     protocolBps: u64(b, 112), cumProtocol: u64(b, 120), cumCreator: u64(b, 128), distributions: u64(b, 136),
-    launchSlot: u64(b, 144), tradeFeeBps: u64(b, 152), bufferBps: u64(b, 160), cumBuffer: u64(b, 168), adapterCfg: pk(b, 176) };
+    launchSlot: u64(b, 144), tradeFeeBps: u64(b, 152), bufferBps: u64(b, 160), cumBuffer: u64(b, 168), adapterCfg: pk(b, 176), liquidityBps: u64(b, 208), cumLiquidity: u64(b, 216) };
 }
 
 /**

@@ -211,7 +211,7 @@ export function parseFeed(b: Buffer) {
     magic2: b.readUInt32LE(32), version: b[36], paused: b[37] === 1, unitExp: b.readInt8(38), set: pk(b, 40),
     policyHash: Buffer.from(b.subarray(72, 104)), lastAggSlot: b.readBigUInt64LE(104), aggCount: b.readBigUInt64LE(112), posts,
     pending: { kind: b[440], proposeSlot: b.readBigUInt64LE(448), effectiveSlot: b.readBigUInt64LE(456), policy: Buffer.from(b.subarray(464, 496)), capUsd: b.readBigUInt64LE(496) },
-    /** the price that the mark follows (0 = none yet), the slot its limit counts from, the cap */ limPrice: b.readBigUInt64LE(512), limSlot: b.readBigUInt64LE(520), capUsd: b.readBigUInt64LE(528),
+    /** the price that the mark follows (0 = none yet), the slot its limit counts from, the cap */ limPrice: b.readBigUInt64LE(512), limSlot: b.readBigUInt64LE(520), capUsd: b.readBigUInt64LE(528), /** the clock (unix s) when the pushers last agreed */ aggTime: b.readBigUInt64LE(536),
   };
 }
 

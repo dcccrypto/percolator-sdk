@@ -1,5 +1,5 @@
 /**
- * Error codes of the add-on programs. Launcher 900-919, 1090-1099 and 1130-1135; feed relay 960-983; risk controller 1020-1055 (1040-1055: signed orders); push feed 1300-1318.
+ * Error codes of the add-on programs. Launcher 900-919, 1090-1099 and 1130-1136; feed relay 960-984; risk controller 1020-1055 (1040-1055: signed orders); push feed 1300-1318.
  * No code belongs to two of them. Toly's own codes (Core 100-131, 200-820): `explainLeanError`.
  */
 import { LERR as LAUNCHER } from "./launcher.js";
@@ -11,8 +11,8 @@ import type { CompanionName } from "./programs.js";
 
 export interface CompanionErrorBand { ranges: readonly (readonly [number, number])[]; names: Readonly<Record<string, number>> }
 export const COMPANION_ERROR_BANDS: Readonly<Record<CompanionName, CompanionErrorBand>> = {
-  launcher: { ranges: [[900, 919], [1090, 1099], [1130, 1135]], names: LAUNCHER },
-  feedRelay: { ranges: [[960, 983]], names: RELAY },
+  launcher: { ranges: [[900, 919], [1090, 1099], [1130, 1136]], names: LAUNCHER },
+  feedRelay: { ranges: [[960, 984]], names: { ...RELAY, /** Crank of a user market in which there are positions: its pool is missing (`crank(.., { pool })`) or is not its own */ noPool: 984 } },
   pushFeed: { ranges: [[1300, 1318]], names: PFERR },
   riskController: { ranges: [[1020, 1055]], names: { ...RISK, ...OERR } },
 };
@@ -43,7 +43,7 @@ const ORDER_TEXT: Readonly<Record<(typeof OERR)[keyof typeof OERR], string>> = {
   1051: "This market is full. Try a smaller order.",
   1052: `Not yet, try again in a moment. A close that was asked on the chain waits for a price made after it. It can be cancelled after ${ASK_LIFE} seconds, and one that the pool asked for only after a minute.`, // settleClose (too early, or too late: ask again), dropClose, closeSeat in the slot of openSeat
   1054: "The trigger price has not been reached.",
-  1055: "There is nothing to close here now: the pool has not lost that much, the position is not against it, or neither side is too large for it.", // closeWinner and a keeper's closeTwo
+  1055: "There is nothing to close here now: the pool has not lost that much, the position is not against it, or neither side is too large for it.", // closeWinner and a keeper's closeTwo, up to controller c38: since then they succeed and change nothing
 };
 /** the same for the words of the price servers, and of `OrderServers.send` ("late") */
 const SERVER_TEXT: Readonly<Record<string, string>> = {
