@@ -51,8 +51,13 @@ for (const long of [true, false]) {
     const a = await alone(long, "half"), any = long ? 1n : PRICE * 9n, r = await close(a, () => at(long, -150n), true, 60, any); expect(r).toMatchObject({ settles: 2, size: 0n }); expect(r.cranks).toBeGreaterThan(3);
   }, 60_000);
   it(`${side}: a market with margins of 20 % and 15 %: there Core trades 5 % from its price, and the pool holds nothing, 7 % against the user`, async () => {
-    const a = await alone(long, true, (w) => { const o = w as unknown as { launch: (...x: unknown[]) => unknown }, f = o.launch.bind(w); o.launch = (k, s, i, terms, r) => f(k, s, i, { ...(terms as object), mmBps: 1500n }, r); }); expect(a.s.w.market(a.s.x.market).mmBps).toBe(1500n);
+    const a = await alone(long, true, (w) => { const o = w as unknown as { launch: (...x: unknown[]) => unknown }, f = o.launch.bind(w); o.launch = (k, s, i, terms, r) => f(k, s, i, { ...(terms as object), mmBps: 1500n }, r); }); expect(a.s.w.market(a.s.x.market).mmBps).toBe(1500n); expect(a.s.w.market(a.s.x.market).imBps).toBe(2000n);
     const r = await close(a, () => at(long, -70n), true, 60, long ? 1n : PRICE * 9n); expect(r).toMatchObject({ settles: 1, size: 0n });
+  }, 60_000);
+  it(`${side}: a market with margins of 30 % and 10 %: 15 % against the user closes at once, but not nearer than 10 % beside the pool's own close`, async () => {
+    const wide = (w: S["w"]) => { const o = w as unknown as { launch: (...x: unknown[]) => unknown; pool: (...x: unknown[]) => unknown }, f = o.launch.bind(w), g = o.pool.bind(w); o.launch = (k, s, i, terms, r) => f(k, s, i, { ...(terms as object), imBps: 3000n }, r); o.pool = (x, money, d) => g(x, money, { ...(d as object), lev: [200n, 250n, 300n] }); }, any = long ? 1n : PRICE * 9n;
+    const a = await alone(long, true, wide); expect(a.s.w.market(a.s.x.market)).toMatchObject({ imBps: 3000n, mmBps: 1000n }); expect(await close(a, () => at(long, -150n), true, 60, any)).toMatchObject({ settles: 1, cranks: 0, size: 0n });
+    const b = await alone(long, false, wide); byPool(b); b.s.w.warp(3n); b.s.w.post(b.s.x, at(long, -150n)); expect((await b.step(any)).crank).toBeDefined();
   }, 60_000);
   it(`${side}: 9 % against the user: no crank`, async () => { const a = await alone(long); a.s.w.warp(9n); a.s.w.post(a.s.x, at(long, -90n)); expect((await a.step()).crank).toBeUndefined(); });
 }

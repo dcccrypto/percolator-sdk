@@ -103,9 +103,9 @@ function byHand(s: Snapshot, own: Seat, m: Market, long: boolean, { pool, portfo
   const { price, limPrice, publishSlot } = parseFeed(there.data), mark = m.markPrice, at = [own.askSlot, own.ownSlot], px = long === price < mark ? price : mark;
   if (price === 0n || s.slot - publishSlot > PUSH_AGE) return {};
   const still = s.slot - m.lastOracleSlot, helps = long ? price > mark && limPrice > mark : price < mark && limPrice < mark;
-  /** The pool closes what it holds of the other side at any price. The rest, and what is asked beside or after its own close, only as near to the market's price as Core trades: 10 % with the usual margins */
-  const width = m.imBps - m.mmBps < 1_000n ? m.imBps - m.mmBps : 1_000n, holds = s.portfolio(pool.lpPortfolio).legs.some((l) => l.market.equals(pool.market) && l.rawBasis > 0n && (l.sideName === "long") !== long);
-  const far = (long ? mark - px : px - mark) * 10_000n > mark * width && (own.forced || own.near || !holds);
+  /** The pool closes what it holds of the other side at any price. The rest only as near to the market's price as Core trades (10 % with the usual margins), and what is asked beside or after its own close never further than 10 % */
+  const beside = own.forced || own.near, band = m.imBps - m.mmBps, width = beside && band > 1_000n ? 1_000n : band, holds = s.portfolio(pool.lpPortfolio).legs.some((l) => l.market.equals(pool.market) && l.rawBasis > 0n && (l.sideName === "long") !== long);
+  const far = (long ? mark - px : px - mark) * 10_000n > mark * width && (beside || !holds);
   /** `worst` does not hold for the part that the pool closes, as long as that can be filled, and it goes first unless only the wish's time has come */
   const byPool = own.forced && s.slot - own.askSlot <= PUSH_LIFE && !(own.askQty !== 0n && publishSlot >= own.ownSlot + PUSH_DELAY && publishSlot < own.askSlot + PUSH_DELAY), past = !byPool && own.askWorst !== 0n && (long ? px < own.askWorst : px > own.askWorst);
   return {
