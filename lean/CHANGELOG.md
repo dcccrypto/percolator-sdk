@@ -24,7 +24,7 @@ of their own before, or ask for all of it too (`askClose`; controller c33). Then
 on the older c30 a stranger can keep a position open by having the pool close it again and again).
 
 **Controller and FeedRelay c40** (percolator-lean#103). `feedRelay.crank` takes `pool` (`{ cfg, lpPortfolio }`, any pool of `getRiskPool` fits): in a user market with positions the relay refuses a crank without it (984, `noPool`); the relays
-of before take it too, so always pass it. The market's price goes to the pushers' price at its own speed (`feedRelay.paceRoom`), and waits while the pool has lost too much (`poolOrders.markWaits`), until the seats that win against the pool are closed.
+of before take it too, so always pass it. The market's price goes to the pushers' price at its own speed: only an agreement of theirs pays for a move (`feedRelay.paceRoom(cfg, mark, feed.lastAggSlot)`: 0 says that a crank changes nothing), and waits while the pool has lost too much (`poolOrders.markWaits`), until the seats that win against the pool are closed.
 `poolOrders.endWait` says what anybody can send for that (`closeWinner`, `settleClose`, `closeUnder`), and `closeStep` uses it for a user who is shut in by the wait. `closeWinner` and `settleClose` with nothing to do land and change nothing (1042, 1052 and 1055 before):
 read the seat, not the transaction. The pool's own close waits for nothing and takes a price of up to 150 slots. The switch in place: PushFeed, every feed posts once, RiskController, FeedRelay, then its `SetControl`, once, by the registrar.
 

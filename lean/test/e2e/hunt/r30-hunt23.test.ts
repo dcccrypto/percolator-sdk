@@ -74,9 +74,14 @@ describe.skipIf(!haveOrders)("the way out while the market's price waits", () =>
   }, 30_000);
   it("nobody else is marked when somebody has just cranked, when the relay is halted, or for a wish whose own limit is past", async () => {
     const a = await mine(true), { s } = a, w = s.w, px = at(-15n), crank = async (worst?: bigint) => (await a.step(worst)).crank?.map((x) => (x.programId.equals(w.addons.feedRelay) ? "crank" : x.data[0])); await other(s, false, 5n * U);
-    w.tick(s.x, px, 3n); w.post(s.x, px); expect(await crank()).toBeUndefined(); w.warp(3n); expect(await crank()).toEqual(["crank"]);
+    w.tick(s.x, px, 3n); w.warp(1n); w.post(s.x, px); expect(await crank()).toBeUndefined(); w.warp(3n); expect(await crank()).toEqual(["crank"]);
     stop(s); expect(await crank()).toEqual([21]); const cfg = w.data(s.x.relayCfg), halt = Buffer.from(cfg); halt[7] = 1; w.setData(s.x.relayCfg, w.addons.feedRelay, halt); expect(await crank()).toBeUndefined(); w.setData(s.x.relayCfg, w.addons.feedRelay, cfg);
     w.send((await a.step(at(-5n))).ixs, [s.wallet]).must(); w.warp(3n); w.post(s.x, px); expect(await a.t.seat()).toMatchObject({ asked: true, askWorst: at(-5n) }); expect(await crank(1n)).toBeUndefined();
+  }, 30_000);
+  it("a crank only after a new agreement of the pushers, for it moves nothing before; in a market without a price it comes all the same", async () => {
+    const a = await mine(true), { s } = a, w = s.w, crank = async () => (await a.step()).crank?.length, go = () => { const m = w.mark(s.x); w.crank(s.x).must(); return w.mark(s.x) > m; };
+    w.warp(3n); w.post(s.x, at(5n)); expect([await crank(), go()]).toEqual([1, true]); w.warp(4n); expect([await crank(), go()]).toEqual([undefined, false]); w.post(s.x, at(5n)); w.warp(4n); expect([await crank(), go()]).toEqual([1, true]);
+    const old = w.market(s.x.market).maxStaleness + 5n; w.warp(old); w.post(s.x, at(5n)); const d = w.data(s.x.relayCfg); d.writeBigUInt64LE(w.slot, 216); d.writeBigUInt64LE(0n, 224); w.setData(s.x.relayCfg, w.addons.feedRelay, d); expect([await crank(), go()]).toEqual([1, false]);
   }, 30_000);
   it("nothing to wait for: a pool that holds nothing, and a market that is ending", async () => {
     const a = await mine(true, U), { s, k } = a, w = s.w, wait = () => po.endWait(s.conn, k, k.feedProof!); const u = await other(s, false, U); expect(w.portfolio(k.lpPortfolio).legs.filter((l) => l.rawBasis > 0n)).toEqual([]); expect(await wait()).toBeNull();
@@ -108,7 +113,7 @@ describe.skipIf(!haveOrders)("the way out while the market's price waits", () =>
       w.svm.expireBlockhash(); w.warp(BigInt(pick(3, 60, 400))); const up = pick(true, false);
       for (const x of keep) { const d = Buffer.from(x.d); if (x.p.equals(s.x.market)) { const cut = BigInt(pick(1000, 1000, 700, 400, 100)); const [mine, theirs] = long ? [MktOff.oiLong, MktOff.oiShort] : [MktOff.oiShort, MktOff.oiLong]; d.writeBigUInt64LE((d.readBigUInt64LE(mine) * cut) / 1000n, mine); if (pick(true, false)) d.writeBigUInt64LE(1n, theirs); /* Core keeps both equal; it shows which one is asked */ d.writeBigUInt64LE(w.slot - 5n, MktOff.lastOracleSlot); }
         if (x.p.equals(k.cfg)) { d.writeBigUInt64LE(BigInt(Math.floor(rnd() * 14_000)) * U, 392); d.writeBigUInt64LE((m0 * BigInt(pick(20, 60, 100, 140, 250))) / 100n, 400); d.writeBigUInt64LE(w.slot - BigInt(pick(0, 1, 2)), 408); } w.setData(x.p, x.o, d); }
-      w.post(s.x, (m0 * (up ? 120n : 80n)) / 100n); const said = (await a.step()).crank?.at(-1)!.programId.equals(w.addons.feedRelay) ?? false;
+      w.post(s.x, (m0 * (up ? 120n : 80n)) / 100n); if (pick(true, false, false)) { const d = w.data(s.x.relayCfg); d.writeBigUInt64LE(w.slot, 216); d.writeBigUInt64LE(0n, 224); w.setData(s.x.relayCfg, w.addons.feedRelay, d); /* paid up to this agreement */ } const said = (await a.step()).crank?.at(-1)!.programId.equals(w.addons.feedRelay) ?? false;
       if (!w.send([w.crankIx(s.x)]).ok) { n.refused++; continue; } const waits = w.mark(s.x) === m0; if (waits) n.waits++; if (said === waits) n.wrong++;
     }
     expect(n).toMatchObject({ wrong: 0, refused: 0 }); expect(n.waits).toBeGreaterThan(25); expect(n.waits).toBeLessThan(225);

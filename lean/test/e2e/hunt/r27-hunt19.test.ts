@@ -36,8 +36,8 @@ for (const long of [true, false]) {
   it(`${side}: the price has gone up to its best and comes back while the followed one is still there: no crank either`, async () => {
     const a = await alone(long); for (let i = 0; i < 9; i++) { a.s.w.warp(10n); a.s.w.post(a.s.x, at(long, 60n)); } a.s.w.warp(1n); a.s.w.post(a.s.x, at(long, -5n)); const { limPrice } = parseFeed(a.s.w.data(a.s.x.source)); expect(long ? limPrice > PRICE : limPrice < PRICE).toBe(true); expect((await a.step()).crank).toBeUndefined();
   });
-  it(`${side}: a gain of 6 % while no keeper ran: the user's cranks bring more than half of it in the time that the close takes`, async () => {
-    const out = []; for (const use of [false, true]) { const a = await alone(long); for (let i = 0; i < 12; i++) { a.s.w.warp(10n); a.s.w.post(a.s.x, at(long, 60n)); } out.push(await close(a, () => at(long, 60n), use)); } expect(out[0].worth).toBeLessThan(99_800_000n); expect(out[1].worth - out[0].worth).toBeGreaterThan(600_000n);
+  it(`${side}: a gain of 6 % while no keeper ran: the user's cranks bring a good part of it in the time that the close takes`, async () => {
+    const out = []; for (const use of [false, true]) { const a = await alone(long); for (let i = 0; i < 12; i++) { a.s.w.warp(10n); a.s.w.post(a.s.x, at(long, 60n)); } out.push(await close(a, () => at(long, 60n), use)); } expect(out[0].worth).toBeLessThan(99_800_000n); expect(out[1].worth - out[0].worth).toBeGreaterThan(500_000n);
   }, 60_000);
   it(`${side}: the price is 15 % against the user and the pool holds nothing: without cranks nothing would ever close, with them it does`, async () => {
     const any = long ? 1n : PRICE * 9n; expect((await close(await alone(long, true), () => at(long, -150n), false, 40, any)).size).toBe(buy.qty); expect((await close(await alone(long, true), () => at(long, -150n), true, 40, any)).size).toBe(0n);
@@ -46,8 +46,8 @@ for (const long of [true, false]) {
     const { s, t } = await alone(long), px = at(long, -70n), step = () => { s.w.warp(3n); s.w.post(s.x, px); }; s.conn.sendRawTransaction = (async (raw: Uint8Array) => { s.w.sendSigned(Transaction.from(raw)).must(); return "sig"; }) as never; // the kit cranks after each transaction: here nobody does
     for (let i = 0; i < 40; i++) step(); const clock = setInterval(step, 40), said = await failed(s.go(6_000)); clearInterval(clock); expect(said).toBe("it went through"); expect(s.w.exists(t.account) ? t.size() : 0n).toBe(0n); expect(s.w.mark(s.x)).toBe(PRICE);
   }, 60_000);
-  it(`${side}: the price is 11 % on the user's side, the followed one still on the other: no crank`, async () => {
-    const a = await alone(long); for (let i = 0; i < 9; i++) { a.s.w.warp(10n); a.s.w.post(a.s.x, at(long, -60n)); } expect(await close(a, () => at(long, 110n), true)).toMatchObject({ cranks: 0, size: 0n });
+  it(`${side}: the price is 11 % on the user's side, the feed's limited one still on the other: the market's follows the price`, async () => {
+    const a = await alone(long); for (let i = 0; i < 9; i++) { a.s.w.warp(10n); a.s.w.post(a.s.x, at(long, -60n)); } const r = await close(a, () => at(long, 110n), true); expect(r.size).toBe(0n); expect(r.cranks).toBeGreaterThan(3); expect(r.worth).toBeGreaterThan(100n * U);
   }, 60_000);
   it(`${side}: a dip of 11 % for a minute, and the pool holds the other side: no crank, it closes at any distance`, async () => { expect(await close(await alone(long), (i) => (i < 20 ? at(long, -110n) : PRICE), true, 60)).toMatchObject({ cranks: 0, settles: 1, size: 0n }); }, 60_000);
   it(`${side}: the pool holds half of the other side, 15 % against the user: that half goes at once, the cranks bring the rest`, async () => {

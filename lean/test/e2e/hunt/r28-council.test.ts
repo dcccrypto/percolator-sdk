@@ -71,18 +71,23 @@ describe("F2: slots from the node that are too high, while the servers cannot be
 });
 
 describe("F3: nobody has cranked for `maxStaleness`, and the pushers go on", () => {
-  /** the token stood at `during` and is now at `now` (tenths of a per cent, for the user) */
-  const old = async (long: boolean, during: bigint, now: bigint, flat: "half" | "none" | null = null) => {
+  /** the token stood at `during` and is now at `now` (tenths of a per cent, for the user). `before`: the relay's cfg is one that a relay without the mark's own speed left (`paceSlot` 0): the feed's limited price counts, until the first crank */
+  const old = async (long: boolean, during: bigint, now: bigint, flat: "half" | "none" | null = null, before = true) => {
     const s = setUp(), t = await seated(s), k = s.x.keys, post = (p: bigint, n: bigint) => { s.w.warp(n); s.w.post(s.x, part(long, p)); };
     expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy, buys: long, worst: part(long, 30n) })).toMatchObject({ filled: true });
     if (flat) { const wallet = Keypair.generate(), me = wallet.publicKey; s.w.fund(me); const u = await seated({ ...s, wallet, me, ata: s.w.tokenAccount(me, 200n * U) } as S); expect(await u.servers.send(s.conn, { wallet: me, key: wallet, ...buy, buys: !long, qty: flat === "half" ? buy.qty / 2n : buy.qty, worst: part(long, -30n) })).toMatchObject({ filled: true }); }
-    const seat = (await t.seat()).address, mark = s.w.mark(s.x), many = Number(s.w.market(k.market).maxStaleness) / 50 + 1; for (let i = 0; i < many; i++) post(during, 50n); post(now, 2n);
+    const seat = (await t.seat()).address, mark = s.w.mark(s.x), many = Number(s.w.market(k.market).maxStaleness) / 50 + 1; for (let i = 0; i < many; i++) post(during, 50n); post(now, 2n); if (before) { const d = s.w.data(s.x.relayCfg); d.fill(0, 216, 232); s.w.setData(s.x.relayCfg, s.w.addons.feedRelay, d); }
     const step = (worst = part(long, -150n)) => po.closeStep(s.conn, { pool: k, portfolio: t.account, address: seat }, { signer: s.me, worst, feedProof: k.feedProof });
-    const close = async (px: (i: number) => bigint, worst?: bigint) => { const did: string[] = []; for (let i = 0; i < 30; i++) { const q = await step(worst); if (!q.open) break; if (q.ixs.length) { did.push("ask"); s.w.send(q.ixs, [s.wallet]).must(); } if (q.crank) { did.push("crank"); s.w.send(q.crank).must(); } if (q.settle) { did.push("settle"); const x = s.w.send(q.settle).must(), l = x.logs.split("\n").find((z) => z.startsWith("Program log: 0xab, 0x2,")); if (l) did.push(String(BigInt(l.split(", ")[2]))); } post(px(i), 3n); } return { did, size: t.size() }; };
+    const close = async (px: (i: number) => bigint, worst?: bigint) => { const did: string[] = []; for (let i = 0; i < 50; i++) { const q = await step(worst); if (!q.open) break; if (q.ixs.length) { did.push("ask"); s.w.send(q.ixs, [s.wallet]).must(); } if (q.crank) { did.push("crank"); s.w.send(q.crank).must(); } if (q.settle) { did.push("settle"); const x = s.w.send(q.settle).must(), l = x.logs.split("\n").find((z) => z.startsWith("Program log: 0xab, 0x2,")); if (l) did.push(String(BigInt(l.split(", ")[2]))); } post(px(i), 3n); } return { did, size: t.size() }; };
     return { s, t, mark, step, close };
   };
   for (const long of [true, false]) { const who = long ? "a long" : "a short";
     it(`${who}: the token fell and is back: it closes at the market's own price, no crank first`, async () => { const x = await old(long, -100n, 10n); expect(await x.close(() => 10n)).toEqual({ did: ["ask", "settle", String(x.mark)], size: 0n }); }, 60_000);
+    it(`${who}: the token is back and 1 % better: a relay of now follows it at once, so the cranks come first, and the user gets it`, async () => {
+      const of = async (during: bigint, now: bigint, px: (i: number) => bigint, worst?: bigint) => { const x = await old(long, during, now, null, false), r = await x.close(px, worst); expect(r.size).toBe(0n); const at = BigInt(r.did.pop()!); return { did: r.did, won: ((long ? at - x.mark : x.mark - at) / 10n) * 10n }; /* the program rounds against the user */ };
+      expect(await of(-100n, 10n, () => 10n)).toEqual({ did: ["crank", "ask", "crank", "settle"], won: U });
+      expect(await of(-60n, -60n, (i) => (i < 2 ? -60n : 10n))).toEqual({ did: ["ask", "crank", "crank", "settle"], won: U }); expect(await of(-60n, -60n, (i) => (i < 12 ? -60n : 10n), part(long, -30n))).toEqual({ did: ["ask", "crank", "settle"], won: (9n * U) / 10n });
+    }, 60_000);
     it(`${who}: it is 6 % down: the crank comes when the wish could be filled, and only then`, async () => { const x = await old(long, -60n, -60n); expect(await x.close(() => -60n)).toEqual({ did: ["ask", "crank", "settle", String(part(long, -60n))], size: 0n }); }, 60_000);
     it(`${who}: down when the wish is asked, back before it can be filled: nobody has moved the market's price in between`, async () => { const x = await old(long, -60n, -60n); expect(await x.close((i) => (i < 2 ? -60n : 10n))).toEqual({ did: ["ask", "settle", String(x.mark)], size: 0n }); }, 60_000);
     it(`${who}: past the user's own limit: no crank and no settling, until the price is back`, async () => { const x = await old(long, -60n, -60n), r = await x.close((i) => (i < 12 ? -60n : 10n), part(long, -30n)); expect(r).toEqual({ did: ["ask", "settle", String(x.mark)], size: 0n }); }, 60_000);
@@ -120,7 +125,7 @@ describe("F3: nobody has cranked for `maxStaleness`, and the pushers go on", () 
   for (const long of [true, false]) for (const flat of ["half", "none"] as const) for (const [during, now] of [[-100n, 10n], [-300n, 5n], [-160n, -160n]] as const) it(`${long ? "a long" : "a short"}, the pool holds ${flat} of it, token ${during} then ${now}: no settling that is refused, no crank too many, and it closes`, async () => {
     const x = await old(long, during, now, flat), r = await x.close(() => now, now < -100n ? part(long, -250n) : undefined); expect(r.size).toBe(0n); const n = (what: string) => r.did.filter((d) => d === what).length;
     // 16 % away the pool's half goes at once, and the rest waits until the cranks have brought the market's price within Core's 10 %
-    if (now > 0n) { expect(r.did[0]).toBe("ask"); expect([n("settle"), n("crank")]).toEqual([1, now > 9n ? 2 : 1]); /* 0.9 % each */ } else { expect(n("settle")).toBe(flat === "half" ? 2 : 1); expect(n("crank")).toBeGreaterThan(5); expect(n("crank")).toBeLessThan(25); /* a 1500th a slot */ }
+    if (now > 0n) { expect(r.did[0]).toBe("ask"); expect([n("settle"), n("crank")]).toEqual([1, now > 9n ? 2 : 1]); /* 0.9 % each */ } else { expect(n("settle")).toBe(flat === "half" ? 2 : 1); expect(n("crank")).toBeGreaterThan(5); expect(n("crank")).toBeLessThan(40); /* a 1500th a slot */ }
   }, 60_000);
 });
 

@@ -30,8 +30,8 @@ describe("FeedRelay", () => {
     const c = Buffer.alloc(RELAY_CFG_SIZE); c.writeUInt32LE(0x594c5246, 0); c.writeBigUInt64LE(5n, 216); c.writeBigUInt64LE(6n, 224); key(4).toBuffer().copy(c, 40); expect(parseRelayCfg(c)).toMatchObject({ paceSlot: 5n, paceLeft: 6n }); expect(parseRelayCfg(c).feed.equals(key(4))).toBe(true);
     const f = Buffer.alloc(FEED_SIZE); f.writeUInt32LE(0x32524650, 0); f.writeUInt32LE(0x41444650, 32); f.writeBigUInt64LE(77n, 536); expect(parseFeed(f).aggTime).toBe(77n);
   });
-  it("paceRoom: what was left and a 1500th for each slot, 50 of them at most", () => {
-    const m = 1_500_000n; for (const [slot, left, room] of [[100n, 0n, 0n], [101n, 0n, 1_000n], [149n, 0n, 49_000n], [150n, 0n, 50_000n], [151n, 0n, 50_000n], [900n, 0n, 50_000n], [101n, m * 3n, 4_000n], [150n, m, 50_000n], [99n, 0n, 0n]] as const) expect(paceRoom({ paceSlot: 100n, paceLeft: left }, m, slot), `${slot} ${left}`).toBe(room);
+  it("paceRoom: what was left and a 1500th for each slot up to the pushers' last agreement, 25 of them at most", () => {
+    const m = 1_500_000n; for (const [slot, left, room] of [[100n, 0n, 0n], [101n, 0n, 1_000n], [124n, 0n, 24_000n], [125n, 0n, 25_000n], [126n, 0n, 25_000n], [900n, 0n, 25_000n], [101n, m * 3n, 4_000n], [125n, m, 25_001n], [99n, 0n, 0n]] as const) expect(paceRoom({ paceSlot: 100n, paceLeft: left }, m, slot), `${slot} ${left}`).toBe(room);
   });
 });
 

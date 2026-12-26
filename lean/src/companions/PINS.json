@@ -7,9 +7,9 @@
   },
   "feedrelay.ts": {
     "branch": "HEAD",
-    "commit": "ad41aceaf09c3d9be82d90f59377ee75b7fd6df8",
+    "commit": "7e0b17f1c5eaa4d0912c334e94e415eb51c0adf7",
     "uncommitted": false,
-    "sha256": "27dcb7e1849dab241c86f0c1d4f7b1103816569b525068903ded3fa13f71926a"
+    "sha256": "d5cf961028b3d89c8ceef4dd46da30fe42c05c7957d0d19f45cd5033c5efbd4e"
   },
   "pushfeed.ts": {
     "branch": "HEAD",

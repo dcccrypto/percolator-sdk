@@ -291,11 +291,11 @@ export function parseRelayCfg(b: Buffer) {
     ewmaPrice: u64(b, 296), multBps: u64(b, 304), minFundDt: u64(b, 312), crankCount: u64(b, 320), /** running total, K units (1/10,000 price unit) */ cumFundK: u64(b, 328),
     /** mode 1: the carry numerator over `FUND_CARRY_DEN` (fix round 2) and its direction (`carrySign`). */
     fundCarry: u64(b, 336), carrySign: b[344], /** v2: the source's relay-root entry */ rootIdx: b[346],
-    /** `SOURCE_PUSH`: the slot of the mark's last move and what was left of its allowance then (`paceRoom`) */ paceSlot: u64(b, 216), paceLeft: u64(b, 224),
+    /** `SOURCE_PUSH`: up to which slot the mark has been paid, and what was left then (`paceRoom`) */ paceSlot: u64(b, 216), paceLeft: u64(b, 224),
     /** fix round 7: low 32 bits of (slot + 1) of the slot whose crank last blended the EWMA (0 = none) */ ewmaTag: b.readUInt32LE(348) };
 }
-/** How far the mark of a user's market may go now, in price units (Lean `paceRoomU`): a 1500th for each slot, 50 of them at most. */
-export const paceRoom = (c: { paceSlot: bigint; paceLeft: bigint }, mark: bigint, slot: bigint): bigint => { const dt = slot > c.paceSlot ? slot - c.paceSlot : 0n, got = c.paceLeft + mark * (dt < 50n ? dt : 50n), most = mark * 50n; return (got < most ? got : most) / 1500n; };
+/** How far the mark of a user's market may go now, in price units (Lean `paceRoomU`): a 1500th for each slot between the last agreement that it was paid for and the feed's last one (`lastAggSlot`), 25 of them at most. */
+export const paceRoom = (c: { paceSlot: bigint; paceLeft: bigint }, mark: bigint, agreed: bigint): bigint => { const d = agreed > c.paceSlot ? agreed - c.paceSlot : 0n, got = c.paceLeft + mark * (d < 25n ? d : 25n), most = mark * 25n + 1500n; return (got < most ? got : most) / 1500n; };
 /** Toly's Custom FEED (OracleAdapter.lean FeedOff): magic "FEED"@0, price@8, conf@16, publishSlot@24. */
 export function parseFeed(b: Buffer) {
   if (b.length !== FEED_SIZE || b.readUInt32LE(0) !== 0x44454546) throw new Error("not a FEED");
