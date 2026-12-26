@@ -11,6 +11,8 @@ const u64 = (b: Buffer, o: number, v: bigint) => b.writeBigUInt64LE(v, o);
 
 export const RC_CFG_SIZE = 472; // v9: one LP, the rewritten Core
 export const RC_CFG_VERSION = 7;
+/** a pool that trades only by priced orders (orders.ts): what InitRisk makes */
+export const RC_CFG_ORDERS = 8;
 export const RC_SEED = Buffer.from("plrc");
 export const REC_SEED = Buffer.from("plrt");
 export const CFG_SEED = Buffer.from("plrk");
@@ -66,6 +68,17 @@ export interface Dials {
  */
 export function prepareCfg(program: PublicKey, a: { market: PublicKey; creator: PublicKey }) {
   return new TransactionInstruction({ programId: program, data: Buffer.from([8]), keys: [w(deriveRiskCfg(program, a.market, a.creator)[0]), r(a.market), r(a.creator), r(SystemProgram.programId)] });
+}
+/** The closed dex of a Core program and a mint. In it only this program opens portfolios: pools and seats. */
+export const deriveClosedDex = (program: PublicKey, percolator: PublicKey, mint: PublicKey) => PublicKey.findProgramAddressSync([Buffer.from("pldx"), percolator.toBuffer(), mint.toBuffer()], program)[0];
+/** is this Core dex closed? */
+export const dexIsClosed = (dexData: Uint8Array) => dexData[7] !== 0;
+/** Makes the closed dex: the rent (`lamports` = rent of 80 bytes), then op 26 three times (Allocate, Assign, Core's InitDex). Anybody may send it.
+ *  All of it only for a new address: if a stranger did the first step or two, send only the missing ones; one too many is refused and nothing of the transaction stays. */
+export function makeDexIxs(program: PublicKey, a: { percolator: PublicKey; mint: PublicKey; payer: PublicKey; tokenProgram: PublicKey; lamports: number }) {
+  const dex = deriveClosedDex(program, a.percolator, a.mint), vault = PublicKey.findProgramAddressSync([Buffer.from("dvlt"), dex.toBuffer()], a.percolator)[0];
+  const step = () => new TransactionInstruction({ programId: program, data: Buffer.from([26]), keys: [w(dex), w(a.payer, true), r(a.percolator), r(a.mint), w(vault), r(a.tokenProgram), r(SystemProgram.programId)] });
+  return [SystemProgram.transfer({ fromPubkey: a.payer, toPubkey: dex, lamports: a.lamports }), step(), step(), step()];
 }
 /** What goes before InitRisk in the same transaction: always these three, whatever strangers sent to the address or called before.
  *  `lamports` = rent of `RC_CFG_SIZE` bytes. */
@@ -310,7 +323,7 @@ export function lpWithdrawLocked(rcfg: Buffer, mktStatus: number): boolean {
 }
 
 export interface RiskCfg {
-  bump: number; venueMode: number; attMaxTier: number; version: number;
+  bump: number; venueMode: number; attMaxTier: number; /** 8: this pool trades only by priced orders (orders.ts); 7: an older pool, `trade` */ version: number;
   percolator: PublicKey; dex: PublicKey; market: PublicKey; lpPortfolio: PublicKey; riskAuth: PublicKey; lpAuth: PublicKey; riskKey: PublicKey;
   marketId: bigint; lambdaBps: bigint; kinkBps: bigint; utilMaxBps: bigint; spreadBps: bigint; lLaunch: bigint; lTier: bigint;
   thr: bigint[]; lev: bigint[]; epochSlots: bigint; minAgeSlots: bigint; t0Slot: bigint; ceilX100: bigint; ceilSlot: bigint;
@@ -321,7 +334,7 @@ export interface RiskCfg {
   padBps: bigint;
 }
 export function parseRiskCfg(b: Buffer): RiskCfg {
-  if (b.length !== RC_CFG_SIZE || b.readUInt32LE(0) !== 0x43524c50 || b.readUInt8(7) !== RC_CFG_VERSION) throw new Error("not a RiskCfg of this version");
+  if (b.length !== RC_CFG_SIZE || b.readUInt32LE(0) !== 0x43524c50 || (b.readUInt8(7) !== RC_CFG_VERSION && b.readUInt8(7) !== RC_CFG_ORDERS)) throw new Error("not a RiskCfg of this version");
   const pk = (o: number) => new PublicKey(b.subarray(o, o + 32)); const q = (o: number) => b.readBigUInt64LE(o);
   return {
     bump: b.readUInt8(4), venueMode: b.readUInt8(5), attMaxTier: b.readUInt8(6), version: b.readUInt8(7),

@@ -15,6 +15,6 @@ export async function stake(connection, client, wallet, symbol, log = console.lo
   // out: ask, wait, take. The wait begins when you ask, and the last deposit has a waiting time of its own
   await send(await client.poolRequestWithdraw({ receipt: receipt.publicKey, owner }));
   const { worth, request, cooldownUntil, pool } = await client.getStake(receipt.publicKey), until = request.unlockSlot > cooldownUntil ? request.unlockSlot : cooldownUntil;
-  log(`worth ${Number(worth) / 1e6} USDC, to be taken in ${slotsToText(until - pool.slot, await readSlotMs(connection))}`);
+  log(`worth ${Number(worth) / 1e6} USDC, to be taken in ${slotsToText(until - pool.slot, await readSlotMs(connection).catch(() => 400))}`); // a node that has just begun has no samples of its slot time
   return receipt.publicKey; // then: send(await client.poolWithdraw({ receipt, owner, destToken: usdc })), and poolClose({ receipt, owner }) for the rent
 }

@@ -55,7 +55,7 @@ export const MODULE_INS_RECEIPT_SIZE = 128;
 export const PROPAMM_CTX_SIZE = 272;
 export const MINT_SIZE = 82;
 
-export const DexOff = { vaultBump: 4, decimals: 5, allowFreeze: 6, quoteMint: 8, vaultPda: 40, nextMarketId: 72 } as const;
+export const DexOff = { vaultBump: 4, decimals: 5, allowFreeze: 6, closed: 7, quoteMint: 8, vaultPda: 40, nextMarketId: 72 } as const;
 export const MktOff = {
   magic: 0, status: 4, maxFrontBps: 6, marketId: 8, dex: 16, oracleAuth: 48, rewardRecipient: 80, insuranceAuth: 112,
   bufferAuth: 144, rentTo: 176, imBps: 208, mmBps: 216, liqFeeBps: 224, tradeFeeBps: 232, maxMoveBps: 240, maxOi: 248,

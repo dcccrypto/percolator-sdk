@@ -1,10 +1,18 @@
 /** Creating the accounts the programs expect: exact size, owned by the program, zeroed, and the new key signs. */
-import { PublicKey, SystemProgram, TransactionInstruction } from "@solana/web3.js";
+import { PublicKey, SystemProgram, TransactionInstruction, type Connection } from "@solana/web3.js";
 import { DEX_SIZE, MARKET_SIZE, PORTFOLIO_SIZE, ADAPTER_CFG_SIZE, MODULE_INS_RECEIPT_SIZE, PROPAMM_CTX_SIZE } from "./constants.js";
 import { initDex, createMarket, initPortfolio, type MarketTerms } from "./ix.js";
+import { inTime } from "./wait.js";
 
 /** rent-exempt lamports for an account of `size` bytes at the network's standard rate */
 export const rentExempt = (size: number): number => (128 + size) * 6_960;
+
+/** the same as the node says it. One that names more than twice the known rate is wrong, and the money would go into the account */
+export async function rentAt(conn: Pick<Connection, "getMinimumBalanceForRentExemption">, size: number): Promise<number> {
+  const n = await inTime(conn.getMinimumBalanceForRentExemption(size)), known = rentExempt(size);
+  if (!(n >= 0 && n <= 2 * known)) throw new Error(`the node says that an account of ${size} bytes costs ${n} lamports, and ${known} is the known price: ask another node`);
+  return n;
+}
 
 export const createProgramAccount = (a: { payer: PublicKey; account: PublicKey; programId: PublicKey; space: number; lamports?: number }): TransactionInstruction =>
   SystemProgram.createAccount({ fromPubkey: a.payer, newAccountPubkey: a.account, lamports: a.lamports ?? rentExempt(a.space), space: a.space, programId: a.programId });

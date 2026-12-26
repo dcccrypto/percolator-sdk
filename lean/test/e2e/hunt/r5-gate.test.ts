@@ -3,7 +3,7 @@ import { SystemProgram } from "@solana/web3.js";
 import { startWindDown, trade } from "../../../src/index.js";
 import { U, PRICE, LaunchWorld, people, order, gate, exit, send, p2p, leg, manifest, node, newcomer, rc, riskExit } from "./addon-kit.js";
 // @ts-expect-error plain js
-import { quickstart as run } from "../../../examples/quickstart.mjs";
+import { quickstart as run } from "../older-pool.mjs";
 const KINDS = ["verified", "user"] as const;
 const mk = (w: LaunchWorld, k: string) => (k === "verified" ? w.verified() : w.userMarket());
 

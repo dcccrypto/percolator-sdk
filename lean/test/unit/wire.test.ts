@@ -18,10 +18,14 @@ const key = () => Keypair.generate().publicKey;
 
 describe("funding terms, which a market keeps for ever", () => {
   it("both numbers keep to their own 16 bits", () => {
-    expect([fundingCfg(500n, 100n), fundingCfg(1000n), fundingCfg(1n, 65_535n), fundingCfg(0n)]).toEqual([(100n << 48n) | (500n << 32n), 1000n << 32n, (65_535n << 48n) | (1n << 32n), 0n]);
+    expect([fundingCfg(500n, 100n), fundingCfg(1000n, 1n), fundingCfg(1n, 65_535n), fundingCfg(0n)]).toEqual([(100n << 48n) | (500n << 32n), (1n << 48n) | (1000n << 32n), (65_535n << 48n) | (1n << 32n), 0n]);
+  });
+  it("the premium always fades: by itself in 3,600 slots, and nobody makes a market where it never does", () => {
+    expect(fundingCfg(5n)).toBe((3_600n << 48n) | (5n << 32n));
+    expect(() => fundingCfg(5n, 0n)).toThrow(/never fades/);
   });
   it("a cap that would run into the decay, a decay that does not fit, or one without funding, throws", () => {
-    for (const [cap, decay] of [[65_537n, 0n], [1_001n, 0n], [-1n, 0n], [500n, 72_000n], [500n, -1n], [0n, 100n]]) expect(() => fundingCfg(cap, decay), `${cap} ${decay}`).toThrow(RangeError);
+    for (const [cap, decay] of [[65_537n, 1n], [1_001n, 1n], [-1n, 1n], [500n, 72_000n], [500n, -1n], [0n, 100n]]) expect(() => fundingCfg(cap, decay), `${cap} ${decay}`).toThrow(RangeError);
   });
 });
 
@@ -129,7 +133,7 @@ describe("transaction plumbing", () => {
     expect(tx.instructions[0].data.readUInt32LE(1)).toBe(1_000_000);
   });
   it("a transaction that failed on the chain throws", async () => {
-    const conn = { getLatestBlockhash: async () => ({ blockhash: key().toBase58(), lastValidBlockHeight: 1 }), sendRawTransaction: async () => "sig", confirmTransaction: async () => ({ value: { err: { InstructionError: [0, { Custom: 107 }] } } }) };
+    const conn = { getLatestBlockhash: async () => ({ blockhash: key().toBase58(), lastValidBlockHeight: 1 }), sendRawTransaction: async () => "sig", getSignatureStatuses: async () => ({ context: { slot: 1 }, value: [{ slot: 1, confirmations: 1, err: { InstructionError: [0, { Custom: 107 }] }, confirmationStatus: "confirmed" }] }) };
     await expect(sendIxs(conn as never, Keypair.generate(), [ix(false)])).rejects.toThrow(/transaction sig failed/);
   });
   const samples = (numSlots: number, samplePeriodSecs: number) => ({ getRecentPerformanceSamples: async () => [{ numSlots, samplePeriodSecs }] }) as never;
@@ -177,6 +181,7 @@ describe("the add-on accounts", () => {
   it("the limited price starts only from 10,000 and then moves at most a tenth in one step, both ways", () => {
     expect([limitPrice(0n, 9_999n, 1n), limitPrice(0n, 10_000n, 1n)]).toEqual([0n, 10_000n]);
     expect([limitPrice(15_000n, 99_000n, 1_000_000n), limitPrice(15_000n, 1n, 150n)]).toEqual([16_500n, 13_500n]);
+    expect([limitPrice(12n, 1n, 150n), limitPrice(10n, 1n, 150n), limitPrice(10n, 30n, 150n)]).toEqual([11n, 10n, 11n]); // never under 10: from there no step leads back
   });
   it("a relay's plan is near when the halved rate leaves no room at all", () => { expect(pricePlan(100_000_000n, 1_000_000n, 0n, 0n, 0n, true).near).toBe(true); });
   it("a relay with a feed id of another length is not set up", () => {

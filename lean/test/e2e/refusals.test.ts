@@ -82,6 +82,19 @@ describe.skipIf(!haveElfs)("trades that the program refuses", () => {
     const other = new Map([[m.key.toBase58(), { ...w.market(m.key), dex: Keypair.generate().publicKey }]]);
     expect(simulateRefresh(w.portfolio(a.portfolio), other, w.slot)).toMatchObject({ ok: false, code: null });
   });
+  it("two markets with an old price are ordered: the first one is named", async () => {
+    const { w, m, a, b, agree } = await table(), n = w.addMarket("SECOND"), orders = [m, n].map((x) => ({ market: x.key, qty: U }));
+    agree(a.portfolio, b.portfolio, [a.kp, b.kp], orders)[0].must();
+    w.warp(2_000n);
+    // the buyer opens; then the buyer only closes, and it is the seller who opens
+    for (const [buyer, seller, who] of [[a, b, "buyer"], [b, a, "seller"]] as const) {
+      const other = who === "seller" ? await w.trader(5_000n * U) : seller;
+      const [sent, sim] = agree(buyer.portfolio, other.portfolio, [buyer.kp, other.kp], orders);
+      both(sent, sim, 106, who);
+      expect(sim).toMatchObject({ reason: expect.stringContaining(who) });
+      expect(!sim.ok && sim.market?.toBase58(), who).toBe(m.key.toBase58());
+    }
+  });
   it("a portfolio of another dex", async () => {
     const { w, m, a, agree } = await table(), dex2 = Keypair.generate(), core = w.programs.percolator;
     w.send(createDexIxs(core, { dex: dex2.publicKey, payer: w.payer.publicKey, mint: w.mint.publicKey }), [dex2]).must();

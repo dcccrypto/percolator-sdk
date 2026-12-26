@@ -20,6 +20,15 @@ it("pushfeed: random posts, aggregate and limitPrice = the program", async () =>
   }
   say("PUSH runs", n, "aggregates", wrote); void SKIP; void DEFAULT_PARAMS;
 });
+it("pushfeed: a token worth next to nothing: the limited price follows down to 10 and comes back, as limitPrice says", async () => {
+  const w = new LaunchWorld(), x = w.userMarket(), prog = w.addons.pushFeed, set = w.set.publicKey, tag = policyTagOf(Buffer.alloc(32, 7)), seen: bigint[] = [];
+  const d = w.data(x.source); d.writeBigUInt64LE(13n, 512); d.writeBigUInt64LE(w.slot, 520); w.setData(x.source, prog, d); expect(pf(d).limPrice).toBe(13n);
+  for (let i = 0; i < 24; i++) {
+    w.warp(150n); const raw = i < 14 ? 1n : 30n, ixs = [0, 1].map((k) => post(prog, { pusher: w.pushers[k].publicKey, set, keyIdx: k, entries: [{ feed: x.source, price: raw, conf: 0n, pubTime: w.time, policyTag: tag }] }));
+    for (const k of [0, 1]) { const b = pf(w.data(x.source)); w.send([ixs[k]], [w.pushers[k]]).must(); const f = pf(w.data(x.source)); if (f.aggCount === b.aggCount) continue; expect(f.price).toBe(raw); expect(f.limPrice).toBe(limitPrice(b.limPrice, raw, w.slot - b.limSlot)); seen.push(f.limPrice); }
+  }
+  expect(seen.length).toBeGreaterThan(20); expect(seen.reduce((m, v) => (v < m ? v : m))).toBe(10n); expect(seen.at(-1)).toBeGreaterThan(15n);
+});
 it("user market: feed paused, then closed by its admin; gate, record, an uncovered holder", async () => {
   const w = new LaunchWorld(), x = w.userMarket(), [a, b, d] = await people(w, 3), pfp = w.addons.pushFeed, set = w.set.publicKey, adm = w.feedAdmin;
   w.send(await order(w, x, d, true, 5n * U), [d.kp]).must(); p2p(w, x.market, a, b, 2n * U);

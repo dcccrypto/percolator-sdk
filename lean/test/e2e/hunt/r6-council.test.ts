@@ -6,7 +6,7 @@ import { World } from "../world.js";
 import { U, PRICE, LaunchWorld, rc, riskExitFallback, order, exit, gate, p2p, leg, people, node, newcomer, manifest, send, type Launched, type Trader } from "./addon-kit.js";
 import { holder, own, pooled, put } from "./kit.js";
 // @ts-expect-error plain .mjs
-import { quickstart as run } from "../../../examples/quickstart.mjs";
+import { quickstart as run } from "../older-pool.mjs";
 
 const KINDS = ["verified", "user"] as const, make = (w: LaunchWorld, k: string) => (k === "user" ? w.userMarket() : w.verified());
 const old = (w: LaunchWorld, x: Launched) => w.warp(w.market(x.market).maxStaleness + 10n);

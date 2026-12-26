@@ -8,13 +8,19 @@ import { join } from "node:path";
 import { address, lamports } from "@solana/kit";
 import { Keypair, PublicKey, SYSVAR_CLOCK_PUBKEY, type Connection, type TransactionInstruction } from "@solana/web3.js";
 import { World, haveElfs, elf, U, PRICE } from "./world.js";
-import { MARKET_SIZE, PORTFOLIO_SIZE, companions, createProgramAccount, depositCollateral, fundingCfg, insInitPool, type CompanionDeployment } from "../../src/index.js";
+import { DEX_SIZE, MARKET_SIZE, PORTFOLIO_SIZE, companions, createProgramAccount, depositCollateral, deriveDexVault, fundingCfg, insInitPool, type CompanionDeployment } from "../../src/index.js";
 import { derivePushFeed, initRootIxs, registerSource, setPush } from "../../src/companions/feedrelay.js";
 import { initLauncher, registerFeed } from "../../src/companions/launcher.js";
+import { deriveClosedDex, makeDexIxs } from "../../src/companions/risk.js"; // an operator's: not offered by the package
+import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { DEFAULT_PARAMS, initRoot, initSet, policyTagOf, post } from "../../src/companions/pushfeed.js";
 
 const DIR = process.env.LEAN_ADDON_ELF_DIR ?? "", SO = { launcher: "launcher", feedRelay: "feed_relay", pushFeed: "push_feed", riskController: "risk_controller" } as const;
-export const haveAddons = haveElfs && existsSync(elf("insurance_module")) && Object.values(SO).every((n) => existsSync(join(DIR, `${n}.so`)));
+const have = (dir: string) => dir !== "" && haveElfs && existsSync(elf("insurance_module")) && Object.values(SO).every((n) => existsSync(join(dir, `${n}.so`)));
+export const haveAddons = have(DIR);
+/** the add-on programs of pools that take signed orders (a RiskController that makes cfg version 8): their own folder, so both kinds are tested in one run */
+export const ORDERS_DIR = process.env.LEAN_ORDERS_ELF_DIR ?? "";
+export const haveOrders = have(ORDERS_DIR);
 const L = companions.launcher, F = companions.feedRelay, P = companions.pushFeed, R = companions.riskController;
 const LOADER = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111"), COOL = 150n, DELAY = 4_500n;
 
@@ -27,25 +33,36 @@ export interface Launched {
 export class LaunchWorld extends World {
   readonly addons: Record<keyof typeof SO, PublicKey>;
   readonly registrar = Keypair.generate(); readonly protocol = Keypair.generate(); readonly feedAdmin = Keypair.generate(); readonly pushers = [0, 1, 2].map(() => Keypair.generate());
-  readonly lcfg = Keypair.generate(); readonly registry = Keypair.generate(); readonly set = Keypair.generate();
+  lcfg = Keypair.generate(); readonly registry = Keypair.generate(); readonly set = Keypair.generate();
   private readonly pyth = Keypair.generate().publicKey; private readonly receiver = Keypair.generate().publicKey;
   private readonly policy = Buffer.alloc(32, 7); private sources = 0;
 
-  /** `start`: the slot and the unix second it begins at */
-  constructor(private readonly start = { slot: 1_000n, time: 1_750_000_000n }) {
+  /** `start`: the slot and the unix second it begins at. `dir`: the folder with the add-on programs */
+  constructor(private readonly start = { slot: 1_000n, time: 1_750_000_000n }, private readonly dir = DIR) {
     super();
     this.clock(start.slot);
-    this.addons = Object.fromEntries(Object.entries(SO).map(([k, file]) => [k, this.load(join(DIR, `${file}.so`))])) as Record<keyof typeof SO, PublicKey>;
-    const { launcher, feedRelay, pushFeed } = this.addons, admin = this.admin.publicKey;
+    this.addons = Object.fromEntries(Object.entries(SO).map(([k, file]) => [k, this.load(join(dir, `${file}.so`))])) as Record<keyof typeof SO, PublicKey>;
+    const { feedRelay, pushFeed } = this.addons, admin = this.admin.publicKey;
     for (const k of [this.registrar, this.protocol, this.feedAdmin, ...this.pushers]) this.fund(k.publicKey);
     this.send(initRootIxs(feedRelay, { authority: admin, registrar: this.registrar.publicKey, pythPushProg: this.pyth, ownerPyth: this.receiver }), [this.admin]).must();
-    this.send([this.fresh(this.lcfg, launcher, L.LAUNCHER_CFG_SIZE), this.fresh(this.registry, launcher, L.FEED_REGISTRY_SIZE), initLauncher(launcher, {
-      cfg: this.lcfg.publicKey, percolator: this.programs.percolator, dex: this.dex.publicKey, protocolOwner: this.protocol.publicKey, insuranceModule: this.programs.insuranceModule,
-      oracleAdapter: this.programs.oracleAdapter, protocolBps: 2000n, bufferBps: 1200n, minTradeFeeBps: 10n, bufCooldown: COOL, bufDelay: DELAY, feedOwners: [this.receiver], authority: admin, registry: this.registry.publicKey, feedRelay, pythPushProg: this.pyth,
-    })], [this.lcfg, this.registry, this.admin]).must();
+    this.launcherCfg(this.registry);
     this.send([initRoot(pushFeed, { authority: admin, admin: this.feedAdmin.publicKey, guardian: this.feedAdmin.publicKey, pauser0: this.feedAdmin.publicKey, pauser1: this.protocol.publicKey, addDelaySlots: 216_000n })], [this.admin]).must();
     this.send([this.fresh(this.set, pushFeed, P.SET_SIZE), initSet(pushFeed, { set: this.set.publicKey, admin: this.feedAdmin.publicKey, params: DEFAULT_PARAMS, keys: this.pushers.map((k) => k.publicKey) })], [this.set, this.feedAdmin]).must();
     this.send([setPush(feedRelay, { registrar: this.registrar.publicKey, pushProg: pushFeed, pushSet: this.set.publicKey })], [this.registrar]).must();
+  }
+  private launcherCfg(registry: Keypair) {
+    const { launcher, feedRelay } = this.addons;
+    this.send([this.fresh(this.lcfg, launcher, L.LAUNCHER_CFG_SIZE), this.fresh(registry, launcher, L.FEED_REGISTRY_SIZE), initLauncher(launcher, {
+      cfg: this.lcfg.publicKey, percolator: this.programs.percolator, dex: this.dex.publicKey, protocolOwner: this.protocol.publicKey, insuranceModule: this.programs.insuranceModule,
+      oracleAdapter: this.programs.oracleAdapter, protocolBps: 2000n, bufferBps: 1200n, minTradeFeeBps: 10n, bufCooldown: COOL, bufDelay: DELAY, feedOwners: [this.receiver], authority: this.admin.publicKey, registry: registry.publicKey, feedRelay, pythPushProg: this.pyth,
+    })], [this.lcfg, registry, this.admin]).must();
+  }
+  /** From here on the world's dex is the closed one, with a launcher cfg of its own: pools of users' markets that take signed orders are only allowed there. */
+  private close() {
+    const controller = this.addons.riskController, percolator = this.programs.percolator, mint = this.mint.publicKey, dex = deriveClosedDex(controller, percolator, mint);
+    if (this.dex.publicKey.equals(dex)) return;
+    this.send(makeDexIxs(controller, { percolator, mint, payer: this.payer.publicKey, tokenProgram: TOKEN_PROGRAM_ID, lamports: this.rent(DEX_SIZE) })).must();
+    this.dex = { publicKey: dex }; this.vault = deriveDexVault(percolator, dex)[0]; this.lcfg = Keypair.generate(); this.launcherCfg(Keypair.generate());
   }
   /** an upgradeable program whose upgrade authority is `admin` */
   load(file: string) {
@@ -107,6 +124,7 @@ export class LaunchWorld extends World {
   }
   /** a market on a PushFeed feed, with its creator's pool. `relay: false`: stopped after LaunchMarket */
   userMarket(o: { money?: bigint; capUsd?: bigint; relay?: boolean } = {}): Launched {
+    if (this.dir === ORDERS_DIR) this.close();
     const feed = Keypair.generate(), capUsd = o.capUsd ?? 1_000_000n * U, pf = this.addons.pushFeed, set = this.set.publicKey;
     this.send([this.fresh(feed, pf, P.FEED_SIZE), P.initFeed(pf, { feed: feed.publicKey, set, admin: this.feedAdmin.publicKey, unitExp: 0, policyHash: this.policy, capUsd })], [feed, this.feedAdmin]).must();
     this.warp(1n); this.post({ kind: "user", source: feed.publicKey, feedId: set.toBuffer() }, PRICE);

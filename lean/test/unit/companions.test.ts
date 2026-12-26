@@ -10,6 +10,7 @@ import * as pushFeed from "../../src/companions/public/pushfeed.js";
 import * as risk from "../../src/companions/public/risk.js";
 import * as riskExit from "../../src/companions/public/risk-exit.js";
 import * as fallback from "../../src/companions/public/risk-exit-fallback.js";
+import * as orders from "../../src/companions/public/orders.js";
 import { retireSource, derivePushFeed } from "../../src/companions/feedrelay.js";
 import { activate } from "../../src/companions/launcher.js";
 import { post } from "../../src/companions/pushfeed.js";
@@ -24,14 +25,15 @@ describe("what the package offers of the add-ons", () => {
     ["launcher", launcher, "CANON CANON_MARK FEED_REGISTRY_SIZE LAUNCHER_CFG_SIZE MARKET_RECORD_SIZE ORACLE_CLASS PYTH_PUSH_PROGRAM activate deriveBufferPool deriveSplitPda launchMarket markHeadroomOk parseLauncherCfg parseMarketRecord pythPriceE6 registryIndex"],
     ["feedrelay", feedRelay, "DEFAULT_MIN_FUND_DT FUND_CARRY_DEN RELAY_CFG_SIZE RELAY_VERSION RERR ROOT_SIZE SOURCE_PUSH SOURCE_PYTH_V2 USER_MARKET crank crankLanded deriveRelayPda deriveRelayRoot fundingGapSlots fundingRegime holdSlots initRelay maxMinFundDt parseRelayCfg parseRelayRoot userMaxOi userTermsOk"],
     ["pushfeed", pushFeed, "FEED_SIZE KEYS_MAX LIMIT ROOT_SIZE SET_SIZE deriveRoot initFeed limitPrice parseFeed parseRoot parseSet"],
-    ["risk", risk, "MAX_OTHERS NO_LIMIT PAD_MAX PAD_MIN RC_CFG_SIZE RC_CFG_VERSION REC_SIZE REFUSAL_TEXT RERR assertCfgBound baseImr crank deriveRcPda deriveRiskCfg deriveTakerRec dynImr effCeil feedCheck gapBps initRisk isUserMarket lpModel lpWithdraw lpWithdrawLocked nCap openRefusal parseRiskCfg parseTakerRec prepareCfg prepareCfgIxs tieOk tierOf utilFee wOf"],
+    ["risk", risk, "MAX_OTHERS NO_LIMIT PAD_MAX PAD_MIN RC_CFG_ORDERS RC_CFG_SIZE RC_CFG_VERSION REC_SIZE REFUSAL_TEXT RERR assertCfgBound baseImr crank deriveRcPda deriveRiskCfg deriveTakerRec dynImr effCeil feedCheck gapBps initRisk isUserMarket lpModel lpWithdraw lpWithdrawLocked nCap openRefusal parseRiskCfg parseTakerRec prepareCfg prepareCfgIxs tieOk tierOf utilFee wOf"],
     ["risk-exit", riskExit, "EXIT_WINDOW_TEXT MAXQ buildExit buildTrade priceGate orderIxs worthOf"],
     ["risk-exit-fallback", fallback, "exitWithSplitFallback isHandOffRefusal"],
+    ["orders", orders, "ALL ASK_DELAY ASK_LIFE FORCE_AGAIN FORCE_AGE FORCE_BACK FRESH_SLOTS KEYS MAX_PRICE MOST_SLOTS OERR ORDER_GAP ORDER_SIZE ORDER_TAG OrderServers PUSH_AGE PUSH_DELAY PUSH_LIFE REST_BIT SEAT_SIZE askClose cancelResting closeLine closeSeat closeStep closeWinner deriveSeat dropClose fillEvent findSeats fresh lossBook mayTrade newSeatIxs openSeat orderIx orderMessage parseOrder parseSeat prepareSeatIxs readSeat restFree restOpen seatFields seatRecord seatWithdraw seatWithdrawable setKey settleClose signOrderIx"],
   ];
   it.each(offered)("public/%s.ts exports exactly its list", (_, mod, list) => expect(Object.keys(mod).sort()).toEqual(names(list)));
   it("there is no other module in public/, and `companions` has nothing else", () => {
     expect(readdirSync(`${root}src/companions/public`).sort()).toEqual(offered.map(([n]) => `${n}.ts`).sort());
-    expect(Object.keys(companions).sort()).toEqual(names("COMPANION_ERROR_BANDS CompanionClient companionsFromManifest describeCompanionError feedRelay launcher pushFeed readMarketCreator readRiskCfg readRiskPool riskController riskExit riskExitFallback"));
+    expect(Object.keys(companions).sort()).toEqual(names("COMPANION_ERROR_BANDS CompanionClient companionsFromManifest describeCompanionError feedRelay launcher orderErrorText poolOrders pushFeed readMarketCreator readRiskCfg readRiskPool riskController riskExit riskExitFallback"));
   });
   it("the add-on clients are the pinned copies", () => {
     expect(execFileSync("node", ["scripts/sync-companions.mjs"], { cwd: root, encoding: "utf8" })).toContain("match PINS.json");
@@ -94,13 +96,19 @@ describe("the add-ons of a stack manifest", () => {
   const manifest = (programs: object, singletons: object = {}) => ({ schema: "percolator-lean-stack/1", programs, singletons });
   const all = { launcher: { id: String(key(1)) }, feed_relay: { id: String(key(2)) }, push_feed: { id: String(key(3)) }, risk_controller: { id: String(key(4)) } };
   it("names the programs that it has and the launcher cfg", () => {
-    expect(companionsFromManifest(manifest(all, { launcherCfg: String(key(5)) }))).toEqual({ programs: { launcher: key(1), feedRelay: key(2), pushFeed: key(3), riskController: key(4) }, launcherCfgs: [key(5)] });
-    expect(companionsFromManifest(manifest({ risk_controller: all.risk_controller }))).toEqual({ programs: { riskController: key(4) }, launcherCfgs: [] });
+    expect(companionsFromManifest(manifest(all, { launcherCfg: String(key(5)) }))).toEqual({ programs: { launcher: key(1), feedRelay: key(2), pushFeed: key(3), riskController: key(4) }, launcherCfgs: [key(5)], orderServers: [] });
+    expect(companionsFromManifest(manifest({ risk_controller: all.risk_controller }))).toEqual({ programs: { riskController: key(4) }, launcherCfgs: [], orderServers: [] });
   });
   it("refuses what would give a deployment that recognises nothing", () => {
     for (const cfg of [undefined, "", "x"]) expect(() => companionsFromManifest(manifest(all, { launcherCfg: cfg })), `cfg ${cfg}`).toThrow(/launcherCfg/);
     expect(() => companionsFromManifest(manifest({ push_feed: { id: "x" } }))).toThrow(/push_feed/);
     for (const m of [null, {}, { schema: "other/1" }]) expect(() => companionsFromManifest(m)).toThrow(/not a stack manifest/);
+  });
+  it("price servers: three different wss addresses, or none", () => {
+    const of = (orderServers: unknown) => companionsFromManifest({ ...manifest({}), orderServers }).orderServers, good = ["wss://a.example/x", "wss://b.example/", "ws://127.0.0.1:8001/"];
+    expect(of(good)).toEqual(good);
+    expect([of(undefined), of(null)]).toEqual([[], []]);
+    for (const bad of [[], good.slice(1), [good[0], good[0], good[1]], [...good, "wss://c.example/"], ["ws://a.example/", good[0], good[1]], ["https://a.example/", good[0], good[1]], ["x", good[0], good[1]], good.join(), {}]) expect(() => of(bad), JSON.stringify(bad)).toThrow(/three different wss/);
   });
   it("an id that is not text is not a key, though a number would make one", () => {
     expect(() => companionsFromManifest(manifest({ push_feed: { id: 5 } }))).toThrow(/push_feed/);

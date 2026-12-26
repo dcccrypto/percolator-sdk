@@ -18,6 +18,9 @@
  * A Core RefreshPortfolio of the holder comes first wherever Core asks for settled positions: before ClearPosition, and before a Trade
  * if the portfolio has a place in another market.
  *
+ * A pool of version 8 takes signed orders only (orders.ts) and refuses the program's Trade (1040): `orderIxs`, `buildTrade` and `priceGate` throw
+ * there, and so does `buildExit` wherever its way would be that Trade. The ways through Core, which nobody has to sign, stay.
+ *
  * `EXIT_WINDOW_TEXT` is the wording for users. It promises little on purpose; what the risk window is, and what happens past it,
  * is written in percolator-lean, docs/risk-spec-2.11.md, only.
  */
@@ -48,6 +51,8 @@ export interface Exit {
   rest: bigint;
 }
 export const MAXQ = rc.U64_MAX;
+const SIGNED_ONLY = "this pool takes signed orders only: companions.poolOrders";
+const signedOnly = (cfg: Pick<rc.RiskCfg, "version">) => cfg.version === rc.RC_CFG_ORDERS;
 
 export const EXIT_WINDOW_TEXT =
   "While the pool is inside its risk window and your own position is solvent, you can close your whole position with no " +
@@ -106,11 +111,13 @@ function gateOf(s: Snapshot, market: PublicKey, m: Market, cfg: rc.RiskCfg, proo
 
 type Rec = Parameters<typeof rc.recordFirst>[2];
 const recordFor = (program: PublicKey, rec: { owner: PublicKey; data?: Buffer } | null | undefined): rc.TakerRec | null => (rec && rec.data && rc.isRecord(program, rec) ? rc.parseTakerRec(rec.data) : null);
-/** An order against the pool, with the refresh that a taker with other markets needs. Not reduce-only: `limitPx` or `rc.NO_LIMIT`, and `feedProof`. The price
+/** An order against a pool of version 7, with the refresh that a taker with other markets needs. Not reduce-only: `limitPx` or `rc.NO_LIMIT`, and `feedProof`. The price
  *  check is put before the order when the program wants it: a reduce-only order that the record covers goes without, and so at any time.
- *  `m`, `taker`, `rec` (the account at the taker's record address, null = none): from one read. `first`: instructions before all others, for example the relay's crank. */
-export function orderIxs(a: PoolKeys & { m: Market; taker: Portfolio; rec: (NonNullable<Rec> & { data: Buffer }) | null; takerPortfolio: PublicKey; takerOwner: PublicKey; buys: boolean; qty: bigint; limitPx?: rc.LimitPx; reduceOnly?: boolean; first?: TransactionInstruction[] }): TransactionInstruction[] {
+ *  `riskCfg`: the pool's parsed cfg. `m`, `taker`, `rec` (the account at the taker's record address, null = none): from one read. `first`: instructions before all others, for example the relay's crank. */
+export function orderIxs(a: PoolKeys & { riskCfg: Pick<rc.RiskCfg, "version">; m: Market; taker: Portfolio; rec: (NonNullable<Rec> & { data: Buffer }) | null; takerPortfolio: PublicKey; takerOwner: PublicKey; buys: boolean; qty: bigint; limitPx?: rc.LimitPx; reduceOnly?: boolean; first?: TransactionInstruction[] }): TransactionInstruction[] {
   if (a.rec === undefined) throw new Error("orderIxs: read the account at the taker's record address (null = none): without it a stranger who sent lamports there makes the first order fail");
+  if (!a.riskCfg) throw new Error("orderIxs: pass the pool's parsed risk cfg (riskCfg): a pool of signed orders only takes no order from here");
+  if (signedOnly(a.riskCfg)) throw new Error(SIGNED_ONLY);
   const held = marketsOf(a.taker), others = held.some((h) => !h.market.equals(a.market)), leg = openLeg(a.taker, a.market), worth = worthOf(a.m, leg);
   const free = !!a.reduceOnly && !!leg && (leg.sideName === "long") !== a.buys && coveredOf(a.m, leg, recordFor(a.program, a.rec)) >= (a.qty < worth ? a.qty : worth);
   if (!free && !a.feedProof) throw new Error("an order that the taker's record does not cover needs the market's price accounts (feedProof)");
@@ -141,12 +148,14 @@ async function readPool(conn: Reader, a: Omit<PoolKeys, "rcPda">, portfolio?: Pu
 export async function priceGate(conn: Reader, a: Omit<PoolKeys, "rcPda" | "feedProof"> & { feedProof: rc.FeedProof }, order?: { takerPortfolio: PublicKey; buys: boolean; qty: bigint }): Promise<Gate> {
   if (!a.feedProof) throw new Error("priceGate needs the market's price accounts (feedProof): the market has no relay, or it is not set up yet");
   const { s, m, lp, cfg } = await readPool(conn, a, order?.takerPortfolio);
+  // the check of `gateOf` is not the one of a signed order: its answer would be wrong there
+  if (signedOnly(cfg)) throw new Error(`${SIGNED_ONLY}. The price servers say whether an opening is let in`);
   return gateOf(s, a.market, m, cfg, a.feedProof, order ? oiAfter(a.market, m, s.portfolio(order.takerPortfolio), lp, order.buys, order.qty) : m.oiLong > m.oiShort ? m.oiLong : m.oiShort);
 }
 /** `orderIxs`, reading the pool and the taker. */
 export async function buildTrade(conn: Reader, a: PoolKeys & { takerPortfolio: PublicKey; takerOwner: PublicKey; buys: boolean; qty: bigint; limitPx?: rc.LimitPx; reduceOnly?: boolean; first?: TransactionInstruction[] }) {
-  const { s, m, rec } = await readPool(conn, a, a.takerPortfolio);
-  return orderIxs({ ...a, m, taker: s.portfolio(a.takerPortfolio), rec });
+  const { s, m, rec, cfg } = await readPool(conn, a, a.takerPortfolio);
+  return orderIxs({ ...a, riskCfg: cfg, m, taker: s.portfolio(a.takerPortfolio), rec });
 }
 
 /** why the pool does not take the part of an exit that no record covers */
@@ -156,7 +165,8 @@ const EXIT_REFUSAL: Record<rc.Refusal, string> = {
 };
 /** Leave the market with `qty` contracts (default: everything). No steps = nothing to leave. `rest` above 0: the covered part goes now, the
  *  rest needs another call after it. On an old price, when no covered part can go, a wish to close a part is refused here (throws): only a
- *  whole exit may wind the market down. The order is reduce-only; a part that no record covers pays the pool's spread, at most the edge of Core's band. */
+ *  whole exit may wind the market down. The order is reduce-only; a part that no record covers pays the pool's spread, at most the edge of Core's band.
+ *  Version 8 pool: throws where an order would be needed; what is left are the ways through Core (ended market, price too old, side cut). */
 export async function buildExit(conn: Reader, a: ExitCtx, qty: bigint = MAXQ): Promise<Exit> {
   if (qty <= 0n) throw new RangeError(`exit: qty must be above 0, got ${qty}`);
   const { s, m, lp: L, cfg, dead, rec } = await readPool(conn, a, a.holderPortfolio, true), H = s.portfolio(a.holderPortfolio);
@@ -174,8 +184,9 @@ export async function buildExit(conn: Reader, a: ExitCtx, qty: bigint = MAXQ): P
   if (trade && old) { // only at the mark, and only as much as the LP can close itself; nothing if it owes more than it has (Core: 107)
     const lp = openLeg(L, a.market), can = lp && lp.side !== leg.side && rc.freshState(m, L, a.market).debt === 0n ? worthOf(m, lp) : 0n;
     if (can < most) most = can;
-    trade = most > 0n;
+    trade = !signedOnly(cfg) && most > 0n;
   }
+  if (trade && signedOnly(cfg)) throw new Error(`${SIGNED_ONLY}. It refuses the reduce-only Trade: a seat closes with a signed reduce-only order, or asks a close on chain (companions.poolOrders.askClose) when the price servers are away`);
   if (trade) {
     const free = covered > 0n, send = !free || most >= ask ? qty : most, rest = !free || most >= ask ? 0n : ask - most;
     if (!free) {
