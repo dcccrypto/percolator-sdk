@@ -22,13 +22,13 @@ const names = (s: string) => s.split(" ").sort();
 describe("what the package offers of the add-ons", () => {
   // a new name is a decision: it is added here on purpose
   const offered: [string, object, string][] = [
-    ["launcher", launcher, "CANON CANON_MARK FEED_REGISTRY_SIZE LAUNCHER_CFG_SIZE MARKET_RECORD_SIZE ORACLE_CLASS PYTH_PUSH_PROGRAM activate deriveBufferPool deriveSplitPda launchMarket markHeadroomOk parseLauncherCfg parseMarketRecord pythPriceE6 registryIndex"],
-    ["feedrelay", feedRelay, "DEFAULT_MIN_FUND_DT FUND_CARRY_DEN RELAY_CFG_SIZE RELAY_VERSION RERR ROOT_SIZE SOURCE_PUSH SOURCE_PYTH_V2 USER_MARKET crank crankLanded deriveRelayPda deriveRelayRoot fundingGapSlots fundingRegime holdSlots initRelay maxMinFundDt parseRelayCfg parseRelayRoot userMaxOi userTermsOk"],
+    ["launcher", launcher, "CANON CANON_MARK FEED_REGISTRY_SIZE FEE_SPLIT LAUNCHER_CFG_SIZE MARKET_RECORD_SIZE MIN_POOL_SHARES ORACLE_CLASS PYTH_PUSH_PROGRAM activate deriveBufferPool deriveSplitPda distribute feeParts isOurBufferPool launchMarket markHeadroomOk parseLauncherCfg parseMarketRecord pythPriceE6 registryIndex"],
+    ["feedrelay", feedRelay, "DEFAULT_MIN_FUND_DT FUND_CARRY_DEN RELAY_CFG_SIZE RELAY_VERSION RERR ROOT_SIZE SOURCE_PUSH SOURCE_PYTH_V2 USER_MARKET crank crankLanded deriveRelayPda deriveRelayRoot fundingGapSlots fundingRegime holdSlots initRelay maxMinFundDt paceRoom parseRelayCfg parseRelayRoot userMaxOi userTermsOk"],
     ["pushfeed", pushFeed, "FEED_SIZE KEYS_MAX LIMIT ROOT_SIZE SET_SIZE deriveRoot initFeed limitPrice parseFeed parseRoot parseSet"],
     ["risk", risk, "MAX_OTHERS NO_LIMIT PAD_MAX PAD_MIN RC_CFG_ORDERS RC_CFG_SIZE RC_CFG_VERSION REC_SIZE REFUSAL_TEXT RERR assertCfgBound baseImr crank deriveRcPda deriveRiskCfg deriveTakerRec dynImr effCeil feedCheck gapBps initRisk isUserMarket lpModel lpWithdraw lpWithdrawLocked nCap openRefusal parseRiskCfg parseTakerRec prepareCfg prepareCfgIxs tieOk tierOf utilFee wOf"],
     ["risk-exit", riskExit, "EXIT_WINDOW_TEXT MAXQ buildExit buildTrade priceGate orderIxs worthOf"],
     ["risk-exit-fallback", fallback, "exitWithSplitFallback isHandOffRefusal"],
-    ["orders", orders, "ALL ASK_DELAY ASK_LIFE FORCE_AGAIN FORCE_AGE FORCE_BACK FRESH_SLOTS KEYS MAX_PRICE MOST_SLOTS OERR ORDER_GAP ORDER_SIZE ORDER_TAG OrderServers PUSH_AGE PUSH_DELAY PUSH_LIFE REST_BIT SEAT_SIZE askClose cancelResting closeLine closeSeat closeStep closeWinner deriveSeat dropClose fillEvent findSeats fresh lossBook mayTrade newSeatIxs openSeat orderIx orderMessage parseOrder parseSeat prepareSeatIxs readSeat restFree restOpen seatFields seatRecord seatWithdraw seatWithdrawable setKey settleClose signOrderIx"],
+    ["orders", orders, "ALL ASK_DELAY ASK_LIFE FRESH_SLOTS KEYS MAX_PRICE MOST_SLOTS OERR ORDER_GAP ORDER_SIZE ORDER_TAG OrderServers PUSH_AGE PUSH_DELAY PUSH_LIFE REST_BIT SEAT_SIZE askClose cancelResting closeLine closeSeat closeStep closeUnder closeWinner deriveSeat dropClose endWait fillEvent findSeats fresh lossBook markWaits mayTrade newSeatIxs openSeat orderIx orderMessage parseOrder parseSeat prepareSeatIxs readSeat restFree restOpen seatFields seatRecord seatWithdraw seatWithdrawable setKey settleClose signOrderIx"],
   ];
   it.each(offered)("public/%s.ts exports exactly its list", (_, mod, list) => expect(Object.keys(mod).sort()).toEqual(names(list)));
   it("there is no other module in public/, and `companions` has nothing else", () => {
@@ -48,7 +48,7 @@ describe("errors", () => {
       for (const [name, n] of Object.entries(b.names)) expect(owners.get(n), `${c}.${name} ${n}`).toBe(c);
     }
   });
-  it.each([[982, "feedRelay", "userTerms"], [983, "feedRelay", "oiCap"], [1033, "riskController", "feedProof"], [1034, "riskController", "feedGate"], [1300, "pushFeed", "badRoot"], [1318, "pushFeed", "badRecipient"]] as const)("%i is %s.%s, and no other add-on's", (code, companion, name) => {
+  it.each([[982, "feedRelay", "userTerms"], [983, "feedRelay", "oiCap"], [984, "feedRelay", "noPool"], [1136, "launcher", "badRiskCfg"], [1033, "riskController", "feedProof"], [1034, "riskController", "feedGate"], [1300, "pushFeed", "badRoot"], [1318, "pushFeed", "badRecipient"]] as const)("%i is %s.%s, and no other add-on's", (code, companion, name) => {
     expect(describeCompanionError(code)).toEqual({ companion, code, name });
     expect(describeCompanionError(code, companion)).toEqual({ companion, code, name });
     for (const other of Object.keys(COMPANION_ERROR_BANDS) as (keyof typeof COMPANION_ERROR_BANDS)[]) if (other !== companion) expect(describeCompanionError(code, other)).toBeNull();
@@ -85,9 +85,9 @@ describe("a number that does not fit is refused, not cut to another one", () => 
   });
   it("a relay root with a false count is refused as such", () => {
     const b = Buffer.alloc(feedRelay.ROOT_SIZE);
-    b.writeUInt32LE(0x54525246, 0); b.writeBigUInt64LE(56n, 8);
-    expect(feedRelay.parseRelayRoot(b).entries).toHaveLength(56);
-    b.writeBigUInt64LE(57n, 8);
+    b.writeUInt32LE(0x54525246, 0); b.writeBigUInt64LE(55n, 8);
+    expect(feedRelay.parseRelayRoot(b).entries).toHaveLength(55);
+    b.writeBigUInt64LE(56n, 8);
     expect(() => feedRelay.parseRelayRoot(b)).toThrow(/out of range/);
   });
 });

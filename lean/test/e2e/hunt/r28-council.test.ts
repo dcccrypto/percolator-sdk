@@ -92,9 +92,9 @@ describe("F3: nobody has cranked for `maxStaleness`, and the pushers go on", () 
     const x = await old(true, -100n, 10n, "half"), { s, t } = x, seat = (await t.seat()).address; s.w.send([po.askClose(s.x.keys, { seat, signer: s.me, qty: buy.qty / 2n, worst: part(true, -50n) })], [s.wallet]).must(); s.w.warp(16n); s.w.post(s.x, part(true, 10n));
     const r = await x.step(); expect(r.crank).toBeUndefined(); s.w.send(r.settle!).must(); expect(t.size()).toBe(buy.qty / 2n); expect(s.w.mark(s.x)).toBe(x.mark);
   }, 60_000);
-  for (const pools of [false, true]) it(`a price of 60 slots is one, of 61 is none${pools ? ", also after a close by the pool whose time is over" : ""}: then it says that the market has none`, async () => {
+  for (const pools of [false, true]) it(`a price of 150 slots is one, as the relay takes it, of 151 is none${pools ? ", also after a close by the pool whose time is over" : ""}: then it says that the market has none`, async () => {
     const x = await old(true, -100n, 10n), { s, t } = x, seat = (await t.seat()).address, k = s.x.keys; if (pools) { const d = s.w.data(k.cfg); d.writeBigUInt64LE(40_000n * U, 392); d.writeBigUInt64LE(s.w.mark(s.x), 400); d.writeBigUInt64LE(s.w.slot, 408); s.w.setData(k.cfg, k.program, d); s.w.send([po.closeWinner(k, { seat, portfolio: t.account })]).must(); s.w.warp(151n); s.w.post(s.x, part(true, 10n)); }
-    s.w.warp(60n); expect((await x.step()).ixs.length).toBeGreaterThan(0); s.w.warp(1n); expect(await failed(x.step())).toMatch(/no price for a long time/);
+    s.w.warp(150n); expect((await x.step()).ixs.length).toBeGreaterThan(0); s.w.warp(1n); expect(await failed(x.step())).toMatch(/no price for a long time/);
   }, 60_000);
   it("the pool closes the seat and holds half of it: its half needs no crank, though the owner asked for all", async () => {
     const x = await old(true, -100n, 10n, "half"), { s, t } = x, seat = (await t.seat()).address, k = s.x.keys, d = s.w.data(k.cfg); d.writeBigUInt64LE(40_000n * U, 392); d.writeBigUInt64LE(s.w.mark(s.x), 400); d.writeBigUInt64LE(s.w.slot, 408); s.w.setData(k.cfg, k.program, d); s.w.send([po.closeWinner(k, { seat, portfolio: t.account })]).must();
@@ -120,7 +120,7 @@ describe("F3: nobody has cranked for `maxStaleness`, and the pushers go on", () 
   for (const long of [true, false]) for (const flat of ["half", "none"] as const) for (const [during, now] of [[-100n, 10n], [-300n, 5n], [-160n, -160n]] as const) it(`${long ? "a long" : "a short"}, the pool holds ${flat} of it, token ${during} then ${now}: no settling that is refused, no crank too many, and it closes`, async () => {
     const x = await old(long, during, now, flat), r = await x.close(() => now, now < -100n ? part(long, -250n) : undefined); expect(r.size).toBe(0n); const n = (what: string) => r.did.filter((d) => d === what).length;
     // 16 % away the pool's half goes at once, and the rest waits until the cranks have brought the market's price within Core's 10 %
-    if (now > 0n) { expect(r.did[0]).toBe("ask"); expect([n("settle"), n("crank")]).toEqual([1, 1]); } else { expect(n("settle")).toBe(flat === "half" ? 2 : 1); expect(n("crank")).toBeGreaterThan(5); expect(n("crank")).toBeLessThan(12); }
+    if (now > 0n) { expect(r.did[0]).toBe("ask"); expect([n("settle"), n("crank")]).toEqual([1, now > 9n ? 2 : 1]); /* 0.9 % each */ } else { expect(n("settle")).toBe(flat === "half" ? 2 : 1); expect(n("crank")).toBeGreaterThan(5); expect(n("crank")).toBeLessThan(25); /* a 1500th a slot */ }
   }, 60_000);
 });
 
@@ -145,43 +145,36 @@ it("a wish of more than 100 slots that can be filled now is settled, not asked a
   s.w.send((await step()).ixs, [s.wallet]).must(); s.w.warp(110n); expect((await step()).ixs).toHaveLength(2); s.w.post(s.x, PRICE); const r = await step(); expect(r.ixs).toEqual([]); s.w.send(r.settle!).must(); expect(t.size()).toBe(0n);
 });
 
-for (const long of [true, false]) it(`${long ? "a long" : "a short"}: the pool has just begun to close the seat, and only the wish's time has come: it goes alone, so not further than 10 % from the market's price`, async () => {
+for (const long of [true, false]) it(`${long ? "a long" : "a short"}: the pool has just begun to close the seat: its part goes at once, whatever the price is, though the wish beside it may not go so far`, async () => {
   const s = setUp(), t = await seated(s), k = s.x.keys; expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy, buys: long, worst: part(long, 30n) })).toMatchObject({ filled: true }); const address = (await t.seat()).address, step = () => po.closeStep(s.conn, { pool: k, portfolio: t.account, address }, { signer: s.me, worst: long ? 1n : PRICE * 9n, feedProof: k.feedProof });
   s.w.send((await step()).ixs, [s.wallet]).must(); s.w.warp(20n); const d = s.w.data(k.cfg); d.writeBigUInt64LE(40_000n * U, 392); d.writeBigUInt64LE(s.w.mark(s.x), 400); d.writeBigUInt64LE(s.w.slot, 408); s.w.setData(k.cfg, k.program, d); s.w.send([po.closeWinner(k, { seat: address, portfolio: t.account })]).must();
-  s.w.warp(2n); s.w.post(s.x, PRICE); const { settle } = await step(); expect(settle).toHaveLength(3); s.w.warp(2n); s.w.post(s.x, part(long, -120n)); expect(await step()).toMatchObject({ forced: true, ixs: [] }); expect((await step()).settle).toBeUndefined(); expect(s.w.send(settle!).code).toBe(1052);
-  s.w.warp(2n); s.w.post(s.x, part(long, -90n)); s.w.send((await step()).settle!).must(); expect(t.size()).toBe(0n);
+  s.w.warp(2n); s.w.post(s.x, part(long, -120n)); const r = await step(); expect(r).toMatchObject({ forced: true, ixs: [], settle: [{}, {}, {}] }); s.w.send(r.settle!).must(); expect(t.size()).toBe(0n);
 });
 
-describe("controller c35: the pool's close takes a price of up to 100 slots, and goes on when op 21 comes again", () => {
+describe("since controller c38 the pool's close waits for nothing and takes a price of up to 150 slots", () => {
   const closing = async (long: boolean, wish: boolean) => {
     const s = setUp(), t = await seated(s), k = s.x.keys; expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy, buys: long, worst: part(long, 30n) })).toMatchObject({ filled: true }); const address = (await t.seat()).address, step = () => po.closeStep(s.conn, { pool: k, portfolio: t.account, address }, { signer: s.me, worst: part(long, -50n), feedProof: k.feedProof });
     const d = s.w.data(k.cfg); d.writeBigUInt64LE(40_000n * U, 392); d.writeBigUInt64LE(s.w.mark(s.x), 400); d.writeBigUInt64LE(s.w.slot, 408); s.w.setData(k.cfg, k.program, d); const op21 = () => s.w.send([po.closeWinner(k, { seat: address, portfolio: t.account })]); op21().must();
     if (wish) s.w.send((await step()).ixs, [s.wallet]).must(); return { s, t, k, address, step, op21 };
   };
-  for (const long of [true, false]) it(`${long ? "a long" : "a short"}: a price of 61 to 100 slots fills it, one of 101 does not; what the owner asked for beside it needs one of 60`, async () => {
-    const { s, t, address, step } = await closing(long, true); s.w.warp(16n); s.w.post(s.x, PRICE); s.w.warp(60n); const ixs = (await step()).settle!; expect(ixs).toHaveLength(3); s.w.warp(1n); expect((await step()).settle).toBeDefined(); expect((await step()).crank).toBeUndefined(); // the relay takes none so old
-    s.w.warp(39n); const last = await step(); expect(last.settle).toBeDefined(); s.w.warp(1n); expect((await step()).settle).toBeUndefined(); expect(s.w.send(last.settle!).code).toBe(1052); s.w.post(s.x, PRICE); s.w.send((await step()).settle!).must(); expect(t.size()).toBe(0n); expect(address).toBeDefined();
+  for (const long of [true, false]) it(`${long ? "a long" : "a short"}: its close takes the price of before for all of its 150 slots; in the next one it lands and closes nothing`, async () => {
+    const { s, t, address, step } = await closing(long, true); s.w.warp(16n); s.w.post(s.x, PRICE); s.w.warp(60n); const ixs = (await step()).settle!; expect(ixs).toHaveLength(3); s.w.warp(1n); expect((await step()).settle).toBeDefined(); 
+    s.w.warp(73n); const last = await step(); expect(last.settle).toBeDefined(); s.w.warp(1n); expect((await step()).settle).toBeUndefined(); s.w.send(last.settle!).must(); expect(t.size()).toBe(buy.qty); expect(address).toBeDefined();
   });
   it("the owner's own wish alone: 60 slots, not 61", async () => {
     const s = setUp(), t = await seated(s), k = s.x.keys; expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true }); const ref = { pool: k, portfolio: t.account, address: (await t.seat()).address }, step = () => po.closeStep(s.conn, ref, { signer: s.me, worst: part(true, -50n), feedProof: k.feedProof });
     s.w.send((await step()).ixs, [s.wallet]).must(); s.w.warp(16n); s.w.post(s.x, PRICE); s.w.warp(60n); const { settle } = await step(); expect(settle).toBeDefined(); s.w.warp(1n); expect((await step()).settle).toBeUndefined(); expect(s.w.send(settle!).code).toBe(1052);
   });
-  it("a price of 61 to 100 slots is for the pool's close alone: no crank on it", async () => {
-    const { s, step } = await closing(true, true); s.w.warp(16n); s.w.post(s.x, part(true, 10n)); s.w.warp(9n); s.w.post(s.x, part(true, 10n)); s.w.warp(60n); expect(await step()).toMatchObject({ crank: [{}], settle: [{}, {}, {}] }); s.w.warp(1n); const r = await step(); expect(r.crank).toBeUndefined(); s.w.send(r.settle!).must();
+  it("a price of 61 to 150 slots is for the pool's close and for the relay, not for a wish alone", async () => {
+    const { s, step } = await closing(true, true); s.w.warp(16n); s.w.post(s.x, part(true, 10n)); s.w.warp(9n); s.w.post(s.x, part(true, 10n)); s.w.warp(60n); expect(await step()).toMatchObject({ crank: [{}], settle: [{}, {}, {}] }); s.w.warp(1n); const r = await step(); s.w.send(r.crank!).must(); s.w.send((await step()).settle!).must();
   });
   it("a wish can be filled for 150 slots; in the next one it is asked anew", async () => {
     const s = setUp(), t = await seated(s), k = s.x.keys; expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true }); const ref = { pool: k, portfolio: t.account, address: (await t.seat()).address }, step = () => po.closeStep(s.conn, ref, { signer: s.me, worst: part(true, -50n), feedProof: k.feedProof });
     s.w.send((await step()).ixs, [s.wallet]).must(); s.w.warp(150n); s.w.post(s.x, PRICE); const last = await step(); expect(last.ixs).toEqual([]); expect(last.settle).toHaveLength(3); s.w.warp(1n); const r = await step(); expect(r.settle).toBeUndefined(); expect(r.ixs).toHaveLength(2); expect(s.w.send(last.settle!).code).toBe(1052);
   });
-  it("beside the pool's close, while only the wish's time has come: the price fills it for 60 slots, not for 100", async () => {
-    const s = setUp(), t = await seated(s), k = s.x.keys; expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true }); const address = (await t.seat()).address, step = () => po.closeStep(s.conn, { pool: k, portfolio: t.account, address }, { signer: s.me, worst: part(true, -50n), feedProof: k.feedProof });
-    s.w.send((await step()).ixs, [s.wallet]).must(); s.w.warp(16n); s.w.post(s.x, PRICE); s.w.warp(4n); const d = s.w.data(k.cfg); d.writeBigUInt64LE(40_000n * U, 392); d.writeBigUInt64LE(s.w.mark(s.x), 400); d.writeBigUInt64LE(s.w.slot, 408); s.w.setData(k.cfg, k.program, d); s.w.send([po.closeWinner(k, { seat: address, portfolio: t.account })]).must();
-    s.w.warp(56n); const last = await step(); expect(last).toMatchObject({ forced: true, ixs: [] }); expect(last.settle).toHaveLength(3); s.w.warp(1n); expect((await step()).settle).toBeUndefined(); expect(s.w.send(last.settle!).code).toBe(1052); expect(t.size()).toBe(buy.qty);
-  });
-  it("op 21 again: refused before, then the seat's slot moves, `forced` stays, and the price of just now fills it at once", async () => {
-    const { s, t, op21, step, k } = await closing(true, false), at = (await t.seat()).askSlot; s.w.warp(po.FORCE_AGAIN[0] - 1n); expect(op21().code).toBe(1042); s.w.warp(1n); s.w.post(s.x, PRICE); op21().must();
-    expect(await t.seat()).toMatchObject({ forced: true, askSlot: s.w.slot - po.FORCE_BACK }); expect((await t.seat()).askSlot).toBeGreaterThan(at); const r = await step(); expect(r.forced).toBe(true); expect(r.ixs).toHaveLength(1);
-    s.w.send(r.ixs, [s.wallet]).must(); s.w.send((await step()).settle!).must(); expect(s.w.portfolio(t.account).legs.length === 0 || t.size() < buy.qty).toBe(true); expect(k).toBeDefined();
+  it("op 21 again: nothing to do while the close stands, and a new one after its 150 slots", async () => {
+    const { s, t, op21, step } = await closing(true, false), at = (await t.seat()).askSlot; s.w.warp(150n); op21().must(); expect((await t.seat()).askSlot).toBe(at); s.w.warp(1n); expect((await step()).forced).toBe(false); s.w.post(s.x, PRICE); op21().must();
+    expect(await t.seat()).toMatchObject({ forced: true, askSlot: s.w.slot }); s.w.send((await step()).ixs, [s.wallet]).must(); s.w.send((await step()).settle!).must(); expect(t.size()).toBe(0n);
   });
 });
 

@@ -98,13 +98,13 @@ describe("texts and readers", () => {
     const b = (await addons.getRiskPool(s.x.market, core.coreKeys))!, { riskCfg: _, ...before } = a, { riskCfg, ...after } = b;
     expect(after).toEqual(before); expect(riskCfg.utilMaxBps).toBe(400n);
   });
-  it("lossBook of a verified market's pool does not send a keeper to CloseWinner, which the program refuses", async () => {
+  it("lossBook of a verified market's pool does not send a keeper to CloseWinner, which does nothing there", async () => {
     const s = setUp("verified"), t = await seated(s), from = s.w.tokenAccount(s.me, 5_000n * U);
     s.w.send(await s.w.client.deposit({ portfolio: t.account, depositor: s.me, sourceToken: from, amount: 5_000n * U }), [s.wallet]).must();
     const r0 = await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy, qty: 150n * U }); expect(r0).toMatchObject({ filled: true });
     const lp = s.w.portfolio(s.x.keys.lpPortfolio), l = lp.legs[0], m = s.w.market(s.x.market), b = po.lossBook(s.w.data(s.x.keys.cfg), { maxMoveBps: m.maxMoveBps, mark: m.markPrice, slot: s.w.slot, equity: lp.capital + lp.totalLockedMm, position: l.sideName === "short" ? -l.rawBasis : l.rawBasis });
     const r = s.w.send([po.closeWinner(s.x.keys, { seat: (await t.seat()).address, portfolio: t.account })]);
-    expect(r.code).toBe(po.OERR.calm); expect(b).toBeNull();
+    expect(r.code).toBeNull(); expect(await t.seat()).toMatchObject({ asked: false, forced: false }); expect(b).toBeNull();
   });
   it("control: lossBook of a user market's pool agrees with the program after a rise", async () => {
     const s = setUp(), t = await seated(s), from = s.w.tokenAccount(s.me, 5_000n * U);
@@ -114,7 +114,7 @@ describe("texts and readers", () => {
     const lp = s.w.portfolio(s.x.keys.lpPortfolio), l = lp.legs[0], m = s.w.market(s.x.market), book = po.lossBook(s.w.data(s.x.keys.cfg), { maxMoveBps: m.maxMoveBps, mark: m.markPrice, slot: s.w.slot, equity: rc_eq(m, lp, s.x.market), position: l.sideName === "short" ? -l.rawBasis : l.rawBasis })!;
     const r = s.w.send([po.closeWinner(s.x.keys, { seat: (await t.seat()).address, portfolio: t.account })]);
     const at = s.w.data(s.x.keys.cfg).readBigUInt64LE(392);
-    expect(r.ok).toBe(book.closeWinners); if (r.ok) expect(at).toBe(book.loss);
+    expect(r.ok).toBe(true); const did = (await t.seat()).forced; expect(did).toBe(book.closeWinners); if (did) expect(at).toBe(book.loss);
   });
   it("newSeatIxs: a trading key without its last slot could never trade, so it is refused", () => {
     const s = setUp(), key = Keypair.generate().publicKey, a = { wallet: s.me, portfolio: key };

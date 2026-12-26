@@ -68,9 +68,8 @@ for (const long of [true, false]) {
 it("the pool's close is over, the wish beside it is younger and the price is past its limit: no `settle` that would only end the wish", async () => {
   const a = await alone(), { s, t } = a; byPool(a); const f = (await t.seat()).askSlot; s.w.warp(140n); s.w.send((await a.step()).ixs, [s.wallet]).must(); s.w.warp(f + 156n - s.w.slot); s.w.post(s.x, at(true, -60n)); expect((await a.step()).settle).toBeUndefined(); expect(await t.seat()).toMatchObject({ asked: true, askQty: po.ALL });
 });
-it("the wish is older than the pool's close: past its limit no `settle` until the time of the pool's own part has come, then it goes", async () => {
-  const a = await alone(), { s, t } = a; s.w.send((await a.step()).ixs, [s.wallet]).must(); s.w.warp(12n); byPool(a); s.w.warp(5n); s.w.post(s.x, at(true, -60n)); expect((await a.step()).settle).toBeUndefined();
-  s.w.warp(10n); s.w.post(s.x, at(true, -60n)); s.w.send((await a.step()).settle!).must(); expect(t.size()).toBeLessThan(buy.qty);
+it("the wish is older than the pool's close and past its limit: the pool's own part goes at once, the wish does not", async () => {
+  const a = await alone(), { s, t } = a; s.w.send((await a.step()).ixs, [s.wallet]).must(); s.w.warp(12n); byPool(a); s.w.warp(5n); s.w.post(s.x, at(true, -60n)); s.w.send((await a.step()).settle!).must(); expect(t.size()).toBeLessThan(buy.qty);
 });
 it("the edge of 10 % with a pool that holds nothing: exactly there it fills, one unit further only a crank is there, for the program would end the wish", async () => {
   for (const more of [0n, 1n]) { const { s, t, k, seat, step } = await alone(true, true); s.w.send((await step(1n)).ixs, [s.wallet]).must(); s.w.warp(16n); const d = s.w.data(s.x.market), m = 100_000_000n; d.writeBigUInt64LE(m, MktOff.markPrice); s.w.setData(s.x.market, s.w.programs.percolator, d); s.w.post(s.x, m - m / 10n - more); const r = await step(1n); expect([!!r.crank, !!r.settle]).toEqual([more === 1n, more === 0n]);
@@ -97,9 +96,9 @@ it("7 % against the user, no keeper, the price servers are there: closed by an o
   const { s, t } = await alone(), px = at(true, -70n), step = () => { s.w.warp(3n); s.w.post(s.x, px); }; s.desk.down.clear(); s.desk.price = px; s.conn.sendRawTransaction = (async (raw: Uint8Array) => { s.w.sendSigned(Transaction.from(raw)).must(); return "sig"; }) as never;
   for (let i = 0; i < 40; i++) step(); const clock = setInterval(step, 40), said = await failed(s.go(6_000)); clearInterval(clock); expect(said).toBe("it went through"); expect(s.w.exists(t.account) ? t.size() : 0n).toBe(0n); expect(s.lines.join("\n")).toMatch(/closed at 93/);
 }, 60_000);
-it("the pool closes the seat, then somebody else takes all that it held, 15 % away and past the limit of the wish beside it: the cranks come at once, for that part has no limit", async () => {
+it("the pool closes the seat, then somebody else takes all that it held, 15 % away and past the limit of the wish beside it: no crank before the pool's close has ended, for the wish has its limit", async () => {
   const a = await alone(), { s } = a; byPool(a); const d = s.w.data(a.k.cfg); d.writeBigUInt64LE(0n, 392); s.w.setData(a.k.cfg, a.k.program, d); await a.other(buy.qty); expect(s.w.portfolio(a.k.lpPortfolio).legs.filter((l) => l.rawBasis > 0n).length).toBe(0);
-  s.w.send((await a.step()).ixs, [s.wallet]).must(); s.w.warp(3n); s.w.post(s.x, at(true, -150n)); expect(await a.step()).toMatchObject({ forced: true, ixs: [], crank: [{}] });
+  s.w.send((await a.step()).ixs, [s.wallet]).must(); s.w.warp(3n); s.w.post(s.x, at(true, -150n)); const far = await a.step(); expect(far).toMatchObject({ forced: true, ixs: [] }); expect(far.crank).toBeUndefined();
   s.w.warp(13n); s.w.post(s.x, at(true, -150n)); s.w.send((await a.step()).settle!).must(); expect(await a.t.seat()).toMatchObject({ asked: true, forced: false, near: true, askQty: po.ALL }); expect(a.t.size()).toBe(buy.qty); // the pool's close ends, the wish stays
 });
 for (const long of [true, false]) it(`${long ? "a long" : "a short"}: the pool is on the user's own side, 15 % against both: that is as good as nothing, the cranks bring the close`, async () => {

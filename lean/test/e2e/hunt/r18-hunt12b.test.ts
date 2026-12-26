@@ -37,13 +37,13 @@ it("lossBook with owed: CloseWinner goes through exactly when it says so, and wr
     const x = { maxMoveBps: m.maxMoveBps, slot: s.w.slot, mark: m.markPrice, markPrice: m.markPrice, oiLong: m.oiLong, oiShort: m.oiShort, rawBasisLong: m.rawBasisLong, rawBasisShort: m.rawBasisShort, equity: lp.capital + lp.totalLockedMm, owed: lp.legs.reduce((q, y) => q + y.posPnl, 0n), position };
     const mine = { seat: (await t.seat()).address, portfolio: t.account }, his = { seat: po.deriveSeat(k.program, k.cfg, other.publicKey)[0], portfolio: theirs.publicKey }, L = long ? mine : his, Sh = long ? his : mine;
     const over = sideOver(cfg, x), hold = (p: PublicKey) => s.w.portfolio(p).legs.find((y) => y.side !== 0)?.rawBasis ?? 0n, had = [hold(L.portfolio), hold(Sh.portfolio)];
-    const q = s.w.send([closeTwo(k, { relayCfg: s.x.relayCfg, source: s.x.source, long: L, short: Sh })]);
-    if (q.ok || q.code === 1055) { n(q.ok ? "two" : "two: calm"); if (q.ok !== over > 0n) bad.push(`${seed}: sideOver ${over}, closeTwo ${q.code}`); } else n(`two: ${q.code}`);
+    const sent = s.w.send([closeTwo(k, { relayCfg: s.x.relayCfg, source: s.x.source, long: L, short: Sh })]), q = { ok: hold(L.portfolio) !== had[0], code: sent.code }; // with nothing to do it lands and changes nothing
+    if (sent.ok) { n(q.ok ? "two" : "two: calm"); if (q.ok !== over > 0n) bad.push(`${seed}: sideOver ${over}, closeTwo ${q.code}`); } else n(`two: ${q.code}`);
     if (q.ok) { n(m.rawBasisLong > m.oiLong ? "two, cut side" : "two, whole side"); if (m.rawBasisLong <= m.oiLong) { const cut = had[0] - hold(L.portfolio), want = [over, ...had].reduce((u, v) => (u < v ? u : v)); if (cut !== want) bad.push(`${seed}: cut ${cut}, said ${want}`); } }
     s.w.setData(k.cfg, k.program, cfg); if (q.ok) continue;
     const book = po.lossBook(cfg, x)!, against = position === 0n ? null : position > 0n ? Sh : L; if (!against) { n("pool flat"); continue; }
-    const g = s.w.send([po.closeWinner(k, against)]); n(g.ok ? "winner" : `winner: ${g.code}`); if (x.owed > 0n) n("owed");
-    if ((g.ok || g.code === 1055) && g.ok !== book.closeWinners) bad.push(`${seed}: closeWinners ${book.closeWinners}, program ${g.code}, owed ${x.owed}`);
+    const did = s.w.send([po.closeWinner(k, against)]), g = { ok: s.w.data(against.seat)[6] === 2, code: did.code }; n(g.ok ? "winner" : `winner: ${g.code}`); if (x.owed > 0n) n("owed");
+    if (did.ok && g.ok !== book.closeWinners) bad.push(`${seed}: closeWinners ${book.closeWinners}, program ${g.code}, owed ${x.owed}`);
     if (g.ok && s.w.data(k.cfg).readBigUInt64LE(392) !== book.loss) bad.push(`${seed}: loss ${book.loss}, program ${s.w.data(k.cfg).readBigUInt64LE(392)}`);
   }
   expect(bad).toEqual([]); expect(Object.keys(seen)).toEqual(expect.arrayContaining(["two", "winner"]));

@@ -1,5 +1,5 @@
 /**
- * Devnet is upgraded in place: Core and the RiskController are replaced at their addresses, and the pools of users' markets that lie in the old, open dex stay there.
+ * Devnet is upgraded in place: Core, PushFeed, the RiskController and FeedRelay are replaced at their addresses, and the pools of users' markets that lie in the old, open dex stay there.
  * Whoever has a seat in one gets out with this package and the old manifest. LEAN_BEFORE_ELF_DIR: percolator.so and the add-ons that were there before.
  */
 import { readFileSync } from "node:fs";
@@ -18,7 +18,8 @@ const put = (w: S["w"], id: PublicKey, file: string) => {
   w.svm.addProgramFromFile(id.toBase58() as never, file); w.warp(1n);
   expect(w.data(PublicKey.findProgramAddressSync([id.toBuffer()], LOADER)[0]).subarray(45).equals(readFileSync(file))).toBe(true);
 };
-const upgrade = (s: S) => { put(s.w, s.w.programs.percolator, elf("percolator")); put(s.w, s.w.addons.riskController, join(ORDERS_DIR, "risk_controller.so")); s.w.tick(s.x, PRICE); };
+/** the order of percolator-lean#103: PushFeed, every feed posts once, RiskController, FeedRelay, SetControl */
+const upgrade = (s: S) => { const { w, x } = s, to = (id: PublicKey, name: string) => put(w, id, join(ORDERS_DIR, `${name}.so`)); put(w, w.programs.percolator, elf("percolator")); to(w.addons.pushFeed, "push_feed"); w.tick(x, PRICE); to(w.addons.riskController, "risk_controller"); to(w.addons.feedRelay, "feed_relay"); w.control().must(); w.tick(x, PRICE); };
 const old = () => setUp("user", OLD, (w) => put(w, w.programs.percolator, join(OLD, "percolator.so")));
 
 describe.skipIf(OLD === "")("a seat in the old, open dex after the upgrade", () => {

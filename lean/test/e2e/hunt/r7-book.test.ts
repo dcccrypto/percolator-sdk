@@ -18,9 +18,9 @@ it("control: lossBook = CloseWinner on 120 random books of a user market", async
     for (let i = 0; i < 60; i++) {
       const b = Buffer.from(book); b.writeBigUInt64LE((equity / 5n) * BigInt(rnd(2000)) / 1000n, 392); b.writeBigUInt64LE((m.markPrice * BigInt(500 + rnd(1000))) / 1000n, 400); b.writeBigUInt64LE(s.w.slot - BigInt(rnd(2) ? rnd(300_000) : rnd(500)), 408);
       s.w.setData(cfg, prog, b); s.w.setData(address, prog, seat);
-      const x = po.lossBook(b, { maxMoveBps: m.maxMoveBps, mark: m.markPrice, slot: s.w.slot, equity, position: l.sideName === "short" ? -l.rawBasis : l.rawBasis })!, r = s.w.send([po.closeWinner(s.x.keys, { seat: address, portfolio: t.account })]);
-      expect([i, r.ok, r.ok ? null : r.code]).toEqual([i, x.closeWinners, x.closeWinners ? null : po.OERR.calm]); count[r.ok ? 0 : 1]++;
-      if (r.ok) expect(s.w.data(cfg).readBigUInt64LE(392)).toBe(x.loss);
+      const x = po.lossBook(b, { maxMoveBps: m.maxMoveBps, mark: m.markPrice, slot: s.w.slot, equity, position: l.sideName === "short" ? -l.rawBasis : l.rawBasis })!, r = s.w.send([po.closeWinner(s.x.keys, { seat: address, portfolio: t.account })]).must(), did = s.w.data(address)[6] === 2; expect(r.ok).toBe(true); // with nothing to do it lands and changes nothing
+      expect([i, did]).toEqual([i, x.closeWinners]); count[did ? 0 : 1]++; if (!did) expect(s.w.data(address).equals(seat)).toBe(true);
+      if (did) expect(s.w.data(cfg).readBigUInt64LE(392)).toBe(x.loss);
     }
     s.w.setData(cfg, prog, book); s.w.setData(address, prog, seat); s.w.tick(s.x, PRICE); s.w.tick(s.x, PRICE);
   }

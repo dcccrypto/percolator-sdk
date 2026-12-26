@@ -28,7 +28,7 @@ describe("the quickstart gets out, the servers away and a crumb of the other sid
     const { s, t } = await locked(); (await mark(s, t)).must(); expect(await t.seat()).toMatchObject({ forced: true, askQty: 0n });
     expect(await failed(s.go())).toMatch(/the pool itself closes this position now.*run this program again$/);
     expect(await t.seat()).toMatchObject({ forced: true, askQty: po.ALL, askWorst: (s.w.mark(s.x) * 95n) / 100n });
-    const sent = s.sent.length; expect(await failed(s.go())).toMatch(/the pool itself closes this position now/); expect(s.sent.length).toBe(sent); // not again
+    const asks = () => s.sent.flatMap((x) => x.instructions).filter((x) => x.programId.equals(s.x.keys.program) && x.data[0] === 15).length, sent = asks(); expect(sent).toBe(1); expect(await failed(s.go())).toMatch(/the pool itself closes this position now/); expect(asks()).toBe(sent); // not again
     s.w.tick(s.x, PRICE, 20n); (await settle(s, t)).must(); expect(t.size()).toBe(0n);
     expect(await failed(s.go())).toBe("it went through"); expect(s.w.tokens(s.ata)).toBeGreaterThan(99n * U);
   });
@@ -85,7 +85,7 @@ const put = (s: S, dir: string) => { const file = join(dir, "risk_controller.so"
 describe.skipIf(BEFORE === "")("the controller is replaced in place while the pool closes a seat", () => {
   for (const servers of [true, false]) it(`the quickstart gets out, the price servers ${servers ? "up" : "away"}`, async () => {
     const { s, t } = await locked(); put(s, BEFORE); (await mark(s, t)).must(); expect(await t.seat()).toMatchObject({ forced: true, askQty: (1n << 63n) - 1n }); put(s, ORDERS_DIR);
-    if (servers) { s.desk.down.clear(); s.w.tick(s.x, PRICE); } else { expect(await failed(s.go())).toMatch(/the pool itself closes this position now/); expect((await t.seat()).askQty).toBe((1n << 63n) - 1n); s.w.tick(s.x, PRICE, 20n); (await settle(s, t)).must(); expect(t.size()).toBe(0n); }
+    if (servers) { s.desk.down.clear(); s.w.tick(s.x, PRICE); } else { expect(await failed(s.go())).toMatch(/the pool itself closes this position now/); expect((1n << 63n) - 1n - (await t.seat()).askQty).toBeLessThanOrEqual(100n); /* the crumb went at once */ s.w.tick(s.x, PRICE, 20n); (await settle(s, t)).must(); expect(t.size()).toBe(0n); }
     expect(await failed(s.go())).toBe("it went through"); expect(s.w.tokens(s.ata)).toBeGreaterThan(98n * U); expect(await po.findSeats(s.conn, s.x.keys.program, s.me)).toEqual([]);
   });
 });

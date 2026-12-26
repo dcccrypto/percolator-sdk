@@ -1,0 +1,86 @@
+/** HUNT23: the way out while the market's price waits for its pool (`waiting`, `endWait`, `closeStep`), against the programs of percolator-lean#103. The pool's book is written by hand */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Keypair, PublicKey } from "@solana/web3.js";
+import { MktOff, depositBuffer } from "../../../src/index.js";
+import { PRICE, U, po, seated, setUp, type S } from "./r7-kit.js";
+import { haveOrders } from "../launch-world.js";
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+const at = (pct: bigint, m = PRICE) => (m * (100n + pct)) / 100n;
+const pot = (w: S["w"], k: PublicKey) => { const p = w.portfolio(k); return p.capital + p.totalLockedMm; };
+const book = (s: S, loss: bigint, mark = s.w.mark(s.x)) => { const d = s.w.data(s.x.keys.cfg); d.writeBigUInt64LE(loss, 392); d.writeBigUInt64LE(mark, 400); d.writeBigUInt64LE(s.w.slot, 408); s.w.setData(s.x.keys.cfg, s.x.keys.program, d); };
+const stop = (s: S) => book(s, 40_000n * U);
+const other = async (s: S, long: boolean, qty: bigint, money = 900n) => {
+  const wallet = Keypair.generate(), me = wallet.publicKey; s.w.fund(me); const ata = s.w.tokenAccount(me, money * U), u = await seated({ ...s, wallet, me, ata } as S); if (money > 100n) s.w.send(await s.w.client.deposit({ portfolio: u.account, depositor: me, sourceToken: ata, amount: (money - 100n) * U }), [wallet]).must(); const worst = (s.w.mark(s.x) * (long ? 104n : 96n)) / 100n;
+  s.desk.price = s.w.mark(s.x); expect(await u.servers.send(s.conn, { wallet: me, key: wallet, buys: long, qty, worst })).toMatchObject({ filled: true }); return { ...u, me, wallet, seatAt: (await po.readSeat(s.conn, s.x.keys, me))!.address };
+};
+const mine = async (long: boolean, qty = U / 10n) => {
+  const s = setUp(), t = await seated(s), k = s.x.keys; expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, buys: long, qty, worst: at(long ? 3n : -3n) })).toMatchObject({ filled: true }); s.w.tick(s.x, s.w.mark(s.x) + 100n);
+  const address = (await t.seat()).address, step = (worst = long ? 1n : 9n * PRICE) => po.closeStep(s.conn, { pool: k, portfolio: t.account, address }, { signer: s.me, worst, feedProof: k.feedProof });
+  return { s, t, k, step, address };
+};
+type Me = Awaited<ReturnType<typeof mine>>;
+const alone = async ({ s, step }: Me, px: bigint, rounds: number, every = 3n, worst?: bigint) => {
+  const ops: string[] = []; for (let i = 0; i < rounds; i++) { s.w.warp(every); s.w.post(s.x, px); const r = await step(worst).catch((e: Error) => { if (/nothing is left/.test(e.message)) return null; throw e; }); if (!r) return { done: true, ops }; if (r.ixs.length) s.w.send(r.ixs, [s.wallet]).must();
+    for (const ixs of [r.crank, r.settle]) if (ixs) { const last = ixs.at(-1)!, sent = s.w.send(ixs); ops.push(`${last.programId.equals(s.w.addons.feedRelay) ? "crank" : `op${last.data[0]}x${ixs.filter((x) => x.data[0] === last.data[0] && x.programId.equals(last.programId)).length}`}${sent.ok ? "" : ` ${sent.code}`}`); } if (!r.open) return { done: true, ops }; } return { done: false, ops };
+};
+const runs = (ops: string[]) => { const o: string[] = []; let n = 0; ops.forEach((x, i) => { n++; if (x !== ops[i + 1]) { o.push(`${x}*${n}`); n = 0; } }); return o.join(" "); };
+const buffer = async (s: S, n: bigint) => s.w.send([depositBuffer(s.w.programs.percolator, { ...(await s.w.client.vaultAccounts()), market: s.x.market, depositor: s.w.admin.publicKey, sourceToken: s.w.tokenAccount(s.w.admin.publicKey, n * U), amount: n * U })], [s.w.admin]).must();
+/** a broke seat (short 3) is cleared with the buffer's money: from then on the pool holds more units than contracts */
+const cleared = async () => {
+  const a = await mine(true), { s, k } = a, w = s.w, u = await other(s, false, 3n * U, 200n), v = await other(s, false, 2n * U); await buffer(s, 5_000n); await breaks(a, u, 8n);
+  const m = w.market(s.x.market), lp = w.portfolio(k.lpPortfolio).legs[0], eff = (lp.rawBasis * m.oiLong) / m.rawBasisLong; expect(eff).toBeLessThan(lp.rawBasis);
+  w.send([po.fresh(k, k.lpPortfolio)]).must(); return { a, w, v, mark: w.mark(s.x), lp, eff, worth: pot(w, k.lpPortfolio) + w.portfolio(k.lpPortfolio).legs[0].posPnl };
+};
+/** the price runs until the seat is broke; `out`: then it is closed */
+const breaks = async ({ s, k }: Me, u: Awaited<ReturnType<typeof other>>, pct: bigint, out = true) => {
+  const w = s.w; for (let i = 0; i < 400 && w.send([po.fresh(k, u.account)]).ok; i++) { w.warp(20n); w.post(s.x, (w.mark(s.x) * (100n + pct)) / 100n); w.crank(s.x); book(s, 0n); } expect(w.send([po.fresh(k, u.account)]).ok).toBe(false); if (!out) return;
+  w.warp(2n); w.post(s.x, w.mark(s.x)); w.send([po.closeUnder(k, { relayCfg: s.x.relayCfg, source: s.x.source, seats: [{ seat: u.seatAt, portfolio: u.account }] })]).must(); expect(u.size()).toBe(0n);
+};
+describe.skipIf(!haveOrders)("the way out while the market's price waits", () => {
+  it("a cut side, the pool at its stop by units, not by contracts: the cranks go on", async () => {
+    const { a, w, v, mark, lp, eff, worth } = await cleared(); book(a.s, worth / 5n - (eff * 20n + (lp.rawBasis - eff) * 10n), mark + 20n * U);
+    const r = await alone(a, at(-15n, mark), 60); expect(r.done, runs(r.ops)).toBe(true); expect(w.mark(a.s.x)).toBeLessThan(mark); expect(v.size()).toBeGreaterThan(0n);
+  }, 100_000);
+  it("the other way: at its stop by contracts, not by units: the winner is closed", async () => {
+    const { a, v, mark, lp, eff, worth } = await cleared(); book(a.s, worth / 5n + (eff * 20n + (lp.rawBasis - eff) * 10n), mark - 20n * U);
+    const r = await alone(a, at(-15n, mark), 60); expect(r.done, runs(r.ops)).toBe(true); expect(r.ops).toContain("op21x1"); expect(v.size()).toBeLessThan(U / 10n); // all but what the pool did not hold
+  }, 100_000);
+  it("only a broke winner is left, and nobody has cranked for `maxStaleness`: the crank comes first", async () => {
+    const a = await mine(true), { s } = a, w = s.w, u = await other(s, false, 3n * U, 200n); await buffer(s, 5_000n); await breaks(a, u, 8n, false);
+    w.warp(w.market(s.x.market).maxStaleness + 5n); stop(s); const r = await alone(a, PRICE, 60); expect(r.done, runs(r.ops)).toBe(true); expect(r.ops[0]).toBe("crank"); expect(r.ops).toContain("op22x1");
+  }, 100_000);
+  it("more winners than can be marked before the first marks run out: closed in between", async () => {
+    const a = await mine(true), { s } = a, us = []; for (let i = 0; i < 36; i++) us.push(await other(s, false, U / 10n, 100n)); stop(s);
+    const r = await alone(a, at(-15n), 45, 30n); expect(r.done, runs(r.ops)).toBe(true);
+  }, 200_000);
+  it("winners with units and no contract: nobody marks them, the real one is closed", async () => {
+    const a = await mine(true), { s } = a, w = s.w, l = await other(s, true, 15n * U, 1_000n); await buffer(s, 5_000n); const real = await other(s, false, 40n * U, 9_000n), specks = []; for (let i = 0; i < 4; i++) specks.push(await other(s, false, 1n, 100n));
+    await breaks(a, l, -8n); const m = w.market(s.x.market); expect(m.oiShort).toBeLessThan(m.rawBasisShort); stop(s);
+    const r = await alone(a, at(-15n, w.mark(s.x)), 60); expect(r.done, runs(r.ops)).toBe(true); expect(real.size()).toBeLessThan(40n * U); for (const x of specks) expect(await x.seat()).toMatchObject({ asked: false, forced: false, askSlot: 0n });
+  }, 110_000);
+  it("the pool's close is on the seat and the pool holds nothing for it any more, past the user's worst: nobody is marked, no crank", async () => {
+    const a = await mine(true), { s, t, address } = a, w = s.w, v = await other(s, false, 5n * U); stop(s); const px = at(-15n), worst = at(-5n);
+    w.warp(3n); w.post(s.x, px); w.send((await a.step(worst)).ixs, [s.wallet]).must();
+    const d = w.data(address); d[6] = 2; d[7] = 0; w.setData(address, s.x.keys.program, d); // as the program leaves it
+    w.warp(3n); w.post(s.x, px); const r = await alone(a, px, 12, 3n, worst); expect(r.ops.filter((x) => !x.startsWith("op16"))).toEqual([]); expect(t.size()).toBeGreaterThan(0n); expect(await v.seat()).toMatchObject({ asked: false, forced: false });
+  }, 100_000);
+  it("the pushers are not sure of their price (2 %): 2 % is taken, one atom more is not", async () => {
+    const a = await mine(true), { s } = a, w = s.w; w.warp(3n); w.post(s.x, PRICE); w.send((await a.step()).ixs, [s.wallet]).must(); w.warp(16n); w.post(s.x, at(5n));
+    const conf = (n: bigint) => { const d = w.data(s.x.source); d.writeBigUInt64LE(n, 16); w.setData(s.x.source, w.addons.pushFeed, d); }, most = (at(5n) * 200n) / 10_000n;
+    conf(most + 1n); const no = await a.step(); expect([no.crank, no.settle]).toEqual([undefined, undefined]); expect(w.send([w.crankIx(s.x)]).ok).toBe(false);
+    conf(most); const yes = await a.step(); expect([yes.crank, yes.settle]).toMatchObject([[{}], [{}, {}, {}]]); w.send(yes.crank!).must();
+  });
+  it("400 random books, up to 90 % of a side cut: closeStep offers a crank when it moves the market's price, and only then", async () => {
+    let z = 77; const rnd = () => (z = (Math.imul(z, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, pick = <T,>(...x: T[]) => x[Math.floor(rnd() * x.length)];
+    const a = await mine(true), { s, k } = a, w = s.w; await other(s, false, 40n * U, 9_000n); for (let i = 0; i < 6; i++) w.tick(s.x, at(-3n), 40n);
+    const m0 = w.mark(s.x), own = async (p: PublicKey) => (await s.conn.getAccountInfo(p))!.owner, keep = await Promise.all([s.x.market, k.lpPortfolio, k.cfg, s.x.relayCfg].map(async (p) => ({ p, o: await own(p), d: Buffer.from(w.data(p)) }))), n = { wrong: 0, waits: 0, refused: 0 };
+    for (let i = 0; i < 400; i++) {
+      w.svm.expireBlockhash(); w.warp(BigInt(pick(3, 60, 400))); const up = pick(true, false);
+      for (const x of keep) { const d = Buffer.from(x.d); if (x.p.equals(s.x.market)) { const oi = (d.readBigUInt64LE(MktOff.oiLong) * BigInt(pick(1000, 1000, 700, 400, 100))) / 1000n; d.writeBigUInt64LE(oi, MktOff.oiLong); d.writeBigUInt64LE(w.slot - 5n, MktOff.lastOracleSlot); }
+        if (x.p.equals(k.cfg)) { d.writeBigUInt64LE(BigInt(Math.floor(rnd() * 14_000)) * U, 392); d.writeBigUInt64LE((m0 * BigInt(pick(20, 60, 100, 140, 250))) / 100n, 400); d.writeBigUInt64LE(w.slot - BigInt(pick(0, 1, 2)), 408); } w.setData(x.p, x.o, d); }
+      w.post(s.x, (m0 * (up ? 120n : 80n)) / 100n); const said = (await a.step()).crank?.at(-1)!.programId.equals(w.addons.feedRelay) ?? false;
+      if (!w.send([w.crankIx(s.x)]).ok) { n.refused++; continue; } const waits = w.mark(s.x) === m0; if (waits) n.waits++; if (said === waits) n.wrong++;
+    }
+    expect(n).toMatchObject({ wrong: 0, refused: 0 }); expect(n.waits).toBeGreaterThan(40); expect(n.waits).toBeLessThan(360);
+  }, 110_000);
+});

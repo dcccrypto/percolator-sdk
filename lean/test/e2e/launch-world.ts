@@ -9,7 +9,7 @@ import { address, lamports } from "@solana/kit";
 import { Keypair, PublicKey, SYSVAR_CLOCK_PUBKEY, type Connection, type TransactionInstruction } from "@solana/web3.js";
 import { World, haveElfs, elf, U, PRICE } from "./world.js";
 import { DEX_SIZE, MARKET_SIZE, PORTFOLIO_SIZE, companions, createProgramAccount, depositCollateral, deriveDexVault, fundingCfg, insInitPool, type CompanionDeployment } from "../../src/index.js";
-import { derivePushFeed, initRootIxs, registerSource, setPush } from "../../src/companions/feedrelay.js";
+import { derivePushFeed, initRootIxs, registerSource, setControl, setPush } from "../../src/companions/feedrelay.js";
 import { initLauncher, registerFeed } from "../../src/companions/launcher.js";
 import { deriveClosedDex, makeDexIxs } from "../../src/companions/risk.js"; // an operator's: not offered by the package
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
@@ -49,12 +49,15 @@ export class LaunchWorld extends World {
     this.send([initRoot(pushFeed, { authority: admin, admin: this.feedAdmin.publicKey, guardian: this.feedAdmin.publicKey, pauser0: this.feedAdmin.publicKey, pauser1: this.protocol.publicKey, addDelaySlots: 216_000n })], [this.admin]).must();
     this.send([this.fresh(this.set, pushFeed, P.SET_SIZE), initSet(pushFeed, { set: this.set.publicKey, admin: this.feedAdmin.publicKey, params: DEFAULT_PARAMS, keys: this.pushers.map((k) => k.publicKey) })], [this.set, this.feedAdmin]).must();
     this.send([setPush(feedRelay, { registrar: this.registrar.publicKey, pushProg: pushFeed, pushSet: this.set.publicKey })], [this.registrar]).must();
+    this.control();
   }
-  private launcherCfg(registry: Keypair) {
+  /** FeedRelay c40 wants to know our RiskController, once; one from before has no such instruction */
+  control() { return this.send([setControl(this.addons.feedRelay, { registrar: this.registrar.publicKey, control: this.addons.riskController })], [this.registrar]); }
+  private launcherCfg(registry: Keypair, four = false) {
     const { launcher, feedRelay } = this.addons;
     this.send([this.fresh(this.lcfg, launcher, L.LAUNCHER_CFG_SIZE), this.fresh(registry, launcher, L.FEED_REGISTRY_SIZE), initLauncher(launcher, {
       cfg: this.lcfg.publicKey, percolator: this.programs.percolator, dex: this.dex.publicKey, protocolOwner: this.protocol.publicKey, insuranceModule: this.programs.insuranceModule,
-      oracleAdapter: this.programs.oracleAdapter, protocolBps: 2000n, bufferBps: 1200n, minTradeFeeBps: 10n, bufCooldown: COOL, bufDelay: DELAY, feedOwners: [this.receiver], authority: this.admin.publicKey, registry: registry.publicKey, feedRelay, pythPushProg: this.pyth,
+      oracleAdapter: this.programs.oracleAdapter, protocolBps: 2000n, bufferBps: four ? 1600n : 1200n, ...(four && { liquidity: { bps: 4800n, riskController: this.addons.riskController } }), minTradeFeeBps: 10n, bufCooldown: COOL, bufDelay: DELAY, feedOwners: [this.receiver], authority: this.admin.publicKey, registry: registry.publicKey, feedRelay, pythPushProg: this.pyth,
     })], [this.lcfg, registry, this.admin]).must();
   }
   /** From here on the world's dex is the closed one, with a launcher cfg of its own: pools of users' markets that take signed orders are only allowed there. */
@@ -64,6 +67,8 @@ export class LaunchWorld extends World {
     this.send(makeDexIxs(controller, { percolator, mint, payer: this.payer.publicKey, tokenProgram: TOKEN_PROGRAM_ID, lamports: this.rent(DEX_SIZE) })).must();
     this.dex = { publicKey: dex }; this.vault = deriveDexVault(percolator, dex)[0]; this.lcfg = Keypair.generate(); this.launcherCfg(Keypair.generate());
   }
+  /** launches from here on are under a config that splits the fee in four parts (Launcher of percolator-lean#101); records of before keep their three */
+  fourParts() { this.close(); this.lcfg = Keypair.generate(); this.launcherCfg(Keypair.generate(), true); }
   /** an upgradeable program whose upgrade authority is `admin` */
   load(file: string) {
     const id = Keypair.generate().publicKey, at = (k: PublicKey) => address(k.toBase58());
@@ -104,7 +109,7 @@ export class LaunchWorld extends World {
     }
     this.send(this.pushers.map((k, i) => post(this.addons.pushFeed, { pusher: k.publicKey, set: this.set.publicKey, keyIdx: i, entries: [{ feed: x.source, price, conf: 0n, pubTime: this.time, policyTag: policyTagOf(this.policy) }] })), this.pushers).must();
   }
-  crankIx(x: Launched): TransactionInstruction { return F.crank(this.addons.feedRelay, { cfg: x.relayCfg, market: x.market, source: x.source, relayPda: x.relayPda, percolator: this.programs.percolator }); }
+  crankIx(x: Launched): TransactionInstruction { return F.crank(this.addons.feedRelay, { cfg: x.relayCfg, market: x.market, source: x.source, relayPda: x.relayPda, percolator: this.programs.percolator, pool: x.keys }); }
   crank(x: Launched) { return this.send([this.crankIx(x)]); }
   /** `slots` pass, the source posts, somebody cranks */
   tick(x: Launched, price: bigint, slots = 2n) { this.warp(slots); this.post(x, price); this.crank(x).must(); }
