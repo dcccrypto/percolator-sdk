@@ -94,7 +94,11 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
     // close all of it. What was opened with the pool goes back at the price, without a cut
     const { pool, address, portfolio } = seat, position = (await client.getPositions(portfolio)).find((p) => p.market.equals(market));
     if (position) {
-      const long = position.side === "long", { market: now } = await client.getMarket(symbol), limit = (prices) => (fair(now.markPrice, prices, !long, 20n) * (long ? 95n : 105n)) / 100n;
+      const long = position.side === "long", { market: now } = await client.getMarket(symbol);
+      // a close goes at the worse of the market's price and the pushers', so the limit counts from that one. The market's own stands still while nobody cranks it
+      const { feedProof } = (await addons.getRiskPool(market, client.coreKeys).catch(() => null)) ?? {}, feed = feedProof && (await connection.getAccountInfo(feedProof.feed).catch(() => null))?.data;
+      const said = feed?.length === companions.pushFeed.FEED_SIZE ? companions.pushFeed.parseFeed(feed).price : 0n, price = said > 0n && said < now.markPrice === long ? said : now.markPrice;
+      const limit = (prices) => (fair(price, prices, !long, 20n) * (long ? 95n : 105n)) / 100n;
       log(`open: ${position.side} ${usd(position.size)} contracts, worth ${usd(position.notional)}`);
       // the market is ending: everybody leaves at its last price, without an order. Or the closing of a broke account has cut the position down to nothing: it is cleared away
       if (now.statusName !== "Active" || position.closeSize === 0n) {
@@ -115,7 +119,6 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
         // the way without the servers: a close that is asked on the chain is filled at the next price by anybody: a keeper, or you (`crank` and `settle`, for which it needs `feedProof`). `closeStep` says what to send now:
         // it has to be asked again and again, because a fill closes only what the pool can take, and the pool can take the seat over in the meantime
         if (!closed) log("closing it on the chain: at most 5 % from the market's price, or 10 % for a part that the pool itself closes meanwhile");
-        const feedProof = closed ? undefined : (await addons.getRiskPool(market, client.coreKeys).catch(() => null))?.feedProof;
         for (const end = Date.now() + wait; !closed && !late; ) {
           const step = await poolOrders.closeStep(connection, seat, { signer: me, worst, feedProof });
           if (step.ixs.length) await send(step.ixs).catch((e) => { if (![1042, 1052].includes(customErrorCode(e))) throw e; }); // the seat has changed in between: look again
@@ -185,7 +188,7 @@ Pass `servers.send` that key, `{ publicKey, sign(bytes) }` with a WebCrypto Ed25
 
 **Without the price servers** nothing can be opened, and everything can be closed: a wish to close is written on the chain. `closeStep(connection, seat, { signer: wallet.publicKey, worst })` says what to
 send for that now, if anything. Call it every second until `open` is false, as the program above does. Once is not enough: a fill closes as much as the pool has the money for, and the pool can close the
-seat itself in the meantime, which a stranger can bring about. **That part goes at up to 10 % from the market's price, whatever your `worst` says**; the rest keeps your `worst`. (`askClose` is the bare instruction. Its wish also ends when somebody settles it at a price past `worst`: nothing is closed then, and it has to be asked again.) About 15 slots after the wish (12 s in a verified market) anybody can fill it: a keeper, or you. It goes at the worse of two prices of then, the pushers' and the market's own, and the market's own moves only when somebody cranks it: at most 0.9 % each time, towards a price that follows the pushers' by about 0.07 % a slot. A gain that it has not reached yet is not paid. In a market of our own pushers `closeStep(.., { signer, worst, feedProof })` gives you both when no keeper does them: `crank` when it helps your close, and `settle` as soon as there is a price for it (wait with it while `crank` is there, if you want the rest of a gain). Send each in a transaction of its own, and ignore a refusal (a keeper was first, or it needs the next price). By hand, in any market (each `fresh` only when that account holds a position):
+seat itself in the meantime, which a stranger can bring about. **That part goes at up to 10 % from the market's price, whatever your `worst` says**; the rest keeps your `worst`. (`askClose` is the bare instruction. Its wish also ends when somebody settles it at a price past `worst`: nothing is closed then, and it has to be asked again.) About 15 slots after the wish (12 s in a verified market) anybody can fill it: a keeper, or you. It goes at the worse of two prices of then, the pushers' and the market's own, and the market's own moves only when somebody cranks it: at most 0.9 % each time, towards a price that follows the pushers' by about 0.07 % a slot. A gain that it has not reached yet is not paid. In a market of our own pushers `closeStep(.., { signer, worst, feedProof })` gives you both when no keeper does them: `crank` when it helps your close, and `settle` as soon as there is a price for it (wait with it while `crank` is there, if you want the rest of a gain). Count `worst` from the worse of the two prices (`pushFeed.parseFeed`), as the program above does: while nobody cranks, a limit that is counted from the market's own can stay out of reach. Send each in a transaction of its own, and ignore a refusal (a keeper was first, or it needs the next price). By hand, in any market (each `fresh` only when that account holds a position):
 
 ```js
 const { relayCfg, feed: price } = (await addons.getRiskPool(market, client.coreKeys)).feedProof;

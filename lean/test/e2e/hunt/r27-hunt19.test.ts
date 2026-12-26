@@ -1,14 +1,14 @@
-/** HUNT19: `crank` and `settle` of `closeStep` when nobody else works for the user: never against them, and never the end of a wish without a close */
+/** HUNT19 and HUNT20: `crank` and `settle` of `closeStep` when nobody else works for the user: never against them, and never the end of a wish without a close */
 import { afterEach, expect, it, vi } from "vitest";
-import { Keypair } from "@solana/web3.js";
-import { PRICE, U, buy, po, seated, setUp, type S } from "./r7-kit.js";
+import { Keypair, Transaction } from "@solana/web3.js";
+import { PRICE, U, buy, failed, po, seated, setUp, type S } from "./r7-kit.js";
 import { parseFeed } from "../../../src/companions/pushfeed.js";
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
-/** `flat`: another user holds the other side, the pool nothing */
-const alone = async (long = true, flat = false) => {
-  const s = setUp("user"), t = await seated(s), k = s.x.keys, order = (buys: boolean) => ({ ...buy, buys, worst: (PRICE * (buys ? 103n : 97n)) / 100n });
+/** `flat`: another user holds the other side, the pool nothing (or half of it) */
+const alone = async (long = true, flat: boolean | "half" = false, before?: (w: S["w"]) => void) => {
+  const s = setUp("user", undefined, before), t = await seated(s), k = s.x.keys, order = (buys: boolean) => ({ ...buy, buys, worst: (PRICE * (buys ? 103n : 97n)) / 100n });
   expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...order(long) })).toMatchObject({ filled: true });
-  if (flat) { const wallet = Keypair.generate(), me = wallet.publicKey; s.w.fund(me); const u = await seated({ ...s, wallet, me, ata: s.w.tokenAccount(me, 200n * U) } as S); expect(await u.servers.send(s.conn, { wallet: me, key: wallet, ...order(!long) })).toMatchObject({ filled: true }); }
+  if (flat) { const wallet = Keypair.generate(), me = wallet.publicKey; s.w.fund(me); const u = await seated({ ...s, wallet, me, ata: s.w.tokenAccount(me, 200n * U) } as S); expect(await u.servers.send(s.conn, { wallet: me, key: wallet, ...order(!long), qty: flat === "half" ? buy.qty / 2n : buy.qty })).toMatchObject({ filled: true }); }
   const seat = (await t.seat()).address, step = (worst = (PRICE * (long ? 95n : 105n)) / 100n) => po.closeStep(s.conn, { pool: k, portfolio: t.account, address: seat }, { signer: s.me, worst, feedProof: k.feedProof });
   return { s, t, k, seat, step };
 };
@@ -18,8 +18,8 @@ const hurt = (s: S) => { const d = s.w.data(s.x.keys.cfg); d.writeBigUInt64LE(40
 const byPool = (a: A) => { hurt(a.s); a.s.w.send([po.closeWinner(a.k, { seat: a.seat, portfolio: a.t.account })]).must(); };
 /** what the quickstart does, a round every 3 slots; the pushers post `px(round)` each time. `use`: it sends the cranks */
 const close = async (a: A, px: (i: number) => bigint, use: boolean, rounds = 40, worst?: bigint) => {
-  let cranks = 0; for (let i = 0; i < rounds; i++) { a.s.w.warp(3n); a.s.w.post(a.s.x, px(i)); const r = await a.step(worst); if (r.ixs.length) a.s.w.send(r.ixs, [a.s.wallet]).must(); if (use && r.crank) { cranks++; a.s.w.send(r.crank).must(); } if (r.settle) a.s.w.send(r.settle).must(); if (!r.open) break; }
-  const p = a.s.w.portfolio(a.t.account); return { cranks, size: a.t.size(), worth: p.capital + p.legs.reduce((n, l) => n + l.posPnl, 0n) };
+  let cranks = 0, settles = 0; for (let i = 0; i < rounds; i++) { a.s.w.warp(3n); a.s.w.post(a.s.x, px(i)); const r = await a.step(worst); if (r.ixs.length) a.s.w.send(r.ixs, [a.s.wallet]).must(); if (use && r.crank) { cranks++; a.s.w.send(r.crank).must(); } if (r.settle) { settles++; a.s.w.send(r.settle).must(); } if (!r.open) break; }
+  const p = a.s.w.portfolio(a.t.account); return { cranks, settles, size: a.t.size(), worth: p.capital + p.legs.reduce((n, l) => n + l.posPnl, 0n) };
 };
 for (const long of [true, false]) {
   const side = long ? "a long" : "a short";
@@ -39,6 +39,21 @@ for (const long of [true, false]) {
   it(`${side}: the price is 15 % against the user and the pool holds nothing: without cranks nothing would ever close, with them it does`, async () => {
     const any = long ? 1n : PRICE * 9n; expect((await close(await alone(long, true), () => at(long, -150n), false, 40, any)).size).toBe(buy.qty); expect((await close(await alone(long, true), () => at(long, -150n), true, 40, any)).size).toBe(0n);
   }, 60_000);
+  it(`${side}: 7 % against the user and nobody cranks: the quickstart closes in one run, for its limit counts from the pushers' price`, async () => {
+    const { s, t } = await alone(long), px = at(long, -70n), step = () => { s.w.warp(3n); s.w.post(s.x, px); }; s.conn.sendRawTransaction = (async (raw: Uint8Array) => { s.w.sendSigned(Transaction.from(raw)).must(); return "sig"; }) as never; // the kit cranks after each transaction: here nobody does
+    for (let i = 0; i < 40; i++) step(); const clock = setInterval(step, 40), said = await failed(s.go(6_000)); clearInterval(clock); expect(said).toBe("it went through"); expect(s.w.exists(t.account) ? t.size() : 0n).toBe(0n); expect(s.w.mark(s.x)).toBe(PRICE);
+  }, 60_000);
+  it(`${side}: the price is 11 % on the user's side, the followed one still on the other: no crank`, async () => {
+    const a = await alone(long); for (let i = 0; i < 9; i++) { a.s.w.warp(10n); a.s.w.post(a.s.x, at(long, -60n)); } expect(await close(a, () => at(long, 110n), true)).toMatchObject({ cranks: 0, size: 0n });
+  }, 60_000);
+  it(`${side}: a dip of 11 % for a minute, and the pool holds the other side: no crank, it closes at any distance`, async () => { expect(await close(await alone(long), (i) => (i < 20 ? at(long, -110n) : PRICE), true, 60)).toMatchObject({ cranks: 0, settles: 1, size: 0n }); }, 60_000);
+  it(`${side}: the pool holds half of the other side, 15 % against the user: that half goes at once, the cranks bring the rest`, async () => {
+    const a = await alone(long, "half"), any = long ? 1n : PRICE * 9n, r = await close(a, () => at(long, -150n), true, 60, any); expect(r).toMatchObject({ settles: 2, size: 0n }); expect(r.cranks).toBeGreaterThan(3);
+  }, 60_000);
+  it(`${side}: a market with margins of 20 % and 15 %: there Core trades 5 % from its price, and the pool holds nothing, 7 % against the user`, async () => {
+    const a = await alone(long, true, (w) => { const o = w as unknown as { launch: (...x: unknown[]) => unknown }, f = o.launch.bind(w); o.launch = (k, s, i, terms, r) => f(k, s, i, { ...(terms as object), mmBps: 1500n }, r); }); expect(a.s.w.market(a.s.x.market).mmBps).toBe(1500n);
+    const r = await close(a, () => at(long, -70n), true, 60, long ? 1n : PRICE * 9n); expect(r).toMatchObject({ settles: 1, size: 0n });
+  }, 60_000);
   it(`${side}: 9 % against the user: no crank`, async () => { const a = await alone(long); a.s.w.warp(9n); a.s.w.post(a.s.x, at(long, -90n)); expect((await a.step()).crank).toBeUndefined(); });
 }
 it("the pool's close is over, the wish beside it is younger and the price is past its limit: no `settle` that would only end the wish", async () => {
@@ -48,3 +63,16 @@ it("the wish is older than the pool's close: past its limit no `settle` until th
   const a = await alone(), { s, t } = a; s.w.send((await a.step()).ixs, [s.wallet]).must(); s.w.warp(12n); byPool(a); s.w.warp(5n); s.w.post(s.x, at(true, -60n)); expect((await a.step()).settle).toBeUndefined();
   s.w.warp(10n); s.w.post(s.x, at(true, -60n)); s.w.send((await a.step()).settle!).must(); expect(t.size()).toBeLessThan(buy.qty);
 });
+it("the edge of 10 % with a pool that holds nothing: exactly there it fills, one unit further only a crank is there, for the program would end the wish", async () => {
+  for (const more of [0n, 1n]) { const { s, t, k, seat, step } = await alone(true, true); s.w.send((await step(1n)).ixs, [s.wallet]).must(); s.w.warp(16n); const m = s.w.mark(s.x); s.w.post(s.x, m - m / 10n - more); const r = await step(1n); expect([!!r.crank, !!r.settle]).toEqual([more === 1n, more === 0n]);
+    s.w.send(r.settle ?? [po.fresh(k, t.account), po.settleClose(k, { seat, portfolio: t.account, relayCfg: s.x.relayCfg, price: s.x.source })]).must(); expect(t.size()).toBe(more ? buy.qty : 0n); expect((await t.seat()).asked).toBe(false); }
+});
+it("a wish beside or after the pool's own close, 12 % away: whatever the pool holds, it waits, and the crank brings it nearer", async () => {
+  const a = await alone(), { s, t, k, seat } = a; s.w.send((await a.step(1n)).ixs, [s.wallet]).must(); s.w.warp(16n); s.w.post(s.x, at(true, -120n)); expect(await a.step(1n)).toMatchObject({ settle: [{}, {}, {}] }); expect((await a.step(1n)).crank).toBeUndefined();
+  const d = s.w.data(seat); d[7] = 1; s.w.setData(seat, k.program, d); expect((await t.seat()).near).toBe(true); const r = await a.step(1n); expect(r.settle).toBeUndefined(); expect(r.crank).toBeDefined();
+  expect(s.w.send([po.fresh(k, t.account), po.fresh(k, k.lpPortfolio), po.settleClose(k, { seat, portfolio: t.account, relayCfg: s.x.relayCfg, price: s.x.source })]).code).toBe(1052); d[7] = 0; s.w.setData(seat, k.program, d); byPool(a); s.w.warp(3n); expect((await a.step(1n)).crank).toBeDefined();
+});
+it("7 % against the user, no keeper, the price servers are there: closed by an order", async () => {
+  const { s, t } = await alone(), px = at(true, -70n), step = () => { s.w.warp(3n); s.w.post(s.x, px); }; s.desk.down.clear(); s.desk.price = px; s.conn.sendRawTransaction = (async (raw: Uint8Array) => { s.w.sendSigned(Transaction.from(raw)).must(); return "sig"; }) as never;
+  for (let i = 0; i < 40; i++) step(); const clock = setInterval(step, 40), said = await failed(s.go(6_000)); clearInterval(clock); expect(said).toBe("it went through"); expect(s.w.exists(t.account) ? t.size() : 0n).toBe(0n); expect(s.lines.join("\n")).toMatch(/closed at 93/);
+}, 60_000);
