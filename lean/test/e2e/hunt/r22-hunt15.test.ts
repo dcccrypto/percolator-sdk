@@ -37,6 +37,13 @@ describe("A: a pool that can take only a part, and stays so", () => {
     expect(left).toBeGreaterThan(0n); expect(back).toBeGreaterThan(90n * U); expect(amount).toBeLessThan(U); for (const x of said) expect(x).toMatch(/^0\.0\d+ contracts are still open: a close of it is asked on the chain.*no money for all of it.*run this program again$/);
   }, 60_000);
 });
+describe("A2: the time of the quickstart is up while its wish is younger than 20 seconds", () => {
+  it("it waits until the wish may be taken back, and what is free comes out", async () => {
+    const v = await world(), { s, t } = v; for (const i of [0, 1, 2]) s.desk.down.add(i); fast(); const raw = s.conn.sendRawTransaction.bind(s.conn); let early = 0;
+    s.conn.sendRawTransaction = (async (r: Uint8Array) => { const was = v.at().asked; try { return await raw(r); } catch (e) { if (was) { early++; s.w.tick(s.x, PRICE, 60n); } throw e; } }) as never;
+    const said = await failed(s.go(700)); expect(early).toBe(1); expect(said).toMatch(/contracts are still open: a close of it is asked on the chain/); expect(t.size()).toBeGreaterThan(0n); expect(s.w.tokens(s.ata)).toBeGreaterThan(50n * U);
+  }, 30_000);
+});
 describe("B: the pool's close is over and nobody filled it", () => {
   it("the seat stays shut until `dropClose`, as the README says", async () => {
     const v = await world(), { s, t } = v; v.mark().must(); s.w.warp(po.PUSH_LIFE + 5n); s.w.tick(s.x, PRICE);
