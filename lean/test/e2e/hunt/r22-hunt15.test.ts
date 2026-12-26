@@ -42,6 +42,7 @@ describe("A2: the time of the quickstart is up while its wish is younger than 20
     const v = await world(), { s, t } = v; for (const i of [0, 1, 2]) s.desk.down.add(i); fast(); const raw = s.conn.sendRawTransaction.bind(s.conn); let early = 0;
     s.conn.sendRawTransaction = (async (r: Uint8Array) => { const was = v.at().asked; try { return await raw(r); } catch (e) { if (was) { early++; s.w.tick(s.x, PRICE, 60n); } throw e; } }) as never;
     const said = await failed(s.go(700)); expect(early).toBe(1); expect(said).toMatch(/contracts are still open: a close of it is asked on the chain/); expect(t.size()).toBeGreaterThan(0n); expect(s.w.tokens(s.ata)).toBeGreaterThan(50n * U);
+    expect(v.at()).toMatchObject({ asked: true, askQty: po.ALL, askWorst: (PRICE * 95n) / 100n }); // and the close is asked again, for a keeper
   }, 30_000);
 });
 describe("B: the pool's close is over and nobody filled it", () => {

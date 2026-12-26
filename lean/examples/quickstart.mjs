@@ -90,12 +90,14 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
           else if (order.code === "worst") throw new Error(`not closed: ${words(order.code)}`); // your own limit: it would stop the other way too
           closed = order.filled;
         }
-        // the way without the servers: a close that is asked on the chain is filled at the next price by anybody (a keeper does). `closeStep` says what to send now, if anything:
+        // the way without the servers: a close that is asked on the chain is filled at the next price by anybody: a keeper, or you (`settle`, for which it needs `feedProof`). `closeStep` says what to send now:
         // it has to be asked again and again, because a fill closes only what the pool can take, and the pool can take the seat over in the meantime
         if (!closed) log("closing it on the chain: at most 5 % from the market's price, or 10 % for a part that the pool itself closes meanwhile");
+        const feedProof = closed ? undefined : (await addons.getRiskPool(market, client.coreKeys).catch(() => null))?.feedProof;
         for (const end = Date.now() + wait; !closed && !late; ) {
-          const step = await poolOrders.closeStep(connection, seat, { signer: me, worst });
+          const step = await poolOrders.closeStep(connection, seat, { signer: me, worst, feedProof });
           if (step.ixs.length) await send(step.ixs).catch((e) => { if (![1042, 1052].includes(customErrorCode(e))) throw e; }); // the seat has changed in between: look again
+          if (step.settle) await send(step.settle).catch(() => {}); // refused: somebody was first, or it needs the next price
           closed = !step.open;
           if (!closed && Date.now() >= end) late = { worst, say: step.forced ? "the pool itself closes this position now, at most 10 % from the market's price" : "a close of it is asked on the chain: it takes about 20 seconds, or longer while the pool has no money for all of it" };
           else if (!closed) await new Promise((ok) => setTimeout(ok, 1000));

@@ -19,7 +19,7 @@ function node(w: LaunchWorld, x: Launched, price: () => bigint): Connection & { 
   const c = Object.assign(w.connection(), { sent: 0 });
   return Object.assign(c, {
     sendRawTransaction: async (raw: Uint8Array) => { w.sendSigned(Transaction.from(raw)).must(); c.sent++; w.tick(x, price()); return "sig"; },
-    confirmTransaction: async () => ({ context: { slot: Number(w.slot) }, value: { err: null } }),
+    getSignatureStatuses: async () => ({ context: { slot: Number(w.slot) }, value: [{ slot: Number(w.slot), confirmations: 1, err: null, confirmationStatus: "confirmed" }] }),
   });
 }
 

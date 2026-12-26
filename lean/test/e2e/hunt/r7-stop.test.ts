@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { type Connection } from "@solana/web3.js";
 import { U, failed, po, setUp } from "./r7-kit.js";
 afterEach(() => { vi.unstubAllGlobals(); });
-const CALLS = ["getMultipleAccountsInfo", "getProgramAccounts", "getTokenAccountBalance", "getLatestBlockhash", "sendRawTransaction", "confirmTransaction", "getMinimumBalanceForRentExemption"] as const;
+const CALLS = ["getMultipleAccountsInfo", "getProgramAccounts", "getTokenAccountBalance", "getLatestBlockhash", "sendRawTransaction", "getSignatureStatuses", "getMinimumBalanceForRentExemption"] as const;
 /** `after`: the call does its work and then the answer is lost */
 for (const after of [false, true]) it(`stopped at every call of the node (${after ? "answer lost" : "call refused"}), run again: all money back`, async () => {
   const silent: string[] = [], stuck: string[] = []; let k = 0, stops = 0;

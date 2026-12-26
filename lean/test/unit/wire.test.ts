@@ -133,7 +133,7 @@ describe("transaction plumbing", () => {
     expect(tx.instructions[0].data.readUInt32LE(1)).toBe(1_000_000);
   });
   it("a transaction that failed on the chain throws", async () => {
-    const conn = { getLatestBlockhash: async () => ({ blockhash: key().toBase58(), lastValidBlockHeight: 1 }), sendRawTransaction: async () => "sig", confirmTransaction: async () => ({ value: { err: { InstructionError: [0, { Custom: 107 }] } } }) };
+    const conn = { getLatestBlockhash: async () => ({ blockhash: key().toBase58(), lastValidBlockHeight: 1 }), sendRawTransaction: async () => "sig", getSignatureStatuses: async () => ({ context: { slot: 1 }, value: [{ slot: 1, confirmations: 1, err: { InstructionError: [0, { Custom: 107 }] }, confirmationStatus: "confirmed" }] }) };
     await expect(sendIxs(conn as never, Keypair.generate(), [ix(false)])).rejects.toThrow(/transaction sig failed/);
   });
   const samples = (numSlots: number, samplePeriodSecs: number) => ({ getRecentPerformanceSamples: async () => [{ numSlots, samplePeriodSecs }] }) as never;

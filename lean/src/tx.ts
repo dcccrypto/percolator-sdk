@@ -1,5 +1,5 @@
 /** Minimal transaction plumbing: a legacy transaction with a compute budget, and sign + send + confirm. */
-import { ComputeBudgetProgram, Connection, Keypair, PublicKey, Transaction, TransactionInstruction } from "@solana/web3.js";
+import { ComputeBudgetProgram, Connection, Keypair, PublicKey, Transaction, TransactionInstruction, type SignatureStatus } from "@solana/web3.js";
 import { noOlderThan } from "./core2/snapshot.js";
 
 export function buildLegacyTx(ixs: TransactionInstruction[], o: { payer: PublicKey; blockhash: string; computeUnits?: number }): Transaction {
@@ -30,15 +30,29 @@ export function signersOf(ixs: TransactionInstruction[]): PublicKey[] {
   for (const ix of ixs) for (const k of ix.keys) if (k.isSigner) out.set(k.pubkey.toBase58(), k.pubkey);
   return [...out.values()];
 }
+/** ms between two questions; the block height only with every eighth. A blockhash lives for about a minute */
+const POLL_MS = 500, HEIGHT_EVERY = 8, GIVE_UP_MS = 180_000;
+/** The node's word on a transaction, over HTTP alone: many nodes and proxies have no websocket, and there `confirmTransaction` calls a transaction expired that has landed. Who sends it again pays twice. */
+async function landed(conn: Connection, sig: string, lastValidBlockHeight: number): Promise<SignatureStatus> {
+  let over: number | null = null; // a slot in which the blockhash no longer counted
+  for (let i = 1, end = Date.now() + GIVE_UP_MS; Date.now() < end; i++) {
+    const all = await conn.getSignatureStatuses([sig], { searchTransactionHistory: over !== null }).catch(() => null), it = all?.value[0];
+    if (it && it.confirmationStatus !== "processed") return it;
+    if (all && !it && over !== null && all.context.slot >= over) throw new Error(`transaction ${sig} has expired: it has not landed and no longer can`);
+    if (over === null && i % HEIGHT_EVERY === 0) { const now = await conn.getEpochInfo("confirmed").catch(() => null); if (now?.blockHeight && now.blockHeight > lastValidBlockHeight) over = now.absoluteSlot; }
+    await new Promise((ok) => { setTimeout(ok, POLL_MS); });
+  }
+  throw new Error(`the node does not say whether transaction ${sig} has landed: look it up before you send anything again`);
+}
 /** Sign, send, confirm. What is read over `conn` afterwards is not older than the transaction. Throws the RPC error unchanged (use customErrorCode / explainLeanError on it). */
 export async function sendIxs(conn: Connection, payer: Keypair, ixs: TransactionInstruction[], extraSigners: Keypair[] = [], o: { computeUnits?: number; skipPreflight?: boolean } = {}): Promise<string> {
   const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash("confirmed");
   const tx = buildLegacyTx(ixs, { payer: payer.publicKey, blockhash, computeUnits: o.computeUnits });
   tx.sign(payer, ...extraSigners.filter((k) => !k.publicKey.equals(payer.publicKey)));
   const sig = await conn.sendRawTransaction(tx.serialize(), { skipPreflight: o.skipPreflight ?? false, preflightCommitment: "confirmed" });
-  const res = await conn.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, "confirmed");
-  if (res.value.err) throw new Error(`transaction ${sig} failed: ${JSON.stringify(res.value.err)}`);
-  noOlderThan(conn, BigInt(res.context.slot));
+  const it = await landed(conn, sig, lastValidBlockHeight);
+  if (it.err) throw new Error(`transaction ${sig} failed: ${JSON.stringify(it.err)}`);
+  noOlderThan(conn, BigInt(it.slot));
   return sig;
 }
 

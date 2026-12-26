@@ -11,7 +11,7 @@ const node = (at: number[]) => {
   return { lists, conn: {
     getMultipleAccountsInfo: async (k: PublicKey[]) => { const c = clock(next()); return k.map((_, i) => (i === k.length - 1 ? c : null)); },
     getProgramAccounts: async (_: PublicKey, o: { minContextSlot?: number }) => { lists.push(o.minContextSlot); if (next() < (o.minContextSlot ?? 0)) throw Object.assign(new Error("failed to get accounts"), { code: -32016 }); return []; },
-    getLatestBlockhash: async () => ({ blockhash: PublicKey.default.toBase58(), lastValidBlockHeight: 1 }), sendRawTransaction: async () => "sig", confirmTransaction: async () => ({ context: { slot: 100 }, value: { err: null } }),
+    getLatestBlockhash: async () => ({ blockhash: PublicKey.default.toBase58(), lastValidBlockHeight: 1 }), sendRawTransaction: async () => "sig", getSignatureStatuses: async () => ({ context: { slot: 100 }, value: [{ slot: 100, confirmations: 1, err: null, confirmationStatus: "confirmed" }] }),
   } as unknown as Connection };
 };
 describe("a node that lags", () => {
@@ -36,5 +36,33 @@ describe("a node that lags", () => {
     await expect(discoverPortfolios(Object.assign(conn, { getProgramAccounts: async () => { n++; throw new Error("too many requests"); } }) as Connection, key())).rejects.toThrow(/too many/); expect(n).toBe(1);
     vi.useFakeTimers();
     try { const bad = expect(readTogether(conn, [key()])).rejects.toThrow(/the node is behind: it answers for slot 90/); await vi.runAllTimersAsync(); await bad; } finally { vi.useRealTimers(); }
+  });
+});
+
+/** the live trial: a node without a websocket, on which `confirmTransaction` called two transactions expired that had landed */
+describe("what became of a transaction, asked over HTTP", () => {
+  type Said = { slot: number; st: { slot: number; err: unknown; confirmationStatus?: string } | null } | null;
+  /** answers of the node, one for each question, the last one for ever; `height`: its block height, 10 is the last one in which the transaction could land */
+  const ask = async (said: Said[], height: (n: number) => { blockHeight?: number; absoluteSlot: number } | null) => {
+    vi.useFakeTimers(); let n = 0, h = 0, deep = 0; const me = Keypair.generate();
+    const conn = { getLatestBlockhash: async () => ({ blockhash: PublicKey.default.toBase58(), lastValidBlockHeight: 10 }), sendRawTransaction: async () => "sig", confirmTransaction: async () => { throw new Error("Signature sig has expired: block height exceeded."); },
+      getSignatureStatuses: async (_: string[], o: { searchTransactionHistory: boolean }) => { if (o.searchTransactionHistory) deep++; const x = said[Math.min(n++, said.length - 1)]; if (!x) throw new Error("fetch failed"); return { context: { slot: x.slot }, value: [x.st && { confirmations: 1, ...x.st }] }; },
+      getEpochInfo: async () => { const x = height(h++); if (!x) throw new Error("fetch failed"); return x; } } as unknown as Connection;
+    try { const end = sendIxs(conn, me, [SystemProgram.transfer({ fromPubkey: me.publicKey, toPubkey: key(), lamports: 1 })]).catch((e: Error) => e.message); await vi.runAllTimersAsync(); return { end: await end, asked: n, heights: h, deep }; } finally { vi.useRealTimers(); }
+  };
+  const fine = () => ({ blockHeight: 5, absoluteSlot: 105 }), over = () => ({ blockHeight: 11, absoluteSlot: 111 }), none = { slot: 100, st: null }, ok = (slot: number, confirmationStatus = "confirmed", err: unknown = null) => ({ slot, st: { slot, err, confirmationStatus } });
+  it("it has landed: unknown first, then processed, then confirmed; a call that fails is asked again", async () => {
+    expect(await ask([none, null, none, ok(101, "processed"), ok(102)], fine)).toMatchObject({ end: "sig", asked: 5, heights: 0 }); expect(await ask([ok(102, "finalized")], fine)).toMatchObject({ end: "sig", asked: 1 });
+  });
+  it("it failed: only when that is confirmed", async () => {
+    const err = { InstructionError: [2, { Custom: 107 }] }; expect((await ask([ok(101, "processed", err), ok(101)], fine)).end).toBe("sig"); expect((await ask([ok(101, "processed", err), ok(101, "confirmed", err)], fine)).end).toMatch(/failed: .*107/);
+  });
+  it("expired only when its blockhash is over and a node that is that far does not know it", async () => {
+    expect((await ask([{ slot: 111, st: null }], over)).end).toMatch(/has expired/); expect((await ask([{ slot: 200, st: null }], () => ({ blockHeight: 10, absoluteSlot: 200 }))).end).toMatch(/does not say whether/);
+    const late = await ask([...Array(30).fill({ slot: 110, st: null }), ok(109)], over); expect(late).toMatchObject({ end: "sig", asked: 31 }); expect(late.deep).toBeGreaterThan(10); // the one that answers is behind
+    expect((await ask([...Array(12).fill({ slot: 120, st: { slot: 109, err: null, confirmationStatus: "processed" } }), ok(109)], over)).end).toBe("sig");
+  });
+  it("a node that says nothing: no word of expired, look it up first", async () => {
+    for (const h of [over, () => null]) { const r = await ask([null], h); expect(r.end).toMatch(/does not say whether transaction sig has landed: look it up before you send/); expect(r.asked).toBeLessThan(400); }
   });
 });

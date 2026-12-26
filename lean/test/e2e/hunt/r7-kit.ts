@@ -21,7 +21,7 @@ export function setUp(kind: "verified" | "user" = "user", dir = ORDERS_DIR, befo
   desk.price = PRICE;
   const conn = desk.node(Object.assign(w.connection(), {
     sendRawTransaction: async (raw: Uint8Array) => { const tx = Transaction.from(raw); w.sendSigned(tx).must(); sent.push(tx); if (w.exists(x.market) && w.market(x.market).status === 0) w.tick(x, w.mark(x)); return "sig"; },
-    confirmTransaction: async () => ({ context: { slot: Number(w.slot) }, value: { err: null } }),
+    getSignatureStatuses: async () => ({ context: { slot: Number(w.slot) }, value: [{ slot: Number(w.slot), confirmations: 1, err: null, confirmationStatus: "confirmed" }] }),
   }) as unknown as Connection);
   vi.stubGlobal("WebSocket", class { constructor(url: string) { return desk.make(url) as never; } });
   const manifest = { ...stackManifest(w, { COIN: x }), orderServers: desk.urls }, /** one look, without waiting for a close that is asked on the chain, unless told; null: as long as a user who runs it */ go = (wait: number | null = 0) => quickstart(conn, manifest, wallet, "COIN", (s) => lines.push(s), wait ?? undefined);

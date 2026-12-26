@@ -23,7 +23,7 @@ function setUp(kind: "verified" | "user" = "user") {
   // it lands what it is sent, one new price later
   const conn = desk.node(Object.assign(w.connection(), {
     sendRawTransaction: async (raw: Uint8Array) => { const tx = Transaction.from(raw); w.sendSigned(tx).must(); sent.push(tx); w.tick(x, w.mark(x)); return "sig"; },
-    confirmTransaction: async () => ({ context: { slot: Number(w.slot) }, value: { err: null } }),
+    getSignatureStatuses: async () => ({ context: { slot: Number(w.slot) }, value: [{ slot: Number(w.slot), confirmations: 1, err: null, confirmationStatus: "confirmed" }] }),
   }) as unknown as Connection);
   vi.stubGlobal("WebSocket", class { constructor(url: string) { return desk.make(url) as never; } });
   const manifest = { ...stackManifest(w, { COIN: x }), orderServers: desk.urls }, go = () => quickstart(conn, manifest, wallet, "COIN", (s) => lines.push(s));
