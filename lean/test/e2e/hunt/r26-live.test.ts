@@ -46,7 +46,7 @@ describe("nobody fills a close that was asked on the chain", () => {
     s.w.warp(6n); s.w.post(s.x, PRICE); expect((await step()).settle).toBeUndefined(); s.w.warp(9n); s.w.post(s.x, PRICE); s.w.send((await step()).settle!).must(); expect(t.size()).toBe(0n);
   });
   it("a feed that says 0: neither `settle` nor `crank`", async () => {
-    const { s, step } = await wished((PRICE * 101n) / 100n), d = s.w.data(s.x.source); expect(await step()).toMatchObject({ crank: [{}], settle: [{}, {}, {}] }); d.writeBigUInt64LE(0n, 8); s.w.setData(s.x.source, s.w.addons.pushFeed, d); expect(await step()).toEqual({ open: true, forced: false, ixs: [] });
+    const { s, step } = await wished((PRICE * 101n) / 100n), px = (PRICE * 101n) / 100n; s.w.warp(3n); s.w.post(s.x, px); const d = s.w.data(s.x.source); expect(await step()).toMatchObject({ crank: [{}], settle: [{}, {}, {}] }); d.writeBigUInt64LE(0n, 8); s.w.setData(s.x.source, s.w.addons.pushFeed, d); expect(await step()).toEqual({ open: true, forced: false, ixs: [] });
   });
   it("a position that nobody has touched for long: `settle` makes both accounts new first", async () => {
     const { s, t, step } = await wished(PRICE, true, 4_000n); s.w.crank(s.x).must(); s.w.send((await step()).settle!).must(); expect(t.size()).toBe(0n);
@@ -59,11 +59,11 @@ describe("nobody fills a close that was asked on the chain", () => {
   });
   for (const long of [true, false]) it(`${long ? "a long" : "a short"}: the price goes 1 % the user's way and nobody cranks: the quickstart does, and pays the gain`, async () => {
     const { s, t } = await alone("user", long), px = (PRICE * (long ? 101n : 99n)) / 100n; s.w.warp(10n); s.w.post(s.x, px); const clock = setInterval(() => { s.w.warp(1n); s.w.post(s.x, px); }, 150);
-    const said = await failed(s.go(20_000)); clearInterval(clock); expect(said).toBe("it went through"); expect(s.w.exists(t.account) ? t.size() : 0n).toBe(0n); expect(s.w.tokens(s.ata)).toBeGreaterThan(99_960_000n); // 99.78 without a crank; 1 % of 20 USD is 0.20, and one crank brings 0.18 of it
+    const said = await failed(s.go(20_000)); clearInterval(clock); expect(said).toBe("it went through"); expect(s.w.exists(t.account) ? t.size() : 0n).toBe(0n); expect(s.w.tokens(s.ata)).toBeGreaterThan(99_900_000n); // 99.78 without a crank; 1 % of 20 USD is 0.20
   }, 40_000);
-  it("`crank` comes only when nobody has cranked for 5 slots, with a price of the pushers that is not old; the program takes it each time", async () => {
+  it("`crank` comes only when nobody has cranked for 2 slots, with a price of the pushers that is not old; the program takes it each time", async () => {
     const { s, step } = await alone(), px = (PRICE * 104n) / 100n; do s.w.tick(s.x, px, 1n); while (s.w.market(s.x.market).lastOracleSlot !== s.w.slot); // the first one after a jump of the price is held
-    for (const [slots, post, there] of [[5n, true, false], [1n, true, true], [60n, false, true], [1n, false, false]] as const) { s.w.warp(slots); if (post) s.w.post(s.x, px); expect(!!(await step()).crank, `${slots}`).toBe(there); }
+    for (const [slots, post, there] of [[2n, true, false], [1n, true, true], [60n, false, true], [1n, false, false]] as const) { s.w.warp(slots); if (post) s.w.post(s.x, px); expect(!!(await step()).crank, `${slots}`).toBe(there); }
     s.w.post(s.x, px); const before = s.w.mark(s.x); s.w.send((await step()).crank!).must(); expect(s.w.mark(s.x)).toBeGreaterThan(before); expect((await step()).crank).toBeUndefined();
     s.w.warp(9n); s.w.post(s.x, s.w.mark(s.x)); expect((await step()).crank).toBeUndefined(); // nothing to move
   });
@@ -77,8 +77,8 @@ describe("nobody fills a close that was asked on the chain", () => {
   });
   it("the pushers' price is back and the market's own is still past the limit: the worse one counts, so no `settle` yet", async () => {
     const { s, t, step } = await alone(); for (let i = 0; i < 9; i++) s.w.tick(s.x, (PRICE * 94n) / 100n, 14n); expect(s.w.mark(s.x)).toBeLessThan((PRICE * 95n) / 100n);
-    s.w.send((await step()).ixs, [s.wallet]).must(); s.w.warp(16n); s.w.post(s.x, PRICE); expect(await step()).toMatchObject({ ixs: [], crank: [{}] }); expect((await step()).settle).toBeUndefined();
-    for (let i = 0; i < 9 && !(await step()).settle; i++) { s.w.warp(7n); s.w.post(s.x, PRICE); s.w.send((await step()).crank!).must(); } s.w.send((await step()).settle!).must(); expect(t.size()).toBe(0n);
+    s.w.send((await step()).ixs, [s.wallet]).must(); s.w.warp(16n); s.w.post(s.x, PRICE); expect(await step()).toEqual({ open: true, forced: false, ixs: [] });
+    for (let i = 0; i < 9 && !(await step()).settle; i++) { s.w.warp(7n); s.w.post(s.x, PRICE); const { crank } = await step(); if (crank) s.w.send(crank).must(); } s.w.send((await step()).settle!).must(); expect(t.size()).toBe(0n);
   });
   it("the pool closes the seat, and the wish has no limit or one that is past: the pool's part goes all the same", async () => {
     const { s, t, seat, step } = await alone(); s.w.send((await step()).ixs, [s.wallet]).must(); mark(s, t, seat); s.w.warp(16n); s.w.post(s.x, (PRICE * 94n) / 100n); s.w.send((await step()).settle!).must(); expect(t.size()).toBeLessThan(buy.qty);

@@ -90,20 +90,23 @@ async function readWithMoney(conn: Reader, { pool, portfolio, address }: SeatRef
 const ASK_PATIENCE = 100n;
 /** controller c30 writes this into a seat that the pool closes, for "as much as the pool holds". It pays nothing out meanwhile */
 const OLD_FORCED = (1n << 63n) - 1n;
-/** slots without a crank after which a user sends one: a keeper that runs is quicker */
-const CRANK_PATIENCE = 5n;
+/** slots without a crank after which a user sends one: a keeper that runs is quicker. A crank moves the price by as much after two slots as after many */
+const CRANK_PATIENCE = 2n;
 /**
- * What a user can send when no keeper does, in a market of our own pushers. `crank` moves the market's own price towards the pushers' (about 0.07 % for each slot since the last one, at most 0.9 %), for a close goes at the worse of the two.
+ * What a user can send when no keeper does, in a market of our own pushers. A close goes at the worse of the pushers' price and the market's own. `crank` moves the market's own, by at most 0.9 %, towards a price that follows the
+ * pushers' by about 0.07 % a slot (`limPrice`): so it is there only when it helps this user, when the market has had no price for too long, and when the two are more than 10 % apart, where a pool that holds nothing closes nothing.
  * `settle` is SettleClose of the wish on the seat, once the price is late enough for it: not there as long as the program would refuse it (1052), or would end the wish because the price is past its `worst`.
  */
 function byHand(s: Snapshot, own: Seat, m: Market, long: boolean, { pool, portfolio, address }: SeatRef, proof?: FeedProof): { crank?: TransactionInstruction[]; settle?: TransactionInstruction[] } {
   const relay = proof && s.account(proof.relayCfg), there = proof && s.account(proof.feed);
   if (!relay || there?.data.length !== FEED_SIZE) return {}; // on Pyth's prices each one is an account of its own
-  const { price, publishSlot } = parseFeed(there.data), at = [own.askSlot, own.ownSlot], px = long === price < m.markPrice ? price : m.markPrice;
+  const { price, limPrice, publishSlot } = parseFeed(there.data), mark = m.markPrice, at = [own.askSlot, own.ownSlot], px = long === price < mark ? price : mark;
   if (price === 0n || s.slot - publishSlot > PUSH_AGE) return {};
-  const still = s.slot - m.lastOracleSlot, past = !own.forced && own.askWorst !== 0n && (long ? px < own.askWorst : px > own.askWorst);
+  const still = s.slot - m.lastOracleSlot, helps = long ? price > mark && limPrice > mark : price < mark && limPrice < mark, far = (price > mark ? price - mark : mark - price) * 10n > mark;
+  /** `worst` does not hold for the part that the pool closes, as long as that can be filled, and it goes first unless only the wish's time has come */
+  const byPool = own.forced && s.slot - own.askSlot <= PUSH_LIFE && !(own.askQty !== 0n && publishSlot >= own.ownSlot + PUSH_DELAY && publishSlot < own.askSlot + PUSH_DELAY), past = !byPool && own.askWorst !== 0n && (long ? px < own.askWorst : px > own.askWorst);
   return {
-    ...(still > CRANK_PATIENCE && (price !== m.markPrice || still > m.maxStaleness) && parseRelayCfg(relay.data).halt === 0 && { crank: [crank(relay.owner, { cfg: proof.relayCfg, market: pool.market, source: proof.feed, relayPda: m.oracleAuth, percolator: pool.percolator })] }),
+    ...(still > CRANK_PATIENCE && (helps || far || still > m.maxStaleness) && parseRelayCfg(relay.data).halt === 0 && { crank: [crank(relay.owner, { cfg: proof.relayCfg, market: pool.market, source: proof.feed, relayPda: m.oracleAuth, percolator: pool.percolator })] }),
     ...(own.asked && !past && at.some((x) => publishSlot >= x + PUSH_DELAY && s.slot <= x + PUSH_LIFE)
       && { settle: [...[portfolio, pool.lpPortfolio].filter((p) => s.portfolio(p).legs.length > 0).map((p) => fresh(pool, p)), settleClose(pool, { seat: address, portfolio, relayCfg: proof.relayCfg, price: proof.feed })] }),
   };
@@ -114,7 +117,7 @@ function byHand(s: Snapshot, own: Seat, m: Market, long: boolean, { pool, portfo
  * which closes only what the pool holds of the other side and what the owner asked for. `worst` holds for all that is asked for here, not for the pool's own part, which goes at up to 10 % from the
  * market's price. `open` stays true as long as a wish is on the seat, for it holds the money too.
  * A keeper fills the wish. With `feedProof` (of `getRiskPool`; users' tokens only) you can do without one: send `crank` (the market's price has stood still: it is behind, and a close goes at the worse price) and `settle` (the wish can be filled)
- * when they are there, after `ixs`, each in a transaction of its own, and ignore a refusal: somebody was first, or it needs the next price.
+ * when they are there, after `ixs`, each in a transaction of its own, and ignore a refusal: somebody was first, or it needs the next price. While `crank` is there, waiting with `settle` can bring the rest of a gain. Only `crank`, round after round: the market gets no price.
  * Throws when no wish can be filled: the market is ending, nothing is left of the position, no price.
  */
 export async function closeStep(conn: Reader, seat: SeatRef, a: { /** the wallet or a trading key */ signer: PublicKey; worst: bigint; feedProof?: FeedProof }): Promise<{ open: boolean; forced: boolean; ixs: TransactionInstruction[]; crank?: TransactionInstruction[]; settle?: TransactionInstruction[] }> {
