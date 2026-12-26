@@ -64,6 +64,14 @@ describe("send: a wish that the pool takes over uses no number", () => {
     const r = await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy });
     expect(t.size()).toBe(buy.qty); expect(asked).toBeGreaterThan(2); expect(r).toMatchObject({ filled: true });
   });
+  it("our order fills, the pool closes a seat that nobody asked to close, which its log names too, and the node's list lacks the fill: not \"not filled\"", async () => {
+    const s = setUp(), t = await seated(s); let hidden = "", asked = 0, done = false; const c = s.conn as never as { getSignaturesForAddress: (...a: unknown[]) => Promise<{ signature: string }[]> }, real = c.getSignaturesForAddress.bind(c);
+    c.getSignaturesForAddress = async (...a) => { const r = await real(...a); return asked++ < 2 ? r.filter((x) => x.signature !== hidden) : r; };
+    s.desk.odd = (_, m) => { if (m.t !== "order") return false; if (done) return true; done = true; setTimeout(() => {
+      s.w.warp(1n); expect(s.desk.fill(m).ok).toBe(true); hidden = s.desk.landed.at(-1)!.sig; s.w.warp(1n); void mark(s, t).then((r) => { expect(r.must().logs).toMatch(/Program log: 0xab, 0x5, /); s.w.warp(1n); });
+    }, 50); return true; };
+    expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true }); expect(asked).toBeGreaterThan(2); expect((await t.seat()).forced).toBe(true);
+  });
   for (const old of [true, false]) it.skipIf(old && !process.env.LEAN_C30_ELF_DIR)(`control: ${old ? "a mark that uses a number (c30) is counted: the order that it ended is answered" : "a mark of c33 uses none: the order ends only with its last slot"}`, async () => {
     const s = setUp(), t = await seated(s); if (old) put(s, BEFORE); expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true });
     s.desk.odd = (_, m) => { if (m.t !== "order") return false; setTimeout(() => { s.w.warp(1n); void mark(s, t).then(() => s.w.warp(old ? 1n : 200n)); }, 50); return true; };
