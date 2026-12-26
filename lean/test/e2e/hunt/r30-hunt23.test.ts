@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import { MktOff, STATUS, depositBuffer } from "../../../src/index.js";
 import { PRICE, U, po, seated, setUp, type S } from "./r7-kit.js";
+import { policyTagOf, post } from "../../../src/companions/pushfeed.js";
 import { haveOrders } from "../launch-world.js";
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const at = (pct: bigint, m = PRICE) => (m * (100n + pct)) / 100n;
@@ -83,6 +84,27 @@ describe.skipIf(!haveOrders)("the way out while the market's price waits", () =>
     w.warp(3n); w.post(s.x, at(5n)); expect([await crank(), go()]).toEqual([1, true]); w.warp(4n); expect([await crank(), go()]).toEqual([undefined, false]); w.post(s.x, at(5n)); w.warp(4n); expect([await crank(), go()]).toEqual([1, true]);
     const old = w.market(s.x.market).maxStaleness + 5n; w.warp(old); w.post(s.x, at(5n)); const d = w.data(s.x.relayCfg); d.writeBigUInt64LE(w.slot, 216); d.writeBigUInt64LE(0n, 224); w.setData(s.x.relayCfg, w.addons.feedRelay, d); expect([await crank(), go()]).toEqual([1, false]);
   }, 30_000);
+  for (const asked of [false, true]) it(`an old market, and one price that the pushers are not sure of, ${asked ? "with an old wish" : "without a wish"}: closeStep goes on, and the next one is cranked`, async () => {
+    const a = await mine(true), { s } = a, w = s.w, conf = (n: bigint) => { const d = w.data(s.x.source); d.writeBigUInt64LE(n, 16); w.setData(s.x.source, w.addons.pushFeed, d); };
+    w.warp(w.market(s.x.market).maxStaleness - (asked ? 20n : -5n)); w.post(s.x, at(1n)); if (asked) { w.send((await a.step()).ixs, [s.wallet]).must(); w.warp(101n); w.post(s.x, at(1n)); }
+    conf(PRICE / 40n); const no = await a.step(); expect(no.open).toBe(true); expect([no.crank, no.settle]).toEqual([undefined, undefined]); conf(0n); w.send((await a.step()).crank!).must();
+  }, 30_000);
+  for (const seed of [1, 2, 3]) it(`random, seed ${seed}: 2 to 6 other seats, the price 8 to 30 % away, pushers who post one by one and are off at times, the pool mostly at its stop: the user gets out, nothing offered is refused, no crank stands still`, async () => {
+    let z = seed * 7919; const rnd = () => (z = (Math.imul(z, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, int = (l: number, h: number) => l + Math.floor(rnd() * (h - l + 1));
+    for (let trial = 0; trial < 5; trial++) {
+      const long = rnd() < 0.5, a = await mine(long), { s } = a, w = s.w, p = w as unknown as { pushers: Keypair[]; set: Keypair; policy: Parameters<typeof policyTagOf>[0] }, isCrank = (ixs?: { programId: PublicKey }[]) => !!ixs?.at(-1)!.programId.equals(w.addons.feedRelay); await buffer(s, 5_000n);
+      for (let i = int(2, 6); i > 0; i--) { const q = int(3, 12); await other(s, i > 1 ? !long : rnd() < 0.3 ? long : !long, BigInt(q) * U, BigInt(Math.floor(q * 100 * (0.6 + rnd() * 0.3)) + 100)); }
+      if (rnd() < 0.8) stop(s); let px = at(BigInt(int(8, 30) * (rnd() < 0.8 === long ? -1 : 1)), w.mark(s.x)), done = false; const did: string[] = [];
+      const one = (i: number, price: bigint) => w.send([post(w.addons.pushFeed, { pusher: p.pushers[i].publicKey, set: p.set.publicKey, keyIdx: i, entries: [{ feed: s.x.source, price, conf: 0n, pubTime: w.time, policyTag: policyTagOf(p.policy) }] })], [p.pushers[i]]);
+      for (let n = 0; n < 400 && !done; n++) {
+        w.warp(BigInt(int(1, 5))); if (rnd() < 0.03) px = (px * BigInt(int(93, 107))) / 100n; if (rnd() < 0.45) one(int(0, p.pushers.length - 1), rnd() < 0.15 ? (px * BigInt(rnd() < 0.5 ? 90 : 110)) / 100n : px); if (rnd() < 0.05) w.crank(s.x);
+        const r = await a.step().catch((e: Error) => { if (/nothing is left/.test(e.message)) return null; throw e; }); if (!r) { done = true; break; } if (r.ixs.length) w.send(r.ixs, [s.wallet]).must();
+        for (const ixs of [r.crank, r.settle]) if (ixs) { const m = w.market(s.x.market), old = w.slot - m.lastOracleSlot > m.maxStaleness, was = w.mark(s.x), x = w.send(ixs); did.push(isCrank(ixs) ? "crank" : `op${ixs.at(-1)!.data[0]}`); expect(x.ok, `${did.at(-1)} ${x.code}`).toBe(true); if (isCrank(ixs) && !old) expect(w.mark(s.x)).not.toBe(was); }
+        done = !r.open;
+      }
+      expect(done, `trial ${trial}: ${runs(did).slice(-300)}`).toBe(true);
+    }
+  }, 118_000);
   it("nothing to wait for: a pool that holds nothing, and a market that is ending", async () => {
     const a = await mine(true, U), { s, k } = a, w = s.w, wait = () => po.endWait(s.conn, k, k.feedProof!); const u = await other(s, false, U); expect(w.portfolio(k.lpPortfolio).legs.filter((l) => l.rawBasis > 0n)).toEqual([]); expect(await wait()).toBeNull();
     const v = await other(s, false, U / 10n); expect((await wait())!.map((x) => x.data[0])).toEqual([21, 21]); expect(v.size() + u.size()).toBeGreaterThan(U);

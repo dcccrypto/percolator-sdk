@@ -132,7 +132,8 @@ function byHand(s: Snapshot, own: Seat, worst: bigint, m: Market, long: boolean,
   const still = s.slot - m.lastOracleSlot, halted = relay.halt !== 0, old = still > m.maxStaleness;
   /** how old the price is, in slots, or in seconds when the chain stood still. The relay and the pool's own close take it up to `most`, the owner's wish up to PUSH_AGE, and only one that was made late enough after it */
   const slots = s.slot - publishSlot, secs = aggTime === 0n ? 0n : s.unixTime - aggTime, age = slots > secs ? slots : secs, lives = own.forced && s.slot - own.askSlot <= PUSH_LIFE;
-  if (price === 0n || conf * 10_000n > price * relay.maxConfBps || age > most || (halted && old)) return null;
+  if (price === 0n || age > most || (halted && old)) return null;
+  if (conf * 10_000n > price * relay.maxConfBps) return { hand: {}, shut: false }; // the pushers are not sure of it: the next one
   /** where a crank goes. A relay from before the mark's own speed (`paceSlot` is 0) goes to the feed's limited price */
   const paced = relay.paceSlot !== 0n, aim = paced ? price : limPrice, stands = paced && waiting(s, pool, cfg) === (aim > mark ? "up" : "down");
   /** does a crank move the market's price? Only an agreement of the pushers that it has not been paid for pays for a move */
