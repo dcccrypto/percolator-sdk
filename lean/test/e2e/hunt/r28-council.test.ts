@@ -1,6 +1,6 @@
 /** rows of the final review (rw-final-sdk-1226-r1), F1 to F5 and its notes */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { PublicKey } from "@solana/web3.js";
+import { Keypair, type PublicKey } from "@solana/web3.js";
 import { CompanionClient, LeanClient, companionsFromManifest, deploymentFromManifest } from "../../../src/index.js";
 import { setDials } from "../../../src/companions/risk.js";
 import { PRICE, U, buy, failed, idOf, po, seated, setUp, type S } from "./r7-kit.js";
@@ -60,9 +60,10 @@ describe("F2: slots from the node that are too high, while the servers cannot be
 
 describe("F3: nobody has cranked for `maxStaleness`, and the pushers go on", () => {
   /** the token stood at `during` and is now at `now` (tenths of a per cent, for the user) */
-  const old = async (long: boolean, during: bigint, now: bigint) => {
+  const old = async (long: boolean, during: bigint, now: bigint, flat: "half" | "none" | null = null) => {
     const s = setUp(), t = await seated(s), k = s.x.keys, post = (p: bigint, n: bigint) => { s.w.warp(n); s.w.post(s.x, part(long, p)); };
     expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy, buys: long, worst: part(long, 30n) })).toMatchObject({ filled: true });
+    if (flat) { const wallet = Keypair.generate(), me = wallet.publicKey; s.w.fund(me); const u = await seated({ ...s, wallet, me, ata: s.w.tokenAccount(me, 200n * U) } as S); expect(await u.servers.send(s.conn, { wallet: me, key: wallet, ...buy, buys: !long, qty: flat === "half" ? buy.qty / 2n : buy.qty, worst: part(long, -30n) })).toMatchObject({ filled: true }); }
     const seat = (await t.seat()).address, mark = s.w.mark(s.x), many = Number(s.w.market(k.market).maxStaleness) / 50 + 1; for (let i = 0; i < many; i++) post(during, 50n); post(now, 2n);
     const step = (worst = part(long, -150n)) => po.closeStep(s.conn, { pool: k, portfolio: t.account, address: seat }, { signer: s.me, worst, feedProof: k.feedProof });
     const close = async (px: (i: number) => bigint, worst?: bigint) => { const did: string[] = []; for (let i = 0; i < 30; i++) { const q = await step(worst); if (!q.open) break; if (q.ixs.length) { did.push("ask"); s.w.send(q.ixs, [s.wallet]).must(); } if (q.crank) { did.push("crank"); s.w.send(q.crank).must(); } if (q.settle) { did.push("settle"); const x = s.w.send(q.settle).must(), l = x.logs.split("\n").find((z) => z.startsWith("Program log: 0xab, 0x2,")); if (l) did.push(String(BigInt(l.split(", ")[2]))); } post(px(i), 3n); } return { did, size: t.size() }; };
@@ -75,6 +76,12 @@ describe("F3: nobody has cranked for `maxStaleness`, and the pushers go on", () 
     it(`${who}: past the user's own limit: no crank and no settling, until the price is back`, async () => { const x = await old(long, -60n, -60n), r = await x.close((i) => (i < 12 ? -60n : 10n), part(long, -30n)); expect(r).toEqual({ did: ["ask", "settle", String(x.mark)], size: 0n }); }, 60_000);
     it(`${who}: the token is 6 % up: cranked, it closes above the old price`, async () => { const x = await old(long, 60n, 60n), r = await x.close(() => 60n); expect(r.size).toBe(0n); const at = BigInt(r.did.at(-1)!); expect(long ? at > x.mark : at < x.mark).toBe(true); }, 60_000);
   }
+  // the reader of these fixes: the pool holds less than the wish closes, and Core gives it more only at a young price
+  for (const long of [true, false]) for (const flat of ["half", "none"] as const) for (const [during, now] of [[-100n, 10n], [-300n, 5n], [-160n, -160n]] as const) it(`${long ? "a long" : "a short"}, the pool holds ${flat} of it, token ${during} then ${now}: no settling that is refused, no crank too many, and it closes`, async () => {
+    const x = await old(long, during, now, flat), r = await x.close(() => now, now < -100n ? part(long, -250n) : undefined); expect(r.size).toBe(0n); const n = (what: string) => r.did.filter((d) => d === what).length;
+    // 16 % away the pool's half goes at once, and the rest waits until the cranks have brought the market's price within Core's 10 %
+    if (now > 0n) { expect(r.did[0]).toBe("ask"); expect([n("settle"), n("crank")]).toEqual([1, 1]); } else { expect(n("settle")).toBe(flat === "half" ? 2 : 1); expect(n("crank")).toBeGreaterThan(5); expect(n("crank")).toBeLessThan(12); }
+  }, 60_000);
 });
 
 describe("F4: the words of the quickstart after a jump of 40 % for the user", () => {
@@ -130,4 +137,22 @@ it("a key without its last slot, or the other way round, is refused before anyth
   const s = setUp(), key = s.me, k = s.x.keys;
   for (const odd of [{ key }, { key, keyEnd: 0n }, { keyEnd: 5n }]) for (const make of [() => po.setKey(k, { wallet: s.me, place: 1, ...odd }), () => po.openSeat(k, { wallet: s.me, portfolio: key, ...odd }), () => po.newSeatIxs(k, { wallet: s.me, portfolio: key, ...odd })]) expect(make).toThrow(/belong together/);
   expect(po.setKey(k, { wallet: s.me, place: 1 }).data).toHaveLength(48); expect(po.setKey(k, { wallet: s.me, place: 1, key, keyEnd: 9n }).data.readBigUInt64LE(8)).toBe(9n);
+});
+
+describe("the fresh reader of the first answer to F1 and F2 (HUNT22)", () => {
+  it("one slot too high at the end of the order's life, all servers honest, and it fills while they are asked: not \"late\"", async () => {
+    const s = setUp(), t = await seated(s), node = s.conn as never as Record<string, Call>, old = node.getMultipleAccountsInfo.bind(s.conn); let m0: Record<string, string> | null = null, wrong = 0, filled = false; faster();
+    s.desk.odd = (_, m) => { if (m.t === "order") { m0 ??= m; return true; } if (m0 && wrong && !filled) { filled = true; expect(s.desk.fill(m0).ok).toBe(true); s.w.warp(1n); } return false; }; // the fill in the order's last slot, the answers one slot later
+    node.getMultipleAccountsInfo = async (...a) => { const r = await old(...a) as { data: Buffer }[]; if (m0 && !wrong) { wrong++; s.w.warp(po.parseOrder(Buffer.from(m0.order, "base64")).lastSlot - s.w.slot); const d = Buffer.from(r.at(-1)!.data); d.writeBigUInt64LE(s.w.slot + 1n, 0); r[r.length - 1] = { ...r.at(-1)!, data: d }; } return r; };
+    const said = await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy }); expect(filled).toBe(true); expect(t.size()).toBeGreaterThan(0n); expect(said).toMatchObject({ filled: true });
+  }, 30_000);
+  it("a key that never signs: after a minute it throws, nothing was sent, and the wallet may order again", async () => {
+    const s = setUp(), t = await seated(s); let orders = 0; s.desk.odd = (_, m) => { if (m.t === "order") orders++; return false; }; faster(); const t0 = Date.now();
+    expect(await failed(t.servers.send(s.conn, { wallet: s.me, key: { publicKey: s.me, sign: () => new Promise(() => {}) }, ...buy }))).toMatch(/the key has not signed for a minute: nothing was sent/); expect(Date.now() - t0).toBeGreaterThan(58_000); expect(orders).toBe(0);
+    expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true });
+  }, 30_000);
+  it("a node that needs 12 s for each read is slow, not silent: it tells the fill", async () => {
+    const s = setUp(), t = await seated(s), node = s.conn as never as Record<string, Call>, old = node.getMultipleAccountsInfo.bind(s.conn); faster(); node.getMultipleAccountsInfo = async (...a) => { await new Promise((ok) => realSet(ok, 12_000 / X)); return old(...a); };
+    expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true });
+  }, 30_000);
 });

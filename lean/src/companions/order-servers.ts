@@ -6,7 +6,7 @@
  */
 import { Keypair, type ConfirmedSignatureInfo, type Connection, type PublicKey } from "@solana/web3.js";
 import { noOlderThan } from "../core2/snapshot.js";
-import { inTime } from "../core2/wait.js";
+import { ANSWER_MS as NODE_MS, inTime } from "../core2/wait.js";
 import { FRESH_SLOTS, fillEvent, mayTrade, orderMessage, REST_BIT, signOrderIx, type Order, type Pool } from "./orders.js";
 import { readSeat } from "./seat-read.js";
 
@@ -22,7 +22,7 @@ export type OrderResult = { filled: true; signature: string; px: bigint; qty: bi
 /** what two of the servers say now: the lower of two answers, the middle one of three. `prices`: of each server that has one, 1e-6 USD */
 export interface Desk { slot: bigint; prices: bigint[]; capUsd: bigint; minUsd: bigint }
 
-const NEED = 2, /** slots that an order lives */ LIFE = 25n, /** signatures that one server may name */ HINTS = 2, /** transactions of a seat in one answer, and answers read */ MOST = 100, PAGES = 10, /** answers of one server about one order that are looked into at once */ WAKES = 4, ANSWER_MS = 3_000, LOOK_MS = 700, /** a price older than this is none, for the servers as well */ PRICE_AGE_MS = 12_000, GIVE_UP_MS = 60_000, /** an answer of the node */ NODE_MS = 10_000, /** times in a row that the node says alone that an order is over: with the servers silent, longer than it lives */ ALONE = 3;
+const NEED = 2, /** slots that an order lives */ LIFE = 25n, /** signatures that one server may name */ HINTS = 2, /** transactions of a seat in one answer, and answers read */ MOST = 100, PAGES = 10, /** answers of one server about one order that are looked into at once */ WAKES = 4, ANSWER_MS = 3_000, LOOK_MS = 700, /** a price older than this is none, for the servers as well */ PRICE_AGE_MS = 12_000, GIVE_UP_MS = 60_000, /** times in a row that the node says alone that an order is over: with the servers silent, longer than it lives */ ALONE = 3;
 /** null: the node has not answered, not in time (`end`: when nobody waits any more), or with an error. It is asked again */
 const heard = <T>(answer: Promise<T>, end: number): Promise<T | null> => inTime(answer, Math.max(1, Math.min(NODE_MS, end - Date.now()))).catch(() => null);
 const big = (v: unknown): bigint => { if (typeof v !== "string" || !/^\d{1,20}$/.test(v)) throw new Error("not a number"); return BigInt(v); };
@@ -102,7 +102,7 @@ export class OrderServers {
     const all = await this.ask(seat), said = all.map((x) => x.slot).sort((x, y) => (x < y ? 1 : -1))[NEED - 1], own = seat.slot - 1n; // the lower one of two answers cannot be ahead of the chain
     const slot = own > said && this.bornOut(own - FRESH_SLOTS, all) ? own : said; // an old one shortens the order's life; with one far ahead the order would live on when it seems over
     const order: Order = { seat: seat.address, seq: seat.seq, qty: a.qty, worst: a.worst, buys: a.buys, reduceOnly: !!a.reduceOnly, madeSlot: slot, lastSlot: slot + LIFE };
-    const bytes = orderMessage(order), sig = a.key instanceof Keypair ? signOrderIx(a.key, order).data.subarray(48, 112) : await a.key.sign(bytes);
+    const bytes = orderMessage(order), sig = a.key instanceof Keypair ? signOrderIx(a.key, order).data.subarray(48, 112) : await inTime(a.key.sign(bytes), GIVE_UP_MS, "the key has not signed for a minute: nothing was sent");
     const id = `${seat.address.toBase58()}/${seat.seq}`, job = `${id}/${Buffer.from(sig.subarray(0, 8)).toString("hex")}`, no = new Map<number, string | number>(), never = new Set<number>(), told = new Map<string, number>(), woke = new Map<number, number>(), known = new Map<string, bigint>();
     let wake = () => {};
     const hear = (from: number, m: Message) => {
@@ -114,7 +114,7 @@ export class OrderServers {
       if (woke.get(from)! <= WAKES) wake(); // a server that never stops talking does not make this one ask the node without a pause
     };
     this.hears.add(hear);
-    const end = Date.now() + GIVE_UP_MS; let alone = 0; const not = (): OrderResult => { const words = [...no.values()]; return { filled: false, code: words.find((x, i) => words.indexOf(x) !== i) ?? "late" }; };
+    const end = Date.now() + GIVE_UP_MS; let alone = 0, over = false; const not = (): OrderResult => { const words = [...no.values()]; return { filled: false, code: words.find((x, i) => words.indexOf(x) !== i) ?? "late" }; };
     try {
       this.tell({ t: "order", pool: this.pool.cfg.toBase58(), order: bytes.toString("base64"), sig: Buffer.from(sig).toString("base64"), key: a.key.publicKey.toBase58(), portfolio: seat.portfolio.toBase58() });
       while (Date.now() < end) {
@@ -126,11 +126,13 @@ export class OrderServers {
         if (used) {
           const r = await findFill(conn, this.pool, { ...seat, used: now.seq - seat.seq, seen: now.slot }, bytes, told.keys(), known, end); if (r) return r; continue;
         }
-        // its last slot has passed: for the node, and for two servers. Do two not answer, the node has to say it several times: one of its answers can be wrong
+        // its last slot has passed: for the node, and for two servers BEFORE this look at the seat, for it can have filled while they were asked. Do two not answer, the node has to say it several times: one of its answers can be wrong
         if (now.slot <= order.lastSlot) { alone = 0; continue; }
+        if (over) return not();
         const words = await this.ask().catch(() => []), yes = words.filter((x) => x.slot > order.lastSlot).length;
         alone = words.length - yes < NEED ? alone + 1 : 0;
-        if (yes >= NEED || alone === ALONE) return not(); // only now: their words do not all come in one moment
+        over = yes >= NEED;
+        if (alone === ALONE) return not(); // only now: their words do not all come in one moment
       }
     } finally { this.hears.delete(hear); }
     throw new Error("the node does not say what became of the order: read the seat's position before you send another one");

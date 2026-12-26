@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Keypair, PublicKey, SystemProgram, type Connection } from "@solana/web3.js";
 import { LeanClient, discoverPortfolios, noOlderThan, readSlotMs, readTogether, sendIxs } from "../../src/index.js";
 import { rentAt } from "../../src/core2/create.js";
+import bs58 from "bs58";
 import { recordsOf } from "../../src/companions/records.js";
 
 const key = () => Keypair.generate().publicKey, clock = (slot: number) => { const data = Buffer.alloc(40); data.writeBigUInt64LE(BigInt(slot)); return { data, owner: PublicKey.default, lamports: 1 }; };
@@ -81,12 +82,29 @@ describe("a question that the node never answers ends", () => {
   for (const [what, ask, secs, says] of [
     ["getMultipleAccountsInfo", (c) => readTogether(c, [key()]), 20, /has not answered for 20 seconds: read again/], ["getProgramAccounts", (c) => discoverPortfolios(c, key()), 60, /has not answered for 60 seconds/],
     ["getMinimumBalanceForRentExemption", (c) => rentAt(c, 100), 20, /has not answered/], ["getRecentPerformanceSamples", (c) => readSlotMs(c), 20, /has not answered/],
-    ["getLatestBlockhash", send, 20, /has not answered/], ["sendRawTransaction", send, 20, /does not say what became of it: read your accounts before you send anything again/],
+    ["getLatestBlockhash", send, 20, /has not answered/],
   ] as [string, (c: Connection) => Promise<unknown>, number, RegExp][]) it(`${what}: after ${secs} seconds`, async () => {
     vi.useFakeTimers();
     try {
       let said = ""; void ask(Object.assign(node([100]).conn, { [what]: never })).catch((e: Error) => { said = e.message; });
       await vi.advanceTimersByTimeAsync(secs * 1000 - 1); expect(said).toBe(""); await vi.advanceTimersByTimeAsync(1); expect(said).toMatch(says); expect(vi.getTimerCount()).toBe(0);
     } finally { vi.useRealTimers(); }
+  });
+});
+/** the reader of these fixes: a node that is only slow passed a deposit on after 25 s, and who sends it again pays twice */
+describe("a node that takes a transaction and does not answer", () => {
+  const run = async (at: (ms: number) => { slot: number; err: unknown; confirmationStatus: string } | null, height = 0, raw: () => Promise<string> = () => new Promise(() => {})) => {
+    vi.useFakeTimers(); const me = Keypair.generate(), asked = new Set<string>(), t0 = Date.now(); let bytes: Uint8Array = Buffer.alloc(0), over = -1;
+    const conn = Object.assign(node([100]).conn, { sendRawTransaction: (b: Buffer) => { bytes = b; return raw(); }, getEpochInfo: async () => ({ blockHeight: height, absoluteSlot: 100 }), getSignatureStatuses: async (l: string[]) => { l.forEach((x) => asked.add(x)); return { context: { slot: 100 + (Date.now() - t0) / 400 }, value: [at(Date.now() - t0)] }; } });
+    try { const p = sendIxs(conn, me, [SystemProgram.transfer({ fromPubkey: me.publicKey, toPubkey: key(), lamports: 1 })]).catch((e: Error) => e.message).then((x) => { over = Date.now() - t0; return x; }); await vi.runAllTimersAsync(); return { end: await p, over, asked: [...asked], own: bs58.encode(bytes.subarray(1, 65)) }; } finally { vi.useRealTimers(); }
+  };
+  const there = { slot: 101, err: null, confirmationStatus: "confirmed" };
+  it("it is looked up by its own signature: landed", async () => { const r = await run((ms) => (ms >= 25_000 ? there : null)); expect(r.end).toBe(r.own); expect(r.asked).toEqual([r.own]); expect(r.over).toBeGreaterThanOrEqual(25_000); expect(r.over).toBeLessThan(27_000); });
+  it("failed, expired, or not known: as for every other transaction", async () => {
+    expect((await run(() => ({ ...there, err: { InstructionError: [0, "x"] } }))).end).toMatch(/failed/); expect((await run(() => null, 2)).end).toMatch(/has expired/); expect((await run(() => null)).end).toMatch(/does not say whether transaction \w{80,} has landed/);
+  });
+  it("a refusal is thrown at once, and one that comes too late is not", async () => {
+    const no = await run(() => there, 0, async () => { throw new Error("custom program error: 0x6b"); }); expect(no).toMatchObject({ end: "custom program error: 0x6b", over: 0, asked: [] });
+    const late = await run(() => there, 0, () => new Promise((_, bad) => { setTimeout(() => bad(new Error("too late")), 21_000); })); expect(late.end).toBe(late.own);
   });
 });

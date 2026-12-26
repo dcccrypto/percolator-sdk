@@ -1,7 +1,8 @@
 /** Minimal transaction plumbing: a legacy transaction with a compute budget, and sign + send + confirm. */
 import { ComputeBudgetProgram, Connection, Keypair, PublicKey, Transaction, TransactionInstruction, type SignatureStatus } from "@solana/web3.js";
+import bs58 from "bs58";
 import { noOlderThan } from "./core2/snapshot.js";
-import { ANSWER_MS, inTime } from "./core2/wait.js";
+import { inTime } from "./core2/wait.js";
 
 export function buildLegacyTx(ixs: TransactionInstruction[], o: { payer: PublicKey; blockhash: string; computeUnits?: number }): Transaction {
   const tx = new Transaction();
@@ -51,8 +52,11 @@ export async function sendIxs(conn: Connection, payer: Keypair, ixs: Transaction
   const { blockhash, lastValidBlockHeight } = await inTime(conn.getLatestBlockhash("confirmed"));
   const tx = buildLegacyTx(ixs, { payer: payer.publicKey, blockhash, computeUnits: o.computeUnits });
   tx.sign(payer, ...extraSigners.filter((k) => !k.publicKey.equals(payer.publicKey)));
-  const sig = await inTime(conn.sendRawTransaction(tx.serialize(), { skipPreflight: o.skipPreflight ?? false, preflightCommitment: "confirmed" }), ANSWER_MS,
-    "the node took the transaction and does not say what became of it: read your accounts before you send anything again");
+  const sent = conn.sendRawTransaction(tx.serialize(), { skipPreflight: o.skipPreflight ?? false, preflightCommitment: "confirmed" }).then((sig) => ({ sig }), (e: unknown) => ({ e }));
+  // a node that takes the transaction and does not answer can still pass it on, so it is looked up all the same: its signature is known here
+  const said = await inTime(sent).catch(() => ({ sig: bs58.encode(tx.signature!) }));
+  if ("e" in said) throw said.e;
+  const { sig } = said;
   const it = await landed(conn, sig, lastValidBlockHeight);
   if (it.err) throw new Error(`transaction ${sig} failed: ${JSON.stringify(it.err)}`);
   noOlderThan(conn, BigInt(it.slot));
