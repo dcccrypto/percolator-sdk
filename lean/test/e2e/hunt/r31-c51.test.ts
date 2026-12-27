@@ -1,5 +1,6 @@
 /** What round 2 of the review of percolator-lean#103 found on FeedRelay c50, as a user of the SDK sees it: a loss that Core cuts away before anybody has looked, and a unit without a contract that holds the price */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { join } from "node:path";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import { MktOff, depositBuffer, liquidatePortfolio } from "../../../src/index.js";
 import { PRICE, U, po, seated, setUp, type S } from "./r7-kit.js";
@@ -7,6 +8,7 @@ import { parseFeed, policyTagOf, post } from "../../../src/companions/pushfeed.j
 import { paceRoom, parseRelayCfg } from "../../../src/companions/feedrelay.js";
 import { haveOrders } from "../launch-world.js";
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+const C30 = process.env.LEAN_C30_ELF_DIR;
 const at = (pct: bigint, m = PRICE) => (m * (100n + pct)) / 100n;
 const pot = (w: S["w"], k: PublicKey) => { const p = w.portfolio(k); return p.capital + p.totalLockedMm; };
 const book = (s: S, loss: bigint, mark = s.w.mark(s.x)) => { const d = s.w.data(s.x.keys.cfg); d.writeBigUInt64LE(loss, 392); d.writeBigUInt64LE(mark, 400); d.writeBigUInt64LE(s.w.slot, 408); s.w.setData(s.x.keys.cfg, s.x.keys.program, d); };
@@ -62,5 +64,15 @@ describe.skipIf(!haveOrders)("a side that Core has cut, and the pool at its stop
     const a = await mine(long), { s } = a, w = s.w; await other(s, !long, U / 10n + units); const d = w.data(s.x.market); for (const o of [MktOff.oiLong, MktOff.oiShort]) d.writeBigUInt64LE(d.readBigUInt64LE(o) / 10n, o); w.setData(s.x.market, w.programs.percolator, d); stop(s);
     const m = w.mark(s.x), px = at(long ? -15n : 15n); w.warp(3n); w.post(s.x, px); expect(await po.endWait(s.conn, a.k, a.k.feedProof!)).toBeNull(); const crank = (await a.step()).crank!; expect(crank.at(-1)!.programId.equals(w.addons.feedRelay)).toBe(true); w.send(crank).must(); expect(w.mark(s.x)).not.toBe(m);
     const r = await alone(a, px, 60); expect(r.done, runs(r.ops)).toBe(true);
+  }, 60_000);
+  for (const long of [true, false]) it(`${long ? "a long" : "a short"}, only the winners' side is cut: the pool's one unit is a contract, and endWait closes the winner`, async () => {
+    const a = await mine(long), { s, k } = a, w = s.w; await other(s, !long, U / 10n + 1n); const d = w.data(s.x.market), raw = long ? MktOff.rawBasisShort : MktOff.rawBasisLong; d.writeBigUInt64LE(d.readBigUInt64LE(raw) * 10n, raw); w.setData(s.x.market, w.programs.percolator, d);
+    expect((await po.endWait(s.conn, k, k.feedProof!))!.map((x) => x.data[0])).toEqual([21]);
+  }, 60_000);
+});
+describe.skipIf(!haveOrders || !C30)("a controller from before", () => {
+  it("knows no look with three accounts and refuses it: closeStep sends the crank alone, and it lands", async () => {
+    const a = await mine(true), { s, k } = a, w = s.w, now = await a.step(); w.svm.addProgramFromFile(w.addons.riskController.toBase58() as never, join(C30!, "risk_controller.so")); const cfg = w.data(k.cfg); expect(cfg.readBigUInt64LE(416)).toBeGreaterThan(0n); cfg.writeBigUInt64LE(0n, 416); w.setData(k.cfg, k.program, cfg);
+    w.warp(3n); w.post(s.x, at(5n)); expect(now.open).toBe(true); expect(w.send([po.look(k)]).ok).toBe(false); const crank = (await a.step()).crank!, m = w.mark(s.x); expect(crank).toHaveLength(1); w.send(crank).must(); expect(w.mark(s.x)).toBeGreaterThan(m);
   }, 60_000);
 });
