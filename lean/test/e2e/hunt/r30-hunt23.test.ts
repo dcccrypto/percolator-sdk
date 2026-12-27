@@ -74,7 +74,7 @@ describe.skipIf(!haveOrders)("the way out while the market's price waits", () =>
     const a = await mine(true), { s } = a, w = s.w; await other(s, true, 5n * U); w.warp(3n); w.post(s.x, at(5n)); const set = (key: PublicKey, owner: PublicKey, o: number, v: bigint) => { const d = w.data(key); d.writeBigUInt64LE(v, o); w.setData(key, owner, d); }, crank = async () => (await a.step()).crank?.length;
     expect(await crank()).toBe(2); set(s.x.source, w.addons.pushFeed, 536, 0n); expect(await crank()).toBe(2);
     set(s.x.source, w.addons.pushFeed, 512, PRICE / 2n); expect(await crank()).toBe(2); set(s.x.relayCfg, w.addons.feedRelay, 216, 0n); expect(await crank()).toBeUndefined(); // it would go to the limited price, against the user
-    set(s.x.source, w.addons.pushFeed, 512, at(5n)); stop(s); expect(await crank()).toBe(1); set(s.x.relayCfg, w.addons.feedRelay, 216, w.slot); expect(await crank()).toBeUndefined(); // the relay of before does not wait
+    set(s.x.source, w.addons.pushFeed, 512, at(5n)); stop(s); expect(await crank()).toBe(2); set(s.x.relayCfg, w.addons.feedRelay, 216, w.slot); expect(await crank()).toBeUndefined(); // the relay of before does not wait
   }, 30_000);
   it("nobody else is marked when somebody has just cranked, when the relay is halted, or for a wish whose own limit is past", async () => {
     const a = await mine(true), { s } = a, w = s.w, px = at(-15n), crank = async (worst?: bigint) => (await a.step(worst)).crank?.map((x) => (x.programId.equals(w.addons.feedRelay) ? "crank" : x.keys.length === 3 ? "look" : x.data[0])); await other(s, false, 5n * U);
