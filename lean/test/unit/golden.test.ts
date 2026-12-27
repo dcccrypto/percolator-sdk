@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { PublicKey, type TransactionInstruction } from "@solana/web3.js";
 import { RELAY_CFG_SIZE, crank, deriveRelayRoot, paceRoom, parseRelayCfg, parseRelayRoot, setControl } from "../../src/companions/feedrelay.js";
 import { FEE_SPLIT, LAUNCHER_CFG_SIZE, MARKET_RECORD_SIZE, deriveProgramData, distribute, feeParts, initLauncher, parseLauncherCfg, parseMarketRecord } from "../../src/companions/launcher.js";
-import { closeUnder, closeWinner, markWaits, settleClose, type Pool } from "../../src/companions/orders.js";
+import { closeUnder, closeWinner, contractsOf, look, lossBook, markWaits, needsLook, settleClose, type Pool } from "../../src/companions/orders.js";
 import { deriveTakerRec } from "../../src/companions/risk.js";
 import { FEED_SIZE, parseFeed } from "../../src/companions/pushfeed.js";
 
@@ -78,4 +78,15 @@ describe("pool orders", () => {
     const cfg = (loss: bigint, version = 8) => { const b = Buffer.alloc(472); b.writeUInt32LE(0x43524c50, 0); b[7] = version; b.writeBigUInt64LE(loss, 392); b.writeBigUInt64LE(100_000_000n, 400); b.writeBigUInt64LE(9n, 408); return b; }, U = 1_000_000n, x = { maxMoveBps: 90n, mark: 100n * U, slot: 9n, equity: 1000n * U, position: -1n * U };
     expect([markWaits(cfg(201n * U), x), markWaits(cfg(201n * U), { ...x, position: U }), markWaits(cfg(200n * U), x), markWaits(cfg(201n * U), { ...x, position: 0n }), markWaits(cfg(201n * U), { ...x, position: 1n }), markWaits(cfg(201n * U), { ...x, position: -1n }), markWaits(cfg(201n * U), { ...x, maxMoveBps: 80n })]).toEqual(["up", "down", null, null, "down", "up", null]);
   });
+  it("look: op 21 with the pool's three accounts alone", () => {
+    const x = look(p); expect(x.data.toString("hex")).toBe("15"); expect(x.programId.equals(p.program)).toBe(true); expect(accounts(x, n)).toEqual(["w- cfg", "-- market", "-- lp"]);
+  });
+  it("what the pool held at the last look: `needsLook` when it holds less now, on either side, and the loss counts on that; a pool without that word is as before", () => {
+    const U = 1_000_000n, cfg = (held: bigint) => { const b = Buffer.alloc(472); b.writeUInt32LE(0x43524c50, 0); b[7] = 8; b.writeBigUInt64LE(5n * U, 392); b.writeBigUInt64LE(90n * U, 400); b.writeBigUInt64LE(9n, 408); b.writeBigUInt64LE(held, 416); return b; }, x = { maxMoveBps: 90n, mark: 100n * U, slot: 9n, equity: 100_000n * U, position: -1n };
+    const SEEN = 1n << 62n, LONG = SEEN | (1n << 63n);
+    const say = (held: bigint, position: bigint) => { const c = cfg(held), y = { ...x, position }; return [needsLook(c, y), lossBook(c, y)!.loss]; }; // the mark rose by 10: 5 in the book, and 10 for each contract that a short held, less that for a long
+    expect([say(SEEN | (3n * U), -3n * U), say(SEEN | (3n * U), -2n * U), say(SEEN | (3n * U), 0n), say(SEEN | (3n * U), -4n * U), say(LONG | 1_000n, 1_000n), say(LONG | 1_000n, 999n), say(SEEN, 0n)]).toEqual([[false, 35n * U], [true, 35n * U], [true, 35n * U], [false, 35n * U], [false, 4_990_000n], [true, 4_990_000n], [false, 5n * U]]);
+    expect(say(0n, -2n * U)).toEqual([false, 25n * U]); expect(needsLook(cfg(SEEN | U), { ...x, position: 0n, maxMoveBps: 80n })).toBe(false); expect(markWaits(cfg(SEEN | U), { ...x, position: 0n })).toBeNull(); // no user's market; and after the look it is free
+  });
+  it("contractsOf: rounded down, and never more than the units", () => { expect([contractsOf(3n, 1n, 10n), contractsOf(15n, 1n, 10n), contractsOf(7n, 10n, 10n), contractsOf(7n, 20n, 10n), contractsOf(7n, 0n, 0n), contractsOf(7n, 0n, 10n)]).toEqual([0n, 1n, 7n, 7n, 7n, 0n]); });
 });

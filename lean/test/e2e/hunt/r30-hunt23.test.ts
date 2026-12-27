@@ -72,20 +72,20 @@ describe.skipIf(!haveOrders)("the way out while the market's price waits", () =>
   }, 60_000);
   it("a feed that does not say when its price was made, and a relay without a speed of its own (both of before)", async () => {
     const a = await mine(true), { s } = a, w = s.w; await other(s, true, 5n * U); w.warp(3n); w.post(s.x, at(5n)); const set = (key: PublicKey, owner: PublicKey, o: number, v: bigint) => { const d = w.data(key); d.writeBigUInt64LE(v, o); w.setData(key, owner, d); }, crank = async () => (await a.step()).crank?.length;
-    expect(await crank()).toBe(1); set(s.x.source, w.addons.pushFeed, 536, 0n); expect(await crank()).toBe(1);
-    set(s.x.source, w.addons.pushFeed, 512, PRICE / 2n); expect(await crank()).toBe(1); set(s.x.relayCfg, w.addons.feedRelay, 216, 0n); expect(await crank()).toBeUndefined(); // it would go to the limited price, against the user
+    expect(await crank()).toBe(2); set(s.x.source, w.addons.pushFeed, 536, 0n); expect(await crank()).toBe(2);
+    set(s.x.source, w.addons.pushFeed, 512, PRICE / 2n); expect(await crank()).toBe(2); set(s.x.relayCfg, w.addons.feedRelay, 216, 0n); expect(await crank()).toBeUndefined(); // it would go to the limited price, against the user
     set(s.x.source, w.addons.pushFeed, 512, at(5n)); stop(s); expect(await crank()).toBe(1); set(s.x.relayCfg, w.addons.feedRelay, 216, w.slot); expect(await crank()).toBeUndefined(); // the relay of before does not wait
   }, 30_000);
   it("nobody else is marked when somebody has just cranked, when the relay is halted, or for a wish whose own limit is past", async () => {
-    const a = await mine(true), { s } = a, w = s.w, px = at(-15n), crank = async (worst?: bigint) => (await a.step(worst)).crank?.map((x) => (x.programId.equals(w.addons.feedRelay) ? "crank" : x.data[0])); await other(s, false, 5n * U);
-    w.tick(s.x, px, 3n); w.warp(1n); w.post(s.x, px); expect(await crank()).toBeUndefined(); w.warp(3n); expect(await crank()).toEqual(["crank"]);
+    const a = await mine(true), { s } = a, w = s.w, px = at(-15n), crank = async (worst?: bigint) => (await a.step(worst)).crank?.map((x) => (x.programId.equals(w.addons.feedRelay) ? "crank" : x.keys.length === 3 ? "look" : x.data[0])); await other(s, false, 5n * U);
+    w.tick(s.x, px, 3n); w.warp(1n); w.post(s.x, px); expect(await crank()).toBeUndefined(); w.warp(3n); expect(await crank()).toEqual(["look", "crank"]);
     stop(s); expect(await crank()).toEqual([21]); const cfg = w.data(s.x.relayCfg), halt = Buffer.from(cfg); halt[7] = 1; w.setData(s.x.relayCfg, w.addons.feedRelay, halt); expect(await crank()).toBeUndefined(); w.setData(s.x.relayCfg, w.addons.feedRelay, cfg);
     w.send((await a.step(at(-5n))).ixs, [s.wallet]).must(); w.warp(3n); w.post(s.x, px); expect(await a.t.seat()).toMatchObject({ asked: true, askWorst: at(-5n) }); expect(await crank(1n)).toBeUndefined();
   }, 30_000);
   it("a crank only after a new agreement of the pushers, for it moves nothing before; in a market without a price it comes all the same", async () => {
     const a = await mine(true), { s } = a, w = s.w, crank = async () => (await a.step()).crank?.length, go = () => { const m = w.mark(s.x); w.crank(s.x).must(); return w.mark(s.x) > m; };
-    w.warp(3n); w.post(s.x, at(5n)); expect([await crank(), go()]).toEqual([1, true]); w.warp(4n); expect([await crank(), go()]).toEqual([undefined, false]); w.post(s.x, at(5n)); w.warp(4n); expect([await crank(), go()]).toEqual([1, true]); w.post(s.x, at(5n)); w.warp(4n); expect([await crank(), go()]).toEqual([1, true]); // agreed in the slot of that crank: the slots after it count
-    const old = w.market(s.x.market).maxStaleness + 5n; w.warp(old); w.post(s.x, at(5n)); paidUp(s); expect([await crank(), go()]).toEqual([1, false]);
+    w.warp(3n); w.post(s.x, at(5n)); expect([await crank(), go()]).toEqual([2, true]); w.warp(4n); expect([await crank(), go()]).toEqual([undefined, false]); w.post(s.x, at(5n)); w.warp(4n); expect([await crank(), go()]).toEqual([2, true]); w.post(s.x, at(5n)); w.warp(4n); expect([await crank(), go()]).toEqual([2, true]); // agreed in the slot of that crank: the slots after it count
+    const old = w.market(s.x.market).maxStaleness + 5n; w.warp(old); w.post(s.x, at(5n)); paidUp(s); expect([await crank(), go()]).toEqual([2, false]);
   }, 30_000);
   for (const asked of [false, true]) it(`an old market, and one price that the pushers are not sure of, ${asked ? "with an old wish" : "without a wish"}: closeStep goes on, and the next one is cranked`, async () => {
     const a = await mine(true), { s } = a, w = s.w, conf = (n: bigint) => { const d = w.data(s.x.source); d.writeBigUInt64LE(n, 16); w.setData(s.x.source, w.addons.pushFeed, d); };
@@ -133,15 +133,17 @@ describe.skipIf(!haveOrders)("the way out while the market's price waits", () =>
   for (const long of [true, false]) for (const crumb of [0n, 100n, 3n]) it(`${long ? "a long" : "a short"}, ${crumb ? `a pool that holds ${crumb} atoms, ` : ""}250 random books, up to 90 % of the contracts cut: closeStep offers a crank when it moves the market's price, and only then`, async () => {
     let z = 77; const rnd = () => (z = (Math.imul(z, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, pick = <T,>(...x: T[]) => x[Math.floor(rnd() * x.length)];
     const a = await mine(long), { s, k } = a, w = s.w; await other(s, !long, crumb ? U / 10n + crumb : 40n * U, 9_000n); for (let i = 0; i < 6; i++) w.tick(s.x, at(long ? -3n : 3n), 40n);
-    const m0 = w.mark(s.x), own = async (p: PublicKey) => (await s.conn.getAccountInfo(p))!.owner, keep = await Promise.all([s.x.market, k.lpPortfolio, k.cfg, s.x.relayCfg].map(async (p) => ({ p, o: await own(p), d: Buffer.from(w.data(p)) }))), n = { wrong: 0, waits: 0, refused: 0 };
+    const m0 = w.mark(s.x), own = async (p: PublicKey) => (await s.conn.getAccountInfo(p))!.owner, keep = await Promise.all([s.x.market, k.lpPortfolio, k.cfg, s.x.relayCfg].map(async (p) => ({ p, o: await own(p), d: Buffer.from(w.data(p)) }))), n = { wrong: 0, waits: 0, refused: 0, cut: 0, bare: 0 };
     for (let i = 0; i < 250; i++) {
       w.svm.expireBlockhash(); w.warp(BigInt(pick(3, 60, 400))); const up = pick(true, false);
       for (const x of keep) { const d = Buffer.from(x.d); if (x.p.equals(s.x.market)) { const cut = BigInt(pick(1000, 1000, 700, 400, 100)); const [mine, theirs] = long ? [MktOff.oiLong, MktOff.oiShort] : [MktOff.oiShort, MktOff.oiLong]; d.writeBigUInt64LE((d.readBigUInt64LE(mine) * cut) / 1000n, mine); if (pick(true, false)) d.writeBigUInt64LE(1n, theirs); /* Core keeps both equal; it shows which one is asked */ d.writeBigUInt64LE(w.slot - 5n, MktOff.lastOracleSlot); }
         if (x.p.equals(k.cfg)) { d.writeBigUInt64LE(BigInt(Math.floor(rnd() * 14_000)) * U, 392); d.writeBigUInt64LE((m0 * BigInt(pick(20, 60, 100, 140, 250))) / 100n, 400); d.writeBigUInt64LE(w.slot - BigInt(pick(0, 1, 2)), 408); } w.setData(x.p, x.o, d); }
       w.post(s.x, (m0 * (up ? 120n : 80n)) / 100n); if (pick(true, false, false)) paidUp(s); const said = (await a.step()).crank?.at(-1)!.programId.equals(w.addons.feedRelay) ?? false;
-      if (!w.send([w.crankIx(s.x)]).ok) { n.refused++; continue; } const waits = w.mark(s.x) === m0; if (waits) n.waits++; if (said === waits) n.wrong++;
+      const mk = w.market(s.x.market), leg = w.portfolio(k.lpPortfolio).legs.find((l) => l.rawBasis > 0n)!, up2 = leg.sideName === "long", held = po.contractsOf(leg.rawBasis, up2 ? mk.oiLong : mk.oiShort, up2 ? mk.rawBasisLong : mk.rawBasisShort);
+      const cut = po.needsLook(w.data(k.cfg), { maxMoveBps: mk.maxMoveBps, mark: m0, slot: w.slot, equity: 0n, position: up2 ? held : -held }), bare = i % 3 === 0; if (cut) n.cut++; if (cut && bare && said) n.bare++;
+      if (!w.send([...(bare ? [] : [po.look(k)]), w.crankIx(s.x)]).ok) { n.refused++; continue; } const waits = w.mark(s.x) === m0; if (waits) n.waits++; if ((said && !(bare && cut)) === waits) n.wrong++; // without a look the price stands still after a cut, whatever else is so
     }
-    expect(n).toMatchObject({ wrong: 0, refused: 0 }); expect(n.waits).toBeGreaterThan(25); expect(n.waits).toBeLessThan(225);
+    expect(n).toMatchObject({ wrong: 0, refused: 0 }); expect(n.waits).toBeGreaterThan(25); expect(n.cut).toBeGreaterThan(50); expect(n.cut).toBeLessThan(200); expect(n.bare).toBeGreaterThan(5); expect(n.waits).toBeLessThan(225);
   }, 110_000);
   for (const long of [true, false]) for (const crumb of [100n, 1n]) it(`${long ? "a long" : "a short"}, the pool at its stop with ${crumb} atoms, under a 200th of its money: the market's price waits all the same, and the user gets out`, async () => {
     const a = await mine(long), { s, k } = a, w = s.w, v = await other(s, !long, U / 10n + crumb), held = () => w.portfolio(k.lpPortfolio).legs.filter((l) => l.rawBasis > 0n).map((l) => l.rawBasis); expect(held()).toEqual([crumb]); stop(s);

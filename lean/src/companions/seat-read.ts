@@ -12,7 +12,7 @@ import { MAX_ONE_READ, listAccounts, noOlderThan, readSnapshot, readTogether, ty
 import { crank, paceRoom, parseRelayCfg } from "./feedrelay.js";
 import { FEED_SIZE, parseFeed } from "./pushfeed.js";
 import { baseImr, closeCap, deriveRcPda, effCeil, isUserMarket, parseRiskCfg, type FeedProof, type RiskCfg } from "./risk.js";
-import { ALL, ASK_LIFE, PUSH_AGE, PUSH_DELAY, PUSH_LIFE, SEAT_MAGIC, SEAT_SIZE, askClose, closeLineBps, closeUnder, closeWinner, deriveSeat, markWaits, openSeat, parseSeat, prepareSeatIxs, seatFields, seatRecord, dropClose, fresh, settleClose, type Pool, type Seat } from "./orders.js";
+import { ALL, ASK_LIFE, PUSH_AGE, PUSH_DELAY, PUSH_LIFE, SEAT_MAGIC, SEAT_SIZE, askClose, closeLineBps, closeUnder, closeWinner, deriveSeat, look, markWaits, needsLook, openSeat, parseSeat, prepareSeatIxs, seatFields, seatRecord, dropClose, fresh, settleClose, type Pool, type Seat } from "./orders.js";
 
 export type FoundSeat = Seat & { address: PublicKey; /** all that a withdrawal, a close or `buildExit` names, out of the pool's own cfg */ pool: Pool; riskCfg: RiskCfg };
 /**
@@ -91,11 +91,11 @@ const OLD_FORCED = (1n << 63n) - 1n;
 const CRANK_PATIENCE = 2n;
 /** what a position can be closed for, in contracts */
 const worthOf = (m: Market, raw: bigint, long: boolean) => closeCap(raw, long ? m.oiLong : m.oiShort, long ? m.rawBasisLong : m.rawBasisShort);
-/** does the market's price stand still because its pool is at its stop, and which way can it not go (`markWaits`)? `cfg`: the pool's account */
-function waiting(s: Snapshot, pool: Pool, cfg: Buffer): "up" | "down" | null {
-  const m = s.market(pool.market), r = simulateRefresh(s.portfolio(pool.lpPortfolio), s.markets, s.slot); if (!r.ok) return null;
-  const { capital, totalLockedMm, legs } = r.portfolio, l = legs.find((x) => x.market.equals(pool.market) && x.rawBasis > 0n);
-  return markWaits(cfg, { maxMoveBps: m.maxMoveBps, mark: m.markPrice, slot: s.slot, equity: capital + totalLockedMm, owed: l?.posPnl ?? 0n, position: !l ? 0n : l.sideName === "long" ? effCeil(l.rawBasis, m.oiLong, m.rawBasisLong) : -effCeil(l.rawBasis, m.oiShort, m.rawBasisShort) });
+/** `stands`: does the market's price stand still because its pool is at its stop, and which way can it not go (`markWaits`)? That holds once somebody has looked: with `looks` a `look` goes before every crank, for the pool held something at the last one, and somebody may have cut that in Core. A controller from before has no such word, and refuses a `look`. `cfg`: the pool's account */
+function waiting(s: Snapshot, pool: Pool, cfg: Buffer): { stands: "up" | "down" | null; looks: boolean } {
+  const m = s.market(pool.market), r = simulateRefresh(s.portfolio(pool.lpPortfolio), s.markets, s.slot), flat = { maxMoveBps: m.maxMoveBps, mark: m.markPrice, slot: s.slot, equity: 0n, position: 0n }, looks = needsLook(cfg, flat); if (!r.ok) return { stands: null, looks };
+  const { capital, totalLockedMm, legs } = r.portfolio, l = legs.find((x) => x.market.equals(pool.market) && x.rawBasis > 0n), long = l?.sideName === "long", held = l ? worthOf(m, l.rawBasis, long) : 0n;
+  return { looks, stands: markWaits(cfg, { ...flat, equity: capital + totalLockedMm, owed: l?.posPnl ?? 0n, position: long ? held : -held }) };
 }
 /** seats in one transaction, each kind, without a lookup table */
 const MARK_AT_ONCE = 6, SETTLE_AT_ONCE = 3, UNDER_AT_ONCE = 7;
@@ -109,7 +109,7 @@ export async function endWait(conn: Reader & Pick<Connection, "getProgramAccount
   const seats = rows.map(({ pubkey: seat, account }) => ({ seat, ...seatFields(pool.program, account) })), broke: typeof seats = [], open: typeof seats = [], marked: typeof seats = []; let now = 0n;
   for (let i = 0; i < seats.length; i += MAX_ONE_READ - 3) {
     const part = seats.slice(i, i + MAX_ONE_READ - 3), s = await readSnapshot(conn, { core: pool.percolator, dex: pool.dex }, { portfolios: [pool.lpPortfolio, ...part.map((x) => x.portfolio)], markets: [{ market: pool.market }] });
-    const leg = (k: PublicKey) => s.portfolio(k).legs.find((l) => l.market.equals(pool.market) && l.rawBasis > 0n), m = s.market(pool.market), pools = leg(pool.lpPortfolio)?.sideName; if (!pools || m.status !== STATUS.ACTIVE) return null;
+    const leg = (k: PublicKey) => s.portfolio(k).legs.find((l) => l.market.equals(pool.market) && l.rawBasis > 0n), m = s.market(pool.market), own = leg(pool.lpPortfolio), pools = own?.sideName; if (!own || worthOf(m, own.rawBasis, pools === "long") === 0n || m.status !== STATUS.ACTIVE) return null;
     now = s.slot;
     for (const x of part) { const l = leg(x.portfolio); if (!l || l.sideName === pools || worthOf(m, l.rawBasis, l.sideName === "long") === 0n) continue; // units without a contract: nothing to close
       const r = simulateRefresh(s.portfolio(x.portfolio), s.markets, s.slot); (!r.ok ? broke : x.forced && s.slot - x.askSlot <= PUSH_LIFE ? marked : open).push(x); }
@@ -135,7 +135,7 @@ function byHand(s: Snapshot, own: Seat, worst: bigint, m: Market, long: boolean,
   if (price === 0n || age > most || (halted && old)) return null;
   if (conf * 10_000n > price * relay.maxConfBps) return { hand: {}, shut: false }; // the pushers are not sure of it: the next one
   /** where a crank goes. A relay from before the mark's own speed (`paceSlot` is 0) goes to the feed's limited price */
-  const paced = relay.paceSlot !== 0n, aim = paced ? price : limPrice, stands = paced && waiting(s, pool, cfg) === (aim > mark ? "up" : "down");
+  const paced = relay.paceSlot !== 0n, aim = paced ? price : limPrice, wait = waiting(s, pool, cfg), stands = paced && wait.stands === (aim > mark ? "up" : "down");
   /** does a crank move the market's price? Only an agreement of the pushers that has not paid yet pays for a move */
   const moves = !stands && (!paced || paceRoom(relay, mark, feed, s.slot) > 0n), helps = moves && (long ? price > mark && aim > mark : price < mark && aim < mark), hurts = !stands && (long ? aim < mark : aim > mark);
   /** The pool closes what it holds of the other side at any price. The rest only as near to the market's price as Core trades (10 % with the usual margins), and beside or after its own close never further than 10 %. Its own close waits for no crank as long as it can be filled: each one would make it worse */
@@ -148,7 +148,7 @@ function byHand(s: Snapshot, own: Seat, worst: bigint, m: Market, long: boolean,
   /** an old market trades at its own price alone, and only what the pool holds on the other side: for more it needs a crank first */
   const stops = old && (px !== mark || (!lives && ours < (own.askQty < mine ? own.askQty : mine)));
   return { shut: stands && needs && !halted, hand: {
-    ...(still > CRANK_PATIENCE && !halted && (helps || (needs && moves) || (old && (!hurts || (fills && stops)))) && { crank: [crank(at.owner, { cfg: proof.relayCfg, market: pool.market, source: proof.feed, relayPda: m.oracleAuth, percolator: pool.percolator, pool })] }),
+    ...(still > CRANK_PATIENCE && !halted && (helps || (needs && moves) || (old && (!hurts || (fills && stops)))) && { crank: [...(wait.looks ? [look(pool)] : []), crank(at.owner, { cfg: proof.relayCfg, market: pool.market, source: proof.feed, relayPda: m.oracleAuth, percolator: pool.percolator, pool })] }),
     ...(fills && !stops && { settle: [...[portfolio, pool.lpPortfolio].filter((p) => s.portfolio(p).legs.length > 0).map((p) => fresh(pool, p)), settleClose(pool, { seat: address, portfolio, relayCfg: proof.relayCfg, price: proof.feed })] }),
   } };
 }

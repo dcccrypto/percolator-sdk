@@ -89,18 +89,30 @@ export const settleClose = (p: Pool, a: { seat: PublicKey; portfolio: PublicKey;
 export const dropClose = (p: Pool, a: { seat: PublicKey; signer: PublicKey }) => new TransactionInstruction({ programId: p.program, data: Buffer.from([17]), keys: [w(a.seat), r(p.cfg), r(a.signer, true)] });
 /** Anybody, when `lossBook(..)?.closeWinners`: the seat's position is against the pool's, so it is closed at the worse of the mark and the last price that our pushers agreed on (at most `maxSourceAge` of the relay old, 150 slots), as far as the pool holds the other side, or as far as the owner asked for if that is more, the price is new enough for their wish and holds their worst price. It waits for nothing: send `settleClose` right after this one, or behind it in the same transaction; with several seats this one for every seat first, then `settleClose` for each (one seat after the other leaves the pool with nearly half of its money against the rest: docs/pool-orders.md). No look is too late for the pool: at its stop the mark waits (`markWaits`) until its winners are closed. But nobody can open meanwhile, so be quick. A seat for which there is nothing to do is left out without an error, here and in `settleClose`. Its owner cannot drop it for `PUSH_LIFE` slots. An own wish that can still be filled keeps its size, its worst price and its own slot; one that is over does not come back. It uses no number. */
 export const closeWinner = (p: Pool, a: { seat: PublicKey; portfolio: PublicKey }) => new TransactionInstruction({ programId: p.program, data: Buffer.from([21]), keys: [w(p.cfg), r(p.market), r(p.lpPortfolio), w(a.seat), r(a.portfolio), w(deriveTakerRec(p.program, p.cfg, a.portfolio)[0])] });
+/** Anybody, in every transaction with a `crank` of a user's market, right before it: op 21 with the pool's accounts alone. If somebody sent Core's Op 12 past the controller, the pool holds less than at the last look (`needsLook`) and the
+ *  mark waits, whichever way it goes, until the loss up to then is in the book. This writes it down; otherwise it does nothing. `closeWinner` with any seat does the same first, and so does every fill. */
+export const look = (p: Pool) => new TransactionInstruction({ programId: p.program, data: Buffer.from([21]), keys: [w(p.cfg), r(p.market), r(p.lpPortfolio)] });
+/** The contracts of a position of `units` (`rawBasis` of its leg) on a side with `oi` contracts and `raw` units, rounded down, as the programs count them (Lean `sideWorth`). For a side that Core has cut this is less than `units`. */
+export const contractsOf = (units: bigint, oi: bigint, raw: bigint) => (raw <= oi ? units : (units * oi) / raw);
+/** What the pool held at the last look, long above 0 (Lean `heldNow`); null: a pool that has not been looked at since the programs of 27 Dec. */
+const heldThen = (cfg: Uint8Array): bigint | null => { const v = Buffer.from(cfg).readBigUInt64LE(416), m = v & ((1n << 62n) - 1n); return v === 0n ? null : v >> 63n ? m : -m; };
+const size = (v: bigint) => (v < 0n ? -v : v);
 /**
  * What the pool of a user's market lost lately (docs/pool-orders.md, "Whoever can move the price"), as the next fill will count it. `cfg`: the pool's account; `equity`: the
- * pool's settled money (capital + locked margin); `owed`: the gains that the market still owes it (`posPnl` of its leg after a Refresh), they count for `closeWinners` only; `position`: its contracts, long above 0. `room`: how much, in collateral atoms, a side of the market may be worth now.
+ * pool's settled money (capital + locked margin); `owed`: the gains that the market still owes it (`posPnl` of its leg after a Refresh), they count for `closeWinners` only; `position`: its contracts now, long above 0, rounded down (`contractsOf`). The loss is counted on what the pool held at the last look, so the answer is the one after a `look`. `room`: how much, in collateral atoms, a side of the market may be worth now.
  * Null: this pool has no book (a market on a public feed, by its `maxMoveBps`, or a pool of version 7).
  */
 export function lossBook(cfg: Uint8Array, x: { maxMoveBps: bigint; mark: bigint; slot: bigint; equity: bigint; owed?: bigint; position: bigint }): { loss: bigint; room: bigint; closeWinners: boolean } | null {
   if (parseRiskCfg(Buffer.from(cfg)).version !== RC_CFG_ORDERS || !isUserMarket(x)) return null;
   const q = (o: number) => Buffer.from(cfg).readBigUInt64LE(o), P = 1_000_000n, max0 = (v: bigint) => (v > 0n ? v : 0n), dt = max0(x.slot - q(408));
-  const gone = x.position * (q(400) - x.mark), fade = ((x.equity / 10n) * (dt < 78_840_000n ? dt : 78_840_000n)) / 216_000n, was = max0(q(392) - fade), all = x.equity + (x.owed ?? 0n);
-  const loss = gone > 0n ? was + (gone + P - 1n) / P : max0(was - -gone / P); return { loss, room: 2n * max0(x.equity / 10n - loss), closeWinners: loss > all / 5n || ((x.position < 0n ? -x.position : x.position) * x.mark + P - 1n) / P > all / 2n };
+  const gone = (heldThen(cfg) ?? x.position) * (q(400) - x.mark), fade = ((x.equity / 10n) * (dt < 78_840_000n ? dt : 78_840_000n)) / 216_000n, was = max0(q(392) - fade), all = x.equity + (x.owed ?? 0n);
+  const loss = gone > 0n ? was + (gone + P - 1n) / P : max0(was - -gone / P); return { loss, room: 2n * max0(x.equity / 10n - loss), closeWinners: loss > all / 5n || (size(x.position) * x.mark + P - 1n) / P > all / 2n };
 }
-/** Does the mark wait (Lean `markWaits`)? The pool is at its stop and holds something, however little, so the mark does not go further against it until its winners are closed. `lost`: that way is up (the pool is
+/** Does the pool hold less than at the last look (Lean `wasCut`)? Then the mark waits, both ways, until somebody has looked (`look`). The arguments are those of `lossBook`. */
+export function needsLook(cfg: Uint8Array, x: Parameters<typeof lossBook>[1]): boolean {
+  const then = heldThen(cfg); return lossBook(cfg, x) !== null && then !== null && size(x.position) < size(then);
+}
+/** Does the mark wait, once somebody has looked (Lean `markWaits`; before that it waits both ways: `needsLook`)? The pool is at its stop and holds something, however little, so the mark does not go further against it until its winners are closed. `lost`: that way is up (the pool is
  *  short) or down; null: the mark is free. The arguments are those of `lossBook`. */
 export function markWaits(cfg: Uint8Array, x: Parameters<typeof lossBook>[1]): "up" | "down" | null {
   if (x.position === 0n || !lossBook(cfg, x)?.closeWinners) return null; return x.position < 0n ? "up" : "down";

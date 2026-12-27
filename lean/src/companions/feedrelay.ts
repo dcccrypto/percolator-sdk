@@ -191,8 +191,9 @@ export function setHalt(rp: PublicKey, a: { cfg: PublicKey; guardian: PublicKey;
  *  Core's `lastOracleSlot` are left as they are (see `crankLanded`). On an ACTIVE market whose source passes the checks, a crank in a slot where Core already
  *  took an update (dt = 0) is a hold. Failures include: the checks above, Toly's parser (e.g. stale 300), 975-978 (root / identity), 973, wide confidence 965,
  *  and any refusal by Core's UpdateOracle (spec §Instructions, op 3).
- *  **On a market with `SOURCE_PUSH` pass `pool`** (its RiskController config and the pool's portfolio; an `orders.Pool` fits): with positions in the market the crank is refused
- *  without them (984). While the pool is at its stop the mark does not move further against it (`orders.markWaits`): the crank succeeds and the mark stays. */
+ *  **On a market with `SOURCE_PUSH` pass `pool`** (its RiskController config and the pool's portfolio; an `orders.Pool` fits): once the market has had positions the crank is refused
+ *  without them (984). While the pool is at its stop the mark does not move further against it (`orders.markWaits`): the crank succeeds and the mark stays. Send `orders.look(pool)` right before it, in the same transaction: if somebody has
+ *  cut the pool's position in Core past the controller, the mark waits for that look (`orders.needsLook`). */
 export function crank(rp: PublicKey, a: { cfg: PublicKey; market: PublicKey; source: PublicKey; relayPda: PublicKey; percolator: PublicKey; root?: PublicKey; pool?: { cfg: PublicKey; lpPortfolio: PublicKey } }) {
   return new TransactionInstruction({ programId: rp,
     keys: [w(a.cfg), w(a.market), r(a.source), r(a.relayPda), r(a.percolator), r(a.root ?? deriveRelayRoot(rp)[0]), ...(a.pool ? [r(a.pool.cfg), r(a.pool.lpPortfolio)] : [])], data: Buffer.from([3]) });

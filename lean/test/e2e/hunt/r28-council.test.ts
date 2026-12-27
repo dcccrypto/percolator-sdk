@@ -174,7 +174,7 @@ describe("since controller c38 the pool's close waits for nothing and takes a pr
     const { s, k, step } = await closing(true, true), mark = () => s.w.mark(s.x), m = mark(); s.w.warp(16n); s.w.post(s.x, part(true, 10n)); s.w.warp(9n); s.w.post(s.x, part(true, 10n)); s.w.warp(60n);
     const shut = await step(); expect(shut).toMatchObject({ settle: [{}, {}, {}] }); expect(shut.crank).toBeUndefined(); const cfg = s.w.data(k.cfg), relay = s.w.data(s.x.relayCfg), market = s.w.data(s.x.market); s.w.crank(s.x).must(); expect(mark()).toBe(m); // the pool is at its stop: the market's price waits
     s.w.setData(s.x.relayCfg, s.w.addons.feedRelay, relay); s.w.setData(s.x.market, s.w.programs.percolator, market); cfg.writeBigUInt64LE(0n, 392); s.w.setData(k.cfg, k.program, cfg); // and now it is not
-    expect(await step()).toMatchObject({ crank: [{}], settle: [{}, {}, {}] }); s.w.warp(1n); const r = await step(); s.w.send(r.crank!).must(); expect(mark()).toBeGreaterThan(m); s.w.send((await step()).settle!).must();
+    expect(await step()).toMatchObject({ crank: [{}, {}], settle: [{}, {}, {}] }); s.w.warp(1n); const r = await step(); s.w.send(r.crank!).must(); expect(mark()).toBeGreaterThan(m); s.w.send((await step()).settle!).must();
   });
   it("a wish can be filled for 150 slots; in the next one it is asked anew", async () => {
     const s = setUp(), t = await seated(s), k = s.x.keys; expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true }); const ref = { pool: k, portfolio: t.account, address: (await t.seat()).address }, step = () => po.closeStep(s.conn, ref, { signer: s.me, worst: part(true, -50n), feedProof: k.feedProof });

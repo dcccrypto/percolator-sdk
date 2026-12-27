@@ -139,7 +139,7 @@ describe.skipIf(!haveOrders)("closeStep without a keeper and without the servers
     w.warp(10n); w.send((await step()).ixs, [s.wallet]).must(); const last = await step(); expect(last).toMatchObject({ forced: true, ixs: [] }); expect(last.settle).toHaveLength(3); w.warp(1n); expect((await step()).settle).toBeUndefined(); expect(w.send(last.settle!).code).toBe(1052); w.post(s.x, PRICE); w.send((await step()).settle!).must(); expect(t.size()).toBe(0n);
   });
   it("a crank is offered on a price of up to 150 slots, as the relay takes it, though a wish wants one of 60", async () => {
-    const { s, step } = await me({ long: true }), w = s.w; w.warp(5n); for (let i = 0; i < 2; i++) { w.warp(5n); w.post(s.x, at(4n)); } w.warp(150n); const r = await step(); expect(r.crank).toHaveLength(1); w.warp(1n); expect((await step()).crank).toBeUndefined(); expect(w.send(r.crank!).ok).toBe(false);
+    const { s, step } = await me({ long: true }), w = s.w; w.warp(5n); for (let i = 0; i < 2; i++) { w.warp(5n); w.post(s.x, at(4n)); } w.warp(150n); const r = await step(); expect(r.crank).toHaveLength(2); w.warp(1n); expect((await step()).crank).toBeUndefined(); expect(w.send(r.crank!).ok).toBe(false);
   });
   it("the chain stood still: a price that is young in slots and old in seconds counts for nothing", async () => {
     const { s, step, k, t, address } = await me({ long: true }), w = s.w; w.send((await step()).ixs, [s.wallet]).must(); w.warp(16n); w.post(s.x, PRICE); expect((await step()).settle).toBeDefined(); expect(parseFeed(w.data(s.x.source)).aggTime).toBe(w.time);

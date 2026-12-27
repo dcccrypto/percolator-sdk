@@ -8,7 +8,7 @@ export {
   deriveSeat, parseSeat, seatFields, mayTrade, restFree, restOpen, fillEvent,
   orderMessage, parseOrder, orderIx, signOrderIx,
   prepareSeatIxs, openSeat, seatRecord, setKey, seatWithdraw, cancelResting, askClose, dropClose, closeSeat,
-  settleClose, lossBook, markWaits, closeWinner, closeUnder, fresh,
+  settleClose, contractsOf, lossBook, markWaits, needsLook, look, closeWinner, closeUnder, fresh,
 } from "../orders.js";
 export type { Order, Pool, Seat } from "../orders.js";
 export { closeLine, findSeats, readSeat, newSeatIxs, closeStep, endWait, seatWithdrawable, type FoundSeat } from "../seat-read.js";
