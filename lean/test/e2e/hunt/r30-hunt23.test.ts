@@ -129,9 +129,9 @@ describe.skipIf(!haveOrders)("the way out while the market's price waits", () =>
     conf(most + 1n); const no = await a.step(); expect([no.crank, no.settle]).toEqual([undefined, undefined]); expect(w.send([w.crankIx(s.x)]).ok).toBe(false);
     conf(most); const yes = await a.step(); expect(yes.settle).toHaveLength(3); w.send([w.crankIx(s.x)]).must();
   });
-  for (const long of [true, false]) it(`${long ? "a long" : "a short"}, 250 random books, up to 90 % of the contracts cut: closeStep offers a crank when it moves the market's price, and only then`, async () => {
+  for (const long of [true, false]) for (const crumb of [0n, 100n, 3n]) it(`${long ? "a long" : "a short"}, ${crumb ? `a pool that holds ${crumb} atoms, ` : ""}250 random books, up to 90 % of the contracts cut: closeStep offers a crank when it moves the market's price, and only then`, async () => {
     let z = 77; const rnd = () => (z = (Math.imul(z, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff, pick = <T,>(...x: T[]) => x[Math.floor(rnd() * x.length)];
-    const a = await mine(long), { s, k } = a, w = s.w; await other(s, !long, 40n * U, 9_000n); for (let i = 0; i < 6; i++) w.tick(s.x, at(long ? -3n : 3n), 40n);
+    const a = await mine(long), { s, k } = a, w = s.w; await other(s, !long, crumb ? U / 10n + crumb : 40n * U, 9_000n); for (let i = 0; i < 6; i++) w.tick(s.x, at(long ? -3n : 3n), 40n);
     const m0 = w.mark(s.x), own = async (p: PublicKey) => (await s.conn.getAccountInfo(p))!.owner, keep = await Promise.all([s.x.market, k.lpPortfolio, k.cfg, s.x.relayCfg].map(async (p) => ({ p, o: await own(p), d: Buffer.from(w.data(p)) }))), n = { wrong: 0, waits: 0, refused: 0 };
     for (let i = 0; i < 250; i++) {
       w.svm.expireBlockhash(); w.warp(BigInt(pick(3, 60, 400))); const up = pick(true, false);
@@ -142,4 +142,9 @@ describe.skipIf(!haveOrders)("the way out while the market's price waits", () =>
     }
     expect(n).toMatchObject({ wrong: 0, refused: 0 }); expect(n.waits).toBeGreaterThan(25); expect(n.waits).toBeLessThan(225);
   }, 110_000);
+  for (const long of [true, false]) for (const crumb of [100n, 1n]) it(`${long ? "a long" : "a short"}, the pool at its stop with ${crumb} atoms, under a 200th of its money: the market's price waits all the same, and the user gets out`, async () => {
+    const a = await mine(long), { s, k } = a, w = s.w, v = await other(s, !long, U / 10n + crumb), held = () => w.portfolio(k.lpPortfolio).legs.filter((l) => l.rawBasis > 0n).map((l) => l.rawBasis); expect(held()).toEqual([crumb]); stop(s);
+    const m = w.mark(s.x), px = at(long ? -15n : 15n); w.warp(3n); w.post(s.x, px); w.crank(s.x).must(); expect(w.mark(s.x)).toBe(m); w.warp(3n); w.post(s.x, px); expect((await a.step()).crank!.map((x) => x.data[0])).toEqual([21]);
+    const r = await alone(a, px, 60); expect(r.done, runs(r.ops)).toBe(true); expect(r.ops.filter((x) => / /.test(x))).toEqual([]); expect(r.ops).toContain("crank"); expect(w.mark(s.x)).not.toBe(m); expect(v.size()).toBeLessThanOrEqual(U / 10n);
+  }, 60_000);
 });

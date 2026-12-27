@@ -74,8 +74,8 @@ describe("pool orders", () => {
     expect(accounts(b, n)).toEqual(["w- cfg", "-- percolator", "-- dex", "w- market", "w- lp", "-- rcPda", "w- portfolio", "w- seat", "w- rec", "-- relayCfg", "-- feed"]);
     expect(accounts(c, n)).toEqual(["w- cfg", "-- percolator", "-- dex", "w- market", "w- lp", "-- rcPda", "-- relayCfg", "-- feed", "w- portfolio", "w- seat", "w- rec"]);
   });
-  it("markWaits: at the stop, against the pool, for more than a 200th of its money", () => {
+  it("markWaits: at the stop, against the pool, for whatever it holds", () => {
     const cfg = (loss: bigint, version = 8) => { const b = Buffer.alloc(472); b.writeUInt32LE(0x43524c50, 0); b[7] = version; b.writeBigUInt64LE(loss, 392); b.writeBigUInt64LE(100_000_000n, 400); b.writeBigUInt64LE(9n, 408); return b; }, U = 1_000_000n, x = { maxMoveBps: 90n, mark: 100n * U, slot: 9n, equity: 1000n * U, position: -1n * U };
-    expect([markWaits(cfg(201n * U), x), markWaits(cfg(201n * U), { ...x, position: U }), markWaits(cfg(200n * U), x), markWaits(cfg(201n * U), { ...x, position: 0n }), markWaits(cfg(201n * U), { ...x, position: 49_999n }), markWaits(cfg(201n * U), { ...x, position: 50_000n }), markWaits(cfg(201n * U), { ...x, maxMoveBps: 80n })]).toEqual(["up", "down", null, null, null, "down", null]);
+    expect([markWaits(cfg(201n * U), x), markWaits(cfg(201n * U), { ...x, position: U }), markWaits(cfg(200n * U), x), markWaits(cfg(201n * U), { ...x, position: 0n }), markWaits(cfg(201n * U), { ...x, position: 1n }), markWaits(cfg(201n * U), { ...x, position: -1n }), markWaits(cfg(201n * U), { ...x, maxMoveBps: 80n })]).toEqual(["up", "down", null, null, "down", "up", null]);
   });
 });

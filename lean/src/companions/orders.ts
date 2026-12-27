@@ -100,10 +100,10 @@ export function lossBook(cfg: Uint8Array, x: { maxMoveBps: bigint; mark: bigint;
   const gone = x.position * (q(400) - x.mark), fade = ((x.equity / 10n) * (dt < 78_840_000n ? dt : 78_840_000n)) / 216_000n, was = max0(q(392) - fade), all = x.equity + (x.owed ?? 0n);
   const loss = gone > 0n ? was + (gone + P - 1n) / P : max0(was - -gone / P); return { loss, room: 2n * max0(x.equity / 10n - loss), closeWinners: loss > all / 5n || ((x.position < 0n ? -x.position : x.position) * x.mark + P - 1n) / P > all / 2n };
 }
-/** Does the mark wait (Lean `markWaits`)? The pool is at its stop and holds more than crumbs, so the mark does not go further against it until its winners are closed. `lost`: that way is up (the pool is
+/** Does the mark wait (Lean `markWaits`)? The pool is at its stop and holds something, however little, so the mark does not go further against it until its winners are closed. `lost`: that way is up (the pool is
  *  short) or down; null: the mark is free. The arguments are those of `lossBook`. */
 export function markWaits(cfg: Uint8Array, x: Parameters<typeof lossBook>[1]): "up" | "down" | null {
-  const b = lossBook(cfg, x), held = ((x.position < 0n ? -x.position : x.position) * x.mark + 999_999n) / 1_000_000n; if (!b?.closeWinners || x.position === 0n || held < (x.equity + (x.owed ?? 0n)) / 200n) return null; return x.position < 0n ? "up" : "down";
+  if (x.position === 0n || !lossBook(cfg, x)?.closeWinners) return null; return x.position < 0n ? "up" : "down";
 }
 /** The margin (bps of the position's value) under which `closeUnder` closes a seat. On a user's market (`book`: `lossBook` is not null) that is before Core's own line. */
 export const closeLineBps = (x: { book: boolean; imBps: bigint; mmBps: bigint }) => x.mmBps + (x.book && x.imBps > x.mmBps ? (x.imBps - x.mmBps) / 4n : 0n);
