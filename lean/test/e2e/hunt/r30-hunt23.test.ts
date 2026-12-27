@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import { MktOff, STATUS, depositBuffer } from "../../../src/index.js";
 import { PRICE, U, po, seated, setUp, type S } from "./r7-kit.js";
-import { policyTagOf, post } from "../../../src/companions/pushfeed.js";
+import { parseFeed, policyTagOf, post } from "../../../src/companions/pushfeed.js";
+import { paceRoom, parseRelayCfg } from "../../../src/companions/feedrelay.js";
 import { haveOrders } from "../launch-world.js";
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const at = (pct: bigint, m = PRICE) => (m * (100n + pct)) / 100n;
@@ -146,5 +147,12 @@ describe.skipIf(!haveOrders)("the way out while the market's price waits", () =>
     const a = await mine(long), { s, k } = a, w = s.w, v = await other(s, !long, U / 10n + crumb), held = () => w.portfolio(k.lpPortfolio).legs.filter((l) => l.rawBasis > 0n).map((l) => l.rawBasis); expect(held()).toEqual([crumb]); stop(s);
     const m = w.mark(s.x), px = at(long ? -15n : 15n); w.warp(3n); w.post(s.x, px); w.crank(s.x).must(); expect(w.mark(s.x)).toBe(m); w.warp(3n); w.post(s.x, px); expect((await a.step()).crank!.map((x) => x.data[0])).toEqual([21]);
     const r = await alone(a, px, 60); expect(r.done, runs(r.ops)).toBe(true); expect(r.ops.filter((x) => / /.test(x))).toEqual([]); expect(r.ops).toContain("crank"); expect(w.mark(s.x)).not.toBe(m); expect(v.size()).toBeLessThanOrEqual(U / 10n);
+  }, 60_000);
+  for (const long of [true, false]) it(`${long ? "a long" : "a short"}, somebody cranks in every slot of the wait: nothing of the pace is used up, and after it the crank that closeStep offers moves the price as \`paceRoom\` says`, async () => {
+    const a = await mine(long), { s, k } = a, w = s.w, m = w.mark(s.x), px = at(long ? -15n : 15n), cfg = () => parseRelayCfg(w.data(s.x.relayCfg)), pace = () => { const { paceSlot, paceLeft, paceAgg } = cfg(); return { paceSlot, paceLeft, paceAgg }; }, room = () => paceRoom(cfg(), w.mark(s.x), parseFeed(w.data(s.x.source)), w.slot);
+    await other(s, !long, U / 10n + 1n); stop(s); const was = pace(); for (let i = 0; i < 40; i++) { w.warp(1n); if (i % 5 === 0) w.post(s.x, px); w.crank(s.x).must(); } expect(w.mark(s.x)).toBe(m); expect(pace()).toEqual(was);
+    expect((await a.step()).crank!.map((x) => x.data[0])).toEqual([21]); book(s, 0n); w.warp(3n); expect(room()).toBe((was.paceLeft + m * 25n) / 1500n); // the wait is over, no new price since
+    const crank = (await a.step()).crank!; expect(crank.at(-1)!.programId.equals(w.addons.feedRelay)).toBe(true); w.send(crank).must(); const gone = w.mark(s.x) - m, step = (m * 90n) / 10_000n; expect(gone < 0n ? -gone : gone).toBe(step);
+    const rest = room(), m2 = w.mark(s.x); expect(rest).toBeGreaterThan(step / 2n); /* one slot after a crank the relay takes half a step */ w.warp(3n); w.crank(s.x).must(); const more = w.mark(s.x) - m2; expect(more < 0n ? -more : more).toBe(rest); expect(room()).toBe(0n);
   }, 60_000);
 });
