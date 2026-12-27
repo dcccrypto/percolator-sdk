@@ -109,7 +109,7 @@ export function markWaits(cfg: Uint8Array, x: Parameters<typeof lossBook>[1]): "
 export const closeLineBps = (x: { book: boolean; imBps: bigint; mmBps: bigint }) => x.mmBps + (x.book && x.imBps > x.mmBps ? (x.imBps - x.mmBps) / 4n : 0n);
 /**
  * Anybody: closes the seats whose margin is under `closeLineBps` at the mark and at the source's price, up to 8 (7 in a transaction without a lookup table), and leaves out the others
- * without an error. The largest first: on a market with a public feed the pool must hold the other side of all of a position; on a user's market it takes contracts over, as far as its money allows. `source`: the relay's source account, as for `fastFill`. No Refresh before it.
+ * without an error. On a user's market a seat that has Core's margin at the mark waits while the source is more than 1 % from the mark. The largest first: on a market with a public feed the pool must hold the other side of all of a position; on a user's market it takes contracts over, as far as its money allows. `source`: the relay's source account, as for `fastFill`. No Refresh before it.
  */
 export const closeUnder = (p: Pool, a: { relayCfg: PublicKey; source: PublicKey; seats: { seat: PublicKey; portfolio: PublicKey }[] }) => {
   if (a.seats.length < 1 || a.seats.length > 8) throw new Error("1 to 8 seats");
@@ -118,7 +118,8 @@ export const closeUnder = (p: Pool, a: { relayCfg: PublicKey; source: PublicKey;
 const overSeats = (p: Pool, op: number, a: Parameters<typeof closeUnder>[1]) => new TransactionInstruction({ programId: p.program, data: Buffer.from([op]), keys: [w(p.cfg), r(p.percolator), r(p.dex), w(p.market), w(p.lpPortfolio), r(p.rcPda), r(a.relayCfg), r(a.source),
     ...a.seats.flatMap((s) => [w(s.portfolio), w(s.seat), w(deriveTakerRec(p.program, p.cfg, s.portfolio)[0])])] });
 /**
- * Anybody, when `sideOver(..)` is above 0: closes a long seat against a short seat, as far as the larger side is worth more than half of the pool's money. The pool has no part in it.
+ * Anybody, when `sideOver(..)` is above 0: closes a long seat against a short seat, as far as the larger side is worth more than half of the pool's money (all of it while the mark is more than 1 % from the
+ * source's price; it then lands and closes less than `sideOver` says, or nothing). The pool has no part in it.
  * Price: the source's, at most 1 % from the mark; without any fee. The largest seats first. Nothing to do is no error. No Refresh before it.
  */
 export const closeTwo = (p: Pool, a: { relayCfg: PublicKey; source: PublicKey; long: { seat: PublicKey; portfolio: PublicKey }; short: { seat: PublicKey; portfolio: PublicKey } }) => overSeats(p, 23, { ...a, seats: [a.long, a.short] });

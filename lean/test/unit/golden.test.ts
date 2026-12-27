@@ -27,11 +27,14 @@ describe("FeedRelay", () => {
   it("where the root names the controller, the relay keeps the mark's allowance, and the feed the clock of its last agreement", () => {
     const root = Buffer.alloc(10_048); root.writeUInt32LE(0x54525246, 0); key(9).toBuffer().copy(root, 9872); expect(parseRelayRoot(root).control.equals(key(9))).toBe(true);
     root.writeBigUInt64LE(55n, 8); expect(parseRelayRoot(root).entries).toHaveLength(55); root.writeBigUInt64LE(56n, 8); expect(() => parseRelayRoot(root)).toThrow(/at most 55/);
-    const c = Buffer.alloc(RELAY_CFG_SIZE); c.writeUInt32LE(0x594c5246, 0); c.writeBigUInt64LE(5n, 216); c.writeBigUInt64LE(6n, 224); key(4).toBuffer().copy(c, 40); expect(parseRelayCfg(c)).toMatchObject({ paceSlot: 5n, paceLeft: 6n }); expect(parseRelayCfg(c).feed.equals(key(4))).toBe(true);
+    const c = Buffer.alloc(RELAY_CFG_SIZE); c.writeUInt32LE(0x594c5246, 0); c.writeBigUInt64LE(5n, 216); c.writeBigUInt64LE(6n, 224); c.writeUInt32LE(7, 276); key(4).toBuffer().copy(c, 40); expect(parseRelayCfg(c)).toMatchObject({ paceSlot: 5n, paceLeft: 6n, paceAgg: 7 }); expect(parseRelayCfg(c).feed.equals(key(4))).toBe(true);
     const f = Buffer.alloc(FEED_SIZE); f.writeUInt32LE(0x32524650, 0); f.writeUInt32LE(0x41444650, 32); f.writeBigUInt64LE(77n, 536); expect(parseFeed(f).aggTime).toBe(77n);
   });
-  it("paceRoom: what was left and a 1500th for each slot up to the pushers' last agreement, 25 of them at most", () => {
-    const m = 1_500_000n; for (const [slot, left, room] of [[100n, 0n, 0n], [101n, 0n, 1_000n], [124n, 0n, 24_000n], [125n, 0n, 25_000n], [126n, 0n, 25_000n], [900n, 0n, 25_000n], [101n, m * 3n, 4_000n], [125n, m, 25_001n], [99n, 0n, 0n]] as const) expect(paceRoom({ paceSlot: 100n, paceLeft: left }, m, slot), `${slot} ${left}`).toBe(room);
+  it("paceRoom: what was left and for a new agreement a 1500th for each slot since the crank that paid last, 25 of them at most", () => {
+    const m = 1_500_000n; for (const [slot, left, room] of [[100n, 0n, 0n], [101n, 0n, 1_000n], [124n, 0n, 24_000n], [125n, 0n, 25_000n], [126n, 0n, 25_000n], [900n, 0n, 25_000n], [101n, m * 3n, 4_000n], [125n, m, 25_001n], [99n, 0n, 0n]] as const) {
+      expect(paceRoom({ paceSlot: 100n, paceLeft: left, paceAgg: 7 }, m, { aggCount: 8n }, slot), `${slot} ${left}`).toBe(room); expect(paceRoom({ paceSlot: 100n, paceLeft: left, paceAgg: 7 }, m, { aggCount: 7n }, slot)).toBe(left / 1500n > 25_001n ? 25_001n : left / 1500n); // the same agreement does not pay again
+    }
+    expect([(1n << 32n) + 7n, (1n << 32n) + 8n].map((aggCount) => paceRoom({ paceSlot: 100n, paceLeft: 0n, paceAgg: 7 }, m, { aggCount }, 101n))).toEqual([0n, 1_000n]); // 32 bits of the count
   });
 });
 

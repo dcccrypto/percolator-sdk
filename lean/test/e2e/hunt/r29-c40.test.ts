@@ -99,7 +99,7 @@ describe.skipIf(!haveOrders)("Crank under the new relay", () => {
   });
   it("`paceRoom` and `markWaits` say what the crank does", async () => {
     const { s, k } = await me({ long: true }), w = s.w, lp = () => w.portfolio(k.lpPortfolio), waits = () => po.markWaits(w.data(k.cfg), { maxMoveBps: w.market(s.x.market).maxMoveBps, mark: w.mark(s.x), slot: w.slot, equity: pot(w, k.lpPortfolio), position: -lp().legs[0].rawBasis }); await other(s, true, 10n * U);
-    for (const slots of [3n, 20n, 90n]) { w.warp(slots); w.post(s.x, at(30n)); const m = w.mark(s.x), room = F.paceRoom(parseRelayCfg(w.data(s.x.relayCfg)), m, parseFeed(w.data(s.x.source)).lastAggSlot); w.crank(s.x).must(); const step = (m * 90n) / 10_000n; expect(w.mark(s.x) - m).toBe(room < step ? room : step); expect(room).toBeLessThanOrEqual(m / 60n + 1n); }
+    for (const slots of [3n, 20n, 90n]) { w.warp(slots); w.post(s.x, at(30n)); const m = w.mark(s.x), room = F.paceRoom(parseRelayCfg(w.data(s.x.relayCfg)), m, parseFeed(w.data(s.x.source)), w.slot); w.crank(s.x).must(); const step = (m * 90n) / 10_000n; expect(w.mark(s.x) - m).toBe(room < step ? room : step); expect(room).toBeLessThanOrEqual(m / 60n + 1n); }
     expect(waits()).toBeNull(); stop(s); expect(waits()).toBe("up"); const m = w.mark(s.x); w.warp(30n); w.post(s.x, at(30n)); w.crank(s.x).must(); expect(w.mark(s.x)).toBe(m);
   });
 });

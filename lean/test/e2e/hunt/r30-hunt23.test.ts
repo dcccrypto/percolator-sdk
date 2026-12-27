@@ -9,6 +9,8 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const at = (pct: bigint, m = PRICE) => (m * (100n + pct)) / 100n;
 const pot = (w: S["w"], k: PublicKey) => { const p = w.portfolio(k); return p.capital + p.totalLockedMm; };
 const book = (s: S, loss: bigint, mark = s.w.mark(s.x)) => { const d = s.w.data(s.x.keys.cfg); d.writeBigUInt64LE(loss, 392); d.writeBigUInt64LE(mark, 400); d.writeBigUInt64LE(s.w.slot, 408); s.w.setData(s.x.keys.cfg, s.x.keys.program, d); };
+/** the feed's last agreement has paid already, 30 slots ago, and nothing is left of it */
+const paidUp = (s: S) => { const d = s.w.data(s.x.relayCfg); d.writeBigUInt64LE(s.w.slot - 30n, 216); d.writeBigUInt64LE(0n, 224); d.writeUInt32LE(Number(s.w.data(s.x.source).readBigUInt64LE(112)), 276); s.w.setData(s.x.relayCfg, s.w.addons.feedRelay, d); };
 const stop = (s: S) => book(s, 40_000n * U);
 const other = async (s: S, long: boolean, qty: bigint, money = 900n) => {
   const wallet = Keypair.generate(), me = wallet.publicKey; s.w.fund(me); const ata = s.w.tokenAccount(me, money * U), u = await seated({ ...s, wallet, me, ata } as S); if (money > 100n) s.w.send(await s.w.client.deposit({ portfolio: u.account, depositor: me, sourceToken: ata, amount: (money - 100n) * U }), [wallet]).must(); const worst = (s.w.mark(s.x) * (long ? 104n : 96n)) / 100n;
@@ -82,7 +84,7 @@ describe.skipIf(!haveOrders)("the way out while the market's price waits", () =>
   it("a crank only after a new agreement of the pushers, for it moves nothing before; in a market without a price it comes all the same", async () => {
     const a = await mine(true), { s } = a, w = s.w, crank = async () => (await a.step()).crank?.length, go = () => { const m = w.mark(s.x); w.crank(s.x).must(); return w.mark(s.x) > m; };
     w.warp(3n); w.post(s.x, at(5n)); expect([await crank(), go()]).toEqual([1, true]); w.warp(4n); expect([await crank(), go()]).toEqual([undefined, false]); w.post(s.x, at(5n)); w.warp(4n); expect([await crank(), go()]).toEqual([1, true]);
-    const old = w.market(s.x.market).maxStaleness + 5n; w.warp(old); w.post(s.x, at(5n)); const d = w.data(s.x.relayCfg); d.writeBigUInt64LE(w.slot, 216); d.writeBigUInt64LE(0n, 224); w.setData(s.x.relayCfg, w.addons.feedRelay, d); expect([await crank(), go()]).toEqual([1, false]);
+    const old = w.market(s.x.market).maxStaleness + 5n; w.warp(old); w.post(s.x, at(5n)); paidUp(s); expect([await crank(), go()]).toEqual([1, false]);
   }, 30_000);
   for (const asked of [false, true]) it(`an old market, and one price that the pushers are not sure of, ${asked ? "with an old wish" : "without a wish"}: closeStep goes on, and the next one is cranked`, async () => {
     const a = await mine(true), { s } = a, w = s.w, conf = (n: bigint) => { const d = w.data(s.x.source); d.writeBigUInt64LE(n, 16); w.setData(s.x.source, w.addons.pushFeed, d); };
@@ -135,7 +137,7 @@ describe.skipIf(!haveOrders)("the way out while the market's price waits", () =>
       w.svm.expireBlockhash(); w.warp(BigInt(pick(3, 60, 400))); const up = pick(true, false);
       for (const x of keep) { const d = Buffer.from(x.d); if (x.p.equals(s.x.market)) { const cut = BigInt(pick(1000, 1000, 700, 400, 100)); const [mine, theirs] = long ? [MktOff.oiLong, MktOff.oiShort] : [MktOff.oiShort, MktOff.oiLong]; d.writeBigUInt64LE((d.readBigUInt64LE(mine) * cut) / 1000n, mine); if (pick(true, false)) d.writeBigUInt64LE(1n, theirs); /* Core keeps both equal; it shows which one is asked */ d.writeBigUInt64LE(w.slot - 5n, MktOff.lastOracleSlot); }
         if (x.p.equals(k.cfg)) { d.writeBigUInt64LE(BigInt(Math.floor(rnd() * 14_000)) * U, 392); d.writeBigUInt64LE((m0 * BigInt(pick(20, 60, 100, 140, 250))) / 100n, 400); d.writeBigUInt64LE(w.slot - BigInt(pick(0, 1, 2)), 408); } w.setData(x.p, x.o, d); }
-      w.post(s.x, (m0 * (up ? 120n : 80n)) / 100n); if (pick(true, false, false)) { const d = w.data(s.x.relayCfg); d.writeBigUInt64LE(w.slot, 216); d.writeBigUInt64LE(0n, 224); w.setData(s.x.relayCfg, w.addons.feedRelay, d); /* paid up to this agreement */ } const said = (await a.step()).crank?.at(-1)!.programId.equals(w.addons.feedRelay) ?? false;
+      w.post(s.x, (m0 * (up ? 120n : 80n)) / 100n); if (pick(true, false, false)) paidUp(s); const said = (await a.step()).crank?.at(-1)!.programId.equals(w.addons.feedRelay) ?? false;
       if (!w.send([w.crankIx(s.x)]).ok) { n.refused++; continue; } const waits = w.mark(s.x) === m0; if (waits) n.waits++; if (said === waits) n.wrong++;
     }
     expect(n).toMatchObject({ wrong: 0, refused: 0 }); expect(n.waits).toBeGreaterThan(25); expect(n.waits).toBeLessThan(225);

@@ -7,9 +7,9 @@
   },
   "feedrelay.ts": {
     "branch": "HEAD",
-    "commit": "7e0b17f1c5eaa4d0912c334e94e415eb51c0adf7",
+    "commit": "b194e7fab37964eea5dad057a87e16885b429466",
     "uncommitted": false,
-    "sha256": "d5cf961028b3d89c8ceef4dd46da30fe42c05c7957d0d19f45cd5033c5efbd4e"
+    "sha256": "d40c9c0446b981f010384ba296dc5348c83a0d4f64628e1e9aec8f47ebbf8e1a"
   },
   "pushfeed.ts": {
     "branch": "HEAD",
@@ -37,8 +37,8 @@
   },
   "orders.ts": {
     "branch": "HEAD",
-    "commit": "0b9e9e672758a516417b5ca35cfcb3a23d957d36",
+    "commit": "b194e7fab37964eea5dad057a87e16885b429466",
     "uncommitted": false,
-    "sha256": "dd690e108016eb8463cef1ba07347825a2090a9a45ce20ef8e79e9bc1ef24890"
+    "sha256": "732993efea9995c81fc5b6e84d3afa0a4b5d2b931036c3e73fcd24d9ada2d187"
   }
 }
