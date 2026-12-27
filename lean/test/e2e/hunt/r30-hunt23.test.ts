@@ -155,4 +155,14 @@ describe.skipIf(!haveOrders)("the way out while the market's price waits", () =>
     const crank = (await a.step()).crank!; expect(crank.at(-1)!.programId.equals(w.addons.feedRelay)).toBe(true); w.send(crank).must(); const gone = w.mark(s.x) - m, step = (m * 90n) / 10_000n; expect(gone < 0n ? -gone : gone).toBe(step);
     const rest = room(), m2 = w.mark(s.x); expect(rest).toBeGreaterThan(step / 2n); /* one slot after a crank the relay takes half a step */ w.warp(3n); w.crank(s.x).must(); const more = w.mark(s.x) - m2; expect(more < 0n ? -more : more).toBe(rest); expect(room()).toBe(0n);
   }, 60_000);
+  for (const long of [true, false]) it(`${long ? "a long" : "a short"}, somebody cranks first in the slot in which the winner is closed: closeStep offers a crank all the same, and it moves the price in that slot`, async () => {
+    const a = await mine(long), { s } = a, w = s.w, m = w.mark(s.x), px = at(long ? -15n : 15n); await other(s, !long, U / 10n + 1n); stop(s);
+    w.warp(3n); w.post(s.x, px); const mark = (await a.step()).crank!; expect(mark.map((x) => x.data[0])).toEqual([21]); w.send(mark).must(); w.warp(40n); w.post(s.x, px); w.crank(s.x).must(); expect(w.mark(s.x)).toBe(m);
+    const close = (await a.step()).crank!; expect(close.at(-1)!.data[0]).toBe(16); w.send(close).must(); const crank = (await a.step()).crank; expect(crank?.at(-1)!.programId.equals(w.addons.feedRelay)).toBe(true); w.send(crank!).must(); expect(w.mark(s.x) < m).toBe(long); expect(w.mark(s.x)).not.toBe(m);
+  }, 60_000);
+  it("a wait longer than Core lets a price be old, with cranks and nobody who closes: the market never counts as old, closeStep names the close, and the user gets out", async () => {
+    const a = await mine(true), { s } = a, w = s.w, m = w.mark(s.x), px = at(-15n), most = w.market(s.x.market).maxStaleness; await other(s, false, U / 10n + 1n); let oldest = 0n;
+    for (let n = 0n; n < most + 1_000n; n += 50n) { if (n % 500n === 0n) stop(s); w.warp(50n); w.post(s.x, px); w.crank(s.x).must(); const age = w.slot - w.market(s.x.market).lastOracleSlot; if (age > oldest) oldest = age; if (n % 1_000n === 0n) expect((await a.step()).crank!.map((x) => x.data[0])).toEqual([21]); }
+    expect(w.mark(s.x)).toBe(m); expect(oldest).toBeGreaterThan(most / 2n); expect(oldest).toBeLessThan(most); const r = await alone(a, px, 60); expect(r.done, runs(r.ops)).toBe(true); expect(r.ops).toContain("crank");
+  }, 100_000);
 });
