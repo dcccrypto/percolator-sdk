@@ -83,7 +83,7 @@ describe.skipIf(!haveOrders)("the way out while the market's price waits", () =>
   }, 30_000);
   it("a crank only after a new agreement of the pushers, for it moves nothing before; in a market without a price it comes all the same", async () => {
     const a = await mine(true), { s } = a, w = s.w, crank = async () => (await a.step()).crank?.length, go = () => { const m = w.mark(s.x); w.crank(s.x).must(); return w.mark(s.x) > m; };
-    w.warp(3n); w.post(s.x, at(5n)); expect([await crank(), go()]).toEqual([1, true]); w.warp(4n); expect([await crank(), go()]).toEqual([undefined, false]); w.post(s.x, at(5n)); w.warp(4n); expect([await crank(), go()]).toEqual([1, true]);
+    w.warp(3n); w.post(s.x, at(5n)); expect([await crank(), go()]).toEqual([1, true]); w.warp(4n); expect([await crank(), go()]).toEqual([undefined, false]); w.post(s.x, at(5n)); w.warp(4n); expect([await crank(), go()]).toEqual([1, true]); w.post(s.x, at(5n)); w.warp(4n); expect([await crank(), go()]).toEqual([1, true]); // agreed in the slot of that crank: the slots after it count
     const old = w.market(s.x.market).maxStaleness + 5n; w.warp(old); w.post(s.x, at(5n)); paidUp(s); expect([await crank(), go()]).toEqual([1, false]);
   }, 30_000);
   for (const asked of [false, true]) it(`an old market, and one price that the pushers are not sure of, ${asked ? "with an old wish" : "without a wish"}: closeStep goes on, and the next one is cranked`, async () => {
