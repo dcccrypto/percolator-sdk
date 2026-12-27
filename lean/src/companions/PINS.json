@@ -6,39 +6,39 @@
     "sha256": "80365917193a2cd167b117638f15f698a78ed93d24ef01fa8898be0a43db2e39"
   },
   "feedrelay.ts": {
-    "branch": "po-next-tests",
-    "commit": "b194e7fab37964eea5dad057a87e16885b429466",
-    "uncommitted": true,
+    "branch": "HEAD",
+    "commit": "e04c50fdfd8d83b92aaa381f7f58ef477a0f70a2",
+    "uncommitted": false,
     "sha256": "2f86b6214a818c618fd8a28b75c711ebd62bc085773032bf85a92259c06873e2"
   },
   "pushfeed.ts": {
-    "branch": "po-next-tests",
+    "branch": "HEAD",
     "commit": "0b9e9e672758a516417b5ca35cfcb3a23d957d36",
     "uncommitted": false,
     "sha256": "a7a8949975fad6c62de9da69f1aaec699e94ceae3fbdae2c7a94e59f49e69fa6"
   },
   "risk.ts": {
-    "branch": "po-next-tests",
+    "branch": "HEAD",
     "commit": "9867724b6ddc6fa773e2e4e8b90aef4e11653de5",
     "uncommitted": false,
     "sha256": "d6875af24e731e6ff6f702b99d34b176c7f7a9fb1c13ef42ded0eb48edf90267"
   },
   "risk-exit.ts": {
-    "branch": "po-next-tests",
+    "branch": "HEAD",
     "commit": "85f1ffac97a89e72206268e123265697672350d3",
     "uncommitted": false,
     "sha256": "e3078c806b24cfc1b102c21a0e42f10ead2605bcdf98288fb1da93b3b5bafbb4"
   },
   "risk-exit-fallback.ts": {
-    "branch": "po-next-tests",
+    "branch": "HEAD",
     "commit": "5038264d78ce876273754655bd3352e1682e0894",
     "uncommitted": false,
     "sha256": "96120cc175e4de9e9a57a0a7294ddd3158ddc9f3a4e455486872f6353edb994f"
   },
   "orders.ts": {
-    "branch": "po-next-tests",
-    "commit": "e570701e3b9734e7492750210955153779975eaa",
-    "uncommitted": true,
+    "branch": "HEAD",
+    "commit": "e04c50fdfd8d83b92aaa381f7f58ef477a0f70a2",
+    "uncommitted": false,
     "sha256": "ef576a217ded25679f68d428e86bb59783e9953f46bb872da4754a7d64855a24"
   }
 }

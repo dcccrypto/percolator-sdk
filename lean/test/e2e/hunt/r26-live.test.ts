@@ -46,7 +46,7 @@ describe("nobody fills a close that was asked on the chain", () => {
     s.w.warp(6n); s.w.post(s.x, PRICE); expect((await step()).settle).toBeUndefined(); s.w.warp(9n); s.w.post(s.x, PRICE); s.w.send((await step()).settle!).must(); expect(t.size()).toBe(0n);
   });
   for (const long of [true, false]) it(`${long ? "a long" : "a short"}, a feed that says 0: neither \`settle\` nor \`crank\``, async () => {
-    const px = (PRICE * (long ? 101n : 99n)) / 100n, { s, step } = await wished(px, long); s.w.warp(3n); s.w.post(s.x, px); const d = s.w.data(s.x.source); expect(await step()).toMatchObject({ crank: [{}], settle: [{}, {}, {}] }); d.writeBigUInt64LE(0n, 8); s.w.setData(s.x.source, s.w.addons.pushFeed, d); expect(await step()).toEqual({ open: true, forced: false, ixs: [] });
+    const px = (PRICE * (long ? 101n : 99n)) / 100n, { s, step } = await wished(px, long); s.w.warp(3n); s.w.post(s.x, px); const d = s.w.data(s.x.source); expect(await step()).toMatchObject({ crank: [{}, {}], settle: [{}, {}, {}] }); d.writeBigUInt64LE(0n, 8); s.w.setData(s.x.source, s.w.addons.pushFeed, d); expect(await step()).toEqual({ open: true, forced: false, ixs: [] });
   });
   it("a position that nobody has touched for long: `settle` makes both accounts new first", async () => {
     const { s, t, step } = await wished(PRICE, true, 4_000n); s.w.crank(s.x).must(); s.w.send((await step()).settle!).must(); expect(t.size()).toBe(0n);
@@ -69,7 +69,7 @@ describe("nobody fills a close that was asked on the chain", () => {
   });
   it("no crank for longer than the market allows: `crank` repairs it, and only without one it says that the market is dead", async () => {
     const { s, t, step } = await alone(); s.w.warp(4_600n); const dead = /no price for a long time/; expect(await failed(step())).toMatch(dead); s.w.post(s.x, PRICE); expect(await failed(step(false))).toMatch(dead); const relay = s.w.data(s.x.relayCfg), halted = Buffer.from(relay); halted[7] = 1;
-    s.w.setData(s.x.relayCfg, s.w.addons.feedRelay, halted); expect(await failed(step())).toMatch(dead); s.w.setData(s.x.relayCfg, s.w.addons.feedRelay, relay); const r = await step(); expect(r).toMatchObject({ open: true, ixs: [], crank: [{}] }); s.w.send(r.crank!).must();
+    s.w.setData(s.x.relayCfg, s.w.addons.feedRelay, halted); expect(await failed(step())).toMatch(dead); s.w.setData(s.x.relayCfg, s.w.addons.feedRelay, relay); const r = await step(); expect(r).toMatchObject({ open: true, ixs: [], crank: [{}, {}] }); s.w.send(r.crank!).must();
     s.w.send((await step()).ixs, [s.wallet]).must(); s.w.warp(16n); s.w.post(s.x, PRICE); s.w.send((await step()).settle!).must(); expect(t.size()).toBe(0n);
   });
   for (const long of [true, false]) it(`${long ? "a long" : "a short"}: the price is past the user's own limit: no \`settle\`, for it would only end the wish; it comes with the price`, async () => {
@@ -77,7 +77,7 @@ describe("nobody fills a close that was asked on the chain", () => {
   });
   it("the pushers' price is back and the market's own is still past the limit: the worse one counts, so no `settle` yet", async () => {
     const { s, t, step } = await alone(); for (let i = 0; i < 9; i++) s.w.tick(s.x, (PRICE * 94n) / 100n, 14n); expect(s.w.mark(s.x)).toBeLessThan((PRICE * 95n) / 100n);
-    s.w.send((await step()).ixs, [s.wallet]).must(); s.w.warp(16n); s.w.post(s.x, PRICE); const now = await step(); expect(now).toMatchObject({ open: true, forced: false, ixs: [], crank: [{}] }); expect(now.settle).toBeUndefined();
+    s.w.send((await step()).ixs, [s.wallet]).must(); s.w.warp(16n); s.w.post(s.x, PRICE); const now = await step(); expect(now).toMatchObject({ open: true, forced: false, ixs: [], crank: [{}, {}] }); expect(now.settle).toBeUndefined();
     for (let i = 0; i < 9 && !(await step()).settle; i++) { s.w.warp(7n); s.w.post(s.x, PRICE); const { crank } = await step(); if (crank) s.w.send(crank).must(); } s.w.send((await step()).settle!).must(); expect(t.size()).toBe(0n);
   });
   it("the pool closes the seat, and the wish has no limit or one that is past: the pool's part goes all the same", async () => {
