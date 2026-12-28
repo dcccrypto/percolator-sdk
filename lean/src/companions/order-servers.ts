@@ -83,7 +83,7 @@ export class OrderServers {
   private know = (slot: bigint, all: readonly { slot: bigint }[]) => all.filter((x) => x.slot >= slot).length;
 
   /**
-   * Signs one order with the seat's next number, sends it, and waits until the chain says that it filled or no longer can: about 2 s, at most about 15 s, 25 when the servers fall silent, or a minute when they and the node contradict each other or the node does not answer. That minute counts from the call: what is not signed after half of it is not sent, and it throws.
+   * Signs one order with the seat's next number, sends it, and waits until the chain says that it filled or no longer can: about 2 s, usually at most 15 s, about 25 when servers fall silent, and never much more than a minute from the call. Then it throws: the node does not answer, or it and the servers contradict each other. It also throws, with nothing sent, when the node has not shown the seat after half a minute, or the key has not signed by then (it has 3 s at least).
    * What is read over `conn` after a fill is not older than it.
    * `worst`: the most a buyer pays or the least a seller gets, the pool's cut in it. `qty` with `reduceOnly`: `ALL` = everything. Throws when it cannot be
    * known; the number then protects: sign again only after reading the seat's position, two orders with one number never both fill. Throws, with nothing
