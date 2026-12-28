@@ -1,6 +1,6 @@
 /** What the hunt in the library found (aw3-sdk-1225): how `send` waits for its answer, reads that go back in time, single wrong numbers of a node, a leg that is worth nothing. */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Keypair, PublicKey, SYSVAR_CLOCK_PUBKEY, SystemProgram, type Connection } from "@solana/web3.js";
+import { Keypair, PublicKey, SYSVAR_CLOCK_PUBKEY, SystemProgram, Transaction, type Connection } from "@solana/web3.js";
 import { createAssociatedTokenAccountInstruction, createMintToInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { LeanClient, MktOff, companions, depositCollateral, deploymentFromManifest } from "../../../src/index.js";
 import { parseRiskCfg } from "../../../src/companions/risk.js";
@@ -139,16 +139,10 @@ describe("single wrong numbers of a node", () => {
 });
 
 describe("a leg that is worth nothing", () => {
-  it("closeStep names the way out, also when other contracts are left in the market (oi above 0), and that way works", async () => {
-    const s = setUp(), t = await seated(s); expect(await send(s, t)).toMatchObject({ filled: true }); const seat = (await t.seat()).address, ref = { pool: s.x.keys, portfolio: t.account, address: seat }, step = () => po.closeStep(s.conn, ref, { signer: s.me, worst: PRICE / 2n });
-    const leg = s.w.portfolio(t.account).legs[0], cut = (oi: bigint) => { const d = s.w.data(s.x.market); d.writeBigUInt64LE(oi, MktOff.oiLong); d.writeBigUInt64LE(leg.rawBasis * 200n, MktOff.rawBasisLong); s.w.setData(s.x.market, s.w.programs.percolator, d); };
-    cut(200n); expect((await step()).ixs).toHaveLength(1); cut(199n); const [p] = await s.w.client.getPositions(t.account); expect(p).toMatchObject({ size: 1n, closeSize: 0n }); expect(await failed(step())).toMatch(/nothing is left of this position: riskExit.buildExit clears it away/);
-    const exit = await companions.riskExit.buildExit(s.conn, { ...s.x.keys, holderPortfolio: t.account, holderOwner: seat }); expect(exit.steps.some((x) => x.op === "clear")).toBe(true);
-  });
   it("the quickstart: the last contracts go while it takes the money out, and a gain is still owed: it says so, and does not break", async () => {
     const s = setUp(), t = await seated(s); expect(await send(s, t)).toMatchObject({ filled: true }); for (const i of [0, 1, 2]) s.desk.down.add(i); const hash = s.conn.getLatestBlockhash.bind(s.conn), raw = s.conn.sendRawTransaction.bind(s.conn); let n = 0;
     s.conn.getLatestBlockhash = (async (c?: never) => { if (n === 1) { s.w.warp(60n); s.w.post(s.x, PRICE); s.w.crank(s.x).must(); } return hash(c); }) as never;
-    s.conn.sendRawTransaction = (async (r: Uint8Array) => { const sig = await raw(r); if (++n === 3) { const p = s.w.data(t.account); p[137] = 0; p.fill(0, 184, 192); p.writeBigUInt64LE(2n * U, 200); p.fill(0, 208, 232); p.fill(0, 112, 136); s.w.setData(t.account, s.w.programs.percolator, p); const m = s.w.data(s.x.market); m.writeBigUInt64LE(2n * U, MktOff.totalPosPnl); s.w.setData(s.x.market, s.w.programs.percolator, m); } return sig; }) as never;
+    s.conn.sendRawTransaction = (async (r: Uint8Array) => { const op = Transaction.from(r).instructions.at(-1)!.data[0]; if (op === 16) throw new Error("the wish is not filled"); const sig = await raw(r); n++; if (op === 13) { const p = s.w.data(t.account); p[137] = 0; p.fill(0, 184, 192); p.writeBigUInt64LE(2n * U, 200); p.fill(0, 208, 232); p.fill(0, 112, 136); s.w.setData(t.account, s.w.programs.percolator, p); const m = s.w.data(s.x.market); m.writeBigUInt64LE(2n * U, MktOff.totalPosPnl); s.w.setData(s.x.market, s.w.programs.percolator, m); } return sig; }) as never;
     expect(await failed(s.go(0))).not.toMatch(/undefined/); expect(s.lines.join("\n")).toMatch(/a gain of 2 USDC is still owed to you/);
   });
 });

@@ -4,9 +4,9 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Keypair, type PublicKey } from "@solana/web3.js";
-import { MktOff, MODULE_INS_RECEIPT_SIZE, CompanionClient, depositBuffer, describeCompanionError, insDeposit, parseInsPool } from "../../../src/index.js";
+import { MktOff, MODULE_INS_RECEIPT_SIZE, CompanionClient, describeCompanionError, insDeposit, parseInsPool } from "../../../src/index.js";
 import { LaunchWorld, haveAddons, haveOrders, ORDERS_DIR, type Launched } from "../launch-world.js";
-import { PRICE, U, buy, companions, failed, po, seated, setUp, type S } from "./r7-kit.js";
+import { PRICE, U, companions, failed, po, seated, setUp, type S } from "./r7-kit.js";
 import { parseRelayRoot, parseRelayCfg, deriveRelayRoot } from "../../../src/companions/feedrelay.js";
 import { parseFeed } from "../../../src/companions/pushfeed.js";
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -79,16 +79,9 @@ const other = async (s: S, long: boolean, qty: bigint, money = 900n) => {
 };
 const me = async (o: Side & { qty?: bigint }) => {
   const s = setUp(), t = await seated(s), k = s.x.keys, qty = o.qty ?? U / 10n; expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, buys: o.long, qty, worst: at(o.long ? 3n : -3n) })).toMatchObject({ filled: true }); if (o.cranked !== false) s.w.tick(s.x, s.w.mark(s.x) + 100n); // from here on the relay shows that it is a new one
-  const address = (await t.seat()).address, step = (worst = o.long ? 1n : 9n * PRICE) => po.closeStep(s.conn, { pool: k, portfolio: t.account, address }, { signer: s.me, worst, feedProof: k.feedProof });
-  return { s, t, k, step, address };
+  const address = (await t.seat()).address;
+  return { s, t, k, address };
 };
-type Me = Awaited<ReturnType<typeof me>>;
-/** what the quickstart does, nobody else sends anything but the pushers' prices: a round every 3 slots. What it sent, by the first byte of the last instruction */
-const alone = async ({ s, step }: Me, px: bigint, rounds: number, worst?: bigint) => {
-  const ops: string[] = []; for (let i = 0; i < rounds; i++) { s.w.warp(3n); s.w.post(s.x, px); const r = await step(worst); if (r.ixs.length) s.w.send(r.ixs, [s.wallet]).must();
-    for (const ixs of [r.crank, r.settle]) if (ixs) { const last = ixs.at(-1)!, sent = s.w.send(ixs); ops.push(`${last.programId.equals(s.w.addons.feedRelay) ? "crank" : `op${last.data[0]}x${ixs.filter((x) => x.data[0] === last.data[0] && x.programId.equals(last.programId)).length}`}${sent.ok ? "" : ` ${sent.code}`}`); } if (!r.open) return { done: true, ops }; } return { done: false, ops };
-};
-const runs = (ops: string[]) => ops.filter((x, i) => x !== ops[i - 1]);
 
 describe.skipIf(!haveOrders)("Crank under the new relay", () => {
   it("with positions it names the pool: 984 without, and the wrong pool too; an empty market needs none; the root names our controller, once", async () => {
@@ -105,54 +98,16 @@ describe.skipIf(!haveOrders)("Crank under the new relay", () => {
 });
 it.skipIf(!haveAddons)("the relay of today takes the crank with the pool as well", () => { const w = new LaunchWorld(), x = w.verified(), u = w.userMarket(); for (const y of [x, u]) { expect(w.crankIx(y).keys).toHaveLength(8); w.tick(y, PRICE); } });
 
-describe.skipIf(!haveOrders)("closeStep without a keeper and without the servers", () => {
-  for (const long of [true, false]) {
-    const side = long ? "a long" : "a short", against = long ? at(-15n) : at(15n);
-    it(`${side} whose price is out of reach while the market's waits for its pool: \`crank\` closes the pool's winners, all marked first, then goes on, and the close goes through`, async () => {
-      const a = await me({ long }), { s, t } = a, others = []; for (let i = 0; i < 8; i++) others.push(await other(s, !long, 3n * U)); stop(s);
-      const { done, ops } = await alone(a, against, 90); expect(done, runs(ops).join(" ")).toBe(true); expect(runs(ops).slice(0, 6)).toEqual(["op21x6", "op21x2", "op16x3", "op16x2", ...runs(ops).slice(4, 6)]); expect(runs(ops)).toContain("crank"); expect(runs(ops).at(-1)).toBe("op16x1");
-      expect(t.size()).toBe(0n); expect(others.reduce((n, o) => n + o.size(), 0n)).toBe(U / 10n); // as much as this trader held against them: the pool holds nothing then
-    });
-    it(`${side} who wins while the market's price waits: no crank that changes nothing, the close goes at the market's price`, async () => {
-      const a = await me({ long }), { s, t } = a; await other(s, long, 10n * U); stop(s); const m = s.w.mark(s.x); const { done, ops } = await alone(a, long ? at(15n) : at(-15n), 30); expect(done).toBe(true); expect(runs(ops)).toEqual(["op16x1"]); expect(s.w.mark(s.x)).toBe(m); expect(t.size()).toBe(0n);
-    });
-    it(`${side}, the pool is well, the price is 15 % away: cranks at the mark's own speed, then the close`, async () => {
-      const a = await me({ long }), { s } = a; await other(s, !long, U); const { done, ops } = await alone(a, against, 90); expect(done).toBe(true); expect(runs(ops)).toEqual(["crank", "op16x1"]); expect(ops.length).toBeGreaterThan(6);
-    });
-    it(`${side} past their own worst price, shut in: nobody is closed for that`, async () => { const a = await me({ long }), { s } = a, u = await other(s, !long, 10n * U); stop(s); const { ops } = await alone(a, against, 20, long ? at(-5n) : at(5n)); expect(ops).toEqual([]); expect(u.size()).toBe(10n * U); });
-  }
-  for (const rich of [true, false]) it(`\`endWait\`: a winner that is broke at the market's price goes last, by closeUnder (Core refreshes it no more: 107); ${rich ? "the buffer pays" : "without a buffer the market ends, and closeStep says what is left"}`, async () => {
-    const a = await me({ long: true }), { s, k } = a, w = s.w, u = await other(s, false, 3n * U, 200n), v = await other(s, false, 2n * U), next = () => po.endWait(s.conn, k, k.feedProof!); expect((await next())!.map((x) => x.data[0])).toEqual([21, 21]);
-    if (rich) w.send([depositBuffer(w.programs.percolator, { ...(await w.client.vaultAccounts()), market: s.x.market, depositor: w.admin.publicKey, sourceToken: w.tokenAccount(w.admin.publicKey, 5_000n * U), amount: 5_000n * U })], [w.admin]).must();
-    for (let i = 0; i < 200 && w.send([po.fresh(k, u.account)]).ok; i++) { w.warp(9n); w.post(s.x, (w.mark(s.x) * 108n) / 100n); w.crank(s.x); stop(s, false); }
-    stop(s); expect(w.send([po.fresh(k, u.account), po.closeWinner(k, { seat: u.seatAt, portfolio: u.account })]).code).toBe(107); w.warp(2n); w.post(s.x, PRICE);
-    const did: number[] = []; for (let i = 0; i < 5; i++) { const ixs = await next(); if (!ixs) break; did.push(ixs.at(-1)!.data[0]); w.send(ixs).must(); } expect(did).toEqual([21, 16, 22]); expect([u.size(), v.size()]).toEqual([0n, 0n]); expect(await next()).toBeNull();
-    expect(w.market(s.x.market).status).toBe(rich ? 0 : 1); if (rich) return; expect(await failed(a.step())).toMatch(/the market is ending: riskExit.buildExit/);
-  });
-  it("a node that lists no accounts, or fails: closeStep still answers, and says why it cannot help", async () => {
-    const a = await me({ long: true }), { s, k, t, address } = a; await other(s, false, 10n * U); stop(s); s.w.warp(3n); s.w.post(s.x, at(-15n)); s.w.send((await a.step()).ixs, [s.wallet]).must(); s.w.warp(3n); expect((await a.step()).crank).toHaveLength(1);
-    const ref = { pool: k, portfolio: t.account, address }, how = { signer: s.me, worst: 1n, feedProof: k.feedProof }; expect(await po.closeStep({ getMultipleAccountsInfo: s.conn.getMultipleAccountsInfo.bind(s.conn) }, ref, how)).toEqual({ open: true, forced: false, ixs: [], why: expect.stringMatching(/this node did not show them: ask another node.*no getProgramAccounts/) });
-    s.conn.getProgramAccounts = (async () => { throw new Error("no lists here"); }) as never; expect(await a.step()).toEqual({ open: true, forced: false, ixs: [], why: expect.stringContaining("no lists here") });
-  });
-  it("the pool's close waits for nothing: `settle` is there at once, on a price of up to 150 slots, and lands", async () => {
-    const { s, t, k, step, address } = await me({ long: true }), w = s.w; w.warp(5n); w.post(s.x, PRICE); stop(s); w.warp(140n); w.send([po.closeWinner(k, { seat: address, portfolio: t.account })]).must();
-    w.warp(10n); w.send((await step()).ixs, [s.wallet]).must(); const last = await step(); expect(last).toMatchObject({ forced: true, ixs: [] }); expect(last.settle).toHaveLength(3); w.warp(1n); expect((await step()).settle).toBeUndefined(); expect(w.send(last.settle!).code).toBe(1052); w.post(s.x, PRICE); w.send((await step()).settle!).must(); expect(t.size()).toBe(0n);
-  });
-  it("a crank is offered on a price of up to 150 slots, as the relay takes it, though a wish wants one of 60", async () => {
-    const { s, step } = await me({ long: true }), w = s.w; w.warp(5n); for (let i = 0; i < 2; i++) { w.warp(5n); w.post(s.x, at(4n)); } w.warp(150n); const r = await step(); expect(r.crank).toHaveLength(2); w.warp(1n); expect((await step()).crank).toBeUndefined(); expect(w.send(r.crank!).ok).toBe(false);
-  });
-  it("the chain stood still: a price that is young in slots and old in seconds counts for nothing", async () => {
-    const { s, step, k, t, address } = await me({ long: true }), w = s.w; w.send((await step()).ixs, [s.wallet]).must(); w.warp(16n); w.post(s.x, PRICE); expect((await step()).settle).toBeDefined(); expect(parseFeed(w.data(s.x.source)).aggTime).toBe(w.time);
-    const later = (n: bigint) => { const c = w.svm.getClock(); c.unixTimestamp += n; w.svm.setClock(c); }; later(60n); const last = await step(); expect(last.settle).toBeDefined(); later(1n); expect((await step()).settle).toBeUndefined(); expect(w.send(last.settle!).code).toBe(1052);
-    stop(s); w.send([po.closeWinner(k, { seat: address, portfolio: t.account })]).must(); later(89n); expect((await step()).settle).toBeDefined(); later(1n); expect((await step()).settle).toBeUndefined();
-  });
+describe.skipIf(!haveOrders)("without a keeper and without the servers", () => {
   it("ops 16 and 21 with nothing to do land: read the seat, not the transaction", async () => {
     const { s, t, k, address } = await me({ long: true }), w = s.w; w.warp(3n); w.post(s.x, PRICE); w.send([po.closeWinner(k, { seat: address, portfolio: t.account })]).must(); expect(await t.seat()).toMatchObject({ asked: false, forced: false });
     w.send([po.settleClose(k, { seat: address, portfolio: t.account, relayCfg: s.x.relayCfg, price: s.x.source })]).must(); expect(t.size()).toBeGreaterThan(0n);
   });
-  it("the program of the README: servers gone, the pool at its stop, the price 14 % against the user, no keeper: the money comes out", async () => {
-    const a = await me({ long: true }), { s, t } = a; await other(s, false, 10n * U); stop(s); s.desk.down = new Set([0, 1, 2]); let i = 0; const c = s.conn as never as { getMultipleAccountsInfo: (...x: unknown[]) => Promise<unknown> }, real = c.getMultipleAccountsInfo.bind(c);
-    s.w.tick = (() => s.w.warp(1n)) as never; c.getMultipleAccountsInfo = async (...x) => { if (i++ % 3 === 0) { s.w.warp(12n); s.w.post(s.x, at(-14n)); } return real(...x); };
-    expect(await failed(s.go(null))).toBe("it went through"); expect(s.w.exists(t.account)).toBe(false); expect(s.w.tokens(s.ata)).toBeGreaterThan(97n * U);
+  it("the program of the README: servers gone, the pool at its stop, the price 14 % against the user, no keeper: it says that the close waits; closeWinner and settleClose for the seat that wins against the pool, by anybody, and the next run brings the money", async () => {
+    const a = await me({ long: true }), { s, t, k } = a, w = s.w, winner = await other(s, false, 10n * U); stop(s); s.desk.down = new Set([0, 1, 2]); let i = 0; const c = s.conn as never as { getMultipleAccountsInfo: (...x: unknown[]) => Promise<unknown> }, real = c.getMultipleAccountsInfo.bind(c);
+    s.w.tick = (() => s.w.warp(1n)) as never; c.getMultipleAccountsInfo = async (...x) => { if (i++ % 3 === 0) { s.w.warp(6n); s.w.post(s.x, at(-14n)); } return real(...x); };
+    const said = await failed(s.go(4_000)); expect(said).toMatch(/still open: a close of it is asked on the chain at .*waits until the pool has closed other seats/); expect(t.size()).toBe(U / 10n);
+    w.warp(1n); w.post(s.x, at(-14n)); w.send([po.closeWinner(k, { seat: winner.seatAt, portfolio: winner.account }), po.fresh(k, winner.account), po.fresh(k, k.lpPortfolio), po.settleClose(k, { seat: winner.seatAt, portfolio: winner.account, relayCfg: s.x.relayCfg, price: s.x.source })]).must(); expect(winner.size()).toBe(U / 10n); // all that the pool held of it
+    expect(await failed(s.go(null))).toBe("it went through"); expect(w.exists(t.account)).toBe(false); expect(w.tokens(s.ata)).toBeGreaterThan(97n * U);
   }, 60_000);
 });

@@ -84,7 +84,7 @@ export class OrderServers {
 
   /**
    * Signs one order with the seat's next number, sends it, and waits until the chain says that it filled or no longer can: about 2 s, usually at most 15 s, about 25 when servers fall silent or are a slot behind the node, twice that when the chain makes a slot in 0.8 s, and never much more than a minute from the call. Then it throws: the node does not answer, or it and the servers contradict each other. It also throws, with nothing sent, when the node has not shown the seat after half a minute, or the key has not signed by then (it has 3 s at least).
-   * `late` relies on the seat that the node shows: a node that shows it as it was some slots before can have it said of an order that has filled.
+   * `late` can be wrong with a node that is wrong, in two cases: it says a slot that is too far ahead while the servers are silent or lie and the chain is slow, and the order fills after that; or it says the right slot and shows the seat as it was some slots before. So read the seat's position after `late` before you order again.
    * What is read over `conn` after a fill is not older than it.
    * `worst`: the most a buyer pays or the least a seller gets, the pool's cut in it. `qty` with `reduceOnly`: `ALL` = everything. Throws when it cannot be
    * known; the number then protects: sign again only after reading the seat's position, two orders with one number never both fill. Throws, with nothing

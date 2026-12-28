@@ -94,16 +94,30 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
           else if (order.code === "worst") throw new Error(`not closed: ${words(order.code)}`); // your own limit: it would stop the other way too
           closed = order.filled;
         }
-        // the way without the servers: a close that is asked on the chain is filled at the next price by anybody: a keeper, or you (`crank` and `settle`, for which it needs `feedProof`). `closeStep` says what to send now:
-        // it has to be asked again and again, because a fill closes only what the pool can take, and the pool can take the seat over in the meantime
+        // the way without the servers: the wish to close is written on the chain, and filled at a price that is made 15 slots after it or later. That takes a keeper, or, in a market of our own pushers, you.
+        // Again and again, because a fill closes only what the pool can take, and the pool can take the seat over in the meantime. What cannot be done yet the program refuses: then the next round
         if (!closed) log(`closing it on the chain at ${usd(worst)} or better, 5 % from ${usd(from(see?.prices ?? []))}; a part that the pool itself closes meanwhile goes at most 10 % from the market's`);
+        const seatIs = { seat: address, signer: me }, soon = [1042, 1052]; let held = null; // 1042: a wish is there already, or none. 1052: not yet, or too late
         for (const end = Date.now() + wait; !closed && !late; ) {
-          const step = await poolOrders.closeStep(connection, seat, { signer: me, worst, feedProof });
-          if (step.ixs.length) await send(step.ixs).catch((e) => { if (![1042, 1052].includes(customErrorCode(e))) throw e; }); // the seat has changed in between: look again
-          for (const ixs of [step.crank, step.settle]) if (ixs) await send(ixs).catch(() => {}); // refused: somebody was first, or it needs the next price
-          closed = !step.open;
-          if (!closed && Date.now() >= end) late = { worst, say: [step.forced ? "the pool itself closes this position now, at most 10 % from the market's price" : `a close of it is asked on the chain at ${usd(worst)} or better: it takes about 20 seconds, or longer while the market's price has not come to that or the pool has no money for all of it`, step.why].filter(Boolean).join(". ") };
-          else if (!closed) await new Promise((ok) => setTimeout(ok, 1000));
+          const mine = await poolOrders.readSeat(connection, pool, me), left = (await client.getPositions(portfolio)).find((p) => p.market.equals(market));
+          if (!left || left.closeSize === 0n) { closed = true; break; }
+          const wished = mine.asked && mine.askQty !== 0n, stale = wished && mine.slot > mine.ownSlot + 100n; // `forced` with `askQty` 0: only the pool closes it
+          if (!wished || stale) await send([...(stale ? [poolOrders.dropClose(pool, seatIs)] : []), poolOrders.askClose(pool, { ...seatIs, qty: poolOrders.ALL, worst })]).catch((e) => { if (!soon.includes(customErrorCode(e))) throw e; });
+          if (feed?.length === companions.pushFeed.FEED_SIZE) {
+            const { relayCfg, feed: source } = feedProof, holds = (await client.getPortfolio(pool.lpPortfolio)).legs.length > 0, { market: { oracleAuth } } = await client.getMarket(symbol);
+            const settle = async () => {
+              const no = await send([poolOrders.fresh(pool, portfolio), ...(holds ? [poolOrders.fresh(pool, pool.lpPortfolio)] : []), poolOrders.settleClose(pool, { seat: address, portfolio, relayCfg, price: source })]).then(() => null, (e) => customErrorCode(e));
+              if (!soon.includes(no)) held = no;
+            };
+            // a close goes at the worse of the pushers' price and the market's own, and that one stands still while nobody cranks it. The pool's own close waits for nothing, so it goes first
+            const step = () => send([poolOrders.look(pool), companions.feedRelay.crank(addons.programs.feedRelay, { cfg: relayCfg, market, source, relayPda: oracleAuth, percolator: pool.percolator, pool })]).catch(() => {}); // refused: somebody was first
+            for (const next of mine.forced ? [settle, step] : [step, settle]) await next();
+          }
+          if (Date.now() < end) { await new Promise((ok) => setTimeout(ok, 1000)); continue; }
+          const { market: m } = await client.getMarket(symbol), dead = mine.slot - m.lastOracleSlot > m.maxStaleness;
+          late = { worst, say: [mine.forced ? "the pool itself closes this position now, at most 10 % from the market's price" : `a close of it is asked on the chain at ${usd(worst)} or better: it takes about 20 seconds, or longer while the market's price has not come to that, waits until the pool has closed other seats, or the pool has no money for all of it`,
+            held && `The program's last answer to that close: ${held}, ${words(held)}`,
+            dead && "This market has had no price for a long time, and a close needs one. If none comes any more, client.startWindDown({ market }) ends the market for everybody, at its last price, and then this program takes the money out"].filter(Boolean).join(". ") };
         }
       }
     }
@@ -126,9 +140,8 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
     if (amount > 0n) await send(poolOrders.seatWithdraw(pool, { ...(await client.vaultAccounts()), wallet: me, portfolio, holds: legs.length > 0, dest: usdc, tokenProgram: TOKEN_PROGRAM_ID, amount }));
     log(`${usd(amount)} USDC back in the wallet`);
     if (late && legs.length) { // a part is still open: its margin stays here, and the close is asked again
-      const { ixs } = await poolOrders.closeStep(connection, seat, { signer: me, worst: late.worst });
-      if (ixs.length) await send(ixs);
-      const left = (await client.getPositions(portfolio)).find((p) => p.market.equals(market));
+      const { asked } = await poolOrders.readSeat(connection, pool, me), left = (await client.getPositions(portfolio)).find((p) => p.market.equals(market));
+      if (left && !asked) await send([poolOrders.askClose(pool, { seat: address, signer: me, qty: poolOrders.ALL, worst: late.worst })]);
       if (left) throw new Error(`${usd(left.closeSize)} contracts are still open: ${late.say}`);
     }
     const rest = await client.getPortfolio(portfolio), owed = rest.legs.reduce((sum, l) => sum + l.posPnl, 0n);
