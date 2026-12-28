@@ -197,13 +197,13 @@ export async function closeStep(conn: Reader & Partial<Pick<Connection, "getProg
   /** what needs the pool's seats: is there something to send? Null: this node does not list them, and that is no reason to say nothing */
   const ask = async (what: typeof payIn, why: string) => {
     try { if (!conn.getProgramAccounts) throw new Error("no getProgramAccounts"); const ixs = await what(conn as Connection, pool); if (ixs) Object.assign(hand!, { crank: ixs, why: `${why}: \`crank\` does that` }); return ixs !== null; }
-    catch (e) { hand!.why = `${why}, and this node does not list them: ask another node, or wait for a keeper (${e instanceof Error ? e.message : String(e)})`; return null; }
+    catch (e) { hand!.why = `${why}, and this node did not show them: ask another node, or wait for a keeper (${e instanceof Error ? e.message : String(e)})`; return null; }
   };
   const paid = by?.short ? await ask(payIn, "Core owes this seat a gain until the seats that lost it are refreshed") : false; // that comes before the price
   if (by?.short && !hand!.why) hand!.why = "Core owes this seat a gain, and nobody is left whom a Refresh would make pay: a seat that is broke is closed by `closeUnder`";
   if (by?.shut && paid === false && !hand!.crank) await ask((c, k) => endWait(c, k, a.feedProof!), "the market's price waits until its pool has closed other seats"); // an old market needs its price first
   if (wish && (s.slot - own.ownSlot <= ASK_PATIENCE || hand?.settle)) return { ...say(), ...hand };
-  if (s.slot - m.lastOracleSlot > m.maxStaleness) if (hand?.crank) return { ...say(), crank: hand.crank }; else if (!hand) throw new Error("this market has had no price for a long time, and a close needs one. If none comes any more, what is left is client.startWindDown({ market }), which ends the market for everybody, at its last price, and then riskExit.buildExit");
+  if (s.slot - m.lastOracleSlot > m.maxStaleness) if (hand?.crank) return { ...say(), crank: hand.crank, ...(hand.why && { why: hand.why }) }; else if (!hand) throw new Error("this market has had no price for a long time, and a close needs one. " + (a.feedProof ? "" : "With `feedProof` (of `getRiskPool`), `crank` can bring one. ") + "If none comes any more, what is left is client.startWindDown({ market }), which ends the market for everybody, at its last price, and then riskExit.buildExit");
   return { ...say(...(wish ? [dropClose(pool, who)] : []), askClose(pool, { ...who, qty: ALL, worst: a.worst })), ...(hand?.crank && { crank: hand.crank }), ...(hand?.why && { why: hand.why }) };
 }
 

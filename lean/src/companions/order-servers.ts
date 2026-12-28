@@ -78,8 +78,8 @@ export class OrderServers {
     if (said.size < NEED) throw new Error("the price servers do not answer for this pool");
     return [...said.values()];
   }
-  /** The node says that this slot has come. Do all servers but one, too? One may lie or be behind */
-  private bornOut = (slot: bigint, all: readonly { slot: bigint }[]) => all.filter((x) => x.slot >= slot).length >= all.length - 1;
+  /** The node says that this slot has come. Do all servers but one, too, and two at least? One may lie or be behind */
+  private bornOut = (slot: bigint, all: readonly { slot: bigint }[]) => all.filter((x) => x.slot >= slot).length >= Math.max(NEED, all.length - 1);
 
   /**
    * Signs one order with the seat's next number, sends it, and waits until the chain says that it filled or no longer can: about 2 s, at most about 15 s, 25 when the servers fall silent, or a minute when they and the node contradict each other or the node does not answer. That minute counts from the call: what is not signed after half of it is not sent, and it throws.
@@ -103,7 +103,7 @@ export class OrderServers {
     const all = await this.ask(seat), said = all.map((x) => x.slot).sort((x, y) => (x < y ? 1 : -1))[NEED - 1], own = seat.slot - 1n; // the lower one of two answers cannot be ahead of the chain
     const slot = own > said && this.bornOut(own - FRESH_SLOTS, all) ? own : said; // an old one shortens the order's life; with one far ahead the order would live on when it seems over
     const order: Order = { seat: seat.address, seq: seat.seq, qty: a.qty, worst: a.worst, buys: a.buys, reduceOnly: !!a.reduceOnly, madeSlot: slot, lastSlot: slot + LIFE };
-    const bytes = orderMessage(order), sig = a.key instanceof Keypair ? signOrderIx(a.key, order).data.subarray(48, 112) : await inTime(a.key.sign(bytes), Math.max(1, start + SIGN_BY_MS - Date.now()), "the key has not signed in half a minute: nothing was sent");
+    const bytes = orderMessage(order), sig = a.key instanceof Keypair ? signOrderIx(a.key, order).data.subarray(48, 112) : await inTime(a.key.sign(bytes), Math.max(ANSWER_MS, start + SIGN_BY_MS - Date.now()), "the key has not signed in half a minute: nothing was sent");
     const id = `${seat.address.toBase58()}/${seat.seq}`, job = `${id}/${Buffer.from(sig.subarray(0, 8)).toString("hex")}`, no = new Map<number, string | number>(), never = new Set<number>(), told = new Map<string, number>(), woke = new Map<number, number>(), known = new Map<string, bigint>();
     let wake = () => {};
     const hear = (from: number, m: Message) => {

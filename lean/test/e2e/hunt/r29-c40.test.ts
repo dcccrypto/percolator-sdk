@@ -131,7 +131,7 @@ describe.skipIf(!haveOrders)("closeStep without a keeper and without the servers
   });
   it("a node that lists no accounts, or fails: closeStep still answers, and says why it cannot help", async () => {
     const a = await me({ long: true }), { s, k, t, address } = a; await other(s, false, 10n * U); stop(s); s.w.warp(3n); s.w.post(s.x, at(-15n)); s.w.send((await a.step()).ixs, [s.wallet]).must(); s.w.warp(3n); expect((await a.step()).crank).toHaveLength(1);
-    const ref = { pool: k, portfolio: t.account, address }, how = { signer: s.me, worst: 1n, feedProof: k.feedProof }; expect(await po.closeStep({ getMultipleAccountsInfo: s.conn.getMultipleAccountsInfo.bind(s.conn) }, ref, how)).toEqual({ open: true, forced: false, ixs: [], why: expect.stringMatching(/this node does not list them: ask another node.*no getProgramAccounts/) });
+    const ref = { pool: k, portfolio: t.account, address }, how = { signer: s.me, worst: 1n, feedProof: k.feedProof }; expect(await po.closeStep({ getMultipleAccountsInfo: s.conn.getMultipleAccountsInfo.bind(s.conn) }, ref, how)).toEqual({ open: true, forced: false, ixs: [], why: expect.stringMatching(/this node did not show them: ask another node.*no getProgramAccounts/) });
     s.conn.getProgramAccounts = (async () => { throw new Error("no lists here"); }) as never; expect(await a.step()).toEqual({ open: true, forced: false, ixs: [], why: expect.stringContaining("no lists here") });
   });
   it("the pool's close waits for nothing: `settle` is there at once, on a price of up to 150 slots, and lands", async () => {

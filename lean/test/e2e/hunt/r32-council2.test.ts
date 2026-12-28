@@ -1,4 +1,5 @@
 /** What round 2 of the review found: a close that nothing moved and nobody explained, and `send` with a node that is wrong or slow. The rows are the reviewers' own cases. */
+import { createPrivateKey, sign } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Keypair } from "@solana/web3.js";
 import { PflOff, noOlderThan } from "../../../src/index.js";
@@ -28,7 +29,7 @@ describe.skipIf(!haveOrders)("a gain that Core still owes, and the way from the 
     const { did, rounds } = await alone(60); expect(rounds).toBeGreaterThan(0); expect(t.size()).toBe(0n); expect(did.slice(0, 2)).toEqual(["crank", "settle"]); if (gap <= 100n) expect([did.length, s.w.mark(s.x)]).toEqual([2, m]); /* further than Core trades: the market's price has to follow first */ expect(s.w.portfolio(t.account).capital).toBeGreaterThan(600n * U);
   }, 60_000);
   it("the node lists no accounts: `why` says so, and `crank` shortens the way instead", async () => {
-    const { s, t, px, step, alone } = await owed(90n), m = s.w.mark(s.x); s.conn.getProgramAccounts = (async () => { throw new Error("410 Gone"); }) as never; s.w.warp(3n); s.w.post(s.x, px); const q = await step(); expect(q.why).toMatch(/Core owes this seat a gain.*this node does not list them: ask another node, or wait for a keeper \(410 Gone\)/); expect(q.crank).toHaveLength(2);
+    const { s, t, px, step, alone } = await owed(90n), m = s.w.mark(s.x); s.conn.getProgramAccounts = (async () => { throw new Error("410 Gone"); }) as never; s.w.warp(3n); s.w.post(s.x, px); const q = await step(); expect(q.why).toMatch(/Core owes this seat a gain.*this node did not show them: ask another node, or wait for a keeper \(410 Gone\)/); expect(q.crank).toHaveLength(2);
     const { did, rounds } = await alone(60); expect(rounds).toBeGreaterThan(0); expect(t.size()).toBe(0n); expect(did.at(-1)).toBe("settle"); expect(s.w.mark(s.x)).toBeLessThan(m);
   }, 60_000);
   it("the seat that lost it is broke, and Core refreshes it no more: `why` says so", async () => {
@@ -72,7 +73,7 @@ describe.skipIf(!haveOrders)("the same, at its edges", () => {
   it("a node that refuses lists, 60 rounds: every answer says why, also the one that asks the wish anew", async () => {
     const s = setUp(), { w, x } = s, k = x.keys, t = await seated(s); s.desk.price = w.mark(x); expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, buys: true, qty: U / 10n, worst: w.mark(x) * 2n })).toMatchObject({ filled: true }); w.tick(x, w.mark(x)); await other(s, false, 10n * U, 900n);
     const px = (w.mark(x) * 85n) / 100n, seat = { pool: k, portfolio: t.account, address: (await t.seat()).address }; stop(s); s.conn.getProgramAccounts = (async () => { throw new Error("410 Gone"); }) as never; let anew = 0;
-    for (let i = 0; i < 60; i++) { w.warp(3n); w.post(x, px); const q = await po.closeStep(s.conn, seat, { signer: s.me, worst: 1n, feedProof: k.feedProof }); expect(q.why).toBe("the market's price waits until its pool has closed other seats, and this node does not list them: ask another node, or wait for a keeper (410 Gone)"); expect(q).not.toHaveProperty("crank"); if (q.ixs.length) { anew++; w.send(q.ixs, [s.wallet]).must(); } } expect(anew).toBeGreaterThan(1);
+    for (let i = 0; i < 60; i++) { w.warp(3n); w.post(x, px); const q = await po.closeStep(s.conn, seat, { signer: s.me, worst: 1n, feedProof: k.feedProof }); expect(q.why).toBe("the market's price waits until its pool has closed other seats, and this node did not show them: ask another node, or wait for a keeper (410 Gone)"); expect(q).not.toHaveProperty("crank"); if (q.ixs.length) { anew++; w.send(q.ixs, [s.wallet]).must(); } } expect(anew).toBeGreaterThan(1);
   }, 60_000);
 });
 describe.skipIf(!haveOrders)("`send` with a node that is wrong or slow", () => {
@@ -83,6 +84,19 @@ describe.skipIf(!haveOrders)("`send` with a node that is wrong or slow", () => {
     node.getMultipleAccountsInfo = async (...a) => { sync(); const r = await old(...a) as { data: Buffer }[]; if (m0) { const d = Buffer.from(r.at(-1)!.data); d.writeBigUInt64LE(s.w.slot + 60n, 0); r[r.length - 1] = { ...r.at(-1)!, data: d }; } return r; };
     expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toEqual({ filled: false, code: "late" }); const took = Date.now() - at; expect(took).toBeLessThan(26_000); sync();
     s.w.post(s.x, s.w.mark(s.x)); expect(s.desk.fill(m0!).ok).toBe(false); expect(t.size()).toBe(0n);
+  }, 30_000);
+  it("the node and one server say a slot that is 60 ahead, one server is right, one never answers: the order is not made for their slot, and it is dead when `send` says so", async () => {
+    const s = setUp(), t = await seated(s), node = s.conn as never as Record<string, Call>, old = node.getMultipleAccountsInfo.bind(s.conn); let m0: Record<string, string> | null = null, at = 0, s0 = 0n; faster();
+    const sync = () => { if (!m0) return; const want = s0 + BigInt(Math.floor((Date.now() - at) / 400)); if (want > s.w.slot) s.w.warp(want - s.w.slot); };
+    s.desk.odd = (from, m, tell) => { if (from === 2) return true; if (m.t === "order") { if (!m0) { m0 = m; at = Date.now(); s0 = s.w.slot; } return true; } sync(); if (from === 0) { tell({ t: "ready", pool: m.pool, slot: `${s.w.slot + 60n}`, price: `${s.w.mark(s.x)}`, capUsd: "1", minUsd: "1" }); return true; } return false; };
+    node.getMultipleAccountsInfo = async (...a) => { sync(); const r = await old(...a) as { data: Buffer }[], d = Buffer.from(r.at(-1)!.data); d.writeBigUInt64LE(s.w.slot + 60n, 0); r[r.length - 1] = { ...r.at(-1)!, data: d }; return r; };
+    expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toEqual({ filled: false, code: "late" }); sync(); for (let i = 0; i < 12; i++) { s.w.warp(5n); s.w.post(s.x, s.w.mark(s.x)); expect(s.desk.fill(m0!).ok).toBe(false); } expect(t.size()).toBe(0n); // also not later, when the chain comes to the slot that they said
+  }, 30_000);
+  it("a node that takes half a minute for the first answer: a key that signs at once still has its time", async () => {
+    const s = setUp(), t = await seated(s), node = s.conn as never as Record<string, Call>, old = node.getMultipleAccountsInfo.bind(s.conn); let n = 0; faster(); noOlderThan(s.conn, s.w.slot + 1n);
+    node.getMultipleAccountsInfo = async (...a) => { if (n++ < 2) await new Promise((ok) => realSet(ok, 14_500 / X)); if (n === 2) s.w.tick(s.x, s.w.mark(s.x)); return old(...a); };
+    const secret = createPrivateKey({ key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), Buffer.from(s.wallet.secretKey.subarray(0, 32))]), format: "der", type: "pkcs8" }), key = { publicKey: s.me, sign: async (b: Uint8Array) => { await new Promise((ok) => realSet(ok, 1_500 / X)); return new Uint8Array(sign(null, b, secret)); } };
+    expect(await t.servers.send(s.conn, { wallet: s.me, key, ...buy })).toMatchObject({ filled: true });
   }, 30_000);
   it("a node that is behind and takes 15 s for each answer, before anything is signed: half a minute, `nothing was sent`, and the wallet is free again", async () => {
     const s = setUp(), t = await seated(s), node = s.conn as never as Record<string, Call>, old = node.getMultipleAccountsInfo.bind(s.conn); let slow = true; faster(); noOlderThan(s.conn, s.w.slot + 1_000n);
