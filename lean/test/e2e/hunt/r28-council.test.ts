@@ -199,9 +199,9 @@ describe("the fresh reader of the first answer to F1 and F2 (HUNT22)", () => {
     node.getMultipleAccountsInfo = async (...a) => { const r = await old(...a) as { data: Buffer }[]; if (m0 && !wrong) { wrong++; s.w.warp(po.parseOrder(Buffer.from(m0.order, "base64")).lastSlot - s.w.slot); const d = Buffer.from(r.at(-1)!.data); d.writeBigUInt64LE(s.w.slot + 1n, 0); r[r.length - 1] = { ...r.at(-1)!, data: d }; } return r; };
     const said = await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy }); expect(filled).toBe(true); expect(t.size()).toBeGreaterThan(0n); expect(said).toMatchObject({ filled: true });
   }, 30_000);
-  it("a key that never signs: after a minute it throws, nothing was sent, and the wallet may order again", async () => {
+  it("a key that never signs: after half a minute it throws, nothing was sent, and the wallet may order again", async () => {
     const s = setUp(), t = await seated(s); let orders = 0; s.desk.odd = (_, m) => { if (m.t === "order") orders++; return false; }; faster(); const t0 = Date.now();
-    expect(await failed(t.servers.send(s.conn, { wallet: s.me, key: { publicKey: s.me, sign: () => new Promise(() => {}) }, ...buy }))).toMatch(/the key has not signed for a minute: nothing was sent/); expect(Date.now() - t0).toBeGreaterThan(58_000); expect(orders).toBe(0);
+    expect(await failed(t.servers.send(s.conn, { wallet: s.me, key: { publicKey: s.me, sign: () => new Promise(() => {}) }, ...buy }))).toMatch(/the key has not signed in half a minute: nothing was sent/); expect(Date.now() - t0).toBeGreaterThan(28_000); expect(orders).toBe(0);
     expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true });
   }, 30_000);
   it("a node that needs 12 s for each read is slow, not silent: it tells the fill", async () => {
