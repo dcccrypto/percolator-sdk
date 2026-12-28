@@ -18,15 +18,25 @@ const world = async (mine: bigint, lev: bigint, goal: bigint, money: bigint) => 
   return { s, w, x, k, t, loser, seat, step, money: () => { const p = w.portfolio(t.account); return p.capital + p.totalLockedMm; } };
 };
 describe.skipIf(!haveOrders)("round 4", () => {
-  for (const [per, first] of [[20n, "settle"], [45n, "settle"], [60n, "crank"], [250n, "crank"]] as const) it(`no crank for longer than maxStaleness, the pool closes the seat, which is worth ${per} thousandths of its position: ${first} comes first`, async () => {
-    const { s, w, x, k, t, seat, step, money } = await world((19n * U) / 10n, 300n, 96n, 2_000n); w.send([po.fresh(k, t.account)]).must();
+  /** an old market: no crank for longer than maxStaleness, and the pool closes the seat, which is worth `per` thousandths of its position */
+  const old = async (per: bigint) => {
+    const r = await world((19n * U) / 10n, 300n, 96n, 2_000n), { w, x, k, t, seat } = r; w.send([po.fresh(k, t.account)]).must();
     const mark = w.mark(x), size = t.size(), want = (((size * mark) / U) * per) / 1000n, p = w.portfolio(t.account), d = w.data(t.account), lock = want < p.totalLockedMm ? want : p.totalLockedMm;
     d.writeBigUInt64LE(want - lock, PflOff.capital); d.writeBigUInt64LE(lock, PflOff.totalLockedMm); d.writeBigUInt64LE(lock, PflOff.headerSize + p.legs[0].index * PflOff.legStride + LegOff.lockedMm); w.setData(t.account, k.percolator, d);
     w.warp(4_600n); const c = w.data(k.cfg); c.writeBigUInt64LE(40_000n * U, 392); c.writeBigUInt64LE(mark, 400); c.writeBigUInt64LE(w.slot, 408); w.setData(k.cfg, k.program, c); w.send([po.closeWinner(k, { seat: seat.address, portfolio: t.account })]).must();
+    return { ...r, mark, size, want };
+  };
+  // the token's price in thousandths of the market's. 930: the seat's money does not pay for the way there, and the market's own price is all that the pool's close needs
+  for (const [per, first, token] of [[20n, "settle", 970n], [45n, "settle", 970n], [60n, "crank", 970n], [250n, "crank", 970n], [60n, "crank", 930n]] as const) it(`no crank for longer than maxStaleness, the pool closes the seat, which is worth ${per} thousandths of its position, the token stands at ${token}: ${first} comes first`, async () => {
+    const { s, w, x, t, step, money, mark, size, want } = await old(per);
     const did: string[] = [];
-    for (let n = 0; n < 10 && t.size() === size; n++) { w.warp(3n); w.post(x, (mark * 970n) / 1000n); const q = await step(); if (q.ixs.length) w.send(q.ixs, [s.wallet]).must(); for (const [name, ixs] of [["crank", q.crank], ["settle", q.settle]] as const) if (ixs) { did.push(name); w.send(ixs).must(); } }
+    for (let n = 0; n < 10 && t.size() === size; n++) { w.warp(3n); w.post(x, (mark * token) / 1000n); const q = await step(); if (q.ixs.length) w.send(q.ixs, [s.wallet]).must(); for (const [name, ixs] of [["crank", q.crank], ["settle", q.settle]] as const) if (ixs) { did.push(name); w.send(ixs).must(); } }
     expect(did).toEqual(first === "settle" ? ["settle"] : ["crank", "settle"]); expect(t.size()).toBe(size - U + U / 10n); // the pool had 0.9 of the other side
     if (first === "settle") { expect(w.mark(x)).toBe(mark); expect(money()).toBe(want); } // nothing was taken
+  }, 60_000);
+  it("the same with the token's price on the seat's side: a step would help, and the close goes at once all the same: both are offered", async () => {
+    const { w, x, t, step, money, mark, size, want } = await old(20n); w.warp(3n); w.post(x, (mark * 1_030n) / 1000n); const q = await step();
+    expect(q.crank).toBeDefined(); expect(q.settle).toBeDefined(); w.send(q.settle!).must(); expect(t.size()).toBe(size - U + U / 10n); expect(w.mark(x)).toBe(mark); expect(money()).toBe(want);
   }, 60_000);
   it("the node's list has the user's own seat and not the one that lost: `why` does not say that nobody is left", async () => {
     const { s, w, x, seat, step } = await world((46n * U) / 10n, 500n, 260n, 3_000n), node = s.conn as never as { getProgramAccounts: (...a: unknown[]) => Promise<unknown> }, real = node.getProgramAccounts.bind(s.conn); let hide = true;
