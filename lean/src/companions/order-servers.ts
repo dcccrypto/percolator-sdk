@@ -78,8 +78,9 @@ export class OrderServers {
     if (said.size < NEED) throw new Error("the price servers do not answer for this pool");
     return [...said.values()];
   }
-  /** The node says that this slot has come. Do all servers but one, too, and two at least? One may lie or be behind */
-  private bornOut = (slot: bigint, all: readonly { slot: bigint }[]) => all.filter((x) => x.slot >= slot).length >= Math.max(NEED, all.length - 1);
+  /** The node says that this slot has come. Do all servers but one, too? One may lie or be behind */
+  private bornOut = (slot: bigint, all: readonly { slot: bigint }[]) => this.know(slot, all) >= all.length - 1;
+  private know = (slot: bigint, all: readonly { slot: bigint }[]) => all.filter((x) => x.slot >= slot).length;
 
   /**
    * Signs one order with the seat's next number, sends it, and waits until the chain says that it filled or no longer can: about 2 s, at most about 15 s, 25 when the servers fall silent, or a minute when they and the node contradict each other or the node does not answer. That minute counts from the call: what is not signed after half of it is not sent, and it throws.
@@ -102,6 +103,7 @@ export class OrderServers {
     if (!mayTrade(seat, a.key.publicKey, seat.slot)) return { filled: false, code: "key" };
     const all = await this.ask(seat), said = all.map((x) => x.slot).sort((x, y) => (x < y ? 1 : -1))[NEED - 1], own = seat.slot - 1n; // the lower one of two answers cannot be ahead of the chain
     const slot = own > said && this.bornOut(own - FRESH_SLOTS, all) ? own : said; // an old one shortens the order's life; with one far ahead the order would live on when it seems over
+    const sure = slot === said || this.know(own - FRESH_SLOTS, all) >= NEED; // else one server and the node said it, and both can be wrong: then two servers say when it is over, or nobody
     const order: Order = { seat: seat.address, seq: seat.seq, qty: a.qty, worst: a.worst, buys: a.buys, reduceOnly: !!a.reduceOnly, madeSlot: slot, lastSlot: slot + LIFE };
     const bytes = orderMessage(order), sig = a.key instanceof Keypair ? signOrderIx(a.key, order).data.subarray(48, 112) : await inTime(a.key.sign(bytes), Math.max(ANSWER_MS, start + SIGN_BY_MS - Date.now()), "the key has not signed in half a minute: nothing was sent");
     const id = `${seat.address.toBase58()}/${seat.seq}`, job = `${id}/${Buffer.from(sig.subarray(0, 8)).toString("hex")}`, no = new Map<number, string | number>(), never = new Set<number>(), told = new Map<string, number>(), woke = new Map<number, number>(), known = new Map<string, bigint>();
@@ -133,7 +135,7 @@ export class OrderServers {
         const words = await this.ask().catch(() => []), yes = words.filter((x) => x.slot > order.lastSlot).length;
         alone = words.length - yes < NEED ? alone + 1 : 0;
         over = yes >= NEED;
-        if (alone >= ALONE && Date.now() >= dead) return not(); // only now: their words do not all come in one moment, and the node's own slot can be wrong every time
+        if (sure && alone >= ALONE && Date.now() >= dead) return not(); // only now: their words do not all come in one moment, and the node's own slot can be wrong every time
       }
     } finally { this.hears.delete(hear); }
     throw new Error("the node does not say what became of the order: read the seat's position before you send another one");

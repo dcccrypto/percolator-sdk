@@ -24,7 +24,7 @@ describe("B: the slot of the order", () => {
   for (const [name, ahead, slots, down] of [["node +20, all honest", 20n, [0n, 0n, 0n], []], ["node +1000, all honest", 1000n, [0n, 0n, 0n], []], ["node +1000, one of three +1000", 1000n, [1000n, 0n, 0n], []], ["honest node, one +1000", 0n, [1000n, 0n, 0n], []], ["honest node, one 0, one down", 0n, [-1n, 0n, 0n], [2]], ["node -10, one 0, one down", -10n, [-1n, 0n, 0n], [2]]] as const) it(name, async () => {
     const s = setUp(); for (const i of down) s.desk.down.add(i); s.w.warp(500n); const t = await seated(s); let last = 0n, at = 0n;
     s.desk.odd = (from, m, tell) => { if (m.t === "order") { const o = po.parseOrder(Buffer.from(m.order, "base64")); last = o.lastSlot; at = s.w.slot; tell({ t: "no", id: idOf(m), code: "busy", never: true }); return true; } tell(ready(s, m, slots[from] < 0n ? 0n : s.w.slot - 1n + slots[from])); return true; };
-    early(s, () => ahead); const run = t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy }).catch((e: Error) => e.message); const n = setInterval(() => s.w.warp(5n), 100); await run; clearInterval(n);
+    early(s, () => ahead); const run = t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy }).catch((e: Error) => e.message); const n = setInterval(() => s.w.warp(5n), 100); await Promise.race([run, vi.waitFor(() => { if (!last) throw new Error("no order yet"); }, 20_000)]); clearInterval(n); // the order is what this row looks at; the answer can take a minute
     expect(last - at).toBeLessThanOrEqual(25n); expect(last - at).toBeGreaterThan(5n);
   }, 30_000);
 });
