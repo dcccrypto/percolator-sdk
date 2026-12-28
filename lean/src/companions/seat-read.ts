@@ -141,7 +141,7 @@ export async function endWait(conn: Reader & Pick<Connection, "getProgramAccount
 }
 /**
  * What a user can send when no keeper does, in a market of our own pushers. A close goes at the worse of the pushers' price and the market's own. `crank` moves the market's own towards the pushers' price, once for each new agreement of theirs: by a 1500th for each slot since the
- * crank that was paid last, 25 of them at most, and by 0.9 % at most: so it is there only when it helps this user, and when a close needs it and is not past their `worst`: the price is `far` against them, Core would refuse their side of the close (`refuses`; `short`: while it still owes them a gain), or the market is `old`, without a price for `maxStaleness`. Never when this seat's money does not pay the way to that price at all (`pays`): then each step only takes from it. So a crank that goes against the user waits until
+ * crank that was paid last, 25 of them at most, and by 0.9 % at most: so it is there only when it helps this user, and when a close needs it and is not past their `worst`: the price is `far` against them, Core would refuse their side of the close (`refuses`; `short`: while it still owes them a gain), or the market is `old`, without a price for `maxStaleness` (not when the pool's own close goes there at once, at the market's price). Never when this seat's money does not pay the way to that price at all (`pays`): then each step only takes from it. So a crank that goes against the user waits until
  * the wish could be filled but for that (`stops`). `shut`: the close needs it, and the market's price waits for its pool (`endWait`).
  * `settle` is SettleClose of the wish on the seat, once the price is late enough for it: not there as long as the program would refuse it (1052), or would end the wish without a close, because the price is past its `worst` or `far`.
  */
@@ -164,6 +164,8 @@ function byHand(s: Snapshot, own: Seat, worst: bigint, m: Market, long: boolean,
   const least = (a: bigint, b: bigint) => (a < b ? a : b), asked = own.asked && own.askQty !== 0n ? least(mine, own.askQty) : mine, legOf = (p: Portfolio) => p.legs.find((x) => x.market.equals(pool.market))!;
   /** the pool and this seat after their Refresh, which `settle` begins with */
   const both = (markets: Markets) => { const lp = simulateRefresh(s.portfolio(pool.lpPortfolio), markets, s.slot), me = simulateRefresh(s.portfolio(portfolio), lp.ok ? lp.markets : markets, s.slot); return { lp, me }; };
+  /** the pool's own close takes no more from the seat than it is worth above the margin of what stays open. Is it worth no more than that, it goes at the market's own price */
+  const atMark = (p: Portfolio) => { const l = legOf(p); return p.capital + p.totalLockedMm + l.posPnl <= marginFor(termsOf(m), sideOfMarket(m, l.side), l.rawBasis, mine - least(mine, ours), m.mmBps); };
   /** `worst` (of the wish, or of the one that is asked for next) does not hold for the part that the pool closes, which waits for nothing. But `far` with the pool's close on the seat says that the pool holds nothing for it */
   const over = worst !== 0n && (long ? px < worst : px > worst), due = own.asked && age <= PUSH_AGE && publishSlot >= own.ownSlot + PUSH_DELAY && !over;
   /**
@@ -175,12 +177,12 @@ function byHand(s: Snapshot, own: Seat, worst: bigint, m: Market, long: boolean,
     if (!lp.ok || !me.ok) return false;
     const p = me.portfolio, leg = legOf(p), money = p.capital + p.totalLockedMm, cut = sure ? 0n : money / 10n, free = least(p.capital, cut), rest = least(cut - free, leg.lockedMm);
     const x = { ...p, capital: p.capital - free, totalLockedMm: p.totalLockedMm - rest, legs: p.legs.map((l) => (l === leg ? { ...l, lockedMm: l.lockedMm - rest } : l)) }, rich = 1n << 60n;
-    const no = (seat: Portfolio, other: Portfolio, qty: bigint, at: bigint) => { const t = simulateTrade({ buyer: long ? other : seat, seller: long ? seat : other, markets: me.markets, slot: s.slot, orders: [{ market: pool.market, qty, price: at }] }); return !t.ok && (t.code === 107 || t.code === 108); };
+    const no = (seat: Portfolio, other: Portfolio, qty: bigint, at: bigint) => { const t = simulateTrade({ buyer: long ? other : seat, seller: long ? seat : other, markets: me.markets, slot: old ? m.lastOracleSlot : s.slot /* that the market is old is `stops` */, orders: [{ market: pool.market, qty, price: at }] }); return !t.ok && (t.code === 107 || t.code === 108); };
     const mineNo = (qty: bigint, at = px) => no(x, { ...lp.portfolio, capital: rich }, qty, at);
     const carried = !no({ ...x, capital: rich }, lp.portfolio, asks, mark); // the pool has the money to take all of it, without what this seat pays it for the way
     if (lives) {
       const qty = least(mine, ours); if (qty === 0n || leg.posPnl === 0n || (due && own.askQty !== 0n && !wide && carried && !mineNo(asks))) return false; // what the owner asked for goes with it when their money pays for that
-      if (money + leg.posPnl <= marginFor(termsOf(m), sideOfMarket(m, leg.side), leg.rawBasis, mine - qty, m.mmBps)) return false; // worth no more than the margin of the rest: it goes at the market's own price
+      if (atMark(p)) return false;
       const off = least(gap, (mark * width) / 10_000n); return mineNo(qty, long ? mark - off : mark + off);
     }
     if (wide) return mineNo(ours > 0n ? least(asks, ours) : asks);
@@ -194,9 +196,9 @@ function byHand(s: Snapshot, own: Seat, worst: bigint, m: Market, long: boolean,
   const needs = (far || thin || short) && pays && !over;
   /** can something be filled now? Without anything on the other side the pool's close ends at least, and the owner's own wish stands alone */
   const fills = lives || (due && s.slot <= own.ownSlot + PUSH_LIFE && !far && !(wide && own.forced));
-  /** an old market trades at its own price alone, and only what the pool holds on the other side: for more it needs a crank first */
-  const stops = old && (px !== mark || (!lives && ours < (own.askQty < mine ? own.askQty : mine)));
-  const steps = still > CRANK_PATIENCE && !halted && (helps || (needs && moves) || (old && (!hurts || (fills && stops))));
+  /** an old market trades at its own price alone, and only what the pool holds on the other side: for more it needs a crank first. But not for a seat that is broke, or a wish that its money would not pay for after it */
+  const stops = old && (lives ? px !== mark && !(me.ok && atMark(me.portfolio)) : px !== mark || ours < (own.askQty < mine ? own.askQty : mine));
+  const steps = still > CRANK_PATIENCE && !halted && (helps || (needs && moves) || (old && (!hurts || (fills && stops && (lives ? me.ok : pays)))));
   const why = !me.ok && me.code === 107 ? "at the market's price this seat has lost more than it has: `closeUnder` closes it" : over || short ? undefined
     : refuses(now, true) && !thin || (far && !pays) ? !refuses(now, true, mine) && !wide ? "what stays open would not have its margin: a close of all of the position would go" : "this seat's money does not pay for this close at the token's price: it waits until that comes back"
     : thin ? `the token's price is too far from the market's for this seat's margin: ${steps ? "`crank` moves the market's" : "the market's has to move first"}` : undefined;
@@ -239,11 +241,11 @@ export async function closeStep(conn: Reader & Partial<Pick<Connection, "getProg
   /** a Refresh of the losers alone when that pays the gain. Else with the step of the market's price that is there: each one helps, and small losers must not take its place. The step comes last: before them it could make one of them broke, whose Refresh Core refuses, and the step with it */
   const refresh = async (c: Connection) => { const r = await payIn(c, pool, address); return r && [...r.ixs, ...(by!.enough(r.markets) ? [] : hand!.crank ?? [])]; };
   const paid = by?.short ? await ask(refresh, "Core owes this seat a gain until the seats that lost it are refreshed") : false; // that comes before the price
-  if (by?.short && !hand!.why) hand!.why = "Core owes this seat a gain, and nobody is left whom a Refresh would make pay: a seat that is broke is closed by `closeUnder`";
+  if (by?.short && !hand!.why) hand!.why = "Core owes this seat a gain, and in this node's list there is nobody whom a Refresh would make pay: the seat that lost it is broke (`closeUnder` closes it), or the list is not whole (ask another node as well)";
   if (by?.why) hand!.why = by.why;
   if (by?.shut && paid === false && !hand!.crank) await ask((c) => endWait(c, pool, a.feedProof!, address), "the market's price waits until its pool has closed other seats"); // an old market needs its price first
   if (wish && (s.slot - own.ownSlot <= ASK_PATIENCE || hand?.settle)) return { ...say(), ...hand };
-  if (s.slot - m.lastOracleSlot > m.maxStaleness) if (hand?.crank) return { ...say(), crank: hand.crank, ...(hand.why && { why: hand.why }) }; else if (!hand) throw new Error("this market has had no price for a long time, and a close needs one. " + (a.feedProof ? "" : "With `feedProof` (of `getRiskPool`), `crank` can bring one. ") + "If none comes any more, what is left is client.startWindDown({ market }), which ends the market for everybody, at its last price, and then riskExit.buildExit");
+  if (s.slot - m.lastOracleSlot > m.maxStaleness) if (hand?.crank) return { ...say(), ...hand }; else if (!hand) throw new Error("this market has had no price for a long time, and a close needs one. " + (a.feedProof ? "" : "With `feedProof` (of `getRiskPool`), `crank` can bring one. ") + "If none comes any more, what is left is client.startWindDown({ market }), which ends the market for everybody, at its last price, and then riskExit.buildExit");
   return { ...say(...(wish ? [dropClose(pool, who)] : []), askClose(pool, { ...who, qty: ALL, worst: a.worst })), ...(hand?.crank && { crank: hand.crank }), ...(hand?.why && { why: hand.why }) };
 }
 

@@ -26,7 +26,7 @@ describe.skipIf(!haveOrders)("`why` and the program say the same", () => {
     ["a long, nothing owed, the pool holds a part", true, 4n * U, 100n, false, 5_000n, 9], ["a short after a loss, the pool holds nothing of the other side", false, 9n * U, 110n, false, 5_000n, 10],
     ["a long with a small gain that Core owes, the pool holds a part", true, 4n * U, 104n, false, 5_000n, 11], ["a short with a small gain that Core owes, the pool holds a part", false, 4n * U, 95n, false, 5_000n, 12],
   ] as const)("%s", async (_, long, theirs, goal, with_, money, seed) => {
-    const { s, t, k, seat } = await market(long, theirs, goal, with_, money), { w, x } = s, roll = dice(seed * 7919 + Number(process.env.R34 ?? 0) /* other dice: R34=<n> */), clock = (n: bigint) => (w as unknown as { clock: (n: bigint) => void }).clock(n);
+    const { s, t, k, seat } = await market(long, theirs, goal, with_, money), { w, x } = s, roll = dice(seed * 7919 + Number(process.env.R34 ?? 0) /* other dice: R34=<n> */), age = dice(seed * 104_729 + Number(process.env.R34 ?? 0)), clock = (n: bigint) => (w as unknown as { clock: (n: bigint) => void }).clock(n);
     const all: [PublicKey, PublicKey][] = [[t.account, k.percolator], [k.lpPortfolio, k.percolator], [k.market, k.percolator], [seat.address, k.program], [k.cfg, k.program], [x.relayCfg, w.addons.feedRelay], [x.source, w.addons.pushFeed], [deriveTakerRec(k.program, k.cfg, t.account)[0], k.program]];
     const keep = () => { const at = w.slot, was = all.map(([a]) => Buffer.from(w.data(a))); return () => { all.forEach(([a, o], i) => w.setData(a, o, Buffer.from(was[i]))); clock(at); }; };
     /** an account with `want` in all: free, or if that is less than what is locked, all of it locked, as after a loss */
@@ -36,26 +36,33 @@ describe.skipIf(!haveOrders)("`why` and the program say the same", () => {
     const back = keep(), seen: Record<string, number> = {}, mark = w.mark(x), size = t.size(), gain = long ? goal > 100n : goal < 100n; const wrong: unknown[] = [];
     /** after those, 80 states where the size of a wish for a part decides: it goes, and what more the pool holds would not */
     const more = theirs < U;
-    for (let n = 0; n < (more ? 240 : 160) && !wrong.length; n++) {
-      const last = n >= 160; back(); const gap = BigInt(last ? 101 + roll(60) : roll(4) ? roll(130) : roll(320)), px = long ? (mark * (1000n - gap)) / 1000n : (mark * (1000n + gap)) / 1000n, forced = !last && roll(3) === 0, part = last || roll(3) === 0 ? (size * BigInt(1 + roll(last ? 60 : 99))) / 100n : po.ALL, own = !forced || roll(2) === 0, past = own && !last && roll(8) === 0, worst = past ? (long ? px + 2n : px - 2n) : long ? 1n : mark * 9n;
+    for (let n = 0; n < (more ? 280 : 200) && !wrong.length; n++) {
+      const last = n >= 200; back(); const gap = BigInt(last ? 101 + roll(60) : roll(4) ? roll(130) : roll(320)), px = long ? (mark * (1000n - gap)) / 1000n : (mark * (1000n + gap)) / 1000n, forced = !last && roll(3) === 0, part = last || roll(3) === 0 ? (size * BigInt(1 + roll(last ? 60 : 99))) / 100n : po.ALL, own = !forced || roll(2) === 0, old = age(4) === 0 /* no crank for longer than `maxStaleness`: then a trade goes only at the market's own price */, past = own && !last && roll(8) === 0, worst = past ? (long ? px + 2n : px - 2n) : long ? 1n : mark * 9n;
+      if (old) w.warp(4_600n);
       if (forced) { const d = w.data(k.cfg); d.writeBigUInt64LE(40_000n * U, 392); d.writeBigUInt64LE(mark, 400); d.writeBigUInt64LE(w.slot, 408); w.setData(k.cfg, k.program, d); if (!w.send([po.closeWinner(k, { seat: seat.address, portfolio: t.account })]).ok || !(await t.seat()).forced) continue; }
       if (own) w.send([po.askClose(k, { seat: seat.address, signer: s.me, qty: part, worst } as never)], [s.wallet]).must();
       const has = purse(t.account, (size * mark * BigInt(last ? 90 + roll(70) : 30 + roll(roll(2) ? 100 : 320))) / 1000n / U); const poor = !last && roll(3) === 0; purse(k.lpPortfolio, poor ? U * BigInt(30 + roll(roll(2) ? 90 : 600)) : 1_000_000n * U); w.warp(roll(5) ? 16n : 4n); w.post(x, px);
       const q = await po.closeStep(s.conn, seat, { signer: s.me, worst, feedProof: k.feedProof });
       const settle = [po.fresh(k, t.account), po.fresh(k, k.lpPortfolio), po.settleClose(k, { seat: seat.address, portfolio: t.account, relayCfg: x.relayCfg, price: x.source } as never)], again = keep(), r = w.send(settle), done = r.ok && t.size() < size;
-      const no = r.code === 107 || r.code === 108, kind = `${forced ? "pool's" : "own"}${own && part !== po.ALL ? " part" : ""}`, state = { n, kind, gap, has, code: r.code, ok: r.ok, done, why: q.why, crank: !!q.crank };
-      const end = `${kind} ${no ? "refused" : done ? "closed" : `else ${r.code ?? r.ok}`}`; seen[end] = (seen[end] ?? 0) + 1;
+      const no = r.code === 107 || r.code === 108, kind = `${forced ? "pool's" : "own"}${own && part !== po.ALL ? " part" : ""}`, state = { n, kind, old, gap, has, code: r.code, ok: r.ok, done, why: q.why, crank: !!q.crank };
+      const end = `${old ? "old, " : ""}${kind} ${no ? "refused" : done ? "closed" : `else ${r.code ?? r.ok}`}`; seen[end] = (seen[end] ?? 0) + 1;
       if (past) { if (q.why && !q.why.includes("has lost more")) wrong.push({ ...state, past }); continue; } // the wish waits for its price, and that is all there is to say
       if (done && !q.settle && !q.ixs.length) wrong.push({ ...state, noSettle: true });
       if (goal === 100n && q.why?.includes("Core owes")) wrong.push({ ...state, owes: "nothing" });
-      if (r.code !== 1052 && q.why?.includes("all of the position would go")) { again(); const d = w.data(seat.address); d.writeBigUInt64LE(po.ALL, 112); w.setData(seat.address, k.program, d); purse(k.lpPortfolio, 1_000_000n * U); if (part === po.ALL || !w.send(settle).ok || t.size() !== 0n) wrong.push({ ...state, all: true }); }
-      if (no && !q.why) { again(); purse(t.account, 1_000_000n * U); if (!poor || (gain && w.send(settle).ok)) wrong.push(state); } // a poor pool can be refused for its own side, or takes so little that the rest has no margin (limits)
-      if (no && !poor && gain && !q.why?.includes("has lost more")) { again(); paid(); const helps = w.send(settle).ok && t.size() < size; if (helps !== !!q.why?.includes("Core owes")) wrong.push({ ...state, helps }); } // the reason is the right one
+      if (r.code !== 1052 && q.why?.includes("all of the position would go")) { again(); const d = w.data(seat.address); d.writeBigUInt64LE(po.ALL, 112); w.setData(seat.address, k.program, d); purse(k.lpPortfolio, 1_000_000n * U); const z = w.send(settle); if (part === po.ALL || !((z.ok && t.size() === 0n) || (old && z.code === 106))) wrong.push({ ...state, all: true }); }
+      if (no && !q.why && !poor && old && q.crank) { // the price that is missing comes first: after it the close goes, or the next call says why not
+        again(); w.send(q.crank).must(); w.warp(3n); w.post(x, px); const q2 = await po.closeStep(s.conn, seat, { signer: s.me, worst, feedProof: k.feedProof }); if (!q2.why && !(q2.settle && w.send(q2.settle).ok && t.size() < size)) wrong.push({ ...state, after: "a step" });
+      } else if (no && !q.why) { again(); purse(t.account, 1_000_000n * U); if (!poor || (gain && w.send(settle).ok)) wrong.push(state); } // a poor pool can be refused for its own side, or takes so little that the rest has no margin (limits)
+      if (no && !poor && gain && !q.why?.includes("has lost more")) { again(); paid(); const z = w.send(settle), helps = z.ok && t.size() < size; if (!(old && z.code === 106) /* the price is missing as well: that says nothing about the gain */ && helps !== !!q.why?.includes("Core owes")) wrong.push({ ...state, helps }); } // the reason is the right one
       if (done && q.why) { again(); purse(t.account, (has * 85n) / 100n); if (q.why.includes("does not pay") || q.why.includes("has lost more") || (!poor && w.send(settle).ok)) wrong.push({ ...state, less: true }); } // a poor pool takes some part between the two that are looked at
       if (poor && !done && q.why?.includes("does not pay")) { again(); purse(k.lpPortfolio, 1_000_000n * U); if (w.send(settle).ok && t.size() < size) wrong.push({ ...state, blames: true }); } // it is the pool that has no money
       const step = q.crank?.some((ix) => ix.data.equals(w.crankIx(x).data) && ix.programId.equals(w.addons.feedRelay)), poorSeat = goal === 100n && has * U < ((gap * mark) / 1000n) * size;
-      if (step && ((forced && gap > 100n && !q.why?.includes("Core owes")) || poorSeat || q.why?.includes("has lost more"))) wrong.push({ ...state, harm: true }); // it would only take from the seat
+      if (old && (q.settle ? r.code === 106 : done && !q.ixs.length)) wrong.push({ ...state, settle: !!q.settle }); // Core refuses another price than the market's then (106): `settle` is there when the program takes it, and only then
+      if (old && step && done && gap > 0n) wrong.push({ ...state, harm: "old" }); // it goes now, at the market's price, and a step makes that worse
+      const first = old && forced && !done && !q.why, still = () => { again(); w.send(q.crank!); return old && !(long ? w.mark(x) < mark : w.mark(x) > mark); }; // the pool's own close needs a price first; and a step that does not move the price takes nothing
+      if (step && ((forced && gap > 100n && !first && !q.why?.includes("Core owes")) || (poorSeat && !first) || q.why?.includes("has lost more")) && !still()) wrong.push({ ...state, harm: true }); // it would only take from the seat
     }
-    back(); expect(wrong).toEqual([]); expect(Object.keys(seen).filter((x) => x.endsWith("closed")).length).toBeGreaterThan(1);
+    back(); if (process.env.R34_SEEN) (await import("node:fs")).appendFileSync(process.env.R34_SEEN, JSON.stringify([seed, seen]) + "\n");
+    expect(wrong).toEqual([]); expect(Object.keys(seen).filter((x) => x.endsWith("closed")).length).toBeGreaterThan(1);
   }, 120_000);
 });

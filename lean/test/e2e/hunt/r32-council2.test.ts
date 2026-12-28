@@ -33,7 +33,7 @@ describe.skipIf(!haveOrders)("a gain that Core still owes, and the way from the 
     const { did, rounds } = await alone(60); expect(rounds).toBeGreaterThan(0); expect(t.size()).toBe(0n); expect(did.at(-1)).toBe("settle"); expect(s.w.mark(s.x)).toBeLessThan(m);
   }, 60_000);
   it("the seat that lost it is broke, and Core refreshes it no more: `why` says so", async () => {
-    const { s, k, loser, px, step, alone, t } = await owed(90n, 500n); expect(s.w.send([po.fresh(k, loser.account)]).ok).toBe(false); s.w.warp(3n); s.w.post(s.x, px); expect((await step()).why).toMatch(/nobody is left whom a Refresh would make pay: a seat that is broke is closed by `closeUnder`/);
+    const { s, k, loser, px, step, alone, t } = await owed(90n, 500n); expect(s.w.send([po.fresh(k, loser.account)]).ok).toBe(false); s.w.warp(3n); s.w.post(s.x, px); expect((await step()).why).toMatch(/nobody whom a Refresh would make pay: the seat that lost it is broke \(`closeUnder` closes it\)/);
     expect((await alone(60)).rounds).toBeGreaterThan(0); expect(t.size()).toBe(0n);
   }, 60_000);
   it("of many seats those that owe most come first, six at once, and one that owes nothing is left out", async () => {
