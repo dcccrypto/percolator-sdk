@@ -124,7 +124,7 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
           if (step.ixs.length) await send(step.ixs).catch((e) => { if (![1042, 1052].includes(customErrorCode(e))) throw e; }); // the seat has changed in between: look again
           for (const ixs of [step.crank, step.settle]) if (ixs) await send(ixs).catch(() => {}); // refused: somebody was first, or it needs the next price
           closed = !step.open;
-          if (!closed && Date.now() >= end) late = { worst, say: step.why ?? (step.forced ? "the pool itself closes this position now, at most 10 % from the market's price" : `a close of it is asked on the chain at ${usd(worst)} or better: it takes about 20 seconds, or longer while the market's price has not come to that or the pool has no money for all of it`) };
+          if (!closed && Date.now() >= end) late = { worst, say: [step.forced ? "the pool itself closes this position now, at most 10 % from the market's price" : `a close of it is asked on the chain at ${usd(worst)} or better: it takes about 20 seconds, or longer while the market's price has not come to that or the pool has no money for all of it`, step.why].filter(Boolean).join(". ") };
           else if (!closed) await new Promise((ok) => setTimeout(ok, 1000));
         }
       }
@@ -178,7 +178,7 @@ user signs, and stop above what is fair. Closing what was opened with the pool p
 
 **How an order fills.** You sign 96 bytes (`worst` is in them), three servers get them, and two of them put the first price made after your order next to it and send one transaction. Nobody
 can fill it at a worse price, twice, or later than 25 slots after you signed (6 to 10 s when the network runs well). One of the servers may lie: `send` says `filled: true` only for a transaction that is
-on the chain, and `filled: false` only when the order can never fill any more. It knows that at once when all three servers refuse before any of them has signed, and else after the order's last slot.
+on the chain, and `filled: false` only when the order can never fill any more. (One exception: the node says a slot that is too far ahead, the servers are silent or lie, and the chain is slow, all at once. After `late` read the seat's position before you order again.) It knows that at once when all three servers refuse before any of them has signed, and else after the order's last slot.
 When it cannot know, it throws after about a minute: the node does not answer, or it and the servers contradict each other about the time. Read the seat's position then, before you send another order.
 
 **Other orders.** Sell short with `buys: false`; `worst` is then the least you take: `markPrice * (10_000n - ORDER_GAP) * (10_000n - costBps) / 100_000_000n`. Close a part with
@@ -243,7 +243,7 @@ Every other one gives back instructions, and `signersOf(ixs)` names who must sig
   price is at most 1 % from the market's, so it costs at most 1 % of the part that is closed. So close with `reduceOnly: true` and `qty: ALL`, which never turns a position round that was cut in the meantime.
 - **A position can be cut down to nothing.** When an account goes broke with more than it has, Core shortens the positions on the other side. One that is left with no contract (`getPositions`: `closeSize` 0) is worth
   nothing any more, and no order can close it. `riskExit.buildExit` clears it away; the seat's money was free before that already.
-- **A whole position can be too much at once.** After a large move the pool may lack the money to take all of it back (errors 107, 108, 1031, 1035): close a part. 108 can also mean that Core still owes your seat a gain, and that what is settled does not pay the way from the market's price to the token's. A part can be refused then too. `closeStep(.., { feedProof })` says so in `why`, and its `crank` refreshes the seats that lost it (`poolOrders.fresh(pool, portfolio)`, anybody may). For an older pool
+- **A whole position can be too much at once.** After a large move the pool may lack the money to take all of it back (errors 107, 108, 1031, 1035): close a part. 108 can also mean that Core still owes your seat a gain, and that what is settled does not pay the way from the market's price to the token's. A part can be refused then too. And with the token further from the market's price than Core trades (10 % with the usual margins) the pool closes only what it holds of the other side, and Core wants the initial margin for the rest (107): then the market's price has to come nearer first. `closeStep(.., { feedProof })` says so in `why`, and its `crank` moves the market's price, or refreshes the seats that lost it (`poolOrders.fresh(pool, portfolio)`, anybody may). For an older pool
   `riskExitFallback.exitWithSplitFallback` does that; it never ends a market unless called with `windDown: true`. The other way round, at a price more than 10 % from the market's, Core can refuse a
   part (107) and take the whole. So do not promise that everybody can close everything at any time.
 - **An exit can end a market.** When nobody has priced it for `maxStaleness` slots, the last way out is Core's: `buildExit` then winds the market down, for everybody, and `steps` contains `windDown`.
