@@ -68,7 +68,7 @@ describe("nobody fills a close that was asked on the chain", () => {
     s.w.warp(9n); s.w.post(s.x, s.w.mark(s.x)); expect((await step()).crank).toBeUndefined(); // nothing to move
   });
   it("no crank for longer than the market allows: `crank` repairs it, and only without one it says that the market is dead", async () => {
-    const { s, t, step } = await alone(); s.w.warp(4_600n); const dead = /no price for a long time/; expect(await failed(step())).toMatch(dead); s.w.post(s.x, PRICE); expect(await failed(step(false))).toMatch(dead); const relay = s.w.data(s.x.relayCfg), halted = Buffer.from(relay); halted[7] = 1;
+    const { s, t, step } = await alone(); s.w.warp(4_600n); const dead = /no price for a long time/; const none = await failed(step()); expect(none).toMatch(dead); expect(none).not.toMatch(/feedProof/); s.w.post(s.x, PRICE); const bare = await failed(step(false)); expect(bare).toMatch(dead); expect(bare).toMatch(/With `feedProof`/); const relay = s.w.data(s.x.relayCfg), halted = Buffer.from(relay); halted[7] = 1;
     s.w.setData(s.x.relayCfg, s.w.addons.feedRelay, halted); expect(await failed(step())).toMatch(dead); s.w.setData(s.x.relayCfg, s.w.addons.feedRelay, relay); const r = await step(); expect(r).toMatchObject({ open: true, ixs: [], crank: [{}, {}] }); s.w.send(r.crank!).must();
     s.w.send((await step()).ixs, [s.wallet]).must(); s.w.warp(16n); s.w.post(s.x, PRICE); s.w.send((await step()).settle!).must(); expect(t.size()).toBe(0n);
   });
