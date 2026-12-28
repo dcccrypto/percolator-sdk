@@ -108,6 +108,11 @@ describe.skipIf(!haveOrders)("`send` with a node that is wrong or slow", () => {
     s.desk.odd = (from, m, tell) => { if (from === 2) return true; if (m.t === "order") { at = Date.now(); s0 = s.w.slot; return true; } if (from === 0) { tell({ t: "ready", pool: m.pool, slot: "0", price: `${s.w.mark(s.x)}`, capUsd: "1", minUsd: "1" }); return true; } return false; };
     const t0 = Date.now(); await expect(t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).rejects.toThrow("the node does not say what became of the order"); expect(Date.now() - t0).toBeLessThan(64_000);
   }, 30_000);
+  it("three servers gave the slot, then one goes silent and one falls back to slot 0: the node and the good one are enough for `late`, after 20 s and well before the minute", async () => {
+    const s = setUp(), t = await seated(s); s.w.warp(500n); s.w.tick(s.x, s.w.mark(s.x)); let at = 0, s0 = 0n; faster(); const node = s.conn as never as Record<string, Call>, old = node.getMultipleAccountsInfo.bind(s.conn); node.getMultipleAccountsInfo = async (...a) => { if (at) { const want = s0 + BigInt(Math.floor((Date.now() - at) / 400)); if (want > s.w.slot) s.w.warp(want - s.w.slot); } return old(...a); };
+    s.desk.odd = (from, m, tell) => { if (m.t === "order") { at ||= Date.now(); s0 ||= s.w.slot; return true; } if (!at) return false; if (from === 0) { tell({ t: "ready", pool: m.pool, slot: "0", price: `${s.w.mark(s.x)}`, capUsd: "1", minUsd: "1" }); return true; } return from === 2; };
+    expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toEqual({ filled: false, code: "late" }); const took = Date.now() - at; expect(took).toBeGreaterThan(20_000); expect(took).toBeLessThan(45_000);
+  }, 30_000);
   it("a node that takes half a minute for the first answer: a key that signs at once still has its time", async () => {
     const s = setUp(), t = await seated(s), node = s.conn as never as Record<string, Call>, old = node.getMultipleAccountsInfo.bind(s.conn); let n = 0; faster(); noOlderThan(s.conn, s.w.slot + 1n);
     node.getMultipleAccountsInfo = async (...a) => { if (n++ < 2) await new Promise((ok) => realSet(ok, 14_500 / X)); if (n === 2) s.w.tick(s.x, s.w.mark(s.x)); return old(...a); };
