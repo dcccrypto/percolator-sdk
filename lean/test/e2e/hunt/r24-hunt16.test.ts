@@ -86,10 +86,10 @@ describe("H: the first answer for a transaction has no log lines, the second has
 });
 
 describe("J: one server is down, another says slot 0", () => {
-  it(`nobody fills; the no comes within a minute, as the text of send says`, async () => {
-    const s = setUp(); s.desk.down.add(2); const t = await seated(s), sv = t.servers; let at = 0;
+  it(`nobody fills; only one server and the node say that it is over: after its minute send says so, it does not say late`, async () => {
+    const s = setUp(); s.desk.down.add(2); const t = await seated(s), sv = t.servers, seq = (await t.seat()).seq; let at = 0;
     s.desk.odd = (from, m, tell) => { if (m.t === "order") { at ||= Date.now(); return true; } if (from !== 0) return false; tell({ t: "ready", pool: m.pool, slot: "0", price: `${PRICE}`, capUsd: "1000000000000", minUsd: "1000000" }); return true; };
-    const i = setInterval(() => s.w.warp(1n), 400), r = await sv.send(s.conn, { wallet: s.me, key: s.wallet, ...buy }); clearInterval(i); const took = Date.now() - at; expect(r).toEqual({ filled: false, code: "late" }); expect(took).toBeLessThan(50_000);
+    const i = setInterval(() => s.w.warp(1n), 400), r = await sv.send(s.conn, { wallet: s.me, key: s.wallet, ...buy }).catch((e: Error) => e.message); clearInterval(i); const took = Date.now() - at; expect(r).toMatch(/read the seat's position before you send another one/); expect(took).toBeLessThan(62_000); expect((await t.seat()).seq).toBe(seq);
   }, 70_000);
 });
 

@@ -179,6 +179,7 @@ user signs, and stop above what is fair. Closing what was opened with the pool p
 **How an order fills.** You sign 96 bytes (`worst` is in them), three servers get them, and two of them put the first price made after your order next to it and send one transaction. Nobody
 can fill it at a worse price, twice, or later than 25 slots after you signed (6 to 10 s when the network runs well). One of the servers may lie: `send` says `filled: true` only for a transaction that is
 on the chain, and `filled: false` only when the order can never fill any more. It knows that at once when all three servers refuse before any of them has signed, and else after the order's last slot.
+When the node and the servers contradict each other, or only one server backs what the node says, it throws after about a minute instead: read the seat's position before you send another order.
 
 **Other orders.** Sell short with `buys: false`; `worst` is then the least you take: `markPrice * (10_000n - ORDER_GAP) * (10_000n - costBps) / 100_000_000n`. Close a part with
 `reduceOnly: true` and a `qty`. To turn a position round, close it first: in one order the closing part would pay the pool's cut too.
