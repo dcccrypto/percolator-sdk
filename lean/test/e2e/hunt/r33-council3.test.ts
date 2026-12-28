@@ -87,6 +87,7 @@ describe.skipIf(!haveOrders)("a step of the market's price that would do harm", 
   it("the seat is broke at the market's own price: `why` names `closeUnder`", async () => {
     const o = await owed(0n, 10n), { w, x } = o.s, d = w.data(x.market); for (let i = 0; i < 40 && w.mark(x) > 78n * U; i++) { w.warp(25n); w.post(x, (w.mark(x) * 97n) / 100n); w.send([po.look(o.k), w.crankIx(x)]).must(); } void d;
     w.warp(3n); w.post(x, w.mark(x)); const q = await o.step(); expect(q.why).toContain("`closeUnder` closes it"); if (q.settle) expect(w.send(q.settle).code).toBe(107);
+    w.warp(w.market(x.market).maxStaleness + 5n); w.post(x, w.mark(x)); const old = await o.step(); expect(old).toMatchObject({ ixs: [], crank: [{}, {}] }); expect(old.why).toContain("`closeUnder` closes it"); // and without a price for long: the crank that brings one, and the reason all the same
   }, 60_000);
 });
 describe.skipIf(!haveOrders)("small seats, and a list that shows nothing", () => {

@@ -77,11 +77,11 @@ describe.skipIf(!haveOrders)("the same, at its edges", () => {
   }, 60_000);
 });
 describe.skipIf(!haveOrders)("`send` with a node that is wrong or slow", () => {
-  for (const ms of [400, 450, 500, 700]) for (const servers of ["silent", "one lies, one objects, one is silent"]) it(`a node whose slot is always 60 ahead, ${ms} ms a slot, servers: ${servers}: never "late" before the order is dead`, async () => {
+  for (const ms of [400, 450, 500, 700]) for (const [servers, first] of [["silent", false], ["one lies, one objects, one is silent", false], ["silent", true]] as const) it(`a node whose slot is always 60 ahead, ${ms} ms a slot, servers: ${servers}${first ? ", and the node is ahead before the order is made as well" : ""}: never "late" before the order is dead`, async () => {
     const s = setUp(), t = await seated(s), node = s.conn as never as Record<string, Call>, old = node.getMultipleAccountsInfo.bind(s.conn); let m0: Record<string, string> | null = null, at = 0, s0 = 0n; faster();
     const sync = () => { if (!m0) return; const want = s0 + BigInt(Math.floor((Date.now() - at) / ms)); if (want > s.w.slot) s.w.warp(want - s.w.slot); };
     s.desk.odd = (from, m, tell) => { if (m.t === "order") { if (!m0) { m0 = m; at = Date.now(); s0 = s.w.slot; } return true; } if (!m0) return false; if (servers === "silent" || from === 2) return true; sync(); if (from === 0) { tell({ t: "ready", pool: m.pool, slot: `${s.w.slot + 100n}`, price: "1", capUsd: "1", minUsd: "1" }); return true; } return false; };
-    node.getMultipleAccountsInfo = async (...a) => { sync(); const r = await old(...a) as { data: Buffer }[]; if (m0) { const d = Buffer.from(r.at(-1)!.data); d.writeBigUInt64LE(s.w.slot + 60n, 0); r[r.length - 1] = { ...r.at(-1)!, data: d }; } return r; };
+    node.getMultipleAccountsInfo = async (...a) => { sync(); const r = await old(...a) as { data: Buffer }[]; if (m0 || first) { const d = Buffer.from(r.at(-1)!.data); d.writeBigUInt64LE(s.w.slot + 60n, 0); r[r.length - 1] = { ...r.at(-1)!, data: d }; } return r; };
     expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toEqual({ filled: false, code: "late" }); const took = Date.now() - at; expect(took).toBeLessThan(26_000); sync();
     s.w.post(s.x, s.w.mark(s.x)); expect(s.desk.fill(m0!).ok).toBe(false); expect(t.size()).toBe(0n);
   }, 30_000);

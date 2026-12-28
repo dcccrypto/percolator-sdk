@@ -34,17 +34,20 @@ describe.skipIf(!haveOrders)("`why` and the program say the same", () => {
     /** the gain that Core owes the seat, paid */
     const paid = () => { w.send([po.fresh(k, t.account)]).must(); const p = w.portfolio(t.account), l = p.legs[0], d = w.data(t.account); d.writeBigUInt64LE(p.capital + l.posPnl, PflOff.capital); d.writeBigUInt64LE(0n, PflOff.headerSize + l.index * PflOff.legStride + LegOff.posPnl); w.setData(t.account, k.percolator, d); };
     const back = keep(), seen: Record<string, number> = {}, mark = w.mark(x), size = t.size(), gain = long ? goal > 100n : goal < 100n; const wrong: unknown[] = [];
-    for (let n = 0; n < 160 && !wrong.length; n++) {
-      back(); const gap = BigInt(roll(4) ? roll(130) : roll(320)), px = long ? (mark * (1000n - gap)) / 1000n : (mark * (1000n + gap)) / 1000n, forced = roll(3) === 0, part = roll(3) === 0 ? (size * BigInt(1 + roll(99))) / 100n : po.ALL, own = !forced || roll(2) === 0, past = own && roll(8) === 0, worst = past ? (long ? px + 2n : px - 2n) : long ? 1n : mark * 9n;
+    /** after those, 80 states where the size of a wish for a part decides: it goes, and what more the pool holds would not */
+    const more = theirs < U;
+    for (let n = 0; n < (more ? 240 : 160) && !wrong.length; n++) {
+      const last = n >= 160; back(); const gap = BigInt(last ? 101 + roll(60) : roll(4) ? roll(130) : roll(320)), px = long ? (mark * (1000n - gap)) / 1000n : (mark * (1000n + gap)) / 1000n, forced = !last && roll(3) === 0, part = last || roll(3) === 0 ? (size * BigInt(1 + roll(last ? 60 : 99))) / 100n : po.ALL, own = !forced || roll(2) === 0, past = own && !last && roll(8) === 0, worst = past ? (long ? px + 2n : px - 2n) : long ? 1n : mark * 9n;
       if (forced) { const d = w.data(k.cfg); d.writeBigUInt64LE(40_000n * U, 392); d.writeBigUInt64LE(mark, 400); d.writeBigUInt64LE(w.slot, 408); w.setData(k.cfg, k.program, d); if (!w.send([po.closeWinner(k, { seat: seat.address, portfolio: t.account })]).ok || !(await t.seat()).forced) continue; }
       if (own) w.send([po.askClose(k, { seat: seat.address, signer: s.me, qty: part, worst } as never)], [s.wallet]).must();
-      const has = purse(t.account, (size * mark * BigInt(30 + roll(roll(2) ? 100 : 320))) / 1000n / U); const poor = roll(3) === 0; purse(k.lpPortfolio, poor ? U * BigInt(30 + roll(roll(2) ? 90 : 600)) : 1_000_000n * U); w.warp(roll(5) ? 16n : 4n); w.post(x, px);
+      const has = purse(t.account, (size * mark * BigInt(last ? 90 + roll(70) : 30 + roll(roll(2) ? 100 : 320))) / 1000n / U); const poor = !last && roll(3) === 0; purse(k.lpPortfolio, poor ? U * BigInt(30 + roll(roll(2) ? 90 : 600)) : 1_000_000n * U); w.warp(roll(5) ? 16n : 4n); w.post(x, px);
       const q = await po.closeStep(s.conn, seat, { signer: s.me, worst, feedProof: k.feedProof });
       const settle = [po.fresh(k, t.account), po.fresh(k, k.lpPortfolio), po.settleClose(k, { seat: seat.address, portfolio: t.account, relayCfg: x.relayCfg, price: x.source } as never)], again = keep(), r = w.send(settle), done = r.ok && t.size() < size;
       const no = r.code === 107 || r.code === 108, kind = `${forced ? "pool's" : "own"}${own && part !== po.ALL ? " part" : ""}`, state = { n, kind, gap, has, code: r.code, ok: r.ok, done, why: q.why, crank: !!q.crank };
       const end = `${kind} ${no ? "refused" : done ? "closed" : `else ${r.code ?? r.ok}`}`; seen[end] = (seen[end] ?? 0) + 1;
       if (past) { if (q.why && !q.why.includes("has lost more")) wrong.push({ ...state, past }); continue; } // the wish waits for its price, and that is all there is to say
       if (done && !q.settle && !q.ixs.length) wrong.push({ ...state, noSettle: true });
+      if (goal === 100n && q.why?.includes("Core owes")) wrong.push({ ...state, owes: "nothing" });
       if (r.code !== 1052 && q.why?.includes("all of the position would go")) { again(); const d = w.data(seat.address); d.writeBigUInt64LE(po.ALL, 112); w.setData(seat.address, k.program, d); purse(k.lpPortfolio, 1_000_000n * U); if (part === po.ALL || !w.send(settle).ok || t.size() !== 0n) wrong.push({ ...state, all: true }); }
       if (no && !q.why) { again(); purse(t.account, 1_000_000n * U); if (!poor || (gain && w.send(settle).ok)) wrong.push(state); } // a poor pool can be refused for its own side, or takes so little that the rest has no margin (limits)
       if (no && !poor && gain && !q.why?.includes("has lost more")) { again(); paid(); const helps = w.send(settle).ok && t.size() < size; if (helps !== !!q.why?.includes("Core owes")) wrong.push({ ...state, helps }); } // the reason is the right one
