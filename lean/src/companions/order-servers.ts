@@ -22,7 +22,7 @@ export type OrderResult = { filled: true; signature: string; px: bigint; qty: bi
 /** what two of the servers say now: the lower of two answers, the middle one of three. `prices`: of each server that has one, 1e-6 USD */
 export interface Desk { slot: bigint; prices: bigint[]; capUsd: bigint; minUsd: bigint }
 
-const NEED = 2, /** slots that an order lives */ LIFE = 25n, /** signatures that one server may name */ HINTS = 2, /** transactions of a seat in one answer, and answers read */ MOST = 100, PAGES = 10, /** answers of one server about one order that are looked into at once */ WAKES = 4, ANSWER_MS = 3_000, LOOK_MS = 700, /** a price older than this is none, for the servers as well */ PRICE_AGE_MS = 12_000, GIVE_UP_MS = 60_000, /** and by then it is signed, or nothing is sent: the order needs the rest to die */ SIGN_BY_MS = 30_000, /** times in a row that the node says alone that an order is over: with the servers silent, longer than it lives */ ALONE = 3, /** and not before this has passed since the order was sent: 25 slots, however slow they come */ ALONE_MS = 20_000;
+const NEED = 2, /** slots that an order lives */ LIFE = 25n, /** slots after which what a node shows as confirmed is past one, whatever slot it says */ BEHIND = 32n, /** signatures that one server may name */ HINTS = 2, /** transactions of a seat in one answer, and answers read */ MOST = 100, PAGES = 10, /** answers of one server about one order that are looked into at once */ WAKES = 4, ANSWER_MS = 3_000, LOOK_MS = 700, /** a price older than this is none, for the servers as well */ PRICE_AGE_MS = 12_000, GIVE_UP_MS = 60_000, /** and by then it is signed, or nothing is sent: the order needs the rest to die */ SIGN_BY_MS = 30_000, /** times in a row that the node says alone that an order is over: with the servers silent, longer than it lives */ ALONE = 3, /** and not before this has passed since the order was sent: 25 slots, however slow they come */ ALONE_MS = 20_000;
 /** null: the node has not answered, not in time (`end`: when nobody waits any more), or with an error. It is asked again */
 const heard = <T>(answer: Promise<T>, end: number): Promise<T | null> => inTime(answer, Math.max(1, Math.min(NODE_MS, end - Date.now()))).catch(() => null);
 const big = (v: unknown): bigint => { if (typeof v !== "string" || !/^\d{1,20}$/.test(v)) throw new Error("not a number"); return BigInt(v); };
@@ -132,7 +132,7 @@ export class OrderServers {
         // its last slot has passed: for the node, and for two servers BEFORE this look at the seat, for it can have filled while they were asked. Do two not answer, the node has to say it several times: one of its answers can be wrong
         if (now.slot <= order.lastSlot) { alone = 0; continue; }
         if (over) return not();
-        const words = await this.ask().catch(() => []), yes = words.filter((x) => x.slot > order.lastSlot).length;
+        const words = await this.ask().catch(() => []), proven = this.know(now.slot, words) >= NEED, yes = this.know(order.lastSlot + (proven ? 1n : BEHIND), words); // is the node's slot ahead of the servers', it says nothing about how old the seat is that it showed
         alone = words.length - yes < NEED ? alone + 1 : 0;
         over = yes >= NEED;
         if (sure && alone >= ALONE && Date.now() >= dead) return not(); // only now: their words do not all come in one moment, and the node's own slot can be wrong every time

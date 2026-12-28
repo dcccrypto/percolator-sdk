@@ -22,7 +22,7 @@ describe("send: a no is final only when it is", () => {
     const s = setUp(), t = await seated(s); let taken: Record<string, string> | null = null, ahead = 200n; s.desk.odd = (_, m) => { if (m.t !== "order") return false; taken ??= m; return true; };
     const at = s.w.slot; await clockOf(s, () => ahead); let done: unknown = null; const run = send(s, t).then((r) => { done = r; return r; });
     await new Promise((ok) => setTimeout(ok, 2_500)); const o = po.parseOrder(Buffer.from(taken!.order, "base64")); expect(o.madeSlot).toBeLessThanOrEqual(at + 1n); expect(done).toBeNull(); // the servers are not there yet
-    ahead = 230n; await new Promise((ok) => setTimeout(ok, 1_000)); expect(done).toBeNull(); s.w.warp(30n); expect(await run).toEqual({ filled: false, code: "late" }); expect(s.desk.fill(taken!).ok).toBe(false);
+    ahead = 230n; await new Promise((ok) => setTimeout(ok, 1_000)); expect(done).toBeNull(); s.w.warp(30n); await new Promise((ok) => setTimeout(ok, 1_500)); expect(done).toBeNull(); /* over for the servers, but such a node can still show an older seat */ s.w.warp(32n); expect(await run).toEqual({ filled: false, code: "late" }); expect(s.desk.fill(taken!).ok).toBe(false);
   }, 30_000);
   it("a node ahead: the last slot itself is not over", async () => {
     const s = setUp(), t = await seated(s); let taken: Record<string, string> | null = null; s.desk.odd = (_, m) => { if (m.t !== "order") return false; taken ??= m; return true; };
