@@ -102,7 +102,7 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
           if (step.ixs.length) await send(step.ixs).catch((e) => { if (![1042, 1052].includes(customErrorCode(e))) throw e; }); // the seat has changed in between: look again
           for (const ixs of [step.crank, step.settle]) if (ixs) await send(ixs).catch(() => {}); // refused: somebody was first, or it needs the next price
           closed = !step.open;
-          if (!closed && Date.now() >= end) late = { worst, say: step.forced ? "the pool itself closes this position now, at most 10 % from the market's price" : `a close of it is asked on the chain at ${usd(worst)} or better: it takes about 20 seconds, or longer while the market's price has not come to that or the pool has no money for all of it` };
+          if (!closed && Date.now() >= end) late = { worst, say: step.why ?? (step.forced ? "the pool itself closes this position now, at most 10 % from the market's price" : `a close of it is asked on the chain at ${usd(worst)} or better: it takes about 20 seconds, or longer while the market's price has not come to that or the pool has no money for all of it`) };
           else if (!closed) await new Promise((ok) => setTimeout(ok, 1000));
         }
       }

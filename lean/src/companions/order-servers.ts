@@ -22,7 +22,7 @@ export type OrderResult = { filled: true; signature: string; px: bigint; qty: bi
 /** what two of the servers say now: the lower of two answers, the middle one of three. `prices`: of each server that has one, 1e-6 USD */
 export interface Desk { slot: bigint; prices: bigint[]; capUsd: bigint; minUsd: bigint }
 
-const NEED = 2, /** slots that an order lives */ LIFE = 25n, /** signatures that one server may name */ HINTS = 2, /** transactions of a seat in one answer, and answers read */ MOST = 100, PAGES = 10, /** answers of one server about one order that are looked into at once */ WAKES = 4, ANSWER_MS = 3_000, LOOK_MS = 700, /** a price older than this is none, for the servers as well */ PRICE_AGE_MS = 12_000, GIVE_UP_MS = 60_000, /** times in a row that the node says alone that an order is over: with the servers silent, longer than it lives */ ALONE = 3;
+const NEED = 2, /** slots that an order lives */ LIFE = 25n, /** signatures that one server may name */ HINTS = 2, /** transactions of a seat in one answer, and answers read */ MOST = 100, PAGES = 10, /** answers of one server about one order that are looked into at once */ WAKES = 4, ANSWER_MS = 3_000, LOOK_MS = 700, /** a price older than this is none, for the servers as well */ PRICE_AGE_MS = 12_000, GIVE_UP_MS = 60_000, /** times in a row that the node says alone that an order is over: with the servers silent, longer than it lives */ ALONE = 3, /** and not before this has passed since the order was sent: 25 slots, however slow they come */ ALONE_MS = 20_000;
 /** null: the node has not answered, not in time (`end`: when nobody waits any more), or with an error. It is asked again */
 const heard = <T>(answer: Promise<T>, end: number): Promise<T | null> => inTime(answer, Math.max(1, Math.min(NODE_MS, end - Date.now()))).catch(() => null);
 const big = (v: unknown): bigint => { if (typeof v !== "string" || !/^\d{1,20}$/.test(v)) throw new Error("not a number"); return BigInt(v); };
@@ -95,7 +95,7 @@ export class OrderServers {
     try { return await this.sendOne(conn, a); } finally { this.busy.delete(who); }
   }
   private async sendOne(conn: Connection, a: Parameters<OrderServers["send"]>[1]): Promise<OrderResult> {
-    const seat = await readSeat(conn, this.pool, a.wallet);
+    const seat = await inTime(readSeat(conn, this.pool, a.wallet), GIVE_UP_MS, "the node has not shown the seat for a minute: nothing was sent"); // one that is behind is asked again and again
     if (!seat) throw new Error("this wallet has no seat in the pool: newSeatIxs");
     if (seat.asked && !(seat.forced && a.reduceOnly)) return { filled: false, code: "asked" }; // while the pool closes the seat, its owner may close too
     if (!mayTrade(seat, a.key.publicKey, seat.slot)) return { filled: false, code: "key" };
@@ -114,7 +114,7 @@ export class OrderServers {
       if (woke.get(from)! <= WAKES) wake(); // a server that never stops talking does not make this one ask the node without a pause
     };
     this.hears.add(hear);
-    const end = Date.now() + GIVE_UP_MS; let alone = 0, over = false; const not = (): OrderResult => { const words = [...no.values()]; return { filled: false, code: words.find((x, i) => words.indexOf(x) !== i) ?? "late" }; };
+    const end = Date.now() + GIVE_UP_MS, dead = Date.now() + ALONE_MS; let alone = 0, over = false; const not = (): OrderResult => { const words = [...no.values()]; return { filled: false, code: words.find((x, i) => words.indexOf(x) !== i) ?? "late" }; };
     try {
       this.tell({ t: "order", pool: this.pool.cfg.toBase58(), order: bytes.toString("base64"), sig: Buffer.from(sig).toString("base64"), key: a.key.publicKey.toBase58(), portfolio: seat.portfolio.toBase58() });
       while (Date.now() < end) {
@@ -132,7 +132,7 @@ export class OrderServers {
         const words = await this.ask().catch(() => []), yes = words.filter((x) => x.slot > order.lastSlot).length;
         alone = words.length - yes < NEED ? alone + 1 : 0;
         over = yes >= NEED;
-        if (alone === ALONE) return not(); // only now: their words do not all come in one moment
+        if (alone >= ALONE && Date.now() >= dead) return not(); // only now: their words do not all come in one moment, and the node's own slot can be wrong every time
       }
     } finally { this.hears.delete(hear); }
     throw new Error("the node does not say what became of the order: read the seat's position before you send another one");
