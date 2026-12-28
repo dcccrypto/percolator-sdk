@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import { depositBuffer, liquidatePortfolio } from "../../../src/index.js";
-import { PRICE, U, po, seated, setUp, type S } from "./r7-kit.js";
+import { PRICE, U, failed, po, seated, setUp, type S } from "./r7-kit.js";
 import { haveOrders } from "../launch-world.js";
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const at = (pct: bigint, m = PRICE) => (m * (100n + pct)) / 100n;
@@ -38,5 +38,9 @@ describe.skipIf(!haveOrders)("Core cuts the pool's position, and nobody has look
   }, 60_000);
   for (const long of [true, false]) it(`${long ? "a long" : "a short"} beside it: the market's price waits both ways until somebody has looked; \`look\` right before the crank, in one transaction, and it goes on`, async () => {
     const { a, w, m } = await cutInCore(long); w.warp(3n); w.post(a.s.x, at(long ? 15n : -15n, m)); w.crank(a.s.x).must(); expect(w.mark(a.s.x)).toBe(m); w.send([po.look(a.k), w.crankIx(a.s.x)]).must(); expect(w.mark(a.s.x)).not.toBe(m);
+  }, 60_000);
+  for (const long of [true, false]) it(`${long ? "a long" : "a short"} beside it: the quickstart looks before it cranks, and gets out alone, 13 % against it`, async () => {
+    const { a, w, m } = await cutInCore(long), { s, t } = a, px = at(long ? -13n : 13n, m); s.desk.down.add(0).add(1).add(2); s.w.tick = (() => w.warp(1n)) as never; w.warp(2n); w.post(s.x, px); const clock = setInterval(() => { w.warp(3n); w.post(s.x, px); }, 60), said = await failed(s.go(30_000)); clearInterval(clock);
+    expect(said).toBe("it went through"); expect(w.exists(t.account)).toBe(false);
   }, 60_000);
 });

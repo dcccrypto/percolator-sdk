@@ -104,6 +104,13 @@ describe.skipIf(!haveOrders)("the quickstart alone: no price servers, no keeper,
     const px = at(long, o.px); a.post(px, 2n); const clock = setInterval(() => a.post(px, 3n), 60), said = await failed(s.go(30_000)); clearInterval(clock);
     expect(said).toBe("it went through"); expect(w.exists(a.t.account)).toBe(false); const worth = (buy.qty * (PRICE - (long ? px : 2n * PRICE - px))) / U, back = w.tokens(s.ata), full = 100n * U - (worth > 0n ? worth : 0n); expect(back).toBeGreaterThan(full - (buy.qty * PRICE * 2n) / 100n / U); void x;
   }, 60_000);
+  for (const [who, long] of sides) it(`${who}: the pool closes the seat, the token 14 % against it: the pool's close goes before a step of the market's price, at a tenth from it and not a cent more`, async () => {
+    const a = await world({ long }), { s, w } = a, px = at(long, -140n), p = w.portfolio(a.t.account), had = p.capital + p.totalLockedMm; s.desk.down.add(0).add(1).add(2); s.w.tick = (() => w.warp(1n)) as never; a.stop(); a.winner(a.seat, a.t.account).must(); a.post(px, 2n);
+    const clock = setInterval(() => a.post(px, 1n), 60), said = await failed(s.go(30_000)); clearInterval(clock); expect(said).toBe("it went through"); expect(w.exists(a.t.account)).toBe(false); expect(w.tokens(s.ata)).toBeGreaterThanOrEqual(had - (buy.qty * PRICE) / 10n / U - 2n);
+  }, 60_000);
+  it("no price from anybody for longer than maxStaleness: it says that the market has none, and what is left then", async () => {
+    const a = await world(), { s, w } = a; s.desk.down.add(0).add(1).add(2); s.w.tick = (() => w.warp(1n)) as never; w.warp(w.market(a.k.market).maxStaleness + 1n); expect(await failed(s.go(2_000))).toMatch(/no price for a long time, and a close needs one\. If none comes any more, client\.startWindDown/); expect(a.t.size()).toBe(buy.qty);
+  }, 30_000);
   it("the seat's money does not pay for the way to the token's price: it gives up, its last sentence has the limit and the program's number, and the next run brings the money when the price is back", async () => {
     const s = setUp(), { w, x } = s, k = x.keys, d = w.data(k.cfg); d.writeBigUInt64LE(500n, 360); d.writeBigUInt64LE(500n, 272); w.setData(k.cfg, k.program, d); const t = await seated(s);
     expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, buys: true, qty: (U * 46n) / 10n, worst: PRICE * 2n })).toMatchObject({ filled: true }); s.desk.down.add(0).add(1).add(2); s.w.tick = (() => w.warp(1n)) as never;
