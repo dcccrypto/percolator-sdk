@@ -198,7 +198,7 @@ function byHand(s: Snapshot, own: Seat, worst: bigint, m: Market, long: boolean,
   const stops = old && (px !== mark || (!lives && ours < (own.askQty < mine ? own.askQty : mine)));
   const steps = still > CRANK_PATIENCE && !halted && (helps || (needs && moves) || (old && (!hurts || (fills && stops))));
   const why = !me.ok && me.code === 107 ? "at the market's price this seat has lost more than it has: `closeUnder` closes it" : over || short ? undefined
-    : refuses(now, true) && !thin || (far && !pays) ? asked < mine && !refuses(now, true, mine) && !wide ? "what stays open would not have its margin: a close of all of the position would go" : "this seat's money does not pay for this close at the token's price: it waits until that comes back"
+    : refuses(now, true) && !thin || (far && !pays) ? !refuses(now, true, mine) && !wide ? "what stays open would not have its margin: a close of all of the position would go" : "this seat's money does not pay for this close at the token's price: it waits until that comes back"
     : thin ? `the token's price is too far from the market's for this seat's margin: ${steps ? "`crank` moves the market's" : "the market's has to move first"}` : undefined;
   return { shut: stands && needs && !halted, short: short && !over, why, enough, hand: {
     ...(steps && { crank: [...(wait.looks ? [look(pool)] : []), crank(at.owner, { cfg: proof.relayCfg, market: pool.market, source: proof.feed, relayPda: m.oracleAuth, percolator: pool.percolator, pool })] }),

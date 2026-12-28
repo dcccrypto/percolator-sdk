@@ -101,7 +101,7 @@ describe.skipIf(!haveOrders)("small seats, and a list that shows nothing", () =>
     const r = await o.alone(300, px); expect(r.rounds).toBeGreaterThan(0); expect(r.did.filter((x) => x.startsWith("crank ")).length).toBeLessThan(5);
   }, 110_000);
   it("another winner's gain on record has shrunk: its Refresh lowers what the market owes, so it is in `crank`", async () => {
-    const o = await owed(90n, 22n, 9_000n), { w, x } = o.s, rich = await other(o.s, true, U, 900n); for (let i = 0; i < 60; i++) { w.warp(25n); w.post(x, (w.mark(x) * 103n) / 100n); w.send([po.look(o.k), w.crankIx(x)]).must(); } w.send([po.fresh(o.k, rich.account)]).must(); expect(w.portfolio(rich.account).legs[0].posPnl).toBeGreaterThan(0n);
+    const o = await owed(90n, 22n, 9_000n), { w, x } = o.s, rich = await other(o.s, true, U, 900n); for (let i = 0; i < 60; i++) { w.warp(25n); w.post(x, (w.mark(x) * 103n) / 100n); w.send([po.look(o.k), w.crankIx(x)]).must(); } w.send([po.fresh(o.k, rich.account), po.fresh(o.k, o.t.account)]).must(); expect(w.portfolio(rich.account).legs[0].posPnl).toBeGreaterThan(0n);
     for (let i = 0; i < 12; i++) { w.warp(25n); w.post(x, (w.mark(x) * 97n) / 100n); w.send([po.look(o.k), w.crankIx(x)]).must(); } w.warp(3n); w.post(x, (w.mark(x) * 910n) / 1000n);
     const q = await o.step(), named = (a: { toBase58(): string }) => q.crank?.some((ix) => ix.keys.some((k) => k.pubkey.toBase58() === a.toBase58())); expect(q.why).toContain("Core owes this seat a gain"); expect(named(rich.account)).toBe(true); expect(named(o.t.account)).toBe(false);
   }, 90_000);
