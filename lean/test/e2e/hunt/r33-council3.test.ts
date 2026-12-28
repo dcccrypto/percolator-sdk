@@ -31,7 +31,7 @@ describe.skipIf(!haveOrders)("the token is more than 10 % from the market's pric
   }, 60_000);
   it("no gain at all, 3 % down: steps of the market's price, `why` says so, and the user gets out alone", async () => {
     const o = await owed(0n, 10n), { w, x } = o.s; for (let i = 0; i < 4; i++) { w.warp(25n); w.post(x, (w.mark(x) * 97n) / 100n); w.send([po.look(o.k), w.crankIx(x)]).must(); } w.send([po.fresh(o.k, o.t.account), po.fresh(o.k, o.k.lpPortfolio)]);
-    const px = (w.mark(x) * 880n) / 1000n; w.warp(4n); w.post(x, px); w.send((await o.step()).crank!).must(); const soon = await o.step(); expect(soon.why).toContain("with the pushers' next price"); expect(soon).not.toHaveProperty("crank");
+    const px = (w.mark(x) * 880n) / 1000n; w.warp(4n); w.post(x, px); w.send((await o.step()).crank!).must(); const soon = await o.step(); expect(soon.why).toContain("the market's has to move first"); expect(soon).not.toHaveProperty("crank");
     const { rounds, why } = await o.alone(60, px); expect(rounds).toBeGreaterThan(0); expect(o.t.size()).toBe(0n); expect(why).toContain("too far from the market's");
   }, 60_000);
   it("the price is past the user's `worst`: no crank for it", async () => {
@@ -50,6 +50,10 @@ describe.skipIf(!haveOrders)("the token is more than 10 % from the market's pric
     const { s, k, t, seat, step } = await poor(), { w, x } = s, d = w.data(t.account); d.writeBigUInt64LE(0n, PflOff.capital); w.setData(t.account, k.percolator, d); stop(s); w.send([po.closeWinner(k, { seat: seat.address, portfolio: t.account })]).must();
     let q = await step(); expect(q.forced).toBe(true); w.send(q.ixs, [s.wallet]).must(); w.warp(16n); w.post(x, (w.mark(x) * 995n) / 1000n); q = await step(); expect(w.send(q.settle!).code).toBe(108); expect(q.why).toContain("Core owes this seat a gain"); w.send(q.crank!).must(); w.send(q.settle!).must();
   }, 60_000);
+  it("the pool counts its money without what this seat pays it for the way: it takes less than all, the margin of the rest is missing, and `why` says so", async () => {
+    const o = await owed(60n, 15n), { s, k, t, step } = o, { w, x } = s; w.send([po.fresh(k, k.lpPortfolio)]).must(); for (const [a, want] of [[k.lpPortfolio, 80n * U], [t.account, 47n * U]] as const) { const p = w.portfolio(a), d = w.data(a); d.writeBigUInt64LE(want - p.totalLockedMm, PflOff.capital); w.setData(a, k.percolator, d); }
+    const px = (w.mark(x) * 940n) / 1000n; let q = await step(); w.send(q.ixs, [s.wallet]).must(); w.warp(16n); w.post(x, px); q = await step(); expect(w.send(q.settle!).code).toBe(108); expect(q.why).toContain("Core owes this seat a gain"); w.send(q.crank!).must(); const before = t.size(); w.send(q.settle!).must(); expect(t.size()).toBeLessThan(before);
+  }, 60_000);
   it("the pool holds nothing of the other side and takes only a part, a gain is owed: `why` says so", async () => {
     const { s, k, t, step } = await poor(6n * U, 200n), { w, x } = s, d = w.data(t.account); d.writeBigUInt64LE(0n, PflOff.capital); w.setData(t.account, k.percolator, d);
     let q = await step(); w.send(q.ixs, [s.wallet]).must(); w.warp(16n); w.post(x, (w.mark(x) * 995n) / 1000n); q = await step(); expect(w.send(q.settle!).code).toBe(108); expect(q.why).toContain("Core owes this seat a gain"); w.send(q.crank!).must(); const before = t.size(); w.send(q.settle!).must(); expect(t.size()).toBeLessThan(before);
@@ -67,6 +71,11 @@ describe.skipIf(!haveOrders)("a step of the market's price that would do harm", 
     const had = money(o); let q = await o.step(); for (let i = 0; i < 3 && !q.settle; i++) { w.warp(4n); w.post(x, px); q = await o.step(); expect(q.forced).toBe(true); expect(q).not.toHaveProperty("crank"); expect(q).not.toHaveProperty("why"); if (q.ixs.length) w.send(q.ixs, [o.s.wallet]).must(); }
     w.send(q.settle!).must(); const off = (w.mark(x) * (gap > 100n ? 100n : gap)) / 1000n; expect(o.t.size()).toBeLessThan(U / 10n); expect(had - money(o)).toBeLessThanOrEqual((off * 46n) / 10n + U / 100n);
   }, 60_000);
+  it("the pool itself closes the seat again and again, the token is more than a tenth away, a gain is owed and its loser is broke: then steps of the market's price are the way out", async () => {
+    const o = await owed(150n, 26n, 300n, (U * 26n) / 10n), { w, x } = o.s, px = (w.mark(x) * 850n) / 1000n, had = money(o), start = 100n * U; let rounds = 0, last = 0n;
+    for (; rounds < 90 && o.t.size() > 0n; rounds++) { w.warp(3n); w.post(x, px); stop(o.s); if (w.slot > last + 151n) { w.send([po.closeWinner(o.k, { seat: o.seat.address, portfolio: o.t.account })]); last = w.slot; } const q = await o.step(); if (q.ixs.length) w.send(q.ixs, [o.s.wallet]); for (const ixs of [q.crank, q.settle]) if (ixs) w.send(ixs); }
+    expect(o.t.size()).toBe(0n); expect(rounds).toBeGreaterThan(5); const owes = w.portfolio(o.t.account).legs.reduce((sum, l) => sum + l.posPnl, 0n); expect(money(o) + owes).toBeGreaterThan(had + ((px - start) * 46n) / 10n - U); // all of it at the token's price: a little paid, the rest on record until the broke seat is closed
+  }, 90_000);
   it.each([[250n, "the pool holds a part"], [80n, "nearer than the tenth, after a loss"]] as const)("the seat has less than the way to the token's price, %s thousandths (%s): no crank, which would only cost it, and `why` says what it waits for", async (gap, how) => {
     const o = await owed(gap, 10n), { w, x } = o.s; if (how !== "the pool holds a part") { for (let i = 0; i < 20 && w.mark(x) > 86n * U; i++) { w.warp(25n); w.post(x, (w.mark(x) * 97n) / 100n); w.send([po.look(o.k), w.crankIx(x)]).must(); } w.send([po.fresh(o.k, o.t.account), po.fresh(o.k, o.k.lpPortfolio)]).must(); }
     const had = money(o), px = (w.mark(x) * (1000n - gap)) / 1000n, r = await o.alone(20, px); expect(r.did.filter((d) => d.startsWith("crank"))).toEqual([]); expect(r.why).toContain("does not pay for this close at the token's price"); expect(money(o)).toBe(had);
@@ -91,6 +100,11 @@ describe.skipIf(!haveOrders)("small seats, and a list that shows nothing", () =>
     for (let i = 0n; i < 6n; i++) { const u = await other(o.s, true, U / 10n, 300n), l = w.portfolio(u.account), d = w.data(u.account), want = 3_500_000n + i * 17_000n; d.writeBigUInt64LE(want - l.totalLockedMm, PflOff.capital); w.setData(u.account, o.k.percolator, d); } // they go broke on the way, each at another place within two steps
     const r = await o.alone(300, px); expect(r.rounds).toBeGreaterThan(0); expect(r.did.filter((x) => x.startsWith("crank ")).length).toBeLessThan(5);
   }, 110_000);
+  it("another winner's gain on record has shrunk: its Refresh lowers what the market owes, so it is in `crank`", async () => {
+    const o = await owed(90n, 22n, 9_000n), { w, x } = o.s, rich = await other(o.s, true, U, 900n); for (let i = 0; i < 60; i++) { w.warp(25n); w.post(x, (w.mark(x) * 103n) / 100n); w.send([po.look(o.k), w.crankIx(x)]).must(); } w.send([po.fresh(o.k, rich.account)]).must(); expect(w.portfolio(rich.account).legs[0].posPnl).toBeGreaterThan(0n);
+    for (let i = 0; i < 12; i++) { w.warp(25n); w.post(x, (w.mark(x) * 97n) / 100n); w.send([po.look(o.k), w.crankIx(x)]).must(); } w.warp(3n); w.post(x, (w.mark(x) * 910n) / 1000n);
+    const q = await o.step(), named = (a: { toBase58(): string }) => q.crank?.some((ix) => ix.keys.some((k) => k.pubkey.toBase58() === a.toBase58())); expect(q.why).toContain("Core owes this seat a gain"); expect(named(rich.account)).toBe(true); expect(named(o.t.account)).toBe(false);
+  }, 90_000);
   it("a node that lists no seats and gives no error: `why` does not say that nobody is left", async () => {
     const { s, step } = await owed(90n, 26n); s.w.warp(3n); s.w.post(s.x, (s.w.mark(s.x) * 910n) / 1000n); (s.conn as never as Record<string, Call>).getProgramAccounts = async () => [];
     const q = await step(); expect(q.why).toContain("this node did not show them"); expect(q.why).not.toContain("nobody is left"); expect(q.crank).toBeDefined();

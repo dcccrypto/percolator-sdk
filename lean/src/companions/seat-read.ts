@@ -106,14 +106,16 @@ async function seatsIn(conn: Pick<Connection, "getProgramAccounts">, pool: Pool,
   if (mine && !rows.some((x) => x.pubkey.equals(mine))) throw new Error("its list leaves out this very seat");
   return rows.map(({ pubkey: seat, account }) => ({ seat, ...seatFields(pool.program, account) }));
 }
-/** Core's Refresh of the seats that have lost most since theirs, and the market after it: a gain is paid out of what they pay in. Null: nobody owes anything that a Refresh takes */
+/** money, and the gains on record that are not paid yet: a loss is taken off those first, and the market then owes less in all, which it pays all or not at all */
+const worthOfAll = (p: Portfolio): bigint => p.legs.reduce((sum, l) => sum + l.posPnl, p.capital + p.totalLockedMm);
+/** Core's Refresh of the other seats that have lost most since theirs, and the market after it: a gain is paid out of what they pay in. Null: nobody owes anything that a Refresh takes */
 async function payIn(conn: Reader & Pick<Connection, "getProgramAccounts">, pool: Pool, mine: PublicKey): Promise<{ ixs: TransactionInstruction[]; markets: Markets } | null> {
   const seats = await seatsIn(conn, pool, mine), owes: { portfolio: PublicKey; loss: bigint; then: (now: Markets) => Markets }[] = []; let markets: Markets = new Map();
   for (let i = 0; i < seats.length; i += MAX_ONE_READ - 2) {
     const part = seats.slice(i, i + MAX_ONE_READ - 2), s = await readSnapshot(conn, { core: pool.percolator, dex: pool.dex }, { portfolios: part.map((x) => x.portfolio), markets: [{ market: pool.market }] }); markets = s.markets;
-    for (const { portfolio } of part) {
-      const p = s.portfolio(portfolio), r = simulateRefresh(p, s.markets, s.slot), loss = r.ok ? p.capital + p.totalLockedMm - r.portfolio.capital - r.portfolio.totalLockedMm : 0n;
-      if (loss > 0n) owes.push({ portfolio, loss, then: (now) => { const x = simulateRefresh(p, now, s.slot); return x.ok ? x.markets : now; } });
+    for (const { seat, portfolio } of part) {
+      const p = s.portfolio(portfolio), r = simulateRefresh(p, s.markets, s.slot), loss = r.ok ? worthOfAll(p) - worthOfAll(r.portfolio) : 0n;
+      if (loss > 0n && !seat.equals(mine)) owes.push({ portfolio, loss, then: (now) => { const x = simulateRefresh(p, now, s.slot); return x.ok ? x.markets : now; } });
     }
   }
   const most = owes.sort((a, b) => (a.loss < b.loss ? 1 : -1)).slice(0, MARK_AT_ONCE);
@@ -166,35 +168,38 @@ function byHand(s: Snapshot, own: Seat, worst: bigint, m: Market, long: boolean,
   const over = worst !== 0n && (long ? px < worst : px > worst), due = own.asked && age <= PUSH_AGE && publishSlot >= own.ownSlot + PUSH_DELAY && !over;
   /**
    * Would Core refuse this seat's side of what the program would close now (107, 108)? The way from the market's price to `px` is paid out of money that is settled, and what stays open has to keep its margin. Core's own rule says it (`simulateTrade`), against a pool that can pay everything. What the program tries:
-   * the pool's own close goes at most a tenth from the market's price (`width`), and never further than the seat is worth with its gains: Core refuses it only while it owes those, and does so whenever that worth is what limits the price. `wide`: only what the pool holds. Else all of the wish, or if the pool's money does not carry that, less, but at least what it holds.
+   * the pool's own close goes at most a tenth from the market's price (`width`), and never further than the seat is worth with its gains, less the margin of the rest: Core refuses it only while it owes those, and does so whenever that limits the price and leaves a way. `wide`: only what the pool holds. Else all of the wish, or if the pool's money does not carry that, less, but at least what it holds.
    * `sure`: refused whatever the pool takes. Else also when it may be, with a tenth of the money less, for the price moves until the transaction lands
    */
-  const refuses = ({ lp, me }: ReturnType<typeof both>, sure: boolean): boolean => {
+  const refuses = ({ lp, me }: ReturnType<typeof both>, sure: boolean, asks = asked): boolean => {
     if (!lp.ok || !me.ok) return false;
     const p = me.portfolio, leg = legOf(p), money = p.capital + p.totalLockedMm, cut = sure ? 0n : money / 10n, free = least(p.capital, cut), rest = least(cut - free, leg.lockedMm);
     const x = { ...p, capital: p.capital - free, totalLockedMm: p.totalLockedMm - rest, legs: p.legs.map((l) => (l === leg ? { ...l, lockedMm: l.lockedMm - rest } : l)) }, rich = 1n << 60n;
     const no = (seat: Portfolio, other: Portfolio, qty: bigint, at: bigint) => { const t = simulateTrade({ buyer: long ? other : seat, seller: long ? seat : other, markets: me.markets, slot: s.slot, orders: [{ market: pool.market, qty, price: at }] }); return !t.ok && (t.code === 107 || t.code === 108); };
     const mineNo = (qty: bigint, at = px) => no(x, { ...lp.portfolio, capital: rich }, qty, at);
-    const carried = !no({ ...x, capital: rich }, lp.portfolio, asked, px); // the pool has the money to take all of it
+    const carried = !no({ ...x, capital: rich }, lp.portfolio, asks, mark); // the pool has the money to take all of it, without what this seat pays it for the way
     if (lives) {
-      const qty = least(mine, ours); if (qty === 0n || leg.posPnl === 0n || (due && own.askQty !== 0n && !wide && carried && !mineNo(asked))) return false; // what the owner asked for goes with it when their money pays for that
+      const qty = least(mine, ours); if (qty === 0n || leg.posPnl === 0n || (due && own.askQty !== 0n && !wide && carried && !mineNo(asks))) return false; // what the owner asked for goes with it when their money pays for that
+      if (money + leg.posPnl <= marginFor(termsOf(m), sideOfMarket(m, leg.side), leg.rawBasis, mine - qty, m.mmBps)) return false; // worth no more than the margin of the rest: it goes at the market's own price
       const off = least(gap, (mark * width) / 10_000n); return mineNo(qty, long ? mark - off : mark + off);
     }
-    if (wide) return mineNo(ours > 0n ? least(asked, ours) : asked);
-    return mineNo(carried || sure ? asked : ours > 0n ? ours : asked / 100n + 1n); // so near to the market's price, less is harder for the seat than all: the rest keeps its margin
+    if (wide) return mineNo(ours > 0n ? least(asks, ours) : asks);
+    return mineNo(carried || sure ? asks : ours > 0n ? ours : asks / 100n + 1n); // so near to the market's price, less is harder for the seat than all: the rest keeps its margin
   };
-  const now = both(s.markets), { me } = now, enough = (markets: Markets) => !refuses(both(markets), false), no = refuses(now, false), owed = me.ok ? legOf(me.portfolio).posPnl : 0n, short = no && owed > 0n;
+  const now = both(s.markets), { me } = now, enough = (markets: Markets) => !refuses(both(markets), false), no = refuses(now, false), owed = me.ok ? legOf(me.portfolio).posPnl : 0n;
+  /** would it be refused with the gain paid as well? Then the gain does not hold it up */
+  const hopeless = me.ok && refuses({ ...now, me: { ...me, portfolio: { ...me.portfolio, capital: me.portfolio.capital + owed, legs: me.portfolio.legs.map((l) => ({ ...l, posPnl: 0n })) } } }, true), short = no && owed > 0n && !hopeless;
   /** A step of the market's price takes from the seat what it takes off the way to `px`. So steps help only a seat that is worth that way */
   const pays = me.ok ? (me.portfolio.capital + me.portfolio.totalLockedMm + owed) * 1_000_000n > gap * mine : me.code !== 107, thin = no && !short && wide && pays;
-  const needs = (far || thin || (short && !(lives && wide))) && pays && !over; // the pool's own close goes a tenth from the market's price then: each step would only make it worse
+  const needs = (far || thin || short) && pays && !over;
   /** can something be filled now? Without anything on the other side the pool's close ends at least, and the owner's own wish stands alone */
   const fills = lives || (due && s.slot <= own.ownSlot + PUSH_LIFE && !far && !(wide && own.forced));
   /** an old market trades at its own price alone, and only what the pool holds on the other side: for more it needs a crank first */
   const stops = old && (px !== mark || (!lives && ours < (own.askQty < mine ? own.askQty : mine)));
   const steps = still > CRANK_PATIENCE && !halted && (helps || (needs && moves) || (old && (!hurts || (fills && stops))));
   const why = !me.ok && me.code === 107 ? "at the market's price this seat has lost more than it has: `closeUnder` closes it" : over || short ? undefined
-    : refuses(now, true) && !thin || (far && !pays) ? "this seat's money does not pay for this close at the token's price: it waits until that comes back"
-    : thin ? `the token's price is too far from the market's for this seat's margin: ${steps ? "`crank` moves the market's" : "the market's has to move, with the pushers' next price"}` : undefined;
+    : refuses(now, true) && !thin || (far && !pays) ? asked < mine && !refuses(now, true, mine) && !wide ? "what stays open would not have its margin: a close of all of the position would go" : "this seat's money does not pay for this close at the token's price: it waits until that comes back"
+    : thin ? `the token's price is too far from the market's for this seat's margin: ${steps ? "`crank` moves the market's" : "the market's has to move first"}` : undefined;
   return { shut: stands && needs && !halted, short: short && !over, why, enough, hand: {
     ...(steps && { crank: [...(wait.looks ? [look(pool)] : []), crank(at.owner, { cfg: proof.relayCfg, market: pool.market, source: proof.feed, relayPda: m.oracleAuth, percolator: pool.percolator, pool })] }),
     ...(fills && !stops && { settle: [...[portfolio, pool.lpPortfolio].filter((p) => s.portfolio(p).legs.length > 0).map((p) => fresh(pool, p)), settleClose(pool, { seat: address, portfolio, relayCfg: proof.relayCfg, price: proof.feed })] }),
