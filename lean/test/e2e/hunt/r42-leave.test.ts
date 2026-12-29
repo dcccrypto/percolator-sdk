@@ -34,10 +34,6 @@ async function steps(a: W, long: boolean, px: () => bigint, pass: (ms: number) =
   return false;
 }
 describe.skipIf(!haveOrders)("leaveWithoutServers", () => {
-  for (const [who, long] of sides) for (const every of [1, 2, 5, 13, 24, 30, 45, 60]) for (const late of [false, true]) it(`${who}, a price every ${every} s${late ? ", every third three times as late" : ""}: out, and no wish is left`, async () => {
-    const a = await world("user", long), c = clock(a, { every: (i) => (late && i % 3 === 2 ? 3 * every : every), px: () => PRICE }), r = await leave(a, { ms: 900_000 });
-    expect(r, r.lines.join("\n")).toMatchObject({ out: true, open: 0n, asked: false, why: null }); expect(a.t.size()).toBe(0n);
-  }, 60_000);
   for (const [who, long] of sides) for (const off of [5n, 30n, 120n]) it(`${who}, the token ${Number(off) / 10} % better than the market and nobody cranks: out at nearly the token's price${off > 10n ? "; the steps of before stay in" : ""}`, async () => {
     const px = pct(!long, off), a = await world("user", long), c = clock(a, { every: () => 5, px: () => px }), before = a.w.mark(a.x), r = await leave(a);
     expect(r, r.lines.join("\n")).toMatchObject({ out: true, asked: false }); const mark = a.w.mark(a.x); if (off > 10n) expect(long ? mark > before : mark < before).toBe(true); expect((long ? px - mark : mark - px) * 100n).toBeLessThanOrEqual(mark);
@@ -47,13 +43,6 @@ describe.skipIf(!haveOrders)("leaveWithoutServers", () => {
     const px = pct(long, off), a = await world("user", long), c = clock(a, { every: () => 5, px: () => px }), r = await leave(a); expect(r, r.lines.join("\n")).toMatchObject({ out: true, asked: false });
   }, 60_000);
 
-  for (const [who, long] of sides) it(`${who}: the program is stopped at any pause, for 1, 30 or 90 s, and started again: out each time, no wish left, and nothing opened`, async () => {
-    for (let kill = 1; kill < 40; kill++) for (const gone of kill % 3 ? [30_000] : [1_000, 90_000]) {
-      const a = await world("user", long), c = clock(a, { every: () => 5, px: () => pct(!long, 30n), kill }); let stopped = false; const r = await leave(a).catch((e) => { if (!(e instanceof Stopped)) throw e; stopped = true; return null; });
-      if (!stopped) { expect(kill).toBeGreaterThan(5); expect(r).toMatchObject({ out: true }); return; }
-      c.revive(); c.pass(gone); const again = await leave(a); expect(again, `${kill} ${gone} ${again.lines.join("\n")}`).toMatchObject({ out: true, asked: false }); expect(a.t.size()).toBe(0n); vi.restoreAllMocks(); vi.unstubAllGlobals();
-    }
-  }, 120_000);
   for (const [who, long] of sides) for (const [way, off] of [["worse", pct(long, 30n)], ["better", pct(!long, 30n)]] as const) it(`${who}, the token 3 % ${way}, stopped at every fourth pause again and again: it gets out`, async () => {
     const a = await world("user", long), c = clock(a, { every: () => 5, px: () => off }); let n = 0, r: Awaited<ReturnType<typeof leave>> | null = null;
     for (; n < 40 && !r; n++) { c.revive(4); r = await leave(a).catch((e) => { if (e instanceof Stopped) return null; throw e; }); } expect(n).toBeGreaterThan(1); expect(r).toMatchObject({ out: true, asked: false }); expect(a.t.size()).toBe(0n);
@@ -122,6 +111,17 @@ describe.skipIf(!haveOrders)("leaveWithoutServers", () => {
   for (const [who, long] of sides) it(`${who}: a keeper cranks, fills and takes part in it all the while, and the call runs twice at once: both say out`, async () => {
     const a = await world("user", long); clock(a, { every: () => 5, px: () => pct(!long, 30n), onPause: (n) => { if (n % 3 === 0) { a.w.crank(a.x); void a.settle(); } } }); const both = await Promise.all([leave(a), leave(a)]); for (const r of both) expect(r, r.lines.join("\n")).toMatchObject({ out: true, asked: false }); expect(a.t.size()).toBe(0n);
   });
+  for (const [who, long] of sides) it(`${who}: the program is stopped at any pause, for 1, 30 or 90 s, and started again: out each time, no wish left, and nothing opened`, async () => {
+    for (let kill = 1; kill < 40; kill++) for (const gone of kill % 3 ? [30_000] : [1_000, 90_000]) {
+      const a = await world("user", long), c = clock(a, { every: () => 5, px: () => pct(!long, 30n), kill }); let stopped = false; const r = await leave(a).catch((e) => { if (!(e instanceof Stopped)) throw e; stopped = true; return null; });
+      if (!stopped) { expect(kill).toBeGreaterThan(5); expect(r).toMatchObject({ out: true }); return; }
+      c.revive(); c.pass(gone); const again = await leave(a); expect(again, `${kill} ${gone} ${again.lines.join("\n")}`).toMatchObject({ out: true, asked: false }); expect(a.t.size()).toBe(0n); vi.restoreAllMocks(); vi.unstubAllGlobals();
+    }
+  }, 120_000);
+  for (const [who, long] of sides) for (const every of [1, 2, 5, 13, 24, 30, 45, 60]) for (const late of [false, true]) it(`${who}, a price every ${every} s${late ? ", every third three times as late" : ""}: out, and no wish is left`, async () => {
+    const a = await world("user", long), c = clock(a, { every: (i) => (late && i % 3 === 2 ? 3 * every : every), px: () => PRICE }), r = await leave(a, { ms: 900_000 });
+    expect(r, r.lines.join("\n")).toMatchObject({ out: true, open: 0n, asked: false, why: null }); expect(a.t.size()).toBe(0n);
+  }, 60_000);
   it("by chance: walks of the price, its rhythm, a keeper, the pool's part and stops, all drawn from a number: out each time", async () => {
     const from = Number(process.env.LEAVE_SEED ?? 1), many = Number(process.env.LEAVE_RUNS ?? 12);
     for (let seed = from; seed < from + many; seed++) {
