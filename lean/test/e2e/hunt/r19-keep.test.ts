@@ -83,7 +83,7 @@ describe("send: a wish that the pool takes over uses no number", () => {
 const BEFORE = process.env.LEAN_C30_ELF_DIR ?? "", LOADER = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
 const put = (s: S, dir: string) => { const file = join(dir, "risk_controller.so"), id = s.x.keys.program; s.w.svm.addProgramFromFile(id.toBase58() as never, file); s.w.warp(1n); expect(s.w.data(PublicKey.findProgramAddressSync([id.toBuffer()], LOADER)[0]).subarray(45).equals(readFileSync(file))).toBe(true); };
 describe.skipIf(BEFORE === "")("the controller is replaced in place while the pool closes a seat", () => {
-  for (const servers of [true, false]) it(`the quickstart gets out, the price servers ${servers ? "up" : "away"}`, async () => {
+  for (const servers of [true, false]) it(`the test tool gets out, the price servers ${servers ? "up" : "away"}`, async () => {
     const { s, t } = await locked(); put(s, BEFORE); (await mark(s, t)).must(); expect(await t.seat()).toMatchObject({ forced: true, askQty: (1n << 63n) - 1n }); put(s, ORDERS_DIR);
     if (servers) { s.desk.down.clear(); s.w.tick(s.x, PRICE); } else { expect(await failed(s.go())).toMatch(/still open: a close of it is asked on the chain/); expect((1n << 63n) - 1n - (await t.seat()).askQty).toBeLessThanOrEqual(100n); /* the crumb went at once */ s.w.tick(s.x, PRICE, 20n); (await settle(s, t)).must(); expect(t.size()).toBe(0n); }
     expect(await failed(s.go())).toBe("it went through"); expect(s.w.tokens(s.ata)).toBeGreaterThan(98n * U); expect(await po.findSeats(s.conn, s.x.keys.program, s.me)).toEqual([]);

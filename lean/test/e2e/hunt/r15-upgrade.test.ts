@@ -27,7 +27,7 @@ describe.skipIf(OLD === "")("a seat in the old, open dex after the upgrade", () 
     const s = old(), t = await seated(s), client = new LeanClient(s.conn, deploymentFromManifest(s.manifest)); expect((await client.getDex()).closed).toBe(false);
     expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, buys: long, qty: U / 5n, worst: long ? buy.worst : (PRICE * 97n) / 100n })).toMatchObject({ filled: true });
     upgrade(s); expect(t.size()).toBe(U / 5n);
-    expect(await failed(s.go())).toBe("it went through"); expect(s.w.tokens(s.ata)).toBeGreaterThan(98n * U); expect(await po.findSeats(s.conn, s.x.keys.program, s.me)).toEqual([]);
+    expect(await failed(s.quick())).toBe("it went through"); expect(s.w.tokens(s.ata)).toBeGreaterThan(98n * U); expect(await po.findSeats(s.conn, s.x.keys.program, s.me)).toEqual([]);
   });
   it("the price servers are away: a close is asked on the chain, anybody fills it, the money comes back", async () => {
     const s = old(), t = await seated(s); await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy }); upgrade(s); s.desk.down.add(0).add(1).add(2);

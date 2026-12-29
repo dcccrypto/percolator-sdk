@@ -1,4 +1,4 @@
-/** The plain calls of a close without the price servers: what the program says to each, and with which number, as the README lists it; and that the quickstart, which sends only these, gets out. */
+/** The plain calls of a close without the price servers: what the program says to each, and with which number, as the README lists it; and that a program which sends only these gets a seat out. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Keypair, Transaction, type PublicKey } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
@@ -35,9 +35,9 @@ const broke = async () => {
 const sides = [["a long", true], ["a short", false]] as const;
 
 describe.skipIf(!haveOrders)("what the program says to each plain call", () => {
-  it("askClose: 1042 while a wish is open, 1044 for a key that is not of this seat", async () => {
-    const a = await world(), { s, w, k } = a, stranger = Keypair.generate(); expect(w.send([po.askClose(k, { seat: a.seat, signer: stranger.publicKey, qty: po.ALL })], [stranger]).code).toBe(1044);
-    a.ask(1n).must(); w.warp(1n); expect(a.ask(2n).code).toBe(1042); expect(await a.own()).toMatchObject({ asked: true, forced: false, askWorst: 1n }); void s;
+  it("askClose: 1042 while a wish is open, 1044 for a key that is not of this seat, 1023 for a quantity of 0; dropClose: 1044 as well", async () => {
+    const a = await world(), { s, w, k } = a, stranger = Keypair.generate(); expect(w.send([po.askClose(k, { seat: a.seat, signer: stranger.publicKey, qty: po.ALL })], [stranger]).code).toBe(1044); expect(a.ask(1n, 0n).code).toBe(1023);
+    a.ask(1n).must(); w.warp(1n); expect(a.ask(2n).code).toBe(1042); expect(await a.own()).toMatchObject({ asked: true, forced: false, askWorst: 1n }); w.warp(60n); expect(w.send([po.dropClose(k, { seat: a.seat, signer: stranger.publicKey })], [stranger]).code).toBe(1044); void s;
   });
   it("dropClose: 1042 without a wish, 1052 in its first 20 seconds, and 1052 while only the pool closes the seat, for 150 slots", async () => {
     const a = await world(), { w } = a; expect(a.drop().code).toBe(1042); a.ask(1n).must(); w.warp(40n); expect(a.drop().code).toBe(1052); w.warp(20n); a.drop().must(); expect((await a.own()).asked).toBe(false);
@@ -53,6 +53,15 @@ describe.skipIf(!haveOrders)("what the program says to each plain call", () => {
     const a = await world(); a.w.warp(3n); a.settle().must(); expect(a.t.size()).toBe(buy.qty);
     a.ask(PRICE).must(); a.post(at(true, -10n), 16n); a.settle().must(); expect(a.t.size()).toBe(buy.qty); expect((await a.own()).asked).toBe(false);
     const b = await world({ flat: true }); b.ask(1n).must(); b.post(at(true, -120n), 16n); b.settle().must(); expect(b.t.size()).toBe(buy.qty); expect((await b.own()).asked).toBe(false);
+  });
+  for (const [who, long] of sides) it(`settleClose, ${who}: more than 10 % from the market's price while the pool holds a part of the other side: that part closes, the wish stays, and a new one is refused with 1042`, async () => {
+    const a = await world({ long }); await other(a.s, !long, buy.qty / 2n); a.ask(long ? 1n : PRICE * 9n).must(); a.post(at(long, -120n), 16n); a.settle().must(); expect(a.t.size()).toBe(buy.qty / 2n); expect((await a.own()).asked).toBe(true); expect(a.ask(1n).code).toBe(1042);
+  });
+  it("settleClose lands and closes nothing once the 150 slots of the pool's close are over", async () => {
+    const a = await world(); a.stop(); a.winner(a.seat, a.t.account).must(); a.post(PRICE, 151n); a.settle().must(); expect(a.t.size()).toBe(buy.qty); expect(await a.own()).toMatchObject({ asked: true, forced: true });
+  });
+  it("settleClose: 108 also when it is the pool that has no money, whatever the seat has", async () => {
+    const a = await world({ flat: true }); a.purse(a.k.lpPortfolio, 0n); a.ask(1n).must(); a.post(PRICE, 16n); expect(a.settle().code).toBe(108); expect(a.t.size()).toBe(buy.qty);
   });
   for (const [who, long] of sides) it(`settleClose, ${who}: 106 when nobody has cranked for \`maxStaleness\` and the price is not the market's; after one crank it closes`, async () => {
     const a = await world({ long }); a.w.warp(a.w.market(a.k.market).maxStaleness + 1n); a.ask(long ? 1n : PRICE * 9n).must(); a.post(at(long, -30n), 16n); expect(a.settle().code).toBe(106); a.crank().must(); a.settle().must(); expect(a.t.size()).toBe(0n);
@@ -87,13 +96,17 @@ describe.skipIf(!haveOrders)("what the program says to each plain call", () => {
     const a = await world(); a.post(PRICE); a.under({ seat: a.seat, portfolio: a.t.account }).must(); expect(a.t.size()).toBe(buy.qty);
     const b = await broke(); b.w.warp(b.w.market(b.k.market).maxStaleness + 1n); b.post(b.w.mark(b.x), 2n); expect(b.under({ seat: b.seat, portfolio: b.t.account }).code).toBe(106); b.crank().must(); b.under({ seat: b.seat, portfolio: b.t.account }).must(); expect(b.t.size()).toBe(0n);
   });
+  it("closeUnder: 1052, and crank: 300, for a price of the pushers that is over 150 slots old; closeUnder: 1041 for the whole list when one address in it is no seat of the pool", async () => {
+    const b = await broke(), it = { seat: b.seat, portfolio: b.t.account }, o = await other(b.s, true, buy.qty); b.crank(); b.w.warp(151n); expect(b.under(it).code).toBe(1052); expect(b.crank().code).toBe(300); b.post(b.w.mark(b.x), 1n);
+    expect(b.under(it, { seat: Keypair.generate().publicKey, portfolio: o.account }).code).toBe(1041); expect(b.t.size()).toBeGreaterThan(0n); b.under(it).must(); expect(b.t.size()).toBe(0n);
+  });
   it("crank: 984 without the pool; with nothing new from the pushers it lands and the market's price stays; while the pool is at its stop it stays too, and goes on once the winner is closed", async () => {
-    const a = await world(), { w, x } = a, ix = w.crankIx(x); expect(w.send([{ ...ix, keys: ix.keys.slice(0, -2) } as never]).ok).toBe(false);
+    const a = await world(), { w, x } = a, ix = w.crankIx(x); expect(w.send([{ ...ix, keys: ix.keys.slice(0, -2) } as never]).code).toBe(984);
     a.post(at(true, 40n), 25n); for (let i = 0; i < 4; i++) { a.crank().must(); w.warp(1n); } const m = w.mark(x); expect(m).toBeGreaterThan(PRICE); a.crank().must(); expect(w.mark(x)).toBe(m);
     a.stop(); a.post(at(true, 40n), 25n); a.crank().must(); expect(w.mark(x)).toBe(m); a.winner(a.seat, a.t.account).must(); a.settle().must(); expect(a.t.size()).toBe(0n); a.post(at(true, 40n), 25n); a.crank().must(); expect(w.mark(x)).toBeGreaterThan(m);
   });
 });
-describe.skipIf(!haveOrders)("the quickstart alone: no price servers, no keeper, only the pushers go on", () => {
+describe.skipIf(!haveOrders)("the plain calls one after the other (../alone.mjs): no price servers, no keeper, only the pushers go on", () => {
   const states = {
     "nothing special": { px: 0n }, "4 % for the user and nobody has cranked": { px: 40n }, "7 % against the user": { px: -70n }, "15 % against the user, the pool holds nothing of the other side": { px: -150n, flat: true },
     "the pool closes the seat at its stop": { px: -20n, stop: true }, "no crank for longer than maxStaleness, 3 % against the user": { px: -30n, old: true }, "no crank for longer than maxStaleness, 3 % for the user, and the pool closes the seat": { px: 30n, old: true, stop: true },
@@ -126,11 +139,12 @@ describe.skipIf(!haveOrders)("the quickstart alone: no price servers, no keeper,
   it("no price from anybody for longer than maxStaleness: it says that the market has none, and what is left then", async () => {
     const a = await world(), { s, w } = a; s.desk.down.add(0).add(1).add(2); s.w.tick = (() => w.warp(1n)) as never; w.warp(w.market(a.k.market).maxStaleness + 1n); expect(await failed(s.go(2_000))).toMatch(/no price for a long time, and a close needs one\. If none comes any more, client\.startWindDown/); expect(a.t.size()).toBe(buy.qty);
   }, 30_000);
-  it("the seat's money does not pay for the way to the token's price: it gives up, its last sentence has the limit and the program's number, and the next run brings the money when the price is back", async () => {
-    const s = setUp(), { w, x } = s, k = x.keys, d = w.data(k.cfg); d.writeBigUInt64LE(500n, 360); d.writeBigUInt64LE(500n, 272); w.setData(k.cfg, k.program, d); const t = await seated(s);
-    expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, buys: true, qty: (U * 46n) / 10n, worst: PRICE * 2n })).toMatchObject({ filled: true }); s.desk.down.add(0).add(1).add(2); s.w.tick = (() => w.warp(1n)) as never;
-    const px = (PRICE * 700n) / 1000n; w.warp(3n); w.post(x, px); let clock = setInterval(() => { w.warp(3n); w.post(x, px); }, 60); const said = await failed(s.go(3_000)); clearInterval(clock);
-    expect(said).toMatch(/still open: a close of it is asked on the chain at .* or better/); expect(said).toMatch(/The program's last answer to that close: 10[78], /);
-    clock = setInterval(() => { w.warp(3n); w.post(x, PRICE); }, 60); expect(await failed(s.go(30_000))).toBe("it went through"); clearInterval(clock); expect(w.exists(t.account)).toBe(false);
+  /** 4.6 contracts at 5x, and nobody but the user cranks */
+  const thin = async (long: boolean) => { const a = await world({ long, before: five, qty: (U * 46n) / 10n }); alone(a.s); return a; };
+  const alone = (s: S) => { s.desk.down.add(0).add(1).add(2); s.w.tick = (() => s.w.warp(1n)) as never; };
+  for (const [who, long] of sides) it(`${who}: the seat's money does not pay for the way to the token's price: it gives up and leaves the market's price alone, says why, with the program's number; the next run brings all the money when the price is back`, async () => {
+    const a = await thin(long), { s, w, x } = a, px = at(long, -300n), p = w.portfolio(a.t.account), had = p.capital + p.totalLockedMm, run = async (at: bigint, wait: number) => { const clock = setInterval(() => a.post(at, 3n), 60), said = await failed(s.go(wait)); clearInterval(clock); return said; };
+    a.post(px, 3n); for (let i = 0; i < 2; i++) { const said = await run(px, 4_000); expect(said).toMatch(/still open: a close of it is asked on the chain at .* or better\. At the pushers' price, .*, this position has lost more than there is in the account/); expect(said).toMatch(/The program's last answer to that close: 10[78], /); expect(w.mark(x)).toBe(PRICE); }
+    expect(await run(PRICE, 30_000)).toBe("it went through"); expect(w.exists(a.t.account)).toBe(false); expect(w.tokens(s.ata)).toBeGreaterThan(had - U / 100n);
   }, 60_000);
 });

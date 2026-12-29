@@ -33,7 +33,7 @@ describe("a closed dex", () => {
     expect(await failed(client.previewTrade({ portfolio: t.account, symbol: "COIN", side: "long", qty: U }))).toMatch(/COIN has no PropAmm maker: it trades against its pool \(companions\.poolOrders/);
   });
   it("the reads and the quickstart work as in the open one", async () => {
-    const { s } = at("user"); expect(await failed(s.go())).toBe("it went through"); expect(s.w.tokens(s.ata)).toBeGreaterThan(98n * U);
+    const { s } = at("user"); expect(await failed(s.quick())).toBe("it went through"); expect(s.w.tokens(s.ata)).toBeGreaterThan(98n * U);
     const { s: other, client } = at("user"), t = await seated(other); expect((await client.getHealth(t.account))!.free).toBeGreaterThan(98n * U); expect((await po.findSeats(other.conn, other.x.keys.program, other.me)).length).toBe(1);
   });
 });

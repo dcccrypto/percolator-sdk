@@ -22,7 +22,7 @@ const world = async (long = true) => {
 
 /** the pool has this much money */
 describe("a stranger who never lets go: settle, next crumb and mark in one go, each time as early as the program lets them", () => {
-  it("the quickstart gets out in one run, although it never finds the seat free", async () => {
+  it("the test tool gets out in one run, although it never finds the seat free", async () => {
     const v = await world(), { s, t } = v; s.desk.down.add(0).add(1).add(2); v.crumb(); s.w.tick(s.x, PRICE, 12n); v.mark().must(); let n = 0, rounds = 0; // each time in one go, so that nothing of the owner's lands in between
     const clock = setInterval(() => { if (t.size() === 0n) return; if (n++ % 2 === 0) s.w.tick(s.x, PRICE, 2n); v.crumb(); if (v.settle().ok) { rounds++; v.settle(false); if (t.size() > 0n) v.mark(); } }, 100);
     const said = await failed(s.go(null)); clearInterval(clock); expect(said).toBe("it went through"); expect(rounds).toBeGreaterThan(0); expect(s.w.tokens(s.ata)).toBeGreaterThan(99n * U);
@@ -34,7 +34,7 @@ describe("the position is closed by an order from another device between the rea
     expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, buys: false, qty: po.ALL, reduceOnly: true, worst: PRICE / 2n })).toMatchObject({ filled: true }); expect(t.size()).toBe(0n);
     s.w.send(q, [s.wallet]).must(); expect(v.at()).toMatchObject({ asked: true, forced: false }); return v;
   };
-  it("the quickstart waits for it and brings the money in this run; without time to wait it says to come back", async () => {
+  it("the test tool waits for it and brings the money in this run; without time to wait it says to come back", async () => {
     const { s } = await late(); expect(await failed(s.go())).toMatch(/run this program again/); const clock = setInterval(() => s.w.tick(s.x, PRICE, 2n), 150);
     const said = await failed(s.go(null)); clearInterval(clock); expect(said).toBe("it went through"); expect(s.w.tokens(s.ata)).toBeGreaterThan(99n * U); expect(await po.findSeats(s.conn, s.x.keys.program, s.me)).toEqual([]);
   }, 90_000);

@@ -31,7 +31,7 @@ describe("three refusals, one of them of an honest server that has signed", () =
     s.desk.odd = (from, m) => { if (m.t !== "order") return false; first ||= m; if (m.order !== first.order) return false; s.desk.say(from, { t: "no", id: idOf(m), code: "far", why: "" }); return true; };
     // the liar lands the kept transaction when the order is refused, or before the next one is made
     let n = 0; s.lines.push = (...x) => { if (x[0].startsWith("buying ")) { if (++n === 1) setTimeout(() => s.desk.fill(first!), 1_500); } return push(...x); };
-    await s.go().catch((e: Error) => s.lines.push(e.message));
+    await s.quick().catch((e: Error) => s.lines.push(e.message));
     expect(Number(/worth ([\d.]+)/.exec(s.lines.find((l) => l.startsWith("open: "))!)![1])).toBeLessThan(21);
   });
 });

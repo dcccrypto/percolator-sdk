@@ -35,7 +35,7 @@ describe("D: the token has risen more than 5 % past the market's price", () => {
     const s = setUp(), t = await seated(s); expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true }); s.desk.price = (PRICE * up) / 100n;
     // as `check` of orders-server/rules.ts: the worse one of the market's price and the servers' against `worst`
     s.desk.odd = (_, m, tell) => { if (m.t !== "order") return false; const o = po.parseOrder(Buffer.from(m.order, "base64")), mark = s.w.mark(s.x), base = mark < s.desk.price ? mark : s.desk.price; if (base >= o.worst) return false; tell({ t: "no", id: idOf(m), code: "worst", never: true }); return true; };
-    const r = await s.go(0).catch((e: Error) => e.message); expect(r).toMatchObject({ amount: expect.any(BigInt) });
+    const r = await s.quick().catch((e: Error) => e.message); expect(r).toMatchObject({ amount: expect.any(BigInt) });
   }, 30_000);
 });
 
@@ -43,7 +43,7 @@ describe("D: the token has fallen more than 5 % below the market's price", () =>
   for (const down of [96n, 94n, 85n]) it(`servers at ${down} %, a short closes`, async () => {
     const s = setUp(), t = await seated(s); expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy, buys: false, worst: PRICE / 2n })).toMatchObject({ filled: true }); s.desk.price = (PRICE * down) / 100n;
     s.desk.odd = (_, m, tell) => { if (m.t !== "order") return false; const o = po.parseOrder(Buffer.from(m.order, "base64")), mark = s.w.mark(s.x), base = mark > s.desk.price ? mark : s.desk.price; if (base <= o.worst) return false; tell({ t: "no", id: idOf(m), code: "worst", never: true }); return true; };
-    const r = await s.go(0).catch((e: Error) => e.message); expect(r).toMatchObject({ amount: expect.any(BigInt) }); expect(s.lines.join("\n")).toMatch(/open: short/); expect(s.lines.join("\n")).toMatch(/closed at/);
+    const r = await s.quick().catch((e: Error) => e.message); expect(r).toMatchObject({ amount: expect.any(BigInt) }); expect(s.lines.join("\n")).toMatch(/open: short/); expect(s.lines.join("\n")).toMatch(/closed at/);
   }, 30_000);
 });
 
@@ -93,7 +93,7 @@ describe("J: one server is down, another says slot 0", () => {
   }, 70_000);
 });
 
-describe("K: a keeper fills the wish while the quickstart, at its time limit, says what it has paid out", () => {
+describe("K: a keeper fills the wish while the tool (../alone.mjs), at its time limit, says what it has paid out", () => {
   it("what it says then is true, and the next run brings the money", async () => {
     const s = setUp(), t = await seated(s); expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true }); const seat = (await t.seat()).address; for (const i of [0, 1, 2]) s.desk.down.add(i);
     const push = s.lines.push.bind(s.lines); let did = false; s.lines.push = (x: string) => { if (/USDC back/.test(x) && !did) { did = true; s.w.warp(po.PUSH_DELAY + 2n); s.w.post(s.x, PRICE); s.w.send([po.fresh(s.x.keys, t.account), po.fresh(s.x.keys, s.x.keys.lpPortfolio), po.settleClose(s.x.keys, { seat, portfolio: t.account, relayCfg: s.x.relayCfg, price: s.x.source })]).must(); } return push(x); };

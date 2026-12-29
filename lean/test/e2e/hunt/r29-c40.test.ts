@@ -103,7 +103,7 @@ describe.skipIf(!haveOrders)("without a keeper and without the servers", () => {
     const { s, t, k, address } = await me({ long: true }), w = s.w; w.warp(3n); w.post(s.x, PRICE); w.send([po.closeWinner(k, { seat: address, portfolio: t.account })]).must(); expect(await t.seat()).toMatchObject({ asked: false, forced: false });
     w.send([po.settleClose(k, { seat: address, portfolio: t.account, relayCfg: s.x.relayCfg, price: s.x.source })]).must(); expect(t.size()).toBeGreaterThan(0n);
   });
-  it("the program of the README: servers gone, the pool at its stop, the price 14 % against the user, no keeper: it says that the close waits; closeWinner and settleClose for the seat that wins against the pool, by anybody, and the next run brings the money", async () => {
+  it("the plain calls: servers gone, the pool at its stop, the price 14 % against the user, no keeper: it says that the close waits; closeWinner and settleClose for the seat that wins against the pool, by anybody, and the next run brings the money", async () => {
     const a = await me({ long: true }), { s, t, k } = a, w = s.w, winner = await other(s, false, 10n * U); stop(s); s.desk.down = new Set([0, 1, 2]); let i = 0; const c = s.conn as never as { getMultipleAccountsInfo: (...x: unknown[]) => Promise<unknown> }, real = c.getMultipleAccountsInfo.bind(c);
     s.w.tick = (() => s.w.warp(1n)) as never; c.getMultipleAccountsInfo = async (...x) => { if (i++ % 3 === 0) { s.w.warp(6n); s.w.post(s.x, at(-14n)); } return real(...x); };
     const said = await failed(s.go(4_000)); expect(said).toMatch(/still open: a close of it is asked on the chain at .*waits until the pool has closed other seats/); expect(t.size()).toBe(U / 10n);

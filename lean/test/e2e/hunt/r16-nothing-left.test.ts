@@ -10,7 +10,7 @@ describe.each(["user", "verified"] as const)("%s market, a position of no contra
     const d = s.w.data(s.x.market); for (const at of [MktOff.oiLong, MktOff.oiShort]) d.writeBigUInt64LE(0n, at); s.w.setData(s.x.market, s.w.programs.percolator, d); s.w.tick(s.x, PRICE);
     expect((await client.getPositions(t.account)).map((p) => [p.size, p.closeSize])).toEqual([[0n, 0n]]); return { s, t, client };
   };
-  for (const away of [false, true]) it(`the quickstart clears it and brings the money back${away ? ", with the servers away" : ""}`, async () => {
+  for (const away of [false, true]) it(`the plain calls (../alone.mjs) clear it and bring the money back${away ? ", with the servers away" : ""}`, async () => {
     const { s } = await cut(); if (away) s.desk.down.add(0).add(1).add(2);
     expect(await failed(s.go())).toBe("it went through"); expect(s.w.tokens(s.ata)).toBeGreaterThan(98n * U); expect(await po.findSeats(s.conn, s.x.keys.program, s.me)).toEqual([]);
   });

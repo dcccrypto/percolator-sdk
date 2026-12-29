@@ -107,25 +107,25 @@ describe("single wrong numbers of a node", () => {
   for (const [lie, want] of [[1_000_000n, (PRICE * 80n) / 100n], [PRICE * 3n, PRICE /* the pushers' */]] as const) it(`the quickstart sells: the node says ${lie}, the servers ${PRICE}; the limit is not far worse than theirs`, async () => {
     const s = setUp(), t = await seated(s); expect(await send(s, t)).toMatchObject({ filled: true }); let worst = 0n; s.desk.odd = (_, m) => { if (m.t === "order") worst ||= po.parseOrder(Buffer.from(m.order, "base64")).worst; return false; };
     const real = s.conn.getMultipleAccountsInfo.bind(s.conn) as Multi; s.conn.getMultipleAccountsInfo = (async (k: PublicKey[], c?: never) => { const out = await real(k, c), i = k.findIndex((x) => x.equals(s.x.market)); if (i >= 0 && k.length === 2) { const d = Buffer.from(out[i]!.data); d.writeBigUInt64LE(lie, MktOff.markPrice); out[i] = { ...out[i]!, data: d }; } return out; }) as Multi;
-    await s.go(0).catch(() => {}); expect(worst).toBe((want * 95n) / 100n);
+    await s.quick().catch(() => {}); expect(worst).toBe((want * 95n) / 100n);
   });
   it("the quickstart sells: one server of two that says far too much, or has no price, does not stop the close", async () => {
     for (const said of [PRICE * 9n, 0n, 1n]) {
       const s = setUp(), t = await seated(s); expect(await send(s, t)).toMatchObject({ filled: true }); s.desk.down.add(2); let worst = 0n;
       s.desk.odd = (from, m, tell) => { if (m.t === "order") { worst ||= po.parseOrder(Buffer.from(m.order, "base64")).worst; return false; } if (from !== 0) return false; tell({ t: "ready", pool: m.pool, slot: `${s.w.slot}`, price: `${said}`, capUsd: "1000000000000", minUsd: "1000000" }); return true; };
-      expect((await s.go(0)).amount, `${said}`).toBeGreaterThan(99n * U); expect(worst).toBe((PRICE * 95n) / 100n);
+      expect((await s.quick()).amount, `${said}`).toBeGreaterThan(99n * U); expect(worst).toBe((PRICE * 95n) / 100n);
     }
   }, 60_000);
   it("the quickstart: somebody pays money in after the last look at it: it says that some is left, and the next run brings it", async () => {
     const s = setUp(), t = await seated(s), raw = s.conn.sendRawTransaction.bind(s.conn); let gave = false; const w = s.w;
     s.conn.sendRawTransaction = (async (r: Uint8Array) => { const sig = await raw(r); if (!gave && w.exists(t.account) && w.portfolio(t.account).capital === 0n) { gave = true; w.send([depositCollateral(w.programs.percolator, { dex: w.dex.publicKey, mint: w.mint.publicKey, vault: w.vault, portfolio: t.account, depositor: w.admin.publicKey, sourceToken: w.tokenAccount(w.admin.publicKey, 3n * U), amount: 3n * U })], [w.admin]).must(); } return sig; }) as never;
-    const r = await s.go(0).catch((e: Error) => e.message); expect(gave).toBe(true); expect(r).toMatch(/3 USDC are still in it/); expect(await s.go(0).then((x) => x.amount)).toBeGreaterThan(0n);
+    const r = await s.quick().catch((e: Error) => e.message); expect(gave).toBe(true); expect(r).toMatch(/3 USDC are still in it/); expect(await s.quick().then((x) => x.amount)).toBeGreaterThan(0n);
   }, 60_000);
   it("the quickstart buys: one server of three, or one of two, does not move the limit against the user", async () => {
     for (const [prices, down, want] of [[[PRICE * 9n, PRICE, PRICE], [], PRICE], [[1n, PRICE, PRICE], [], PRICE], [[1n, PRICE, PRICE], [2], PRICE], [[PRICE * 9n, PRICE, PRICE], [2], PRICE], [[(PRICE * 9n) / 10n, (PRICE * 9n) / 10n, PRICE], [], (PRICE * 9n) / 10n]] as const) {
       const s = setUp(); for (const i of down) s.desk.down.add(i); let worst = 0n; 
       s.desk.odd = (from, m, tell) => { if (m.t === "order") { worst ||= po.parseOrder(Buffer.from(m.order, "base64")).worst; tell({ t: "no", id: idOf(m), code: "seat", never: true }); s.w.warp(14n); return true; } tell({ t: "ready", pool: m.pool, slot: `${s.w.slot}`, price: `${prices[from]}`, capUsd: "1000000000000", minUsd: "1000000" }); return true; };
-      await failed(s.go(0)); const cfg = parseRiskCfg(s.w.data(s.x.keys.cfg)); expect(worst).toBe((want * 10_100n * (10_000n + cfg.spreadBps + cfg.utilMaxBps)) / 100_000_000n + 1n);
+      await failed(s.quick()); const cfg = parseRiskCfg(s.w.data(s.x.keys.cfg)); expect(worst).toBe((want * 10_100n * (10_000n + cfg.spreadBps + cfg.utilMaxBps)) / 100_000_000n + 1n);
     }
   }, 60_000);
   it("rent: more than twice the known price, or less than nothing, is refused", async () => {
@@ -139,7 +139,7 @@ describe("single wrong numbers of a node", () => {
 });
 
 describe("a leg that is worth nothing", () => {
-  it("the quickstart: the last contracts go while it takes the money out, and a gain is still owed: it says so, and does not break", async () => {
+  it("the plain calls: the last contracts go while the money goes out, and a gain is still owed: it says so, and does not break", async () => {
     const s = setUp(), t = await seated(s); expect(await send(s, t)).toMatchObject({ filled: true }); for (const i of [0, 1, 2]) s.desk.down.add(i); const hash = s.conn.getLatestBlockhash.bind(s.conn), raw = s.conn.sendRawTransaction.bind(s.conn); let n = 0;
     s.conn.getLatestBlockhash = (async (c?: never) => { if (n === 1) { s.w.warp(60n); s.w.post(s.x, PRICE); s.w.crank(s.x).must(); } return hash(c); }) as never;
     s.conn.sendRawTransaction = (async (r: Uint8Array) => { const op = Transaction.from(r).instructions.at(-1)!.data[0]; if (op === 16) throw new Error("the wish is not filled"); const sig = await raw(r); n++; if (op === 13) { const p = s.w.data(t.account); p[137] = 0; p.fill(0, 184, 192); p.writeBigUInt64LE(2n * U, 200); p.fill(0, 208, 232); p.fill(0, 112, 136); s.w.setData(t.account, s.w.programs.percolator, p); const m = s.w.data(s.x.market); m.writeBigUInt64LE(2n * U, MktOff.totalPosPnl); s.w.setData(s.x.market, s.w.programs.percolator, m); } return sig; }) as never;

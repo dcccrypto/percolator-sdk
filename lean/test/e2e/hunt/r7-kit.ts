@@ -7,7 +7,9 @@ import { LaunchWorld, ORDERS_DIR } from "../launch-world.js";
 import { OrderDesk } from "../order-desk.js";
 import { stackManifest } from "../manifest.js";
 // @ts-expect-error a plain .mjs example without types
-import { quickstart as run } from "../../../examples/quickstart.mjs";
+import { quickstart as example } from "../../../examples/quickstart.mjs";
+// @ts-expect-error a tool of the tests: the example, and behind it the way out with the plain calls when the price servers are away
+import { quickstart as run } from "../alone.mjs";
 import { companions } from "../../../src/index.js";
 export { U, companions };
 export const po = companions.poolOrders, PRICE = ROUND + 37n;
@@ -24,8 +26,8 @@ export function setUp(kind: "verified" | "user" = "user", dir = ORDERS_DIR, befo
     getSignatureStatuses: async () => ({ context: { slot: Number(w.slot) }, value: [{ slot: Number(w.slot), confirmations: 1, err: null, confirmationStatus: "confirmed" }] }),
   }) as unknown as Connection);
   vi.stubGlobal("WebSocket", class { constructor(url: string) { return desk.make(url) as never; } });
-  const manifest = { ...stackManifest(w, { COIN: x }), orderServers: desk.urls }, /** one look, without waiting for a close that is asked on the chain, unless told; null: as long as a user who runs it */ go = (wait: number | null = 0) => quickstart(conn, manifest, wallet, "COIN", (s) => lines.push(s), wait ?? undefined);
-  return { w, x, wallet, me, ata, desk, conn, lines, sent, manifest, go };
+  const manifest = { ...stackManifest(w, { COIN: x }), orderServers: desk.urls }, /** one look, without waiting for a close that is asked on the chain, unless told; null: as long as a user who runs it */ go = (wait: number | null = 0) => quickstart(conn, manifest, wallet, "COIN", (s) => lines.push(s), wait ?? undefined), /** the example as the README shows it */ quick = () => (example as typeof quickstart)(conn, manifest, wallet, "COIN", (s) => lines.push(s));
+  return { w, x, wallet, me, ata, desk, conn, lines, sent, manifest, go, quick };
 }
 export type S = ReturnType<typeof setUp>;
 /** the pushers stand still from here on: what lands moves the clock and brings no new price. Gives back what makes one price by hand */

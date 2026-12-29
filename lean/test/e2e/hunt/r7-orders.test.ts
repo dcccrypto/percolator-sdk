@@ -29,7 +29,7 @@ describe("an order that send() calls refused", () => {
   });
   it("examples/quickstart.mjs buys once", async () => {
     const s = setUp(); twoNosThenFill(s, 1_000);
-    await s.go();
+    await s.quick();
     expect(s.lines.filter((l) => l.startsWith("buying "))).toHaveLength(1);
     expect(Number(/worth ([\d.]+)/.exec(s.lines.find((l) => l.startsWith("open: "))!)![1])).toBeLessThan(21);
   });
@@ -60,7 +60,7 @@ describe("a node that is behind the fill", () => {
       return view || o.reduceOnly ? fill(m) : (s.w.warp(1n), fill(m));
     };
     Object.assign(s.conn, { getMultipleAccountsInfo: async (k: PublicKey[]) => { if (view && left < 3 && k.length > 1 && k.every((x) => view!.has(x.toBase58())) && s.lines.some((l) => l.startsWith("bought"))) { left++; return k.map((x) => view!.get(x.toBase58())); } return many(k); } });
-    const out = await s.go().then(() => "done", (e: Error) => e.message);
+    const out = await s.quick().then(() => "done", (e: Error) => e.message);
     expect(out).toBe("done");
   });
 });

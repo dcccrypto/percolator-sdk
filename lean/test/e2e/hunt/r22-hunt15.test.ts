@@ -28,7 +28,7 @@ const poor = (v: Awaited<ReturnType<typeof world>>, cap: bigint) => { const { s,
 const fast = () => { const real = setTimeout; vi.stubGlobal("setTimeout", (f: () => void, ms = 0) => real(f, ms / 20)); };
 
 describe("A: a pool that can take only a part, and stays so", () => {
-  for (const up of [false, true]) it(`the quickstart, price servers ${up ? "up" : "away"}: what is free comes back, or its text says how`, async () => {
+  for (const up of [false, true]) it(`the plain calls, price servers ${up ? "up" : "away"}: what is free comes back, or its text says how`, async () => {
     const v = await world(), { s, t } = v; poor(v, 3n * U); if (!up) for (const i of [0, 1, 2]) s.desk.down.add(i);
     fast(); const clock = setInterval(() => { s.w.tick(s.x, PRICE, 3n); if (v.at().asked) v.settle(); }, 50), said: string[] = [];
     for (let i = 0; i < 4; i++) said.push(await failed(s.go(3_000))); clearInterval(clock);
@@ -37,7 +37,7 @@ describe("A: a pool that can take only a part, and stays so", () => {
     expect(left).toBeGreaterThan(0n); expect(back).toBeGreaterThan(90n * U); expect(amount).toBeLessThan(U); for (const x of said) expect(x).toMatch(/^0\.0\d+ contracts are still open: a close of it is asked on the chain.*no money for all of it.*run this program again$/);
   }, 60_000);
 });
-describe("A2: the time of the quickstart is up while its wish is younger than 20 seconds", () => {
+describe("A2: the time of the test tool is up while its wish is younger than 20 seconds", () => {
   it("it waits until the wish may be taken back, and what is free comes out", async () => {
     const v = await world(), { s, t } = v; for (const i of [0, 1, 2]) s.desk.down.add(i); fast(); const raw = s.conn.sendRawTransaction.bind(s.conn); let early = 0;
     s.conn.sendRawTransaction = (async (r: Uint8Array) => { const op = Transaction.from(r).instructions.at(-1)!.data[0]; if (op === 16) throw new Error("the wish is not filled"); try { return await raw(r); } catch (e) { if (op === 17) { early++; s.w.tick(s.x, PRICE, 60n); } throw e; } }) as never;
@@ -59,7 +59,7 @@ describe("D: controller c30: a wish of the owner that the pool takes over", () =
     const q = await po.seatWithdrawable(s.conn, v.ref), r = await v.pay(q.amount || U); expect(r.ok).toBe(q.amount > 0n);
   });
 });
-describe("G: the quickstart, random: money of the pool, strangers, servers that come and go, stopped and run again", () => {
+describe.each(["go", "quick"] as const)("G: %s (the plain calls, the example), random: money of the pool, strangers, servers that come and go, stopped and run again", (tool) => {
   it("it never says that it went through with something left, and is out once the pool has money", async () => {
     fast(); const seen: Record<string, number> = {};
     for (let seed = 1; seed <= N; seed++) {
@@ -73,7 +73,7 @@ describe("G: the quickstart, random: money of the pool, strangers, servers that 
       }, 50);
       for (; runs < 14; runs++) {
         if (runs === 8) { calm = true; poor(v, 1000n * U); s.desk.down.clear(); }
-        said = await failed(s.go(runs % 3 === 1 ? 400 : 3_000)); const gone = !s.w.exists(v.seat) || s.w.data(v.seat).every((b) => b === 0);
+        said = await failed((tool === "go" ? s.go(runs % 3 === 1 ? 400 : 3_000) : s.quick())); const gone = !s.w.exists(v.seat) || s.w.data(v.seat).every((b) => b === 0);
         const key = `${c30 ? "c30 " : ""}${said.replace(/account \w+/, "account X").replace(/[\d.]+/g, "#").slice(0, 170)} | size ${t0(t, gone)} asked ${!gone && v.at().asked}`; seen[key] = (seen[key] ?? 0) + 1;
         if (said === "it went through") { expect(gone || t.size() === 0n, `seed ${seed}`).toBe(true); expect(gone || !v.at().asked, `seed ${seed}`).toBe(true); break; }
       }

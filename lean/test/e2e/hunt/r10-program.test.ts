@@ -40,18 +40,18 @@ describe("a close that the pool asked for", () => {
     expect(t.size()).toBe(0n); expect(await t.seat()).toMatchObject({ asked: false, forced: false });
   });
   it("the quickstart closes it with an order", async () => {
-    const { s } = await forced(); expect(await failed(s.go())).toBe("it went through"); expect(s.w.tokens(s.ata)).toBeGreaterThan(98n * U);
+    const { s } = await forced(); expect(await failed(s.quick())).toBe("it went through"); expect(s.w.tokens(s.ata)).toBeGreaterThan(98n * U);
   });
   it("without the servers it goes in one run too: the program takes the pool's close at once, at a price from before it", async () => {
     const { s } = await forced(); s.desk.down.add(0).add(1).add(2); expect(await failed(s.go())).toBe("it went through"); expect(s.w.tokens(s.ata)).toBeGreaterThan(98n * U);
   });
-  it("without the servers and without a price of the last 150 slots the quickstart asks for all of it, says so, and takes out what is free; when it is filled, the next run takes the money out", async () => {
+  it("without the servers and without a price of the last 150 slots the test tool asks for all of it, says so, and takes out what is free; when it is filled, the next run takes the money out", async () => {
     const { s, t, settle } = await forced(200n); s.desk.down.add(0).add(1).add(2);
     expect(await failed(s.go())).toMatch(/^.*contracts are still open: the pool itself closes this position now.*Your money is in the trading account/); expect(asks(s)).toBe(1); expect(s.w.tokens(s.ata)).toBeGreaterThan(50n * U); expect(await t.seat()).toMatchObject({ forced: true, askQty: po.ALL });
     delete (s.w as { tick?: unknown }).tick; s.w.tick(s.x, PRICE, 20n); settle(); expect(t.size()).toBe(0n);
     expect(await failed(s.go())).toBe("it went through"); expect(s.w.tokens(s.ata)).toBeGreaterThan(98n * U);
   });
-  it("nobody fills it and the servers are away: after a minute the quickstart takes it back and asks itself", async () => {
+  it("nobody fills it and the servers are away: after a minute the test tool takes it back and asks itself", async () => {
     const { s, t, settle } = await forced(); s.desk.down.add(0).add(1).add(2); s.w.tick(s.x, PRICE, po.PUSH_LIFE + 5n);
     expect(await failed(s.go())).toMatch(/contracts are still open: a close of it is asked on the chain/); expect(await t.seat()).toMatchObject({ asked: true, forced: false }); s.w.tick(s.x, PRICE, 20n); settle();
     expect(await failed(s.go())).toBe("it went through"); expect(s.w.tokens(s.ata)).toBeGreaterThan(98n * U);

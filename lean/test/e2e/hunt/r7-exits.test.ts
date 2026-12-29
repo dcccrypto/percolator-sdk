@@ -14,7 +14,7 @@ describe("a stopped quickstart is run again", () => {
   it("money in the seat, no position, the price servers are away: it comes out", async () => {
     const s = setUp(), t = await seated(s); s.desk.down.add(0).add(1).add(2);
     expect(s.w.tokens(s.ata)).toBe(0n);
-    const said = await failed(s.go());
+    const said = await failed(s.quick());
     if (s.w.tokens(s.ata) === 0n) pays(s, t.account, 100n * U).must(); // control: the program pays without any server
     expect(said).toBe("it went through");
   });
@@ -22,7 +22,7 @@ describe("a stopped quickstart is run again", () => {
     const s = setUp(), t = await seated(s);
     expect((await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).filled).toBe(true);
     s.w.warp(s.w.market(s.x.market).maxStaleness + 10n); s.w.send([startWindDown(s.w.programs.percolator, { market: s.x.market })]).must();
-    const said = await failed(s.go());
+    const said = await failed(s.quick());
     expect(said).toBe("it went through");
   });
   it("the same, and the servers have no price (that is why it winds down): it comes out, or the text names the way that is left", async () => {
@@ -72,7 +72,7 @@ describe("the market is closed (anybody may do that to an empty one), 100 USDC a
   });
   it("the quickstart takes it out too, with the servers away", async () => {
     const s = setUp(); await seated(s); end(s); s.desk.down.add(0).add(1).add(2);
-    await s.go(); expect(s.w.tokens(s.ata)).toBe(100n * U);
+    await s.quick(); expect(s.w.tokens(s.ata)).toBe(100n * U);
   });
 });
 
@@ -128,6 +128,6 @@ describe("texts and readers", () => {
   });
   it("a word that no server has is not shown as 0xNaN", async () => {
     const s = setUp(); s.desk.odd = (_, m, say) => { if (m.t !== "order") return false; const o = po.parseOrder(Buffer.from(m.order, "base64")); say({ t: "no", id: `${o.seat.toBase58()}/${o.seq}`, code: "failed", why: "", never: true }); return true; };
-    const said = await failed(s.go()); expect(said).not.toMatch(/NaN|refused: custom/);
+    const said = await failed(s.quick()); expect(said).not.toMatch(/NaN|refused: custom/);
   });
 });

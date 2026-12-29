@@ -20,7 +20,7 @@ const locked = async () => {
 };
 /** a chain of 0.4 s a slot, a price every slot, and what `each` does ten times a second */
 const running = (s: S, each: () => Promise<void> | void) => { let n = 0, on = true; const loop = (async () => { while (on) { if (n++ % 4 === 0) s.w.tick(s.x, PRICE, 1n); await each(); await new Promise((ok) => { setTimeout(ok, 100); }); } })(); return () => { on = false; return loop; }; };
-describe("the quickstart without the price servers, as a user runs it", () => {
+describe("the plain calls without the price servers, one after the other", () => {
   it("a stranger takes every wish over at once, has the pool's part settled as early as the program lets them, and hands the pool the next crumb: one run gets the money out", async () => {
     const { s, t, other, theirs, theirSeat } = await locked(), k = s.x.keys, read = (seat: typeof theirSeat, who: typeof s.me) => po.parseSeat(k, who, seat, { owner: k.program, data: s.w.data(seat) }), mineAt = (await t.seat()).address; let marks = 0;
     const stop = running(s, async () => {
@@ -42,7 +42,7 @@ describe("the quickstart without the price servers, as a user runs it", () => {
   }, 90_000);
 });
 describe("the pool's close can be settled at any moment", () => {
-  for (const race of [true, false]) it(race ? "between a read of the quickstart and what it sends: never worse than the 10 % of the text" : "control: no race, the same price move", async () => {
+  for (const race of [true, false]) it(race ? "between a read of the plain calls and what it sends: never worse than the 10 % of the text" : "control: no race, the same price move", async () => {
     const l = await locked(), { s, t, other, theirSeat, theirs } = l; (await mark(s, t)).must(); s.w.tick(s.x, PRICE, 20n);
     const c = s.conn as never as { getLatestBlockhash: (...a: unknown[]) => Promise<unknown> }, real = c.getLatestBlockhash.bind(c); let once = race; // a keeper settles while the quickstart waited for the servers
     c.getLatestBlockhash = async (...a) => { if (once) { once = false; (await settle(s, t)).must(); } return real(...a); };
@@ -54,7 +54,7 @@ describe("the pool's close can be settled at any moment", () => {
     expect(px === 0n || px * 1000n >= m * 899n, `filled at ${px}, mark ${m}`).toBe(true);
   });
 });
-describe("in the 3 s in which the quickstart waits for servers that do not answer", () => {
+describe("in the 3 s in which the plain calls wait for servers that do not answer", () => {
   it("a keeper settles the pool's close: no wish without a limit is left on a seat that nobody closes", async () => {
     const { s, t } = await locked(); s.desk.down.clear(); s.desk.odd = (_, m) => m.t === "hello"; (await mark(s, t)).must(); s.w.tick(s.x, PRICE, 20n);
     const run = failed(s.go()); await new Promise((ok) => { setTimeout(ok, 1_500); }); (await settle(s, t)).must(); s.w.warp(1n);

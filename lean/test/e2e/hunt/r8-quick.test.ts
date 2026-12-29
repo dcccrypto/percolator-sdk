@@ -42,12 +42,12 @@ describe("run again until the money is out", () => {
 describe("every sentence is true", () => {
   it("the first transaction is refused (no SOL for the rent): the money is not said to be in a trading account", async () => {
     const s = setUp(); Object.assign(s.conn, { sendRawTransaction: async () => { throw new Error("Attempt to debit an account but found no record of a prior credit"); } });
-    const said = await failed(s.go());
+    const said = await failed(s.quick());
     expect(s.w.tokens(s.ata)).toBe(100n * U); expect(said).not.toMatch(/Your money is in the trading account/);
   });
   it("a symbol that the manifest does not have is named", async () => {
     const s = setUp(), m = s.manifest as unknown as { markets: Record<string, unknown> }; m.markets = { OTHER: m.markets.COIN };
-    const said = await failed(s.go()); expect(said).toMatch(/COIN/);
+    const said = await failed(s.quick()); expect(said).toMatch(/COIN/);
   });
 });
 

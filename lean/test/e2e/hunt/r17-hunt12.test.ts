@@ -46,7 +46,7 @@ describe("quickstart: is there always a way out", () => {
   it("no seat, and the market is ending: no money goes in", async () => {
     const s = setUp(); s.w.warp(s.w.market(s.x.market).maxStaleness + 10n); s.w.send([startWindDown(s.w.programs.percolator, { market: s.x.market })]).must();
     s.desk.odd = (_, m, say) => { if (m.t !== "order") return false; const o = po.parseOrder(Buffer.from(m.order, "base64")); say({ t: "no", id: `${o.seat.toBase58()}/${o.seq}`, code: "price", why: "", never: true }); return true; };
-    expect(await failed(s.go())).toMatch(/is ending and takes no new positions/); expect(s.sent.length).toBe(0);
+    expect(await failed(s.quick())).toMatch(/is ending and takes no new positions/); expect(s.sent.length).toBe(0);
   });
   it("cut down to nothing while a close is asked", async () => {
     for (const f of [false, true]) {

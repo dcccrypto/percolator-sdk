@@ -35,7 +35,7 @@ describe("C: stopped while its buy is on the way, run again at once", () => {
       const s = setUp(), t = await seated(s), seat = await t.seat(), o = { seat: seat.address, seq: seat.seq, qty: buy.qty, worst: buy.worst, buys: true, reduceOnly: false, madeSlot: s.w.slot, lastSlot: s.w.slot + 25n };
       const m = { t: "order", pool: s.x.keys.cfg.toBase58(), order: orderMessage(o).toString("base64"), sig: Buffer.from(signOrderIx(s.wallet, o).data.subarray(48, 112)).toString("base64"), key: s.me.toBase58(), portfolio: t.account.toBase58() };
       const real = s.conn.getMultipleAccountsInfo.bind(s.conn) as Multi; let n = 0, ok: boolean | null = null; s.conn.getMultipleAccountsInfo = (async (k: PublicKey[], c?: never) => { const r = await real(k, c); if (++n === nth) ok = s.desk.fill(m).ok; return r; }) as Multi;
-      const r = await s.go(0).then((x) => `ends well, ${Number(x.amount) / 1e6} back`, (e: Error) => `throws: ${e.message.slice(0, 90)}`), left = s.w.exists(t.account) ? s.w.portfolio(t.account) : null, pos = left?.legs.find((l) => l.side !== 0)?.rawBasis ?? 0n;
+      const r = await s.quick().then((x) => `ends well, ${Number(x.amount) / 1e6} back`, (e: Error) => `throws: ${e.message.slice(0, 90)}`), left = s.w.exists(t.account) ? s.w.portfolio(t.account) : null, pos = left?.legs.find((l) => l.side !== 0)?.rawBasis ?? 0n;
       const silent = pos > 0n && r.startsWith("ends well") && !s.lines.join("\n").match(/open/i); out.push(`${nth}: fill ${ok}; ${r}; left open ${pos}, capital ${left?.capital ?? 0n}, silent ${silent}`);
     }
     expect(out.filter((x) => x.endsWith("silent true"))).toEqual([]);

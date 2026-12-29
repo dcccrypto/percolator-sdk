@@ -10,10 +10,10 @@ for (const after of [false, true]) it(`stopped at every call of the node (${afte
   for (const until = Date.now() + 40_000; Date.now() < until; k++) {
     const s = setUp(); let n = 0, at = "";
     for (const c of CALLS) { const f = (s.conn as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>)[c]; Object.assign(s.conn, { [c]: async (...a: unknown[]) => { if (n++ === k) { at = c; if (after) await f(...a); throw new Error("node down"); } return f(...a); } }); }
-    const said = await failed(s.go()); if (!at) break;
+    const said = await failed(s.quick()); if (!at) break;
     if (said !== "it went through") stops++;
     if (said !== "it went through" && s.w.tokens(s.ata) < 99n * U && !/trading account \w+: run this program again/.test(said)) silent.push(`${k} ${at}: ${said}`);
-    if (await po.readSeat(s.conn as Connection, s.x.keys, s.me)) { const again = await failed(s.go()); if (again !== "it went through" || await po.readSeat(s.conn as Connection, s.x.keys, s.me)) stuck.push(`${k} ${at}: ${again}`); }
+    if (await po.readSeat(s.conn as Connection, s.x.keys, s.me)) { const again = await failed(s.quick()); if (again !== "it went through" || await po.readSeat(s.conn as Connection, s.x.keys, s.me)) stuck.push(`${k} ${at}: ${again}`); }
     if (s.w.tokens(s.ata) < 99n * U) stuck.push(`${k} ${at}: money ${s.w.tokens(s.ata)}`);
   }
   expect(stuck).toEqual([]); expect(silent).toEqual([]);

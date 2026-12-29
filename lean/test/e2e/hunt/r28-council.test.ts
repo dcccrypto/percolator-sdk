@@ -84,7 +84,7 @@ describe("F4: the words of the quickstart after a jump of 40 % for the user", ()
 it("F5: a pool that may ask more than 5 %: nothing is sent, and nothing leaves the wallet", async () => {
   const s = setUp(), m = s.manifest as never, core = new LeanClient(s.conn, deploymentFromManifest(m)), a = (await new CompanionClient(s.conn, companionsFromManifest(m)).getRiskPool(s.x.market, core.coreKeys))!, c = a.riskCfg;
   s.w.send([setDials(a.program, { cfg: a.cfg, riskAuth: s.x.creator.publicKey, market: a.market, lambdaBps: c.lambdaBps, kinkBps: c.kinkBps, utilMaxBps: 500n, thr: c.thr as [bigint, bigint, bigint], lev: c.lev as [bigint, bigint, bigint] })], [s.x.creator]).must();
-  expect(await failed(s.go())).toMatch(/may ask up to 6 % on top/); expect(s.sent).toEqual([]); expect(s.w.tokens(s.ata as PublicKey)).toBe(100n * U);
+  expect(await failed(s.quick())).toMatch(/may ask up to 6 % on top/); expect(s.sent).toEqual([]); expect(s.w.tokens(s.ata as PublicKey)).toBe(100n * U);
 });
 
 it("a key without its last slot, or the other way round, is refused before anything is sent: `openSeat`, `setKey` and `newSeatIxs`", () => {

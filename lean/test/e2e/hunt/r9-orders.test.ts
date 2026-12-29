@@ -23,7 +23,7 @@ it("a close that the servers refuse is asked on the chain, whatever they say", a
 it("but not when the owner's own limit is what refuses", async () => {
   for (const code of ["worst"]) {
     const { s, t } = await open(); s.desk.odd = (from, m) => { if (m.t !== "order") return false; s.desk.say(from, { t: "no", id: idOf(m), code, why: "", never: true }); return true; };
-    expect(await failed(s.go()), code).toMatch(/not closed/); expect((await t.seat()).asked, code).toBe(false);
+    expect(await failed(s.quick()), code).toMatch(/not closed/); expect((await t.seat()).asked, code).toBe(false);
   }
 });
 it("the same with the servers away", async () => {
@@ -34,13 +34,13 @@ it("the same with the servers away", async () => {
 it("the answer to the last transaction (closeSeat) is lost: what is said, and what the next run does", async () => {
   const s = setUp(), real = (s.conn as never as { sendRawTransaction: (r: Uint8Array) => Promise<string> }).sendRawTransaction; let n = 0;
   Object.assign(s.conn, { sendRawTransaction: async (raw: Uint8Array) => { const r = await real(raw); if (++n === 3) throw new Error("the node did not answer"); return r; } });
-  const said = await failed(s.go()), back = s.w.tokens(s.ata), k = s.lines.length; const again = await failed(s.go());
+  const said = await failed(s.quick()), back = s.w.tokens(s.ata), k = s.lines.length; const again = await failed(s.quick());
   expect(said).toBe("it went through"); expect(back).toBeGreaterThan(98n * U); expect(s.lines.slice(0, k).join()).toMatch(/the money is out, but the node does not say/); expect(again).toMatch(/100 are needed/);
 });
 it("a node of a group that is behind does not show the seat for one call (line 87)", async () => {
   const { s } = await open(), c = s.conn as never as { getProgramAccounts: (...a: unknown[]) => Promise<unknown> }, real = c.getProgramAccounts?.bind(c); let n = 0;
   c.getProgramAccounts = async (...a) => { const r = await real(...a); return ++n === 2 ? (Array.isArray(r) ? [] : { ...(r as object), value: [] }) : r; };
-  const said = await failed(s.go()); expect(said).toBe("it went through"); expect(s.w.tokens(s.ata)).toBeGreaterThan(98n * U);
+  const said = await failed(s.quick()); expect(said).toBe("it went through"); expect(s.w.tokens(s.ata)).toBeGreaterThan(98n * U);
 });
 
 it("a wish is left alone while the program does not give it back, with the servers away; later the run takes out what is free and asks again", async () => {
