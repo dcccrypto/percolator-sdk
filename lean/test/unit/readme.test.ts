@@ -1,4 +1,5 @@
 /** What the README shows is the example that the tests run, what it names is there, and its two formulas are the limit that they say. */
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { companions } from "../../src/index.js";
@@ -27,6 +28,9 @@ it.each([
   ["`relayPda` is `market.oracleAuth`, `percolator` is `pool.percolator`", "r40: look and crank"], ["(`seat`: its address)", "r43"], ["Getting out while the price servers are away is not in this library yet", "companions.test: the list of poolOrders"],
   ["A row's `kind` is `\"verified\"` (a Pyth feed, checked by the program), `\"user\"`\n(any token, priced by our own pushers", "r39: findMarketRecord"], ["at the worse one of the market's price and the one in the account `price`. Anybody can send it.", "r43: settleClose"], ["It can land and close nothing: when the worse one is past `worst`, or when the pool would have to take the position over at a price that Core refuses. Then the wish is over", "r43: past `worst`; r40: a fill landed and closed nothing"], ["then they end the market for everybody first. Anywhere else it throws for a position that an order can close", "r43: buildExit"],
 ])("%s (%s)", (words) => { expect(prose).toContain(words); });
+it("what README says of the raw calls is the text that r43-calls runs on the programs, line by line: who changes it goes through those rows first, then changes the number here", () => {
+  const text = all.slice(all.indexOf("## Without the price servers"), all.indexOf("## Your money and your position")); expect(text.split("\n").filter((l) => l.startsWith("| `")).length).toBe(5); expect(createHash("sha256").update(text).digest("hex").slice(0, 16)).toBe("cabce18ef34a12e4");
+});
 it("no waiting time and no distance of a price: they differ from market to market, and the program's page has them", () => {
   expect(prose.match(/\d[\d.,]* ?(%|percent|slots?|s|ms|seconds?|minutes?|min)(?![\w-])/g)).toBeNull(); expect(prose.match(/\b(second|minute|quarter|half|tenth)s?\b/g)).toBeNull(); expect(prose.match(/\d[- ](slot|second|minute|percent|hour)/g)).toBeNull();
   expect(prose.match(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty|hundred|thousand)[- ](?:\w+[- ])?(slots?|percent|prices|tries|times|updates?|hours?|bps)\b/gi)).toBeNull();
