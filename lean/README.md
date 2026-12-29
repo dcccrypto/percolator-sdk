@@ -47,37 +47,18 @@ Pass `servers.send` that key, `{ publicKey, sign(bytes) }` with a WebCrypto Ed25
 
 ## Without the price servers
 
-Nothing can be opened then, and a position can still be closed. On a user's market (`kind` "user" under "Which markets are ours") one call closes all of it:
-`left = await poolOrders.leaveWithoutServers(connection, { wallet, pool, ms: 300_000, gapBps: 500n, worst, log })`.
-It writes your wish to close on the chain, fills it itself at a price that the market's pushers make after that, and does so again until the position is gone.
-**You can stop it at any time and start it again: it goes on from what is on the chain.**
-Not for Pyth markets yet (`kind` "verified"): there it throws and sends nothing, and a close takes the single steps at the end of this section.
+Getting out while the price servers are away is not in this library yet; the Percolator app has its own way to close a position then. Nothing can be opened without them. The raw calls are here, and this is what the programs do with each:
 
-| Argument | What it is |
+| Call | What the program does |
 |---|---|
-| `wallet` | the `Keypair` that owns the seat. It signs and pays the fees of the transactions |
-| `pool` | from `addons.getRiskPool`; the one of `findSeats` does not name the accounts of the price |
-| `ms` | how long it tries. Then it takes its wish back, and that takes as long as the program and the node make it wait |
-| `gapBps` | how much worse than the price at that moment a wish may be filled, in bps. It is counted anew for each wish, so it is not a limit for the whole call |
-| `worst` | your limit for the whole call: the least a long takes for a contract, the most a short pays. It does not hold for what the pool closes itself, nor in a market that is ending, which is left at its last price. A wish of before with a looser limit is taken back first; until the program lets that, somebody else can still fill it |
-| `log` | is called with every step in words |
+| `poolOrders.askClose(pool, { seat, signer, qty, worst })` | writes on the seat (`seat`: its address) that `qty` contracts are to be closed at `worst` or better, or at any price when `worst` is left out. The wallet or a trading key signs. It closes nothing by itself, and while it stands the seat can be refused orders and withdrawals |
+| `poolOrders.settleClose(pool, { seat, portfolio, relayCfg, price })` | closes what was asked for, or a part of it, at the worse one of the market's price and the one in the account `price`. Anybody can send it. The program decides which price it takes for which wish, and refuses the others. It can land and close nothing: when the worse one is past `worst`, or when the pool would have to take the position over at a price that Core refuses. Then the wish is over |
+| `poolOrders.dropClose(pool, { seat, signer })` | takes the wish off the seat; refused while the wish is too young |
+| `feedRelay.crank(addons.programs.feedRelay, { cfg, market, source, relayPda, percolator, pool })`, behind `poolOrders.look(pool)` | can move the market's price towards the one in the account `source`. Anybody can send it. When the price moves, every open position gains or loses by it at once |
+| `riskExit.buildExit(connection, { ...pool, holderPortfolio, holderOwner })` | gives the steps that take a position out at the market's last price where the market is ending, or where nobody has priced it for more than `maxStaleness` slots: then they end the market for everybody first. Anywhere else it throws for a position that an order can close |
 
-Only `wallet` and `pool` must be given. `ms` and `gapBps` are then the numbers above, and without `worst` there is no limit.
-
-| Result | What it says |
-|---|---|
-| `out` | true: there is no position any more. What is free is in the seat, take it out with `seatWithdraw`; a gain can still be owed to it. False: look at `why`, and call it again |
-| `open` | the contracts that are still open |
-| `asked` | true: a wish of yours still stands on the chain and can hold up orders and withdrawals. The next call goes on with it or takes it back. After an error of the node one can also land a little later: when a withdrawal is refused, call it again |
-| `why`, `code` | what it is waiting for, in words, and the number of the program's last refusal; null when it is out or there was none |
-
-A close goes at the worse one of the market's price and the pushers'. When the pushers' is clearly the better one for you, the call first moves the market's towards it, for a part of its time.
-It throws when the wallet has no seat in this pool, and when the node does not answer, at the beginning or to the end.
-
-**When no price comes any more**, no call closes a position. After more than `maxStaleness` slots without one, `riskExit.buildExit` (below) leaves at the last price, and it ends the market for everybody. `poolOrders.leaveWithoutServers` never does that by itself; its `why` says when it is so.
-
-A keeper, a page whose wallet is not a `Keypair`, and whoever is on a Pyth market sends the single steps: `poolOrders.askClose`, `poolOrders.settleClose`, `poolOrders.dropClose`, `poolOrders.look` and `feedRelay.crank`. On a Pyth market only a single update of the feed can fill a wish, and somebody has to bring that one to the chain. Which one it is, when the program lets each step, and what the numbers of a refusal mean, is on the program's own page:
-[pool-orders.md](https://github.com/dcccrypto/percolator-lean/blob/rw/launch/companions/docs/pool-orders.md).
+`relayCfg` and `cfg` are `pool.feedProof.relayCfg`, `price` and `source` are `pool.feedProof.feed`; `feedProof` comes with the pool of `getRiskPool`, not with that of `findSeats`. `relayPda` is `market.oracleAuth`, `percolator` is `pool.percolator`.
+The rules, the waiting times and the numbers of a refusal are on the program's own page: [pool-orders.md](https://github.com/dcccrypto/percolator-lean/blob/rw/launch/companions/docs/pool-orders.md).
 
 ## Your money and your position
 

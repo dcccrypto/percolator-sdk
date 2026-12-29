@@ -31,7 +31,7 @@ describe.skipIf(!haveOrders).each(kinds)("README, %s market, the reader's rows",
     const a = await world(kind, long), post = still(a.s), k = a.pool, step = (...ixs: Parameters<typeof signersOf>[0]) => sendIxs(a.conn, a.s.wallet, ixs); if (!RED) await step(po.askClose(k, { ...a.mine, qty: po.ALL, worst: long ? (PRICE * 95n) / 100n : (PRICE * 105n) / 100n }));
     let landed = 0; for (let i = 0; i < 30 && a.t.size(); i++) { post(a.x, PRICE, 5n); await step(po.fresh(k, a.t.account), po.fresh(k, k.lpPortfolio), po.settleClose(k, { seat: a.mine.seat, portfolio: a.t.account, relayCfg: k.feedProof!.relayCfg, price: k.feedProof!.feed })).then(() => landed++, () => 0); } expect(landed).toBe(1); expect(await a.client.getPositions(a.t.account)).toEqual([]);
   }, 60_000);
-  for (const [who, long] of sides) it(`${who}, steps 1 to 4 as README has them (not \`asked\`: 1 again; \`asked\`: 2 at the next price, or dropClose): it closes after a missed worst, a far price and a long silence`, async () => {
+  for (const [who, long] of sides) it(`${who}, steps 1 to 4 as README had them until round 9 (not \`asked\`: 1 again; \`asked\`: 2 at the next price, or dropClose): it closes after a missed worst, a far price and a long silence`, async () => {
     const a = await world(kind, long, true); a.ask({ worst: long ? PRICE * 2n : 1n }).must(); let n = 0;
     for (; n < 200 && a.t.size(); n++) { if (n === 20) a.w.warp(300n); a.post(n < 12 ? off(long, 120n) : PRICE); await a.settle(); if (!a.t.size()) break; if (!(await a.t.seat()).asked) { if (!RED) a.ask().must(); } else if (n >= 12) a.drop(); }
     expect(a.t.size()).toBe(0n);
@@ -50,7 +50,7 @@ describe.skipIf(!haveOrders).each(kinds)("README, %s market, the reader's rows",
   for (const [who, long] of sides) it(`${who}: how far a price may be: 7 % away, the pool holding nothing, closes on a user's market only; with the pool on the other side it closes on both`, async () => {
     for (const flat of [true, false]) { const a = await world(kind, long, flat); a.ask().must(); expect(await landing(a, off(long, !RED ? 70n : user ? 120n : 40n))).toBe(true); expect(a.t.size()).toBe(flat && !user ? buy.qty : 0n); }
   });
-  for (const [who, long] of sides) it(`${who}: a pool that holds no position but is owed a gain: \`fresh\` for it may be left out, as README says`, async () => {
+  for (const [who, long] of sides) it(`${who}: a pool that holds no position but is owed a gain: \`fresh\` for it may be left out`, async () => {
     const a = await world(kind, long); for (let i = 0; i < 12; i++) a.w.tick(a.x, off(long, 30n), 4n); await other(a.s, !long, buy.qty); expect(a.w.portfolio(a.pool.lpPortfolio).legs.map((l) => l.sideName)).toEqual(["flat"]); expect(await a.client.getPositions(a.pool.lpPortfolio)).toEqual([]);
     if (!RED) a.ask().must(); expect(await a.until(30, a.w.mark(a.x))).toBe(0n);
   });

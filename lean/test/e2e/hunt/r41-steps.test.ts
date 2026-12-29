@@ -1,4 +1,4 @@
-/** The single steps of a close without the price servers as README had them before `leaveWithoutServers` (r42), followed to the letter by a program that knows nothing else (written by a reader who had not seen the work), on both kinds of market; and what the same reader found without a row. */
+/** The single steps of a close without the price servers as README had them until round 9, followed to the letter by a program that knows nothing else (written by a reader who had not seen the work), on both kinds of market; and what the same reader found without a row. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Transaction, Keypair, type TransactionInstruction } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
