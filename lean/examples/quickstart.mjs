@@ -1,12 +1,13 @@
 // node quickstart.mjs <rpc url> <manifest.json> <wallet.json> [symbol]        (Node 22 or newer)
 // Reads a market, puts 100 USDC in, buys for about 20, closes, and takes the money out again. The wallet needs some SOL for fees and 100 of the network's USDC.
-// If it stops half way, it says why. Run it again: it finds your seat, closes what is open and takes the money out. Without the price servers: "Close with your wallet" on https://percolator.trade/portfolio
+// If it stops half way, it says why. Run it again: it finds your seat, closes what is open and takes the money out. Without the price servers: "Close with your wallet" on the page below
 import { readFileSync } from "node:fs";
 import { Connection, Keypair, PublicKey } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { CompanionClient, LeanClient, companions, companionsFromManifest, customErrorCode, deploymentFromManifest, describeCompanionError, explainLeanError, sendIxs } from "@percolator/lean";
 
 const { poolOrders, orderErrorText } = companions;
+const PAGE = "https://devnet.percolator.trade/portfolio"; // the app of this launch, on devnet
 // What a pool may ask on top of the price is chosen by whoever made the pool. Above 5 % this program does not trade
 const MAX_COST_BPS = 500n;
 /** a refusal in words: of the price servers, of an add-on program, or of Core */
@@ -14,7 +15,8 @@ const words = (code) => orderErrorText(code) ?? (typeof code === "string" ? `ref
 const why = (e) => (customErrorCode(e) === null ? e.message : words(customErrorCode(e)));
 /** what the price servers say: the middle one of three prices, or of two the one that leaves more room */
 const middle = (prices, buys) => prices.toSorted((a, b) => (a < b ? -1 : 1))[buys ? 1 : prices.length - 2];
-/** What your price limit is counted from: `price`, but never worse for you than what the servers say by more than `far` %, so that a node that is wrong does not set your limit alone */
+/** What your price limit is counted from: `price`, but never worse for you than what the servers say by more than `far` %, so that a node that is wrong does not set your limit alone.
+ *  A wrong node can still move the limit of a close from 5 % to about 25 % from the servers' price. And when the token has run far ahead for you, the limit can be better than the market's price: the order is refused until that has followed */
 const fair = (price, prices, buys, far) => {
   const said = ((middle(prices, buys) ?? price) * (buys ? 100n + far : 100n - far)) / 100n;
   return prices.length > 1 && said < price === buys ? said : price;
@@ -67,6 +69,10 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
         if (order.filled) log(`bought at ${usd(order.px)}`);
         if (order.filled || !["worst", "far", "late", "busy", "twice", "price"].includes(order.code)) break;
       }
+    } else {
+      // a close with your wallet that nobody has filled in its 150 slots (about a minute) is over, but it still stops your orders and holds the money: it is taken back
+      const wish = await poolOrders.readSeat(connection, seat.pool, me);
+      if (wish?.asked && !wish.forced && wish.slot > wish.askSlot + poolOrders.PUSH_LIFE) await send([poolOrders.dropClose(seat.pool, { seat: seat.address, signer: me })]);
     }
 
     // close all of it. What was opened with the pool goes back at the price, without a cut
@@ -79,25 +85,27 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
       // it goes at the worse of two prices, the market's and the token's, so your limit is 5 % from that one
       const { prices } = await desk.look(), token = middle(prices.length === 2 ? [...prices, markPrice] : prices, !long) ?? markPrice; // so that one of two servers cannot set it alone
       const worst = (fair(token < markPrice === long ? token : markPrice, prices, !long, 20n) * (long ? 95n : 105n)) / 100n;
+      log(`closing at ${usd(worst)} or better: the market's price is ${usd(markPrice)}, the token's ${usd(token)}`);
       const order = await desk.send(connection, { wallet: me, key: wallet, buys: !long, qty: poolOrders.ALL, reduceOnly: true, worst });
       if (!order.filled) throw new Error(`not closed: ${words(order.code)}`);
       log(`closed at ${usd(order.px)}`);
     }
 
     // take out all that is free now. A gain is paid out of what the losing side has paid in, so a part of it can come later: then the seat stays
-    const { legs } = await client.getPortfolio(portfolio);
-    ({ amount } = await poolOrders.seatWithdrawable(connection, seat));
+    if ((await client.getPortfolio(portfolio)).legs.length && (await client.getMarket(symbol)).market.statusName === "Resolved") await send(await client.claimResolved({ portfolio, market })); // the market has ended: what it owes is there
+    const { legs } = await client.getPortfolio(portfolio), free = await poolOrders.seatWithdrawable(connection, seat);
+    amount = free.amount;
     if (amount > 0n) await send(poolOrders.seatWithdraw(pool, { ...(await client.vaultAccounts()), wallet: me, portfolio, holds: legs.length > 0, dest: usdc, tokenProgram: TOKEN_PROGRAM_ID, amount }));
     log(`${usd(amount)} USDC back in the wallet`);
     const rest = await client.getPortfolio(portfolio), owed = rest.legs.reduce((sum, l) => sum + l.posPnl, 0n);
-    if (owed > 0n) log(`a gain of ${usd(owed)} USDC is still owed to you: run this program again later to take it out`);
+    if (owed > 0n) log(`a gain of ${usd(owed)} USDC is still owed to you: run this program again later to take it out of the trading account ${account.toBase58()}, or go to ${PAGE}`);
     if ((await client.getPositions(portfolio)).length) throw new Error("a position is open"); // an order from before can have filled just now
-    if (!rest.legs.length && rest.capital > 0n) throw new Error(`${usd(rest.capital)} USDC are still in it`);
+    if (!rest.legs.length && rest.capital > 0n) throw new Error(`${usd(rest.capital)} USDC are still in it${free.reason ? `: ${free.reason}` : ""}`);
     if (!rest.legs.length) await send([poolOrders.closeSeat(pool, { wallet: me, portfolio })]) // empty: its rent comes back too
       .catch((e) => log(`the money is out, but the node does not say that the empty account is closed: ${why(e)}`));
   } catch (e) {
     const where = seat ? "Your money is" : "If the deposit went through, your money is"; // the answer of the node can be lost
-    throw new Error(account ? `${why(e)}. ${where} in the trading account ${account.toBase58()}: run this program again, or go to https://percolator.trade/portfolio` : why(e), { cause: e });
+    throw new Error(account ? `${why(e).replace(/\.$/, "")}. ${where} in the trading account ${account.toBase58()}: run this program again, or go to ${PAGE}` : why(e), { cause: e });
   } finally { desk?.close(); }
   if (refused) throw new Error(`the order was not filled, and the money is back in the wallet: ${refused}`);
   return { account, amount };

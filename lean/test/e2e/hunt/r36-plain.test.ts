@@ -57,6 +57,9 @@ describe.skipIf(!haveOrders)("what the program says to each plain call", () => {
   for (const [who, long] of sides) it(`settleClose, ${who}: more than 10 % from the market's price while the pool holds a part of the other side: that part closes, the wish stays, and a new one is refused with 1042`, async () => {
     const a = await world({ long }); await other(a.s, !long, buy.qty / 2n); a.ask(long ? 1n : PRICE * 9n).must(); a.post(at(long, -120n), 16n); a.settle().must(); expect(a.t.size()).toBe(buy.qty / 2n); expect((await a.own()).asked).toBe(true); expect(a.ask(1n).code).toBe(1042);
   });
+  for (const [who, long] of sides) for (const far of [-120n, -200n]) it(`settleClose, ${who}: ${-far / 10n} % from the market's price while the pool holds all of the other side: all of it closes`, async () => {
+    const a = await world({ long }); a.ask(long ? 1n : PRICE * 9n).must(); a.post(at(long, far), 16n); a.settle().must(); expect(a.t.size()).toBe(0n); expect((await a.own()).asked).toBe(false);
+  });
   it("settleClose lands and closes nothing once the 150 slots of the pool's close are over", async () => {
     const a = await world(); a.stop(); a.winner(a.seat, a.t.account).must(); a.post(PRICE, 151n); a.settle().must(); expect(a.t.size()).toBe(buy.qty); expect(await a.own()).toMatchObject({ asked: true, forced: true });
   });
