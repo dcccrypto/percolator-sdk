@@ -27,13 +27,13 @@ it("leaveWithoutServers: the numbers are the ones that it takes, the two tables 
 });
 // two addresses or two sides in the wrong places compile all the same. These words are what the named rows run on the programs: who changes one changes the other
 it.each([
-  ["`buys: false` for a long, `buys: true` for a short", "r39: closing"], ["To buy: `markPrice * (10_000n + ORDER_GAP)", "r39: the price is at most"], ["To sell: `markPrice * (10_000n - ORDER_GAP)", "r39: the price is at most"],
+  ["poolOrders.findSeats(connection, addons.programs.riskController, wallet)", "r40-kit, `found`"], ["`buys: false` for a long, `buys: true` for a short", "r39: closing"], ["To buy: `markPrice * (10_000n + ORDER_GAP)", "r39: the price is at most"], ["To sell: `markPrice * (10_000n - ORDER_GAP)", "r39: the price is at most"],
   ["`holderPortfolio`: the seat's `portfolio`, `holderOwner`: its `address`", "r41: what seatWithdrawable says is paid"], ["`holderPortfolio: pool.lpPortfolio` and `holderOwner: pool.creator`", "r41: what seatWithdrawable says is paid"],
   ["Once `statusName` is \"Resolved\", `client.claimResolved({ portfolio, market })`", "r41: what seatWithdrawable says is paid"], ["the least a long takes for a contract, the most a short pays", "r42: with a limit"], ["| true: there is no position any more.", "r42"], ["| true: a wish of yours still stands", "r42: no position, but a wish"],
   ["On a user's market (`kind` \"user\"", "r42"], ["Not for Pyth markets yet (`kind` \"verified\")", "r42: a Pyth market"], ["`riskExit.buildExit` (below) leaves at the last price, and it ends the market for everybody", "r42: no price for more than maxStaleness"], ["A row's `kind` is `\"verified\"` (a Pyth feed, checked by the program), `\"user\"`\n(any token, priced by our own pushers", "r39: findMarketRecord"], ["goes at the worse one of the market's price and the pushers'", "r42: better, worse"],
 ])("%s (%s)", (words) => { expect(prose).toContain(words); });
 it("no waiting time and no distance of a price: they differ from market to market, and the program's page has them", () => {
   expect(prose.match(/\d[\d.,]* ?(%|percent|slots?|s|ms|seconds?|minutes?|min)(?![\w-])/g)).toBeNull(); expect(prose.match(/\b(second|minute|quarter|half|tenth)s?\b/g)).toBeNull(); expect(prose.match(/\d[- ](slot|second|minute|percent|hour)/g)).toBeNull();
-  expect(prose.match(/\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty|hundred|thousand)[- ](?:\w+[- ])?(slots?|percent|prices|tries|times|updates?|hours?|bps)\b/gi)).toBeNull();
+  expect(prose.match(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty|hundred|thousand)[- ](?:\w+[- ])?(slots?|percent|prices|tries|times|updates?|hours?|bps)\b/gi)).toBeNull();
   expect(prose).toContain("https://github.com/dcccrypto/percolator-lean/blob/rw/launch/companions/docs/pool-orders.md");
 });
