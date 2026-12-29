@@ -7,7 +7,7 @@ const root = fileURLToPath(new URL("../../", import.meta.url)), FILE = `${root}t
 const WORLD = `
 import type { Connection, Keypair, PublicKey, TransactionInstruction } from "@solana/web3.js";
 import * as sdk from "../../src/index.js";
-import { CompanionClient, LeanClient, companions, companionsFromManifest, customErrorCode, deploymentFromManifest, describeCompanionError, explainLeanError, marketsOf, noOlderThan, openMarketsOf, passedMarkets, readSlotMs, sendIxs, signersOf, slotsToText } from "../../src/index.js";
+import { CompanionClient, LeanClient, companions, companionsFromManifest, customErrorCode, deploymentFromManifest, describeCompanionError, explainLeanError, leanErrorName, marketsOf, noOlderThan, openMarketsOf, passedMarkets, readSlotMs, sendIxs, signersOf, slotsToText } from "../../src/index.js";
 const { feedRelay, poolOrders, riskExit, riskExitFallback, orderErrorText } = companions, { ORDER_GAP, OrderServers } = poolOrders;
 type Is<T> = T; type Got<F extends (...a: never[]) => unknown> = Awaited<ReturnType<F>>;
 declare const connection: Connection, manifest: { orderServers: string[]; markets: Record<string, { market: string; marketId: string }> }, symbol: string, wallet: Keypair & PublicKey, key: Keypair & PublicKey, portfolioKey: Keypair;
