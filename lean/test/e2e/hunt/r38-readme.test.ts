@@ -1,4 +1,4 @@
-/** README, "A trade, call by call": its calls in its order and nothing else, on the programs. And what it says about a wish that is over. */
+/** README, "A trade, call by call": its calls in its order and nothing else, on the programs. And a wish that is over; the sentences one by one, on both kinds of market: r39. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Keypair } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
@@ -26,7 +26,7 @@ describe.skipIf(!haveOrders)("README", () => {
     await sendIxs(connection, wallet, poolOrders.seatWithdraw(pool, { ...(await client.vaultAccounts()), wallet: me, portfolio, holds, dest: ata, tokenProgram: TOKEN_PROGRAM_ID, amount }));
     expect(s.w.tokens(ata)).toBe(amount); expect(amount).toBeGreaterThan(99n * U + U / 2n); await sendIxs(connection, wallet, [poolOrders.closeSeat(pool, { wallet: me, portfolio })]); expect(await mine()).toEqual([]); expect(s.w.exists(portfolio)).toBe(false);
   });
-  it("a wish that nobody has filled within 150 slots still stops orders and withdrawals, until `dropClose` takes it back", async () => {
+  it("on a user's market: a wish that nobody has filled within 150 slots still stops orders and withdrawals, until `dropClose` takes it back", async () => {
     const s = setUp(), t = await seated(s), { w, x } = s, k = x.keys; still(s); expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true }); const [seat] = await poolOrders.findSeats(s.conn, k.program, s.me), mine = { seat: seat.address, signer: s.me };
     const close = () => t.servers.send(s.conn, { wallet: s.me, key: s.wallet, buys: false, qty: poolOrders.ALL, reduceOnly: true, worst: 1n }), take = async () => w.send(poolOrders.seatWithdraw(k, { ...(await w.client.vaultAccounts()), wallet: s.me, portfolio: t.account, holds: true, dest: s.ata, tokenProgram: TOKEN_PROGRAM_ID, amount: U }), [s.wallet]);
     w.send([poolOrders.askClose(k, { ...mine, qty: poolOrders.ALL, worst: 1n })], [s.wallet]).must(); w.warp(151n);
