@@ -1,6 +1,6 @@
 /** examples/quickstart.mjs as the README shows it, run again on a seat that is there already: it closes with an order to the price servers and takes the money out, or ends with a sentence that says why and where the money is. */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MktOff } from "../../../src/index.js";
+import { LeanClient, MktOff } from "../../../src/index.js";
 import { haveOrders } from "../launch-world.js";
 import { PRICE, U, asks, buy, failed, po, seated, setUp, still } from "./r7-kit.js";
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -37,5 +37,10 @@ describe.skipIf(!haveOrders)("examples/quickstart.mjs on a seat with a position"
     for (const [{ s }, says] of [[cut, /^the closing of a broke account has cut this position to nothing, so no order closes it\. Your money is in the trading account/], [ends, /^COIN is ending, so no order closes it\. Your money is in the trading account/]] as const) {
       let orders = 0; const n = s.sent.length; s.desk.odd = (_, m) => { if (m.t === "order") orders++; return false; }; const said = await failed(s.quick()); expect(said).toMatch(says); expect(said).toMatch(WHERE); expect([orders, s.sent.length]).toEqual([0, n]);
     }
+  });
+  it("an order from before fills after the look at the positions: it does not say that all went through, and the next run closes it", async () => {
+    const s = setUp(), t = await seated(s), real = LeanClient.prototype.getPositions; let did = false;
+    vi.spyOn(LeanClient.prototype, "getPositions").mockImplementation(async function (this: LeanClient, ...a) { const seen = await real.apply(this, a); if (!did) { did = true; expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true }); s.w.tick(s.x, (PRICE * 1005n) / 1000n, 60n); } return seen; }); // and Core has not looked at the account since
+    const said = await failed(s.quick()); expect(did).toBe(true); expect(said).toMatch(/^a position is open\. /); expect(s.w.tokens(s.ata)).toBeGreaterThan(50n * U); expect(said).toMatch(WHERE); expect(t.size()).toBe(buy.qty); expect(await failed(s.quick())).toBe("it went through"); expect(s.w.exists(t.account)).toBe(false);
   });
 });

@@ -41,5 +41,5 @@ it("the quickstart ends with a gain that is still owed: it says so", async () =>
   s.w.warp(s.w.market(s.x.market).maxStaleness + 10n); s.w.send([startWindDown(s.w.programs.percolator, { market: s.x.market })]).must();
   s.w.send((await companions.riskExit.buildExit(s.conn, { ...s.x.keys, holderPortfolio: t.account, holderOwner: (await t.seat()).address })).ixs).must();
   const said = await failed(s.quick()), owed = s.w.portfolio(t.account).legs[0]?.posPnl ?? 0n;
-  expect(owed).toBeGreaterThan(0n); expect([said, ...s.lines].join("\n")).toMatch(/owed|later|gain/);
+  expect(owed).toBeGreaterThan(0n); expect(said).toBe("it went through"); expect(s.lines.at(-1)).toMatch(/^a gain of [\d.]+ USDC is still owed to you: run this program again later/); expect(s.w.tokens(s.ata)).toBeGreaterThan(98n * U);
 });

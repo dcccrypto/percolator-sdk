@@ -69,6 +69,14 @@ describe.skipIf(!haveOrders)("examples/quickstart.mjs", () => {
     expect(s.w.tokens(s.ata)).toBe(100n * U);
   });
 
+  it("a refusal that a new look does not change: one order, no second one, and the money is back", async () => {
+    const s = setUp(); let n = 0;
+    s.desk.odd = (_, m, say) => { if (m.t !== "order") return false; const o = po.parseOrder(Buffer.from(m.order, "base64")); n++; say({ t: "no", id: `${o.seat.toBase58()}/${o.seq}`, code: "spoil", why: "", never: true }); return true; };
+    expect(await rejects(s.go())).toMatch(/^the order was not filled, and the money is back in the wallet: The price servers take no more orders/);
+    expect(n).toBe(3); // three servers, one order
+    expect(s.w.tokens(s.ata)).toBe(100n * U);
+  });
+
   for (const code of ["worst", "price"]) it(`stopped with an open position (${code}): it says where the money is; run again, it closes and takes it out`, async () => {
     const s = setUp(); let orders = 0;
     s.desk.odd = (_, m, say) => { if (m.t !== "order") return false; const o = po.parseOrder(Buffer.from(m.order, "base64")); if (!o.reduceOnly) return false; orders++; say({ t: "no", id: `${o.seat.toBase58()}/${o.seq}`, code, why: "", never: true }); return true; };
