@@ -63,7 +63,7 @@ export async function leaveWithoutServers(conn: Connection, a: LeaveArgs): Promi
   type Refused = { code: number | null; text: string } | null;
   const pool = { ...rest, feedProof }, begin = Date.now(), end = begin + ms;
   let own: Awaited<ReturnType<typeof readSeat>> = null, seen: Awaited<ReturnType<typeof see>> | null = null, misses = 0;
-  let refused: Refused = null, /** the exit from a market that is ending: refused */ stays: Refused = null, tried = false, over = false, agreed = -1n, markThen = 0n, stuck = 0, cranked = -1n, /** what was open when a fill landed */ filled = -1n, missed = false;
+  let refused: Refused = null, /** the exit from a market that is ending */ tried = false, over = false, agreed = -1n, markThen = 0n, stuck = 0, cranked = -1n, /** what was open when a fill landed */ filled = -1n, missed = false;
   /** false: refused, or nobody knows. The next round reads what has become of it. The last refusal is kept until something closes: it is the reason that is given at the end */
   const send = async (what: string, make: () => TransactionInstruction[] | Promise<TransactionInstruction[]>, closes = false): Promise<boolean> => {
     try { await sendIxs(conn, wallet, await make()); log(what); if (closes || refused?.code === null) refused = null; return true; } catch (e) {
@@ -93,7 +93,7 @@ export async function leaveWithoutServers(conn: Connection, a: LeaveArgs): Promi
     if (filled >= 0n) { missed = open === filled; filled = -1n; }
     const ended = m.status !== STATUS.ACTIVE;
     if (late && (!wish || now >= end + LAST_MS) && (!leg || !ended || tried)) {
-      const no = (ended ? stays : refused) as Refused, silent = slot - feed.publishSlot;
+      const no = refused as Refused, silent = slot - feed.publishSlot;
       const why = !leg ? null : no && no.code === null ? no.text : ended ? `the market is ending, and Core does not let this seat go: ${no?.text ?? "call it again"}` : past ? `the price, ${usd(base)}, is past your limit of ${usd(limit!)}`
         : dead ? "nobody has priced this market for long, and a close needs a new price. If none comes, riskExit.buildExit leaves at the last one, and ends the market for everybody"
         : silent > PUSH_AGE ? `the pushers have said no new price for ${silent} slots, and a close needs one that is made after it was asked` : short ? `at the pushers' price, ${usd(real)}, this seat has lost more than it has: a better price closes it, or more money in the seat`
@@ -103,7 +103,7 @@ export async function leaveWithoutServers(conn: Connection, a: LeaveArgs): Promi
     if (!leg) { if (free) await send("the wish is taken back", () => [drop()]); continue; }
     if (ended || open === 0n) {
       tried ||= ended; // no order there: everybody leaves at the last price. And a position that was cut down to nothing is cleared away
-      if (!(await send("left at the market's last price", async () => (await buildExit(conn, { ...pool, holderPortfolio: portfolio, holderOwner: address })).ixs)) && ended) { stays = refused as Refused; over = stays?.code === 107; } // that price does not change any more
+      if (!(await send("left at the market's last price", async () => (await buildExit(conn, { ...pool, holderPortfolio: portfolio, holderOwner: address })).ixs)) && ended) over = (refused as Refused)?.code === 107; // that price does not change any more
       if (wish && free) await send("the wish is taken back", () => [drop()]);
       continue;
     }
@@ -121,10 +121,10 @@ export async function leaveWithoutServers(conn: Connection, a: LeaveArgs): Promi
     const worst = ((w: bigint) => (limit !== undefined && worse(w, limit) ? limit : w > 0n ? w : 1n))((base * (long ? BPS - gapBps : BPS + gapBps)) / BPS);
     const ask = !late && !past && !short && !dead && !hold ? [askClose(pool, { ...who, qty: ALL, worst })] : [], asking = `asked to close ${usd(open)} contracts at ${usd(worst)} or better`;
     if (!wish) { if (ask.length) await send(asking, () => ask); continue; }
-    /** one whose own limit is missed the program ends at the next fill */
     const done = loose || slot > seat.ownSlot + PUSH_LIFE;
     if (done && free) { await send(ask.length ? `the old wish is taken back, ${asking}` : "the wish is taken back", () => [drop(), ...ask]); continue; }
-    if (!past && !loose && !hold && !forced && feed.publishSlot >= seat.ownSlot + PUSH_DELAY && (await settle())) { filled = open; continue; }
+    // also when the price is past its limit: then the program ends it, without a fill
+    if (!loose && !hold && !forced && feed.publishSlot >= seat.ownSlot + PUSH_DELAY && (await settle())) { filled = open; continue; }
     if (late && free) await send("the wish is taken back", () => [drop()]);
   }
 }
