@@ -47,20 +47,35 @@ Pass `servers.send` that key, `{ publicKey, sign(bytes) }` with a WebCrypto Ed25
 
 ## Without the price servers
 
-Nothing can be opened, and a position can still be closed: a wish is written on the chain, and anybody, a keeper or you, fills it at a new price. It can take more than one try.
+Nothing can be opened then, and a position can still be closed, all of it with one call:
+`left = await poolOrders.leaveWithoutServers(connection, { wallet, pool, ms: 300_000, gapBps: 500n, worst, log })`.
+It writes your wish to close on the chain, fills it itself at a price that the market's pushers make after that, and does so again until the position is gone.
+**You can stop it at any time and start it again: it goes on from what is on the chain.**
+Not for Pyth markets yet (`kind` "verified" under "Which markets are ours"): there it throws and sends nothing.
 
-1. Ask: `poolOrders.askClose(pool, { seat, signer, qty, worst })`, signed by the wallet or a trading key (`seat`: its address). Count `worst` from the token's real price: the market's own can lag behind it. Left out, any price is taken.
-2. Fill it, in one transaction: `poolOrders.fresh(pool, portfolio)` for the seat's trading account and for `pool.lpPortfolio`, each only when it holds a position, then
-   `poolOrders.settleClose(pool, { seat, portfolio, relayCfg, price })` with `relayCfg` = `pool.feedProof.relayCfg` and `price` = `pool.feedProof.feed`. (`feedProof` comes with the pool of `getRiskPool`, not with that of `findSeats`.)
-   Send this at every new price of the feed, without leaving one out: in some markets a single one can fill the wish, and it is refused before and after that.
-3. Read again, whether that was refused or not: `poolOrders.readSeat(connection, pool, wallet)` and `client.getPositions(portfolio)`. A transaction that landed does not mean that something was closed.
-4. If the position is still there, look at the seat's `asked`. False: the wish is over, begin again with 1. True: try to take the wish back with `poolOrders.dropClose(pool, { seat, signer })`. If that went through, begin again with 1; if it is refused, it is too early for it: go on with 2. What is refused has changed nothing.
-5. If 2 is refused at one new price after the other, the market itself may have had no price for long. Anybody can bring it the feed's, in a transaction of its own: `poolOrders.look(pool)` and right behind it
-   `feedRelay.crank(addons.programs.feedRelay, { cfg, market, source, relayPda, percolator, pool })` with `cfg` = `pool.feedProof.relayCfg`, `source` = `pool.feedProof.feed`, `relayPda` = `market.oracleAuth` and `percolator` = `pool.percolator`. That can move the market's price towards the feed's, and who loses by it pays at once, you too.
+| Argument | What it is |
+|---|---|
+| `wallet` | the `Keypair` that owns the seat. It signs and pays the fees of the transactions |
+| `pool` | from `addons.getRiskPool`; the one of `findSeats` does not name the accounts of the price |
+| `ms` | how long it tries. Then it takes its wish back, and that can take a little longer |
+| `gapBps` | how much worse than the price at that moment a wish may be filled, in bps. It is counted anew for each wish, so it is not a limit for the whole call |
+| `worst` | your limit for the whole call: the least a long takes for a contract, the most a short pays. It does not hold for what the pool closes itself, nor in a market that is ending, which is left at its last price |
+| `log` | is called with every step in words |
 
-A wish that stands can hold up new orders and withdrawals, also when no price can fill it any more: so do not leave one behind, also not in a market that has ended. Which price fills a wish, for how long, and how far it may be from the market's is not the same in every market. Read
-the market for its values (`client.getMarket(symbol)`: `imBps`, `mmBps`, `maxStaleness`) and its kind ("Which markets are ours"), and the program's own page for the rules:
-[pool-orders.md](https://github.com/dcccrypto/percolator-lean/blob/rw/launch/companions/docs/pool-orders.md). It also says what a keeper sends (`look`, `closeWinner` and `closeUnder` of `poolOrders`) and what the numbers of a refusal mean.
+Only `wallet` and `pool` must be given. `ms` and `gapBps` are then the numbers above, and without `worst` there is no limit.
+
+| Result | What it says |
+|---|---|
+| `out` | true: there is no position any more. The money is in the seat, take it out with `seatWithdraw`. False: call it again, or look at `why` |
+| `open` | the contracts that are still open |
+| `asked` | true: a wish of yours still stands on the chain and can hold up orders and withdrawals. The next call goes on with it or takes it back |
+| `why`, `code` | what it is waiting for, in words, and the number of the program's last refusal; null when it is out or there was none |
+
+A close goes at the worse one of the market's price and the pushers'. When the pushers' is the better one for you, the call first moves the market's towards it, for a part of its time.
+It throws when the wallet has no seat in this pool, and when the node does not answer to the end.
+
+A keeper, and a page whose wallet is not a `Keypair`, sends the single steps itself: `poolOrders.askClose`, `poolOrders.settleClose`, `poolOrders.dropClose`, `poolOrders.look` and `feedRelay.crank`. When the program lets each of them, and what the numbers of a refusal mean, is on its own page:
+[pool-orders.md](https://github.com/dcccrypto/percolator-lean/blob/rw/launch/companions/docs/pool-orders.md).
 
 ## Your money and your position
 
@@ -68,7 +83,7 @@ the market for its values (`client.getMarket(symbol)`: `imBps`, `mmBps`, `maxSta
 them when the market has ended and was closed: enough for `seatWithdraw`, which needs no price server.
 
 **A market that is ending** (`statusName` is not "Active"): open nothing there. To leave it takes no order: `riskExit.buildExit(connection, { ...pool, holderPortfolio, holderOwner })` gives the `ixs` that take a position out (`holderPortfolio`: the seat's `portfolio`, `holderOwner`: its `address`). Core refuses that for an account that has lost more than it has.
-A gain can still be owed then. When everybody's position is out, the pool's too, anybody can send `client.resolveMarket({ market })`. Once `statusName` is "Resolved", `client.claimResolved({ portfolio, market })` pays it into the trading account; then `seatWithdraw`.
+A gain can still be owed then. When everybody's position is out, the pool's too (anybody can send that: the same `riskExit.buildExit` with `holderPortfolio: pool.lpPortfolio` and `holderOwner: pool.creator`), anybody can send `client.resolveMarket({ market })`. Once `statusName` is "Resolved", `client.claimResolved({ portfolio, market })` pays it into the trading account; then `seatWithdraw`.
 
 **How am I doing?** `client.getHealth(portfolio)` gives `equity` (what the account is worth now, the locked margin in it), `maintenanceMargin`, `free` and `state` (by Core's own line, not by `closeLine`); `client.getPositions(portfolio)` size, side and worth.
 `client.getLiquidationPrice(portfolio, symbol, poolOrders.closeLine)` is the price at which a seat gets too little, or null. For what a seat pays out ask `poolOrders.seatWithdrawable`, not `client.getWithdrawable`: that one does not know the pool's own margin.
@@ -91,7 +106,7 @@ The others that change something give back one instruction or a list of them. `s
 - **A position gets smaller or goes without an order of yours.** Under `poolOrders.closeLine(market)` it can be closed by anybody; `client.deposit` into the trading account adds margin. A user's market can also close or cut positions to protect its pool, and when an account on the other side goes broke, Core cuts
   positions or ends the market. So read the position before each order, and close with `reduceOnly: true` and `qty: poolOrders.ALL`: that never turns it round.
 - **A position is cut down to nothing** (`getPositions`: `closeSize` 0). No order can close it; `riskExit.buildExit` clears it away.
-- **A close can be refused, or close only a part**: the price, the pool's money or what Core still owes can be in the way. Do not promise that everybody can close everything at any time. The known limits stand on the program's page.
+- **A close can be refused, or close only a part.** The `code` says what was in the way this time. Do not promise that everybody can close everything at any time. The known limits stand on the program's page.
 - **An exit can end a market.** When nobody has priced it for more than `maxStaleness` slots, `riskExit.buildExit` can wind the market down, for everybody: its `steps` contain `windDown` then. Say so before the user signs.
 - **A node can be behind.** After `sendIxs`, and after a fill that `send` reports, nothing that this package reads over the same connection is older than that transaction. For a transaction that was sent another way (a wallet that sends by
   itself), call `noOlderThan(connection, slot)` with the slot it landed in.

@@ -15,7 +15,7 @@ declare const client: LeanClient, addons: CompanionClient & { programs: Required
 declare const pool: companions.riskExit.PoolKeys & Required<Pick<companions.riskExit.PoolKeys, "feedProof">> & NonNullable<Got<CompanionClient["getRiskPool"]>>, market: sdk.Market & PublicKey, seat: companions.poolOrders.FoundSeat & PublicKey, riskCfg: companions.poolOrders.FoundSeat["riskCfg"];
 declare const amount: bigint, qty: bigint, worst: bigint, keyEnd: bigint, costBps: bigint, markPrice: bigint, slot: bigint, slots: bigint, place: number, number: number, code: number | string, buys: boolean, holds: boolean, e: unknown;
 declare const ixs: TransactionInstruction[];
-declare const position: Got<LeanClient["getPositions"]>[number], health: Got<LeanClient["getHealth"]>, desk: Got<companions.poolOrders.OrderServers["look"]>, own: NonNullable<Got<typeof poolOrders.readSeat>>, exit: Got<typeof riskExit.buildExit>, row: Got<CompanionClient["findMarketRecord"]>[number];
+declare const position: Got<LeanClient["getPositions"]>[number], health: Got<LeanClient["getHealth"]>, desk: Got<companions.poolOrders.OrderServers["look"]>, own: NonNullable<Got<typeof poolOrders.readSeat>>, exit: Got<typeof riskExit.buildExit>, left: Got<typeof poolOrders.leaveWithoutServers>, log: (line: string) => void, ms: number, gapBps: bigint, row: Got<CompanionClient["findMarketRecord"]>[number];
 type SendArgs = Parameters<companions.poolOrders.OrderServers["send"]>[1]; type Answer = companions.poolOrders.OrderResult;
 `;
 /** what a word or a piece stands for that is not an expression of its own. A name that is not here and does not compile is wrong */
@@ -25,12 +25,13 @@ const MEANS: Readonly<Record<string, string>> = {
   statusName: "market.statusName", prices: "desk.prices", minUsd: "desk.minUsd", send: "servers.send", "buys: false": "({ buys: false }) satisfies Partial<SendArgs>", "buys: true": "({ buys: true }) satisfies Partial<SendArgs>",
   "reduceOnly: true": "({ reduceOnly: true }) satisfies Partial<SendArgs>", "qty: poolOrders.ALL": "({ qty: poolOrders.ALL }) satisfies Partial<SendArgs>", "costBps = pool.riskCfg.spreadBps + pool.riskCfg.utilMaxBps": "(pool.riskCfg.spreadBps + pool.riskCfg.utilMaxBps) satisfies bigint",
   "filled: true": "({ filled: true }) satisfies Partial<Answer>", "{ filled: false, code }": "({ filled: false, code }) satisfies Answer", "{ publicKey, sign(bytes) }": "((x: companions.poolOrders.TradingKey) => { const { publicKey, sign } = x; void sign(new Uint8Array()); return publicKey; })",
-  feedProof: "pool.feedProof", getRiskPool: "addons.getRiskPool", findSeats: "poolOrders.findSeats", newSeatIxs: "poolOrders.newSeatIxs", asked: "own.asked", imBps: "market.imBps", mmBps: "market.mmBps", maxStaleness: "market.maxStaleness", look: "poolOrders.look", closeLine: "poolOrders.closeLine", closeWinner: "poolOrders.closeWinner",
+  feedProof: "pool.feedProof", getRiskPool: "addons.getRiskPool", findSeats: "poolOrders.findSeats", newSeatIxs: "poolOrders.newSeatIxs", imBps: "market.imBps", mmBps: "market.mmBps", maxStaleness: "market.maxStaleness", look: "poolOrders.look", closeLine: "poolOrders.closeLine", closeWinner: "poolOrders.closeWinner",
   closeUnder: "poolOrders.closeUnder", seatWithdraw: "poolOrders.seatWithdraw", equity: "health.equity", maintenanceMargin: "health.maintenanceMargin", free: "health.free", state: "health.state", getPositions: "client.getPositions",
   closeSize: "position.closeSize", steps: "exit.steps", priceGate: "riskExit.priceGate", buildTrade: "riskExit.buildTrade", windDown: `"windDown" satisfies (typeof exit.steps)[number]["op"]`, name: "describeCompanionError(number)!.name", kind: "row.kind", "\"verified\"": `"verified" satisfies typeof row.kind`, "\"user\"": `"user" satisfies typeof row.kind`,
-  null: "null satisfies typeof row.kind extends infer K ? Extract<K, null> : never", why: "row.why",
+  out: "left.out", open: "left.open", asked: "left.asked", code: "(left.code ?? code)", Keypair: "({} as Keypair) satisfies Parameters<typeof poolOrders.leaveWithoutServers>[1][\"wallet\"]", "holderPortfolio: pool.lpPortfolio": "({ holderPortfolio: pool.lpPortfolio }) satisfies Partial<Parameters<typeof riskExit.buildExit>[1]>", "holderOwner: pool.creator": "({ holderOwner: pool.creator }) satisfies Partial<Parameters<typeof riskExit.buildExit>[1]>",
+  null: "null satisfies typeof row.kind extends infer K ? Extract<K, null> : never", why: "(left.why ?? row.why)",
 };
-const KINDS: Readonly<Record<string, string>> = { client: "LeanClient", addons: "CompanionClient", servers: "companions.poolOrders.OrderServers", pool: "companions.riskExit.PoolKeys | null" };
+const KINDS: Readonly<Record<string, string>> = { left: "companions.poolOrders.LeaveResult", client: "LeanClient", addons: "CompanionClient", servers: "companions.poolOrders.OrderServers", pool: "companions.riskExit.PoolKeys | null" };
 /** files, folders and scripts of the package */
 const PLACES = ["src/core2/", "snapshot.ts", "src/client.ts", "pool.ts", "deployment.ts", "tx.ts", "src/companions/", "PINS.json", "pnpm vendor:check", "public/"];
 const host = { text: "", version: 0 }, options: ts.CompilerOptions = { ...ts.parseJsonConfigFileContent(ts.readConfigFile(`${root}tsconfig.json`, ts.sys.readFile).config, ts.sys, root).options, noEmit: true };
@@ -45,7 +46,7 @@ export function wrongNames(text: string): string[] {
   const spans = spansOf(text).filter((s) => !PLACES.includes(s)), lines = WORLD.split("\n"), at = new Map<number, string>();
   lines.push("async function all() {");
   for (const s of spans) {
-    at.set(lines.length, s); const made = /^(client|addons|servers|pool) = (.*)$/.exec(s);
+    at.set(lines.length, s); const made = /^(client|addons|servers|pool|left) = (.*)$/.exec(s);
     lines.push(`{ const x = (${Object.hasOwn(MEANS, s) ? MEANS[s] : made ? `${made[2]}) satisfies (${KINDS[made[1]]}` : s}); void x; }`);
   }
   lines.push("}", "void all;"); host.text = lines.join("\n"); host.version++;

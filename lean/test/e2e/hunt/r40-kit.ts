@@ -1,4 +1,4 @@
-/** what the rows of r40 share: a seat on either kind of market, and the steps of README with nothing but README's own checks */
+/** what the rows of r40 share: a seat on either kind of market, and the single steps of a close without the price servers */
 import { Keypair, type TransactionInstruction } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { CompanionClient, LeanClient, companionsFromManifest, deploymentFromManifest } from "../../../src/index.js";
@@ -15,7 +15,7 @@ export const world = async (kind: "verified" | "user", long?: boolean, flat = fa
   if (long !== undefined) { const r = await order({ buys: long }); if (!r.filled) throw new Error(`open: ${r.code}`); if (flat) await other(s, !long, qty); }
   const { address } = await t.seat(), mine = { seat: address, signer: s.me }, { relayCfg, feed: price } = pool.feedProof!;
   const ask = (o: { qty?: bigint; worst?: bigint } = {}) => w.send([po.askClose(pool, { ...mine, qty: po.ALL, worst: (long ?? true) ? 1n : PRICE * 9n, ...o })], [s.wallet]), drop = () => w.send([po.dropClose(pool, mine)], [s.wallet]);
-  /** step 2 as README says it: `fresh` for each account that holds a position, by `getPositions` */
+  /** the fill as a keeper sends it: `fresh` for each account that holds a position, by `getPositions` */
   const settle = async () => { const ixs: TransactionInstruction[] = []; for (const p of [t.account, pool.lpPortfolio]) if ((await client.getPositions(p)).length) ixs.push(po.fresh(pool, p)); return w.send([...ixs, po.settleClose(pool, { seat: address, portfolio: t.account, relayCfg, price })]); };
   const post = (px = PRICE, slots = 5n) => { w.warp(slots); w.post(x, px); }, places = () => w.portfolio(t.account).legs.length > 0;
   const until = async (n: number, px = PRICE) => { for (let i = 0; i < n && t.size(); i++) { post(px); await settle(); } return t.size(); };

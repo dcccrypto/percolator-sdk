@@ -1,4 +1,4 @@
-/** README, "Without the price servers", followed to the letter by a program that knows nothing else (written by a reader who had not seen the work), on both kinds of market; and what the same reader found without a row. */
+/** The single steps of a close without the price servers as README had them before `leaveWithoutServers` (r42), followed to the letter by a program that knows nothing else (written by a reader who had not seen the work), on both kinds of market; and what the same reader found without a row. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Transaction, Keypair, type TransactionInstruction } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
@@ -30,7 +30,7 @@ async function follow(a: W, o: { real: (i: number) => bigint; tick: (i: number) 
 /** a new price, with the time of the one before it in it, as Pyth writes it */
 const poster = (a: W) => { still(a.s); let last = a.w.time; return (px: bigint, slots = 5n) => { a.w.warp(slots); a.w.post(a.x, px); if (a.x.kind === "verified") { const d = a.w.data(a.x.source); d.writeBigInt64LE(last, 101); a.w.setData(a.x.source, a.w.sourceOwner, d); last = a.w.time; } }; };
 
-describe.skipIf(!haveOrders).each(kinds)("README's steps, %s market", (kind) => {
+describe.skipIf(!haveOrders).each(kinds)("the single steps, %s market", (kind) => {
   for (const [who, long] of sides) it(`${who}: closed after a few prices; also when the token is 3 % away and nobody else brings the market's price there, for \`worst\` counts from the token's; and with \`worst\` left out`, async () => {
     for (const [off, any] of [[0n, false], [30n, false], [30n, true]] as const) { const a = await world(kind, long), post = poster(a), px = pct(long, off); expect(await follow(a, { real: () => px, tick: () => post(px), any })).toBeLessThan(12); }
   });
@@ -51,7 +51,7 @@ describe.skipIf(!haveOrders).each(kinds)("README's steps, %s market", (kind) => 
     }, po = poolOrders, out = async (holderPortfolio = a.t.account, holderOwner = a.mine.seat) => w.send((await riskExit.buildExit(a.conn, { ...(await a.found()).pool, holderPortfolio, holderOwner })).ixs).must();
     await exact("open"); for (let i = 0; i < 12; i++) w.tick(a.x, pct(!long, 40n), 4n); await exact("with a gain"); expect((await po.seatWithdrawable(a.conn, await a.found())).amount).toBeLessThan((await client.getWithdrawable(a.t.account)).amount); expect((await a.take(U, false)).ok).toBe(false); // `holds: false` with a position
     stale(a); const old = await po.seatWithdrawable(a.conn, await a.found()); expect([old.amount, typeof old.reason]).toEqual([0n, "string"]); w.send(client.startWindDown({ market: a.x.market })).must(); await exact("ending"); await out(); const before = await exact("left"); expect(w.send([po.closeSeat(pool, { wallet: a.s.me, portfolio: a.t.account })], [a.s.wallet]).ok).toBe(false);
-    expect(w.send(client.resolveMarket({ market: a.x.market })).code).toBe(119); await out(pool.lpPortfolio, a.x.creator.publicKey); w.send(client.resolveMarket({ market: a.x.market })).must(); await exact("resolved"); w.send(await client.claimResolved({ portfolio: a.t.account, market: a.x.market })).must();
+    expect(w.send(client.resolveMarket({ market: a.x.market })).code).toBe(119); await out(pool.lpPortfolio, pool.creator); w.send(client.resolveMarket({ market: a.x.market })).must(); await exact("resolved"); w.send(await client.claimResolved({ portfolio: a.t.account, market: a.x.market })).must();
     const last = await exact("claimed"); expect(last).toBeGreaterThan(before); (await a.take(last)).must(); w.send([po.closeSeat(pool, { wallet: a.s.me, portfolio: a.t.account })], [a.s.wallet]).must();
   }, 90_000);
   for (const [who, long] of sides) it(`${who} that has lost more than it has: Core refuses what buildExit gives (107)`, async () => {

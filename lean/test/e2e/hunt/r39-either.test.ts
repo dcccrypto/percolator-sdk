@@ -19,7 +19,7 @@ const world = async (kind: "verified" | "user", long?: boolean, flat = false) =>
   if (long !== undefined) { expect(await order({ buys: long })).toMatchObject({ filled: true }); if (flat) { await other(s, !long, buy.qty); expect(w.portfolio(pool.lpPortfolio).legs.length).toBe(0); } }
   const { address } = await t.seat(), mine = { seat: address, signer: s.me }, { relayCfg, feed: price } = pool.feedProof!;
   const ask = (o: { qty?: bigint; worst?: bigint } = {}) => w.send([po.askClose(pool, { ...mine, qty: po.ALL, worst: far(long ?? true), ...o })], [s.wallet]), drop = () => w.send([po.dropClose(pool, mine)], [s.wallet]);
-  /** step 2 of README, "Without the price servers" */
+  /** the fill as a keeper sends it: `fresh` for each account that holds a position, and `settleClose` */
   const settle = () => w.send([...[t.account, pool.lpPortfolio].filter((p) => w.portfolio(p).legs.length).map((p) => po.fresh(pool, p)), po.settleClose(pool, { seat: address, portfolio: t.account, relayCfg, price })]);
   const post = (px = PRICE, slots = 5n) => { w.warp(slots); w.post(x, px); }, holds = () => w.portfolio(t.account).legs.length > 0;
   /** new prices, and the fill sent after each one, until the position is gone or `n` prices have come */
