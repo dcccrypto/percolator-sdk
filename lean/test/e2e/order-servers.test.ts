@@ -80,7 +80,7 @@ describe.skipIf(!haveOrders)("examples/quickstart.mjs", () => {
   for (const code of ["worst", "price"]) it(`stopped with an open position (${code}): it says where the money is; run again, it closes and takes it out`, async () => {
     const s = setUp(); let orders = 0;
     s.desk.odd = (_, m, say) => { if (m.t !== "order") return false; const o = po.parseOrder(Buffer.from(m.order, "base64")); if (!o.reduceOnly) return false; orders++; say({ t: "no", id: `${o.seat.toBase58()}/${o.seq}`, code, why: "", never: true }); return true; };
-    expect(await rejects(s.go())).toMatch(/^not closed: .*\. Your money is in the trading account \w+: run this program again, or go to https:\/\/percolator\.trade\/portfolio$/);
+    expect(await rejects(s.go())).toMatch(/^not closed: .*\. Your money is in the trading account \w+: run this program again, or go to https:\/\/devnet\.percolator\.trade\/portfolio$/);
     expect(orders).toBe(3); expect(s.w.tokens(s.ata)).toBe(0n);
     s.desk.odd = null; const { amount } = await s.go();
     expect(s.w.tokens(s.ata)).toBe(amount); expect(amount).toBeGreaterThan(99n * U);
