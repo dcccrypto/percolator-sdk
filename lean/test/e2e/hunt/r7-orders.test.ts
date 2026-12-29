@@ -27,7 +27,7 @@ describe("an order that send() calls refused", () => {
     expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toMatchObject({ filled: true, qty: buy.qty });
     expect(t.size()).toBe(buy.qty);
   });
-  it("examples/quickstart.mjs buys once", async () => {
+  it("quick.mjs buys once", async () => {
     const s = setUp(); twoNosThenFill(s, 1_000);
     await s.quick();
     expect(s.lines.filter((l) => l.startsWith("buying "))).toHaveLength(1);
@@ -52,7 +52,7 @@ describe("a node that is behind the fill", () => {
     lag.arm(3);
     expect((await client.getPositions(t.account)).map((p) => p.size)).toEqual([buy.qty]); // the user who sees no position buys again
   });
-  it("examples/quickstart.mjs goes through", async () => {
+  it("quick.mjs goes through", async () => {
     const s = setUp(), fill = s.desk.fill.bind(s.desk), many = s.conn.getMultipleAccountsInfo; let view: Map<string, unknown> | null = null, left = 0;
     s.desk.fill = (m) => {
       const o = po.parseOrder(Buffer.from(m.order, "base64")), keys = [new PublicKey(m.portfolio), s.x.market, SYSVAR_CLOCK_PUBKEY], conn = s.w.connection();

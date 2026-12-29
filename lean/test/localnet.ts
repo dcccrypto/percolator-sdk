@@ -1,5 +1,5 @@
 /**
- * The launched stack on a local validator, for trying the README's quickstart as a newcomer would: real blocks, a real connection, real price servers.
+ * The launched stack on a local validator, for trying test/e2e/quick.mjs as a newcomer would: real blocks, a real connection, real price servers.
  *   LEAN_ELF_DIR=.. LEAN_ORDERS_ELF_DIR=.. VAL=solana-test-validator npx tsx test/localnet.ts 25900 OUTDIR
  *   for i in 0 1 2: CFG=OUTDIR/server$i.json, percolator-lean/companions/orders-server/server.ts
  * It makes a user market (COIN) with a pool in LiteSVM, starts the validator (ports from the first argument on) with all its accounts, writes OUTDIR/manifest.json,

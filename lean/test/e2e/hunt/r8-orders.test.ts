@@ -26,7 +26,7 @@ describe("three refusals, one of them of an honest server that has signed", () =
     const s = setUp(), t = await seated(s), t0 = Date.now(); refusedThenFills(s, (id, say) => [0, 1, 2].forEach((i) => say(i, { t: "no", id, code: "worst", why: "", never: true })), 1e6);
     expect(await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).toEqual({ filled: false, code: "worst" }); expect(Date.now() - t0).toBeLessThan(2_000);
   });
-  it("examples/quickstart.mjs buys once", async () => {
+  it("quick.mjs buys once", async () => {
     const s = setUp(); let first: Msg | null = null; const push = s.lines.push.bind(s.lines);
     s.desk.odd = (from, m) => { if (m.t !== "order") return false; first ||= m; if (m.order !== first.order) return false; s.desk.say(from, { t: "no", id: idOf(m), code: "far", why: "" }); return true; };
     // the liar lands the kept transaction when the order is refused, or before the next one is made

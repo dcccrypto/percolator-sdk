@@ -1,4 +1,4 @@
-/** Rows of the third hunt before the public review (HUNT8: H1, M1, L1, L2, L3): one no belongs to one order, and examples/quickstart.mjs run again. */
+/** Rows of the third hunt before the public review (HUNT8: H1, M1, L1, L2, L3): one no belongs to one order, and quick.mjs run again. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type PublicKey } from "@solana/web3.js";
 import { PRICE, U, buy, failed, idOf, po, seated, setUp, type S, still } from "./r7-kit.js";

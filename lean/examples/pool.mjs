@@ -1,4 +1,4 @@
-// Puts 5 USDC into the pool behind a market and asks for it back. Called with what quickstart.mjs sets up: the connection, the client and the wallet.
+// Puts 5 USDC into the pool behind a market and asks for it back. `client` is a LeanClient.
 import { Keypair } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { readSlotMs, sendIxs, slotsToText } from "@percolator/lean";

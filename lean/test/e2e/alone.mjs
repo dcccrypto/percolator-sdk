@@ -1,4 +1,4 @@
-// A tool of the tests, not a part of the package: `examples/quickstart.mjs`, and behind it the whole way out with the plain calls (askClose, crank, settleClose, dropClose ...) when the price servers are away,
+// A tool of the tests, not a part of the package: `quick.mjs`, and behind it the whole way out with the plain calls (askClose, crank, settleClose, dropClose ...) when the price servers are away,
 // for a market in any state. It shows on the real programs that those calls bring a seat out. The page does it with "Close with your wallet".
 import { Connection, Keypair, PublicKey } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";

@@ -1,4 +1,4 @@
-/** Rows of the hunt before the public review (HUNT6: L9). examples/quickstart.mjs: the node fails at its k-th call, for every k; then the program is run again. The money has to come back, and a stop has to say where the money is. */
+/** Rows of the hunt before the public review (HUNT6: L9). quick.mjs: the node fails at its k-th call, for every k; then the program is run again. The money has to come back, and a stop has to say where the money is. */
 import { afterEach, expect, it, vi } from "vitest";
 import { type Connection } from "@solana/web3.js";
 import { U, failed, po, setUp } from "./r7-kit.js";

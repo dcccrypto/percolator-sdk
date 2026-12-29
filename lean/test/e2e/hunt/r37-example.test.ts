@@ -1,4 +1,4 @@
-/** examples/quickstart.mjs as the README shows it, run again on a seat that is there already: it closes with an order to the price servers and takes the money out, or ends with a sentence that says why and where the money is. */
+/** quick.mjs, a tool of the tests that shall become an example, run again on a seat that is there already: it closes with an order to the price servers and takes the money out, or ends with a sentence that says why and where the money is. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LeanClient, MktOff, clearDeadLeg, companions, refreshPortfolio, resolveMarket, startWindDown } from "../../../src/index.js";
 import { haveOrders } from "../launch-world.js";
@@ -12,7 +12,7 @@ const world = async (long = true) => {
 };
 const sides = [["a long", true], ["a short", false]] as const, WHERE = /\. Your money is in the trading account \w+: run this program again, or go to https:\/\/devnet\.percolator\.trade\/portfolio$/;
 
-describe.skipIf(!haveOrders)("examples/quickstart.mjs on a seat with a position", () => {
+describe.skipIf(!haveOrders)("test/e2e/quick.mjs on a seat with a position", () => {
   for (const [who, long] of sides) for (const move of [0n, 40n, -40n, -90n]) it(`${who}, the token ${move / 10n} % for it, the market's price behind: closed with one order, the seat closed, the money back but for the way`, async () => {
     const { s, t, w } = await world(long), px = at(long, move); still(s); w.warp(1n); w.post(s.x, px); s.desk.price = px; expect(await failed(s.quick())).toBe("it went through");
     const lost = move < 0n ? (buy.qty * PRICE * -move) / 1000n / U : 0n; expect(w.exists(t.account)).toBe(false); expect(asks(s)).toBe(0); expect(w.tokens(s.ata)).toBeGreaterThan(99n * U + U / 2n - lost); expect(w.tokens(s.ata)).toBeLessThanOrEqual(100n * U + U);

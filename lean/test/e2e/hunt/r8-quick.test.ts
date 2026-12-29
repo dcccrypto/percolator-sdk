@@ -1,4 +1,4 @@
-/** Rows of the second hunt before the public review (HUNT7: M2, M3, L3, L4, L5): examples/quickstart.mjs run again until the money is out, and findSeats. */
+/** Rows of the second hunt before the public review (HUNT7: M2, M3, L3, L4, L5): quick.mjs run again until the money is out, and findSeats. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Keypair, type PublicKey } from "@solana/web3.js";
 import { PRICE, U, buy, failed, po, seated, setUp, type S } from "./r7-kit.js";

@@ -1,4 +1,5 @@
-// node quickstart.mjs <rpc url> <manifest.json> <wallet.json> [symbol]        (Node 22 or newer)
+// A tool of the tests, not a part of the package: a whole trade with the order servers. As an example for users it comes in its own PR.
+// node quick.mjs <rpc url> <manifest.json> <wallet.json> [symbol]        (Node 22 or newer)
 // Reads a market, puts 100 USDC in, buys for about 20, closes, and takes the money out again. The wallet needs some SOL for fees and 100 of the network's USDC.
 // If it stops half way, it says why. Run it again: it finds your seat, closes what is open and takes the money out. Without the price servers: "Close with your wallet" on the page below
 import { readFileSync } from "node:fs";
@@ -111,7 +112,7 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
   return { account, amount };
 }
 
-if (process.argv[1]?.endsWith("quickstart.mjs")) {
+if (process.argv[1]?.endsWith("quick.mjs")) {
   const [rpc, manifest, wallet, symbol] = process.argv.slice(2), json = (f) => JSON.parse(readFileSync(f, "utf8")), m = json(manifest);
   await quickstart(new Connection(rpc, "confirmed"), m, Keypair.fromSecretKey(Uint8Array.from(json(wallet))), symbol ?? Object.keys(m.markets)[0]);
 }

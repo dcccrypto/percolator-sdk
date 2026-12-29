@@ -23,7 +23,7 @@ function node(w: LaunchWorld, x: Launched, price: () => bigint): Connection & { 
   });
 }
 
-describe.skipIf(!haveAddons)("examples/quickstart.mjs", () => {
+describe.skipIf(!haveAddons)("test/e2e/older-pool.mjs", () => {
   for (const kind of ["verified", "user"] as const) {
     it(`${kind} market: deposit, open, close, withdraw`, async () => {
       const w = new LaunchWorld(), x = kind === "verified" ? w.verified() : w.userMarket(), wallet = Keypair.generate(), me = wallet.publicKey, mint = w.mint.publicKey, ata = getAssociatedTokenAddressSync(mint, me);

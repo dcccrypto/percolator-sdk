@@ -7,7 +7,7 @@ import { LaunchWorld, haveOrders, ORDERS_DIR, type Launched } from "./launch-wor
 import { OrderDesk } from "./order-desk.js";
 import { stackManifest } from "./manifest.js";
 // @ts-expect-error a plain .mjs example without types
-import { quickstart as run } from "../../examples/quickstart.mjs";
+import { quickstart as run } from "./quick.mjs";
 import { companions, signOrderBytes } from "./order-key.js";
 
 const { poolOrders: po } = companions, PRICE = ROUND + 37n;
@@ -42,7 +42,7 @@ const buy = { buys: true, qty: U / 5n, worst: (PRICE * 103n) / 100n };
 const rejects = (p: Promise<unknown>) => p.then(() => { throw new Error("it went through"); }, (e: Error) => e.message);
 afterEach(() => { vi.unstubAllGlobals(); });
 
-describe.skipIf(!haveOrders)("examples/quickstart.mjs", () => {
+describe.skipIf(!haveOrders)("test/e2e/quick.mjs", () => {
   for (const kind of ["verified", "user"] as const) it(`${kind} market: seat, deposit, open, close, withdraw, and the rent back`, async () => {
     const s = setUp(kind), { account, amount } = await s.go();
     expect(s.lines[2]).toMatch(/^buying .*the pool asks at most [\d.]+ % on top, the worst price taken is/);
@@ -80,7 +80,7 @@ describe.skipIf(!haveOrders)("examples/quickstart.mjs", () => {
   for (const code of ["worst", "price"]) it(`stopped with an open position (${code}): it says where the money is; run again, it closes and takes it out`, async () => {
     const s = setUp(); let orders = 0;
     s.desk.odd = (_, m, say) => { if (m.t !== "order") return false; const o = po.parseOrder(Buffer.from(m.order, "base64")); if (!o.reduceOnly) return false; orders++; say({ t: "no", id: `${o.seat.toBase58()}/${o.seq}`, code, why: "", never: true }); return true; };
-    expect(await rejects(s.go())).toMatch(/^not closed: .*\. Your money is in the trading account \w+: run this program again, or go to https:\/\/percolator\.trade\/portfolio$/);
+    expect(await rejects(s.go())).toMatch(/^not closed: .*\. Your money is in the trading account \w+: run this program again, or go to https:\/\/devnet\.percolator\.trade\/portfolio$/);
     expect(orders).toBe(3); expect(s.w.tokens(s.ata)).toBe(0n);
     s.desk.odd = null; const { amount } = await s.go();
     expect(s.w.tokens(s.ata)).toBe(amount); expect(amount).toBeGreaterThan(99n * U);
