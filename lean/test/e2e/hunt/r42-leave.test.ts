@@ -35,8 +35,9 @@ async function steps(a: W, long: boolean, px: () => bigint, pass: (ms: number) =
 }
 describe.skipIf(!haveOrders)("leaveWithoutServers", () => {
   for (const [who, long] of sides) for (const off of [5n, 30n, 120n]) it(`${who}, the token ${Number(off) / 10} % better than the market and nobody cranks: out at nearly the token's price${off > 10n ? "; the steps of before stay in" : ""}`, async () => {
-    const px = pct(!long, off), a = await world("user", long), c = clock(a, { every: () => 5, px: () => px }), before = a.w.mark(a.x), r = await leave(a);
-    expect(r, r.lines.join("\n")).toMatchObject({ out: true, asked: false }); const mark = a.w.mark(a.x); if (off > 10n) expect(long ? mark > before : mark < before).toBe(true); else expect(r.lines.filter((l) => /nearer/.test(l))).toEqual([]); expect((long ? px - mark : mark - px) * 100n).toBeLessThanOrEqual(mark);
+    const px = pct(!long, off), a = await world("user", long), c = clock(a, { every: () => 5, px: () => px }), before = a.w.mark(a.x); c.pass(5_000); const r = await leave(a);
+    expect(r, r.lines.join("\n")).toMatchObject({ out: true, asked: false }); const mark = a.w.mark(a.x); if (off > 10n) expect(long ? mark > before : mark < before).toBe(true); else expect(r.lines.filter((l) => /nearer/.test(l))).toEqual([]);
+    const steps1 = r.lines.filter((l) => /nearer/.test(l)).length, asked = r.lines.findIndex((l) => /asked to close/.test(l)); expect(steps1).toBeLessThanOrEqual(c.s() / 5 + 1); if (off > 100n) expect(asked).toBeGreaterThan(4); expect((long ? px - mark : mark - px) * 100n).toBeLessThanOrEqual(mark);
     vi.restoreAllMocks(); vi.unstubAllGlobals(); const b = await world("user", long), d = clock(b, { every: () => 5, px: () => px }); const out = await steps(b, long, () => px, d.pass, 40); expect(out).toBe(off < 10n);
   }, 60_000);
   for (const [who, long] of sides) for (const off of [5n, 30n, 90n, 120n, 300n]) it(`${who}, the token ${Number(off) / 10} % worse than the market`, async () => {
@@ -51,15 +52,18 @@ describe.skipIf(!haveOrders)("leaveWithoutServers", () => {
     for (const [, long] of sides) { const a = await world("verified", long), n = a.s.sent.length; await expect(leave(a)).rejects.toThrow(/not for Pyth markets yet/); expect(a.s.sent.length).toBe(n); expect((await a.t.seat()).asked).toBe(false); }
   });
   for (const [who, long] of sides) it(`${who}: the pushers are silent: it says that after its time, takes the wish back, and a call after they are back gets out`, async () => {
-    const a = await world("user", long); let on = false; const c = clock(a, { every: () => (on ? 5 : 1e9), px: () => PRICE }), r = await leave(a, { ms: 60_000 }); expect(r).toMatchObject({ out: false, open: buy.qty, asked: false, why: expect.stringMatching(/pushers have said no new price for \d+ slots/) }); expect(c.s()).toBeLessThan(105); expect((await a.t.seat()).asked).toBe(false); expect(r.lines.filter((l) => /taken back.*not now/.test(l))).toEqual([]);
+    const a = await world("user", long); let on = false; const c = clock(a, { every: () => (on ? 5 : 1e9), px: () => PRICE }), r = await leave(a, { ms: 60_000 }); expect(r).toMatchObject({ out: false, open: buy.qty, asked: false, why: expect.stringMatching(/pushers have said no new price for \d+ slots/) }); expect(c.s()).toBeLessThan(75); expect((await a.t.seat()).asked).toBe(false); expect(r.lines.filter((l) => /taken back.*not now/.test(l))).toEqual([]);
     vi.restoreAllMocks(); vi.unstubAllGlobals(); on = true; clock(a, { every: () => 5, px: () => PRICE }); expect(await leave(a)).toMatchObject({ out: true });
   }, 60_000);
   for (const [who, long] of sides) for (const off of [3n, 300n]) it(`${who}, a market without a price for more than maxStaleness, the token ${Number(off) / 10} % worse: out, and the market goes on`, async () => {
     const a = await world("user", long); stale(a); clock(a, { every: () => 5, px: () => pct(long, off) }); const r = await leave(a); expect(r, r.lines.join("\n")).toMatchObject({ out: true, asked: false }); expect(a.w.market(a.x.market).statusName).toBe("Active");
   }, 60_000);
-  for (const [who, long] of sides) it(`${who}, with a limit that the price does not reach: nothing is closed, the reason is the limit, no wish is left; a wish of before without a limit is taken back`, async () => {
-    for (const before of [false, true]) { const a = await world("user", long); if (before) a.ask().must(); clock(a, { every: () => 5, px: () => pct(long, 30n) }); const r = await leave(a, { worst: pct(long, 20n), ms: 60_000 }); expect(r, r.lines.join("\n")).toMatchObject({ out: false, open: buy.qty, asked: false, why: expect.stringMatching(/past your limit/) }); expect(a.t.size()).toBe(buy.qty); }
-    const b = await world("user", long); clock(b, { every: () => 5, px: () => pct(long, 30n) }); expect(await leave(b, { worst: pct(long, 40n) })).toMatchObject({ out: true });
+  for (const [who, long] of sides) it(`${who}, with a limit that the price does not reach: nothing is closed or asked, the market is not moved against it, the reason is the limit; a wish of before without a limit is taken back as soon as the program lets it`, async () => {
+    for (const before of [false, true]) {
+      const a = await world("user", long), mark = a.w.mark(a.x); if (before) a.ask().must(); const c = clock(a, { every: () => 5, px: () => pct(long, 30n), onPause: () => { if (c.s() > 30) void a.settle(); } }); c.pass(5_000); const r = await leave(a, { worst: pct(long, 20n), ms: 60_000 });
+      expect(r, r.lines.join("\n")).toMatchObject({ out: false, open: buy.qty, asked: false, why: expect.stringMatching(/past your limit/) }); expect(a.t.size()).toBe(buy.qty); expect(a.w.mark(a.x)).toBe(mark); expect(r.lines).toEqual(before ? ["the wish is taken back"] : []);
+    }
+    const b = await world("user", long), worst = pct(long, 40n); clock(b, { every: () => 5, px: () => pct(long, 30n) }).pass(5_000); const r = await leave(b, { worst }); expect(r).toMatchObject({ out: true }); expect(r.lines.join("\n")).toContain(`asked to close 0.2 contracts at ${Number(worst) / 1e6} or better`);
   }, 60_000);
   for (const [who, long] of sides) for (const off of [0n, 150n, 300n]) it(`${who}, the pool holds nothing or half of the other side, the token ${Number(off) / 10} % worse: out`, async () => {
     for (const half of [false, true]) { const a = await world("user", long, !half); if (half) await other(a.s, !long, buy.qty / 2n); clock(a, { every: () => 5, px: () => pct(long, off) }); const r = await leave(a); expect(r, r.lines.join("\n")).toMatchObject({ out: true, asked: false }); }
@@ -86,6 +90,7 @@ describe.skipIf(!haveOrders)("leaveWithoutServers", () => {
   for (const [who, long] of sides) for (const rest of ["now", "over"] as const) it(`${who}: the pool is closing the seat itself (${rest}): out`, async () => {
     const a = await world("user", long), k = a.pool, d = a.w.data(k.cfg); d.writeBigUInt64LE(40_000n * U, 392); d.writeBigUInt64LE(a.w.mark(a.x), 400); d.writeBigUInt64LE(a.w.slot, 408); a.w.setData(k.cfg, k.program, d);
     a.w.send([po.closeWinner(k, { seat: a.mine.seat, portfolio: a.t.account })]).must(); expect((await a.t.seat()).forced).toBe(true); clock(a, { every: () => 5, px: () => pct(!long, 30n) }).pass(rest === "now" ? 0 : 61_000);
+    if (rest === "now") { const b = await world("user", long), d = b.w.data(b.pool.cfg); d.writeBigUInt64LE(40_000n * U, 392); d.writeBigUInt64LE(b.w.mark(b.x), 400); d.writeBigUInt64LE(b.w.slot, 408); b.w.setData(b.pool.cfg, b.pool.program, d); b.w.send([po.closeWinner(b.pool, { seat: b.mine.seat, portfolio: b.t.account })]).must(); clock(b, { every: () => 5, px: () => PRICE }); expect(await leave(b, { worst: pct(!long, 200n) })).toMatchObject({ out: true }); vi.restoreAllMocks(); vi.unstubAllGlobals(); clock(a, { every: () => 5, px: () => pct(!long, 30n) }); }
     if (rest === "now") { const none = await leave(a, { ms: 0 }); expect(none).toMatchObject({ out: false, open: buy.qty, asked: false }); }
     const r = await leave(a, { worst: long ? PRICE / 2n : PRICE * 2n }); expect(r, r.lines.join("\n")).toMatchObject({ out: true, asked: false }); expect(a.t.size()).toBe(0n);
   }, 60_000);
@@ -110,12 +115,20 @@ describe.skipIf(!haveOrders)("leaveWithoutServers", () => {
       const c = clock(a, { every: () => 1e9, px: () => PRICE }), r = await leave(a, { ms: 60_000 }); expect(r, r.lines.join("\n")).toMatchObject({ out: false, asked: all, why: expect.stringMatching(all ? /no room/ : /no new price/) }); expect(c.s()).toBeLessThan(110);
     }
   });
+  it("no price for long, and none comes: no wish is written, for nothing could fill it. Without time (`ms: 0`): a wish that stands is filled or taken back, and the market is not moved", async () => {
+    const a = await world("user", true); stale(a); clock(a, { every: () => 1e9, px: () => PRICE }); const r = await leave(a, { ms: 60_000 }); expect(r).toMatchObject({ out: false, asked: false, why: expect.stringMatching(/no new price/) }); expect(r.lines.filter((l) => /asked to close/.test(l))).toEqual([]); vi.restoreAllMocks(); vi.unstubAllGlobals();
+    const b = await world("user", true), mark = b.w.mark(b.x); b.ask().must(); clock(b, { every: () => 5, px: () => pct(false, 30n) }).pass(5_000); expect(await leave(b, { ms: 0 })).toMatchObject({ out: true, asked: false }); expect(b.w.mark(b.x)).toBe(mark);
+  });
+  for (const [who, long] of sides) it(`${who}, somebody has cut the pool's position past the controller, so the market's price waits for a look: the call looks, and it moves`, async () => {
+    const a = await world("user", long), d = a.w.data(a.pool.cfg), v = d.readBigUInt64LE(416), low = (1n << 62n) - 1n; expect(v & low).toBeGreaterThan(0n); d.writeBigUInt64LE((v & ~low) | ((v & low) * 2n), 416); a.w.setData(a.pool.cfg, a.pool.program, d); const before = a.w.mark(a.x); clock(a, { every: () => 5, px: () => pct(!long, 30n) });
+    expect(await leave(a)).toMatchObject({ out: true }); expect(long ? a.w.mark(a.x) - before : before - a.w.mark(a.x)).toBeGreaterThan(PRICE / 100n);
+  });
   it("a wallet that cannot pay the fee: it says what the node said", async () => {
     const a = await world("user", true); clock(a, { every: () => 5, px: () => PRICE }); (a.conn as never as Record<string, unknown>).sendRawTransaction = async () => { throw new Error("Attempt to debit an account but found no record of a prior credit."); };
     expect(await leave(a, { ms: 10_000 })).toMatchObject({ out: false, open: buy.qty, asked: false, code: null, why: expect.stringMatching(/debit an account/) });
   });
   for (const [who, long] of sides) it(`${who}, the token 12 % better, but the pool is at its stop and the market's price waits: it does not wait with it for long, and is out at the market's; and what is free then goes to the wallet`, async () => {
-    const a = await world("user", long), k = a.pool, d = a.w.data(k.cfg); d.writeBigUInt64LE(40_000n * U, 392); d.writeBigUInt64LE(a.w.mark(a.x), 400); d.writeBigUInt64LE(a.w.slot, 408); a.w.setData(k.cfg, k.program, d); const c = clock(a, { every: () => 5, px: () => pct(!long, 120n) }), before = a.w.mark(a.x), r = await leave(a);
+    const a = await world("user", long), k = a.pool, d = a.w.data(k.cfg); d.writeBigUInt64LE(40_000n * U, 392); d.writeBigUInt64LE(a.w.mark(a.x), 400); d.writeBigUInt64LE(a.w.slot, 408); a.w.setData(k.cfg, k.program, d); const c = clock(a, { every: () => 5, px: () => pct(!long, 120n) }), before = a.w.mark(a.x); c.pass(5_000); const r = await leave(a);
     expect(r, r.lines.join("\n")).toMatchObject({ out: true, asked: false }); expect(a.w.mark(a.x)).toBe(before); expect(c.s()).toBeLessThan(60); const { amount } = await po.seatWithdrawable(a.conn, await a.found()); expect(amount).toBeGreaterThan(90n * U); (await a.take(amount)).must();
   });
   for (const [who, long] of sides) it(`${who}: a keeper cranks, fills and takes part in it all the while, and the call runs twice at once: both say out`, async () => {

@@ -109,8 +109,8 @@ export async function leaveWithoutServers(conn: Connection, a: LeaveArgs): Promi
     const worst = ((w: bigint) => (limit !== undefined && worse(w, limit) ? limit : w > 0n ? w : 1n))((base * (long ? BPS - gapBps : BPS + gapBps)) / BPS);
     const ask = !late && !past && !dead && !hold ? [askClose(pool, { ...who, qty: ALL, worst })] : [], asking = `asked to close ${usd(open)} contracts at ${usd(worst)} or better`;
     if (!wish) { if (ask.length) await send(asking, () => ask); continue; }
-    /** no price fills it any more, or one that you do not want could */
-    const done = slot > seat.ownSlot + PUSH_LIFE || (seat.askWorst !== 0n && worse(base, seat.askWorst)) || (limit !== undefined && (seat.askWorst === 0n || worse(seat.askWorst, limit)));
+    /** its time is over, or a price that you do not want could fill it. One whose own limit is missed the program ends at the next fill */
+    const done = slot > seat.ownSlot + PUSH_LIFE || (limit !== undefined && (seat.askWorst === 0n || worse(seat.askWorst, limit)));
     if (done && free) { await send(ask.length ? `the old wish is taken back, ${asking}` : "the wish is taken back", () => [drop(), ...ask]); continue; }
     if (!past && !hold && !forced && feed.publishSlot >= seat.ownSlot + PUSH_DELAY && (await settle())) continue;
     if (late && free) await send("the wish is taken back", () => [drop()]);
