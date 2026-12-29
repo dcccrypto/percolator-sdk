@@ -76,7 +76,7 @@ It throws when the wallet has no seat in this pool, and when the node does not a
 
 **When no price comes any more**, no call closes a position. After more than `maxStaleness` slots without one, `riskExit.buildExit` (below) leaves at the last price, and it ends the market for everybody. `poolOrders.leaveWithoutServers` never does that by itself; its `why` says when it is so.
 
-A keeper, a page whose wallet is not a `Keypair`, and whoever is on a Pyth market sends the single steps: `poolOrders.askClose`, `poolOrders.settleClose`, `poolOrders.dropClose`, `poolOrders.look` and `feedRelay.crank`. When the program lets each of them, and what the numbers of a refusal mean, is on its own page:
+A keeper, a page whose wallet is not a `Keypair`, and whoever is on a Pyth market sends the single steps: `poolOrders.askClose`, `poolOrders.settleClose`, `poolOrders.dropClose`, `poolOrders.look` and `feedRelay.crank`. On a Pyth market one single update of the feed can fill a wish, and somebody has to bring that one to the chain. Which one it is, when the program lets each step, and what the numbers of a refusal mean, is on the program's own page:
 [pool-orders.md](https://github.com/dcccrypto/percolator-lean/blob/rw/launch/companions/docs/pool-orders.md).
 
 ## Your money and your position
