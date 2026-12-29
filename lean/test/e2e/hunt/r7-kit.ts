@@ -28,6 +28,10 @@ export function setUp(kind: "verified" | "user" = "user", dir = ORDERS_DIR, befo
   return { w, x, wallet, me, ata, desk, conn, lines, sent, manifest, go };
 }
 export type S = ReturnType<typeof setUp>;
+/** the pushers stand still from here on: what lands moves the clock and brings no new price. Gives back what makes one price by hand */
+export const still = (s: S) => { const post = s.w.tick.bind(s.w); s.w.tick = ((_: unknown, __: unknown, slots = 2n) => s.w.warp(slots)) as never; return post; };
+/** how many wishes to close the user has written */
+export const asks = (s: S) => s.sent.flatMap((x) => x.instructions).filter((x) => x.programId.equals(s.x.keys.program) && x.data[0] === 15).length;
 export async function seated(s: S, key?: PublicKey, keyEnd?: bigint) {
   const account = Keypair.generate(), core = s.w.client;
   s.w.send([...po.newSeatIxs(s.x.keys, { wallet: s.me, portfolio: account.publicKey, key, keyEnd }),

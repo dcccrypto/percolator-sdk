@@ -1,7 +1,7 @@
 /** Rows of the third hunt before the public review (HUNT8: H1, M1, L1, L2, L3): one no belongs to one order, and examples/quickstart.mjs run again. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type PublicKey } from "@solana/web3.js";
-import { PRICE, U, buy, failed, idOf, po, seated, setUp, type S } from "./r7-kit.js";
+import { PRICE, U, buy, failed, idOf, po, seated, setUp, type S, still } from "./r7-kit.js";
 afterEach(() => { vi.unstubAllGlobals(); });
 const settle = (s: S, seat: PublicKey, account: PublicKey) => s.w.send([po.fresh(s.x.keys, account), po.fresh(s.x.keys, s.x.keys.lpPortfolio), po.settleClose(s.x.keys, { seat, portfolio: account, relayCfg: s.x.relayCfg, price: s.x.source })]);
 const open = async () => { const s = setUp(), t = await seated(s); await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy }); return { s, t }; };
@@ -44,7 +44,7 @@ it("a node of a group that is behind does not show the seat for one call (line 8
 });
 
 it("a wish is left alone while the program does not give it back, with the servers away; later the run takes out what is free and asks again", async () => {
-  const { s, t } = await open(); s.desk.down.add(0).add(1).add(2); await failed(s.go()); const a = await t.seat();
+  const { s, t } = await open(); s.desk.down.add(0).add(1).add(2); still(s); await failed(s.go()); const a = await t.seat();
   s.w.warp(30n); await failed(s.go()); expect((await t.seat()).askSlot).toBe(a.askSlot);
   s.w.warp(40n); await failed(s.go()); expect((await t.seat()).askSlot).toBeGreaterThan(a.askSlot);
 });

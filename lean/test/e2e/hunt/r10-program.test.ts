@@ -1,7 +1,7 @@
 /** The program after the audit of 25 Dec: the line at which a pool closes a seat (CloseUnder), and a close that the pool asked for (CloseWinner), in the reads and in the quickstart. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
-import { PRICE, U, buy, failed, po, seated, setUp, type S } from "./r7-kit.js";
+import { PRICE, U, asks, buy, failed, po, seated, setUp, still, type S } from "./r7-kit.js";
 import { jump } from "./jump.js";
 import { LeanClient, deploymentFromManifest } from "../../../src/index.js";
 import { closeUnder } from "../../../src/companions/orders.js"; // a keeper's: not offered by the package
@@ -21,9 +21,9 @@ describe("the price at which a pool closes a seat", () => {
   });
 });
 describe("a close that the pool asked for", () => {
-  const forced = async (): Promise<{ s: S; t: T; settle: () => void }> => {
+  const forced = async (/** slots since the last price of the pushers */ old = 0n): Promise<{ s: S; t: T; settle: () => void }> => {
     const s = setUp(), t = await seated(s), address = (await t.seat()).address, cfg = s.x.keys.cfg;
-    expect((await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).filled).toBe(true);
+    expect((await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).filled).toBe(true); if (old) { still(s); s.w.warp(old); }
     const b = s.w.data(cfg); b.writeBigUInt64LE(20_000n * U, 392); s.w.setData(cfg, s.x.keys.program, b); // the pool has lost a lot
     s.w.send([po.closeWinner(s.x.keys, { seat: address, portfolio: t.account })]).must();
     return { s, t, settle: () => s.w.send([po.fresh(s.x.keys, t.account), po.fresh(s.x.keys, s.x.keys.lpPortfolio), po.settleClose(s.x.keys, { seat: address, portfolio: t.account, relayCfg: s.x.relayCfg, price: s.x.source })]).must() };
@@ -42,10 +42,13 @@ describe("a close that the pool asked for", () => {
   it("the quickstart closes it with an order", async () => {
     const { s } = await forced(); expect(await failed(s.go())).toBe("it went through"); expect(s.w.tokens(s.ata)).toBeGreaterThan(98n * U);
   });
-  it("without the servers the quickstart asks for all of it, says so, and takes out what is free; when it is filled, the next run takes the money out", async () => {
-    const { s, t, settle } = await forced(), n = s.sent.length; s.desk.down.add(0).add(1).add(2);
-    expect(await failed(s.go())).toMatch(/^.*contracts are still open: the pool itself closes this position now.*Your money is in the trading account/); expect(s.sent.length).toBe(n + 2); expect(s.w.tokens(s.ata)).toBeGreaterThan(50n * U); expect(await t.seat()).toMatchObject({ forced: true, askQty: po.ALL });
-    s.w.tick(s.x, PRICE, 20n); settle(); expect(t.size()).toBe(0n);
+  it("without the servers it goes in one run too: the program takes the pool's close at once, at a price from before it", async () => {
+    const { s } = await forced(); s.desk.down.add(0).add(1).add(2); expect(await failed(s.go())).toBe("it went through"); expect(s.w.tokens(s.ata)).toBeGreaterThan(98n * U);
+  });
+  it("without the servers and without a price of the last 150 slots the quickstart asks for all of it, says so, and takes out what is free; when it is filled, the next run takes the money out", async () => {
+    const { s, t, settle } = await forced(200n); s.desk.down.add(0).add(1).add(2);
+    expect(await failed(s.go())).toMatch(/^.*contracts are still open: the pool itself closes this position now.*Your money is in the trading account/); expect(asks(s)).toBe(1); expect(s.w.tokens(s.ata)).toBeGreaterThan(50n * U); expect(await t.seat()).toMatchObject({ forced: true, askQty: po.ALL });
+    delete (s.w as { tick?: unknown }).tick; s.w.tick(s.x, PRICE, 20n); settle(); expect(t.size()).toBe(0n);
     expect(await failed(s.go())).toBe("it went through"); expect(s.w.tokens(s.ata)).toBeGreaterThan(98n * U);
   });
   it("nobody fills it and the servers are away: after a minute the quickstart takes it back and asks itself", async () => {
