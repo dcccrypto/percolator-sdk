@@ -15,7 +15,7 @@ ESM only, Node >= 20.19, browser safe (a browser bundle needs a `buffer` polyfil
 ## A trade, call by call
 
 You need the address of an RPC node and the network's manifest: one JSON file with the public addresses. It names the programs, the three price servers (`orderServers`) and, under `markets`, each market by a symbol
-(`{ "COIN": { "market": "<address>", "marketId": "7" } }`); only the calls that take a symbol need that entry. `poolOrders`, `riskExit` and `riskExitFallback` are parts of `companions`.
+(`{ "COIN": { "market": "<address>", "marketId": "7" } }`); only the calls that take a symbol need that entry. `poolOrders`, `feedRelay`, `riskExit` and `riskExitFallback` are parts of `companions`.
 
 | What | Calls |
 |---|---|
@@ -28,7 +28,7 @@ You need the address of an RPC node and the network's manifest: one JSON file wi
 | see it | `client.getPositions(portfolio)`, `client.getHealth(portfolio)` |
 | close | the same `send` the other way round (`buys: false` for a long, `buys: true` for a short), with `reduceOnly: true`, `qty: poolOrders.ALL` and a `worst` for that side |
 | take the money out | `poolOrders.seatWithdrawable(connection, seat)` says how much and, when nothing is free, why; `poolOrders.seatWithdraw(pool, { ...(await client.vaultAccounts()), wallet, portfolio, holds, dest, tokenProgram, amount })` pays it (`holds`: does the account still have a place in a market) |
-| give an empty seat back | `poolOrders.closeSeat(pool, { wallet, portfolio })` |
+| give an empty seat back | `poolOrders.closeSeat(pool, { wallet, portfolio })`. It is refused while a gain is still owed to the seat: take out what is free and come again later |
 
 **What `worst` to sign.** To buy: `markPrice * (10_000n + ORDER_GAP) * (10_000n + costBps) / 100_000_000n`, the most you pay. To sell: `markPrice * (10_000n - ORDER_GAP) * (10_000n - costBps) / 100_000_000n`, the least you take.
 `ORDER_GAP` is in `poolOrders`, `costBps` is what the pool may ask (next paragraph). A close goes at the worse one of the market's price and the servers', so count its limit from that one. An order whose limit cannot be met does not fill.
@@ -43,7 +43,7 @@ read the seat's position before you order again.
 **Other orders.** Close a part with `reduceOnly: true` and a `qty`. To turn a position round, close it first.
 
 **On a web page** the wallet signs once: `poolOrders.newSeatIxs(pool, { wallet, portfolio, key, keyEnd })` gives a key that lives in the browser the right to trade until slot `keyEnd`, never to withdraw.
-Pass `servers.send` that key, `{ publicKey, sign(bytes) }` with a WebCrypto Ed25519 key. `poolOrders.setKey(pool, { wallet, place, key, keyEnd })` adds a device, and without `key` and `keyEnd` it takes the one at `place` away.
+Pass `servers.send` that key, `{ publicKey, sign(bytes) }` with a WebCrypto Ed25519 key. `poolOrders.setKey(pool, { wallet, place, key, keyEnd })` adds a device, and without `key` and `keyEnd` it takes the one at `place` away (the key of `newSeatIxs` is at place 0).
 
 ## Without the price servers
 
@@ -53,9 +53,11 @@ Nothing can be opened, and a position can still be closed: a wish is written on 
 2. When a new price has come, fill it, in one transaction: `poolOrders.fresh(pool, portfolio)` for the seat's trading account and for `pool.lpPortfolio`, each only when it holds a position, then
    `poolOrders.settleClose(pool, { seat, portfolio, relayCfg, price })` with `relayCfg` = `pool.feedProof.relayCfg` and `price` = `pool.feedProof.feed`. (`feedProof` comes with the pool of `getRiskPool`, not with that of `findSeats`.)
 3. Read again, whether that was refused or not: `poolOrders.readSeat(connection, pool, wallet)` and `client.getPositions(portfolio)`. A transaction that landed does not mean that something was closed.
-4. If the position is still there, go on with 2 at the next price. Or, where the wish still stands (`asked`), take it back with `poolOrders.dropClose(pool, { seat, signer })` and begin again with 1. Refused means: nothing has changed, read again and try later.
+4. If the position is still there, look at the seat's `asked`. False: the wish is over, begin again with 1. True: go on with 2 at the next price, or take the wish back with `poolOrders.dropClose(pool, { seat, signer })` and begin again with 1. Refused means: nothing has changed, read again and try later.
+5. If 2 is refused at one new price after the other, the market itself may have had no price for long. Anybody can bring it the feed's, in a transaction of its own: `poolOrders.look(pool)` and right behind it
+   `feedRelay.crank(addons.programs.feedRelay, { cfg, market, source, relayPda, percolator, pool })` with `cfg` = `pool.feedProof.relayCfg`, `source` = `pool.feedProof.feed`, `relayPda` = `market.oracleAuth` and `percolator` = `pool.percolator`. That moves the market's price towards the feed's, and who loses by it pays at once, you too.
 
-A wish that stands can hold up new orders and withdrawals, also when no price can fill it any more: so do not leave one behind. Which price fills a wish, for how long, how far it may be from the market's and when a wish can be taken back is not the same in every market. Read
+A wish that stands can hold up new orders and withdrawals, also when no price can fill it any more: so do not leave one behind, also not in a market that has ended. Which price fills a wish, for how long, and how far it may be from the market's is not the same in every market. Read
 the market for its values (`client.getMarket(symbol)`: `imBps`, `mmBps`, `maxStaleness`) and its kind ("Which markets are ours"), and the program's own page for the rules:
 [pool-orders.md](https://github.com/dcccrypto/percolator-lean/blob/rw/launch/companions/docs/pool-orders.md). It also says what a keeper sends (`look`, `closeWinner` and `closeUnder` of `poolOrders`) and what the numbers of a refusal mean.
 
@@ -64,10 +66,10 @@ the market for its values (`client.getMarket(symbol)`: `imBps`, `mmBps`, `maxSta
 **Where is my money?** `poolOrders.findSeats(connection, addons.programs.riskController, wallet)` gives every seat of a wallet: `address`, `portfolio` (its trading account), `pool`, `riskCfg` (what the pool may ask). It also finds
 them when the market has ended and was closed: enough for `seatWithdraw`, which needs no price server.
 
-**A market that is ending** (`statusName` is not "Active"): open nothing there. To leave it takes no order: `riskExit.buildExit(connection, { ...pool, holderPortfolio, holderOwner })` gives the `ixs` that take a position out (`holderPortfolio`: the seat's `portfolio`, `holderOwner`: its `address`).
+**A market that is ending** (`statusName` is not "Active"): open nothing there. To leave it takes no order: `riskExit.buildExit(connection, { ...pool, holderPortfolio, holderOwner })` gives the `ixs` that take a position out (`holderPortfolio`: the seat's `portfolio`, `holderOwner`: its `address`). Core refuses that for an account that has lost more than it has.
 A gain can still be owed then. Once `statusName` is "Resolved", `client.claimResolved({ portfolio, market })` pays it into the trading account; then `seatWithdraw`.
 
-**How am I doing?** `client.getHealth(portfolio)` gives `equity` (what the account is worth now, the locked margin in it), `maintenanceMargin`, `free` and `state`; `client.getPositions(portfolio)` size, side and worth.
+**How am I doing?** `client.getHealth(portfolio)` gives `equity` (what the account is worth now, the locked margin in it), `maintenanceMargin`, `free` and `state` (by Core's own line, not by `closeLine`); `client.getPositions(portfolio)` size, side and worth.
 `client.getLiquidationPrice(portfolio, symbol, poolOrders.closeLine)` is the price at which a seat gets too little, or null. For what a seat pays out ask `poolOrders.seatWithdrawable`, not `client.getWithdrawable`: that one does not know the pool's own margin.
 
 **One dex, one client.** A manifest names one dex: one vault and the markets in it. Where a network has two (users' markets in one, markets on public feeds in the other), it has two manifests, and you make one
@@ -77,26 +79,26 @@ A gain can still be owed then. Once `statusName` is "Resolved", `client.claimRes
 **Older pools** (`riskCfg.version` 7) take the order as a transaction: `riskExit.priceGate` (is it open, and what may it ask), `riskExit.buildTrade`, `riskExit.buildExit`, and `riskExitFallback.exitWithSplitFallback`, which goes on in parts when the whole is refused. `priceGate` and `buildTrade` throw for a pool of signed orders.
 
 All money, prices and sizes are whole numbers (bigint) with six decimals. Two functions sign and send: `sendIxs` a transaction, and `send` of `OrderServers` an order.
-Every other one gives back instructions, and `signersOf(ixs)` names who must sign them.
+The others that change something give back one instruction or a list of them. `sendIxs` and `signersOf(ixs)`, which names who must sign, take a list.
 
 ## What can go wrong, and how you see it
 
-- **An order is refused.** `send` gives `{ filled: false, code }`: a word that two servers said, or the program's number. `orderErrorText(code)` (in `companions`) is the sentence for the user, or null for a number that it does not know.
+- **An order is refused.** `send` gives `{ filled: false, code }`: a word, or the program's number. `orderErrorText(code)` (in `companions`) is the sentence for the user, or null for a number that it does not know (then as in "The chain refuses a transaction").
 - **Most other refusals come before anything is sent**: they throw with the reason as a sentence. Reads throw when an account is not what the manifest says, or when a node's answers do not fit together: read again.
 - **The chain refuses a transaction.** `sendIxs` throws the node's error `e`. `customErrorCode(e)` is the number, or null; `describeCompanionError(number)` gives the `name` that an add-on has for it, or null; `explainLeanError({}, null, e).line` says what a number of
   Core or the InsuranceModule means.
-- **A position gets smaller or goes without an order of yours.** Anybody may close one whose margin is under `poolOrders.closeLine(market)`; `client.deposit` into the trading account adds margin. A user's market can also close or cut positions to protect its pool, and Core cuts
-  them when an account on the other side goes broke. So read the position before each order, and close with `reduceOnly: true` and `qty: poolOrders.ALL`: that never turns it round.
+- **A position gets smaller or goes without an order of yours.** Under `poolOrders.closeLine(market)` anybody may close it, as far as the pool can take it; `client.deposit` into the trading account adds margin. A user's market can also close or cut positions to protect its pool, and when an account on the other side goes broke, Core cuts
+  positions or ends the market. So read the position before each order, and close with `reduceOnly: true` and `qty: poolOrders.ALL`: that never turns it round.
 - **A position is cut down to nothing** (`getPositions`: `closeSize` 0). No order can close it; `riskExit.buildExit` clears it away.
 - **A close can be refused, or close only a part**: the price, the pool's money or what Core still owes can be in the way. Do not promise that everybody can close everything at any time. The known limits stand on the program's page.
 - **An exit can end a market.** When nobody has priced it for more than `maxStaleness` slots, `riskExit.buildExit` can wind the market down, for everybody: its `steps` contain `windDown` then. Say so before the user signs.
-- **A node can be behind.** After `sendIxs`, and after a fill that `send` reports, nothing that is read over the same connection is older than that transaction. For a transaction that was sent another way (a wallet that sends by
+- **A node can be behind.** After `sendIxs`, and after a fill that `send` reports, nothing that this package reads over the same connection is older than that transaction. For a transaction that was sent another way (a wallet that sends by
   itself), call `noOlderThan(connection, slot)` with the slot it landed in.
 - **You trust your node.** One that lies can hide a fill or show you a position that is not there, so use one that you or somebody you trust runs.
 
 ## The pool behind a market
 
-Every market of the Launcher has a `buffer` pool. It pays first when a loser cannot, and can get a part of the fees. Anybody can put money in and
+Every market of the Launcher that is active has a `buffer` pool. It pays first when a loser cannot, and can get a part of the fees. Anybody can put money in and
 can lose it.
 
 ```js
