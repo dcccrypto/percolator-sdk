@@ -39,7 +39,7 @@ describe("quickstart: is there always a way out", () => {
     else s.desk.odd = (_, m, say) => { if (m.t !== "order") return false; const o = po.parseOrder(Buffer.from(m.order, "base64")); say({ t: "no", id: `${o.seat.toBase58()}/${o.seq}`, code: "price", why: "", never: true }); return true; };
     s.w.warp(s.w.market(s.x.market).maxStaleness + 10n);
     for (let i = 0; i < 4; i++) { said.push(await failed(s.go())); s.w.warp(5_000n); }
-    expect(said.every((x) => /startWindDown.*ends the market for everybody/.test(x))).toBe(true); expect((await t.seat()).asked).toBe(false);
+    expect(said.every((x) => /still open: This market has had no price for a long time.*startWindDown.*ends the market for everybody/.test(x))).toBe(true); expect((await t.seat()).asked).toBe(false);
     s.w.send([startWindDown(s.w.programs.percolator, { market: s.x.market })]).must(); // the way that the text names works
     expect(await failed(s.go())).toBe("it went through"); expect(s.w.tokens(s.ata)).toBeGreaterThan(98n * U);
   });

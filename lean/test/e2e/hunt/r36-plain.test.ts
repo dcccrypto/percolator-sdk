@@ -1,10 +1,10 @@
 /** The plain calls of a close without the price servers: what the program says to each, and with which number, as the README lists it; and that the quickstart, which sends only these, gets out. */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Keypair, type PublicKey } from "@solana/web3.js";
+import { Keypair, Transaction, type PublicKey } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { PflOff } from "../../../src/index.js";
 import { haveOrders } from "../launch-world.js";
-import { PRICE, U, buy, failed, po, seated, setUp, type S } from "./r7-kit.js";
+import { PRICE, U, asks, buy, failed, po, seated, setUp, still, type S } from "./r7-kit.js";
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const at = (long: boolean, tenths: bigint) => (PRICE * (long ? 1000n + tenths : 1000n - tenths)) / 1000n;
 const other = async (s: S, long: boolean, qty: bigint, money = 200n) => {
@@ -107,6 +107,15 @@ describe.skipIf(!haveOrders)("the quickstart alone: no price servers, no keeper,
   for (const [who, long] of sides) it(`${who}: the pool closes the seat, the token 14 % against it: the pool's close goes before a step of the market's price, at a tenth from it and not a cent more`, async () => {
     const a = await world({ long }), { s, w } = a, px = at(long, -140n), p = w.portfolio(a.t.account), had = p.capital + p.totalLockedMm; s.desk.down.add(0).add(1).add(2); s.w.tick = (() => w.warp(1n)) as never; a.stop(); a.winner(a.seat, a.t.account).must(); a.post(px, 2n);
     const clock = setInterval(() => a.post(px, 1n), 60), said = await failed(s.go(30_000)); clearInterval(clock); expect(said).toBe("it went through"); expect(w.exists(a.t.account)).toBe(false); expect(w.tokens(s.ata)).toBeGreaterThanOrEqual(had - (buy.qty * PRICE) / 10n / U - 2n);
+  }, 60_000);
+  it("the pushers are silent for longer than a wish lives: it is taken back, asked again and filled, in one run", async () => {
+    const a = await world(), { s, w, x } = a; s.desk.down.add(0).add(1).add(2); still(s); const from = w.slot;
+    const clock = setInterval(() => { if (w.slot < from + 200n) w.warp(10n); else a.post(PRICE, 3n); }, 60), said = await failed(s.go(15_000)); clearInterval(clock); expect(said).toBe("it went through"); expect(asks(s)).toBeGreaterThan(1); expect(w.exists(a.t.account)).toBe(false); void x;
+  }, 60_000);
+  it("another window of the user has asked a moment before (1042): it goes on with that wish", async () => {
+    const a = await world(), { s, w } = a, c = s.conn as never as { sendRawTransaction: (raw: Uint8Array) => Promise<string> }, real = c.sendRawTransaction.bind(c); let first = true; s.desk.down.add(0).add(1).add(2); s.w.tick = (() => w.warp(1n)) as never;
+    c.sendRawTransaction = async (raw) => { if (first && Transaction.from(raw).instructions.some((i) => i.programId.equals(a.k.program) && i.data[0] === 15)) { first = false; a.ask().must(); a.ask(1n).must(); } return real(raw); }; // theirs lands, ours is what the program refuses
+    const clock = setInterval(() => a.post(PRICE, 3n), 60), said = await failed(s.go(15_000)); clearInterval(clock); expect(first).toBe(false); expect(said).toBe("it went through"); expect(w.exists(a.t.account)).toBe(false);
   }, 60_000);
   it("no price from anybody for longer than maxStaleness: it says that the market has none, and what is left then", async () => {
     const a = await world(), { s, w } = a; s.desk.down.add(0).add(1).add(2); s.w.tick = (() => w.warp(1n)) as never; w.warp(w.market(a.k.market).maxStaleness + 1n); expect(await failed(s.go(2_000))).toMatch(/no price for a long time, and a close needs one\. If none comes any more, client\.startWindDown/); expect(a.t.size()).toBe(buy.qty);

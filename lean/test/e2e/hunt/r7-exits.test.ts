@@ -44,6 +44,7 @@ describe("a stopped quickstart is run again", () => {
   it("a position, the servers away: the close is asked on the chain, once; when it is filled, the next run takes the money out", async () => {
     const s = setUp(), t = await seated(s); await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy }); s.desk.down.add(0).add(1); const post = still(s);
     expect(await failed(s.go())).toMatch(/^0\.\d+ contracts are still open: a close of it is asked on the chain.*trading account \w+: run this program again$/);
+    expect(await failed(s.go())).not.toMatch(/last answer/); // 1052, not yet: that is said already
     const seat = await t.seat(); expect(asks(s)).toBe(1); expect(seat).toMatchObject({ asked: true, askQty: po.ALL }); expect(seat.askWorst).toBe((s.w.mark(s.x) * 95n) / 100n);
     expect(await failed(s.go())).toMatch(/asked on the chain/); expect(asks(s)).toBe(1); expect((await t.seat()).askSlot).toBe(seat.askSlot);
     // nobody came for so long that it can no longer be filled: dropped and asked again

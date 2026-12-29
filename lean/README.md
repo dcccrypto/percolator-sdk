@@ -119,11 +119,11 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
         // the way without the servers: the wish to close is written on the chain, and filled at a price that is made 15 slots after it or later. That takes a keeper, or, in a market of our own pushers, you.
         // Again and again, because a fill closes only what the pool can take, and the pool can take the seat over in the meantime. What cannot be done yet the program refuses: then the next round
         if (!closed) log(`closing it on the chain at ${usd(worst)} or better, 5 % from ${usd(from(see?.prices ?? []))}; a part that the pool itself closes meanwhile goes at most 10 % from the market's`);
-        const seatIs = { seat: address, signer: me }, soon = [1042, 1052], byPool = (x) => x.forced && x.slot <= x.askSlot + poolOrders.PUSH_LIFE; let held = null; // 1042: a wish is there already, or none. 1052: not yet, or too late
+        const seatIs = { seat: address, signer: me }, soon = [1042, 1052]; let held = null; // 1042: a wish is there already, or none. 1052: not yet, or too late
         for (const end = Date.now() + wait; !closed && !late; ) {
           const mine = await poolOrders.readSeat(connection, pool, me), left = (await client.getPositions(portfolio)).find((p) => p.market.equals(market));
           if (!left || left.closeSize === 0n) { closed = true; break; }
-          const wished = mine.asked && mine.askQty !== 0n, stale = mine.asked && (wished ? mine.slot > mine.ownSlot + 100n : !byPool(mine)); // `askQty` 0: only the pool closes it
+          const wished = mine.asked && mine.askQty !== 0n, stale = wished && mine.slot > mine.ownSlot + 100n; // `askQty` 0: only the pool closes it, and a wish of yours fits beside it
           const { market: { oracleAuth, lastOracleSlot, maxStaleness } } = await client.getMarket(symbol), dead = mine.slot - lastOracleSlot > maxStaleness; // no price for that long: first a crank, for nobody can fill a wish there, and it holds the money
           const ixs = [...(stale ? [poolOrders.dropClose(pool, seatIs)] : []), ...(!dead && (!wished || stale) ? [poolOrders.askClose(pool, { ...seatIs, qty: poolOrders.ALL, worst })] : [])];
           if (ixs.length) await send(ixs).catch((e) => { if (!soon.includes(customErrorCode(e))) throw e; });
@@ -135,10 +135,10 @@ export async function quickstart(connection, manifest, wallet, symbol, log = con
             };
             // a close goes at the worse of the pushers' price and the market's own, and that one stands still while nobody cranks it. The pool's own close waits for nothing, so it goes first
             const step = () => send([poolOrders.look(pool), companions.feedRelay.crank(addons.programs.feedRelay, { cfg: relayCfg, market, source, relayPda: oracleAuth, percolator: pool.percolator, pool })]).catch(() => {}); // refused: somebody was first
-            for (const next of byPool(mine) ? [settle, step] : [step, settle]) await next();
+            for (const next of mine.forced ? [settle, step] : [step, settle]) await next();
           }
           if (Date.now() < end) { await new Promise((ok) => setTimeout(ok, 1000)); continue; }
-          late = { worst, dead, say: [byPool(await poolOrders.readSeat(connection, pool, me)) ? "the pool itself closes this position now, at most 10 % from the market's price" : !dead && `a close of it is asked on the chain at ${usd(worst)} or better: it takes about 20 seconds, or longer while the market's price has not come to that, waits until the pool has closed other seats, or the pool has no money for all of it`,
+          late = { worst, dead, say: [(await poolOrders.readSeat(connection, pool, me)).forced ? "the pool itself closes this position now, at most 10 % from the market's price" : !dead && `a close of it is asked on the chain at ${usd(worst)} or better: it takes about 20 seconds, or longer while the market's price has not come to that, waits until the pool has closed other seats, or the pool has no money for all of it`,
             held && `The program's last answer to that close: ${held}, ${words(held)}`,
             dead && "This market has had no price for a long time, and a close needs one. If none comes any more, client.startWindDown({ market }) ends the market for everybody, at its last price, and then this program takes the money out"].filter(Boolean).join(". ") };
         }
