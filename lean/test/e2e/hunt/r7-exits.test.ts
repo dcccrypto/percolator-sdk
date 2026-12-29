@@ -18,11 +18,11 @@ describe("a stopped quickstart is run again", () => {
     if (s.w.tokens(s.ata) === 0n) pays(s, t.account, 100n * U).must(); // control: the program pays without any server
     expect(said).toBe("it went through");
   });
-  it("a position, and the market winds down meanwhile: it comes out", async () => {
+  it("a position, and the market winds down meanwhile: it comes out with the plain calls", async () => {
     const s = setUp(), t = await seated(s);
     expect((await t.servers.send(s.conn, { wallet: s.me, key: s.wallet, ...buy })).filled).toBe(true);
     s.w.warp(s.w.market(s.x.market).maxStaleness + 10n); s.w.send([startWindDown(s.w.programs.percolator, { market: s.x.market })]).must();
-    const said = await failed(s.quick());
+    const said = await failed(s.go());
     expect(said).toBe("it went through");
   });
   it("the same, and the servers have no price (that is why it winds down): it comes out, or the text names the way that is left", async () => {
