@@ -124,6 +124,30 @@ describe.skipIf(!haveOrders)("leaveWithoutServers", () => {
     const a = await world("user", long), d = a.w.data(a.pool.cfg), v = d.readBigUInt64LE(416), low = (1n << 62n) - 1n; expect(v & low).toBeGreaterThan(0n); d.writeBigUInt64LE((v & ~low) | ((v & low) * 2n), 416); a.w.setData(a.pool.cfg, a.pool.program, d); const before = a.w.mark(a.x); clock(a, { every: () => 5, px: () => pct(!long, 30n) });
     expect(await leave(a)).toMatchObject({ out: true }); expect(long ? a.w.mark(a.x) - before : before - a.w.mark(a.x)).toBeGreaterThan(PRICE / 100n);
   });
+  // the reader's cases: somebody who had not seen the work, on the head before
+  for (const [who, long] of sides) it(`${who}, a wish of before that takes any price, a limit now, and the price runs past the limit while the fill is on its way: the call does not fill that wish, it takes it back; its own wish holds the limit by itself`, async () => {
+    for (const before of [true, false]) {
+      const a = await world("user", long), node = a.conn as never as Record<string, (...x: unknown[]) => Promise<unknown>>, was = node.getLatestBlockhash.bind(a.conn); let px = PRICE, done = false; if (before) a.ask({ worst: undefined }).must(); clock(a, { every: () => 5, px: () => px });
+      node.getLatestBlockhash = async (...x) => { const seat = await a.t.seat(); if (!done && seat.asked && companions.pushFeed.parseFeed(a.w.data(a.x.source)).publishSlot >= seat.askSlot + 15n) { done = true; px = pct(long, 60n); for (let i = 0; i < 2; i++) { a.w.warp(20n); a.w.post(a.x, px); } } return was(...x); };
+      const r = await leave(a, { worst: pct(long, 10n), ms: 60_000 }); expect(done).toBe(true); expect(r, r.lines.join("\n")).toMatchObject({ out: false, open: buy.qty, asked: false, why: expect.stringMatching(/past your limit/) }); expect(a.t.size()).toBe(buy.qty); vi.restoreAllMocks(); vi.unstubAllGlobals();
+    }
+  });
+  for (const [who, long] of sides) it(`${who}, a market that is ending and no time (\`ms: 0\`), or one that begins to end when the time is over: it is left all the same`, async () => {
+    const a = await world("user", long); stale(a); a.w.send(a.client.startWindDown({ market: a.x.market })).must(); clock(a, { every: () => 1e9, px: () => PRICE }); expect(await leave(a, { ms: 0 })).toMatchObject({ out: true, asked: false }); vi.restoreAllMocks(); vi.unstubAllGlobals();
+    const b = await world("user", long); let done = false; const c = clock(b, { every: (i) => (i ? 1e9 : 5), px: () => pct(long, 30n), onPause: () => { if (!done && c.s() >= 2_010) { done = true; b.w.send(b.client.startWindDown({ market: b.x.market })).must(); } } }); b.w.post(b.x, pct(long, 200n)); expect(await leave(b, { ms: 2_010_000, worst: pct(long, 10n) })).toMatchObject({ out: true }); expect(done).toBe(true);
+  }, 60_000);
+  for (const [who, long] of sides) it(`${who}, no price for more than maxStaleness and the pushers come back past the limit: the market is not moved, and buildExit still leaves at the last price; without any price the reason names buildExit`, async () => {
+    const a = await world("user", long), mark = a.w.mark(a.x); stale(a); clock(a, { every: () => 5, px: () => pct(long, 90n) }).pass(5_000); expect(await leave(a, { worst: pct(long, 20n), ms: 30_000 })).toMatchObject({ out: false, asked: false, why: expect.stringMatching(/past your limit/) }); expect(a.w.mark(a.x)).toBe(mark);
+    const e = await a.exit(); expect(e.steps.map((x) => x.op)).toContain("windDown"); a.w.send(e.ixs).must(); expect(a.t.size()).toBe(0n); vi.restoreAllMocks(); vi.unstubAllGlobals();
+    const b = await world("user", long); stale(b); clock(b, { every: () => 1e9, px: () => PRICE }); expect((await leave(b, { ms: 30_000 })).why).toMatch(/riskExit\.buildExit leaves at the last one, and ends the market for everybody/);
+  });
+  it("the node refuses the first questions (429): it asks again; a node that never answers: it throws soon", async () => {
+    for (const [bad, out] of [[4, true], [99, false]] as const) { const a = await world("user", true), node = a.conn as never as Record<string, (...x: unknown[]) => Promise<unknown>>, read = node.getMultipleAccountsInfo.bind(a.conn); let n = 0; const c = clock(a, { every: () => 5, px: () => PRICE }); node.getMultipleAccountsInfo = async (...x) => { if (++n <= bad) throw new Error("429"); return read(...x); }; if (out) expect(await leave(a)).toMatchObject({ out }); else { await expect(leave(a)).rejects.toThrow("429"); expect(c.s()).toBeLessThan(15); } vi.restoreAllMocks(); vi.unstubAllGlobals(); }
+  });
+  for (const [who, long] of sides) it(`${who}, gapBps 0 and a price that gets worse each time: the reason is the limit of the wish. A seat that cannot pay the way: no wish is written`, async () => {
+    const a = await world("user", long); let n = 0n; clock(a, { every: () => 5, px: () => pct(long, n++) }); expect(await leave(a, { gapBps: 0n, ms: 60_000 })).toMatchObject({ out: false, asked: false, why: expect.stringMatching(/larger gapBps/) }); vi.restoreAllMocks(); vi.unstubAllGlobals();
+    const b = await world("user", long, true), d = b.w.data(b.t.account); d.writeBigUInt64LE(0n, PflOff.capital); b.w.setData(b.t.account, b.pool.percolator, d); clock(b, { every: () => 5, px: () => pct(long, 150n) }).pass(5_000); const r = await leave(b, { ms: 60_000 }); expect(r).toMatchObject({ out: false, why: expect.stringMatching(/lost more than it has/) }); expect(r.lines).toEqual([]);
+  });
   it("a wallet that cannot pay the fee: it says what the node said", async () => {
     const a = await world("user", true); clock(a, { every: () => 5, px: () => PRICE }); (a.conn as never as Record<string, unknown>).sendRawTransaction = async () => { throw new Error("Attempt to debit an account but found no record of a prior credit."); };
     expect(await leave(a, { ms: 10_000 })).toMatchObject({ out: false, open: buy.qty, asked: false, code: null, why: expect.stringMatching(/debit an account/) });
