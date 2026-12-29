@@ -3,7 +3,7 @@
 TypeScript SDK for the **rewritten Percolator Core** (`coreRules: "rewrite-v1"`), for its programs OracleAdapter, InsuranceModule and PropAmm, and for the
 add-ons Launcher, FeedRelay, PushFeed and RiskController. The older Core rules are served by the SDK on the main branch, not by this one.
 
-> Beta. Not audited. Nothing here has run on mainnet. The tests run every part against the real program builds on a local machine (LiteSVM);
+> Users' markets only; Pyth markets are not covered yet. Beta. Not audited. Nothing here has run on mainnet. The tests run every part against the real program builds on a local machine (LiteSVM);
 > CI runs only the offline ones.
 
 ```
@@ -47,7 +47,7 @@ Pass `servers.send` that key, `{ publicKey, sign(bytes) }` with a WebCrypto Ed25
 
 ## Without the price servers
 
-Getting out while the price servers are away is not in this library yet; the Percolator app has its own way to close a position then. Nothing can be opened without them. The raw calls are here, and this is what the programs do with each:
+Getting out while the price servers are away is not in this library yet. Nothing can be opened without them. The raw calls are here, and this is what the programs do with each:
 
 | Call | What the program does |
 |---|---|
@@ -71,8 +71,7 @@ A gain can still be owed then. When everybody's position is out, the pool's too 
 **How am I doing?** `client.getHealth(portfolio)` gives `equity` (what the account is worth now, the locked margin in it), `maintenanceMargin`, `free` and `state` (by Core's own line, not by `closeLine`); `client.getPositions(portfolio)` size, side and worth.
 `client.getLiquidationPrice(portfolio, symbol, poolOrders.closeLine)` is the price at which a seat gets too little, or null. For what a seat pays out ask `poolOrders.seatWithdrawable`, not `client.getWithdrawable`: that one does not know the pool's own margin.
 
-**One dex, one client.** A manifest names one dex: one vault and the markets in it. Where a network has two (users' markets in one, markets on public feeds in the other), it has two manifests, and you make one
-`LeanClient` and one `CompanionClient` for each. The dex of users' markets is closed (`(await client.getDex()).closed`): only pools and their seats have trading accounts there, and
+**One dex, one client.** A manifest names one dex: one vault and the markets in it. Where a network has two, it has two manifests, and you make one `LeanClient` and one `CompanionClient` for each. The dex of users' markets is closed (`(await client.getDex()).closed`): only pools and their seats have trading accounts there, and
 `client.createPortfolio` and `client.takeover` throw there before anything is sent.
 
 **Older pools** (`riskCfg.version` 7) take the order as a transaction: `riskExit.priceGate` (is it open, and what may it ask), `riskExit.buildTrade`, `riskExit.buildExit`, and `riskExitFallback.exitWithSplitFallback`, which goes on in parts when the whole is refused. `priceGate` and `buildTrade` throw for a pool of signed orders.
@@ -89,7 +88,7 @@ The others that change something give back one instruction or a list of them. `s
 - **A position gets smaller or goes without an order of yours.** Under `poolOrders.closeLine(market)` it can be closed by anybody; `client.deposit` into the trading account adds margin. A user's market can also close or cut positions to protect its pool, and when an account on the other side goes broke, Core cuts
   positions or ends the market. So read the position before each order, and close with `reduceOnly: true` and `qty: poolOrders.ALL`: that never turns it round.
 - **A position is cut down to nothing** (`getPositions`: `closeSize` 0). No order can close it; `riskExit.buildExit` clears it away.
-- **A close can be refused, or close only a part.** The `code` says what was in the way this time. Do not promise that everybody can close everything at any time. The known limits stand on the program's page.
+- **A close can be refused, or close only a part.** Do not promise that everybody can close everything at any time. The known limits stand on the program's page.
 - **An exit can end a market.** When nobody has priced it for more than `maxStaleness` slots, `riskExit.buildExit` can wind the market down, for everybody: its `steps` contain `windDown` then. Say so before the user signs.
 - **A node can be behind.** After `sendIxs`, and after a fill that `send` reports, nothing that this package reads over the same connection is older than that transaction. For a transaction that was sent another way (a wallet that sends by
   itself), call `noOlderThan(connection, slot)` with the slot it landed in.
@@ -127,9 +126,8 @@ What is asked for can never pay more than it was worth when it was asked, and pa
 
 ## Which markets are ours
 
-`addons.findMarketRecord(address)` reads the Launcher's records of a market (one row each) and everything they rest on. A row's `kind` is `"verified"` (a Pyth feed, checked by the program), `"user"`
+`addons.findMarketRecord(address)` reads the Launcher's records of a market (one row each) and everything they rest on. A row's `kind` is `"user"`
 (any token, priced by our own pushers; nobody has verified it, and the page has to say so), or `null` with `why`.
-`null` does not always mean that it is not ours: a market on a Pyth feed has it too while its feed is silent and when it ends. So do not hide people's positions there.
 
 ## Layout
 
