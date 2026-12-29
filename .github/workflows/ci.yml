@@ -12,6 +12,11 @@ on:
 permissions:
   contents: read
 
+# A newer commit of a PR cancels the PR's older run. Runs of a push, a schedule or by hand have a group of their own: never cancelled.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # -w /repo + `dir .`: gitleaks reads .gitleaksignore from its WORKING directory, and fingerprints are
   # the path AS SCANNED, so scanning `.` from /repo gives the relative <path>:<rule>:<line> it lists
