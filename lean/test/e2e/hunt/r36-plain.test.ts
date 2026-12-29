@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Keypair, Transaction, type PublicKey } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
-import { PflOff } from "../../../src/index.js";
+import { MktOff, PflOff } from "../../../src/index.js";
 import { haveOrders } from "../launch-world.js";
 import { PRICE, U, asks, buy, failed, po, seated, setUp, still, type S } from "./r7-kit.js";
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -116,6 +116,12 @@ describe.skipIf(!haveOrders)("the quickstart alone: no price servers, no keeper,
     const a = await world(), { s, w } = a, c = s.conn as never as { sendRawTransaction: (raw: Uint8Array) => Promise<string> }, real = c.sendRawTransaction.bind(c); let first = true; s.desk.down.add(0).add(1).add(2); s.w.tick = (() => w.warp(1n)) as never;
     c.sendRawTransaction = async (raw) => { if (first && Transaction.from(raw).instructions.some((i) => i.programId.equals(a.k.program) && i.data[0] === 15)) { first = false; a.ask().must(); a.ask(1n).must(); } return real(raw); }; // theirs lands, ours is what the program refuses
     const clock = setInterval(() => a.post(PRICE, 3n), 60), said = await failed(s.go(15_000)); clearInterval(clock); expect(first).toBe(false); expect(said).toBe("it went through"); expect(w.exists(a.t.account)).toBe(false);
+  }, 60_000);
+  it("the closing of a broke account cuts the position to nothing while it waits for its close: it does not wait on, takes the free money out at once, and the next run clears the seat", async () => {
+    const a = await world(), { s, w } = a; s.desk.down.add(0).add(1).add(2); still(s); // the pushers are silent, so nobody can fill the wish
+    const cut = setInterval(() => { if (!asks(s)) return; clearInterval(cut); const d = w.data(a.k.market); for (const at of [MktOff.oiLong, MktOff.oiShort]) d.writeBigUInt64LE(0n, at); w.setData(a.k.market, a.k.percolator, d); }, 20);
+    const clock = setInterval(() => w.warp(3n), 60), from = Date.now(), said = await failed(s.go(30_000)); clearInterval(clock); clearInterval(cut); expect(said).toMatch(/a position is open/); expect(Date.now() - from).toBeLessThan(15_000); expect(w.tokens(s.ata)).toBeGreaterThan(90n * U);
+    expect(await failed(s.go(5_000))).toBe("it went through"); expect(w.exists(a.t.account)).toBe(false);
   }, 60_000);
   it("no price from anybody for longer than maxStaleness: it says that the market has none, and what is left then", async () => {
     const a = await world(), { s, w } = a; s.desk.down.add(0).add(1).add(2); s.w.tick = (() => w.warp(1n)) as never; w.warp(w.market(a.k.market).maxStaleness + 1n); expect(await failed(s.go(2_000))).toMatch(/no price for a long time, and a close needs one\. If none comes any more, client\.startWindDown/); expect(a.t.size()).toBe(buy.qty);
