@@ -117,7 +117,7 @@ describe.skipIf(!haveOrders)("leaveWithoutServers", () => {
     }
   });
   it("no price for long, and none comes: no wish is written, for nothing could fill it. Without time (`ms: 0`): a wish that stands is filled or taken back, and the market is not moved", async () => {
-    const a = await world("user", true); stale(a); clock(a, { every: () => 1e9, px: () => PRICE }); const r = await leave(a, { ms: 60_000 }); expect(r).toMatchObject({ out: false, asked: false, why: expect.stringMatching(/no new price/) }); expect(r.lines.filter((l) => /asked to close/.test(l))).toEqual([]); vi.restoreAllMocks(); vi.unstubAllGlobals();
+    const a = await world("user", true); stale(a); clock(a, { every: () => 1e9, px: () => PRICE }); const r = await leave(a, { ms: 60_000 }); expect(r).toMatchObject({ out: false, asked: false, why: expect.stringMatching(/nobody has priced this market for long/) }); expect(r.lines.filter((l) => /asked to close/.test(l))).toEqual([]); vi.restoreAllMocks(); vi.unstubAllGlobals();
     const b = await world("user", true), mark = b.w.mark(b.x); b.ask().must(); clock(b, { every: () => 5, px: () => pct(false, 30n) }).pass(5_000); expect(await leave(b, { ms: 0 })).toMatchObject({ out: true, asked: false }); expect(b.w.mark(b.x)).toBe(mark);
   });
   for (const [who, long] of sides) it(`${who}, somebody has cut the pool's position past the controller, so the market's price waits for a look: the call looks, and it moves`, async () => {
