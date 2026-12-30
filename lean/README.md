@@ -71,7 +71,7 @@ Only `wallet` and `pool` must be given. The numbers above and `endMarket: false`
 | `asked` | true: a wish of yours still stands on the chain and can hold up orders and withdrawals. The next call goes on with it or takes it back. After an error of the node one can also land a little later: when a withdrawal is refused, call it again |
 | `why`, `code` | what it is waiting for, in words, and the number of the program's last refusal; null when it is out or there was none |
 
-A close goes at the worse one of the market's price and the pushers'. When theirs is too far away for a close, the call moves the market's price towards it, also when that costs you: only while the pool has the money to take your position, and not past `worst`. When the time is over before the two are near enough, you are still in, at the price that the market has then: call it again.
+A close goes at the worse one of the market's price and the pushers'. When theirs is too far away for a close, the call moves the market's price towards it, also when that costs you: only while the pool has the money to take your position, and not past `worst`. In a market that nobody has priced for more than `maxStaleness` slots it does so only together with the close, so that the exit at the last price stays open. When the time is over before the two are near enough, you are still in, at the price that the market has then: call it again.
 It throws when the wallet has no seat in this pool, and when the node does not answer, at the beginning or to the end, or stands still.
 
 A keeper, and a page whose wallet is not a `Keypair`, sends the raw calls. This is what the programs do with each:
@@ -124,7 +124,7 @@ The others that change something give back one instruction or a list of them. `s
 ## The pool behind a market
 
 A `buffer` pool pays first when a loser cannot, and can get a part of the fees. Anybody can put money in and
-can lose it. A users' market can have none yet, or an empty one, or be ending: then it takes no money, and the calls below throw where there is no pool or the market is ending.
+can lose it. A users' market can have none yet, or an empty one, or be ending. A deposit throws where there is no pool and where the market is ending.
 
 ```js
 // Puts 5 USDC into the pool behind a market and asks for it back. `client` is a LeanClient.
