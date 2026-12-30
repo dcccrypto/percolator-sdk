@@ -71,7 +71,7 @@ describe.skipIf(!haveOrders)("leaveWithoutServers, round 10", () => {
     }
   }, 60_000);
   it("by chance: old markets, limits, poor pools, pushers that fall silent, prices that jump: a seat that stays in has not lost the exit at the last price, no fill is past the limit, and no wish is left", async () => {
-    const from = Number(process.env.LEAVE_SEED ?? 1), many = Number(process.env.LEAVE_RUNS ?? 24), count: Record<string, number> = {};
+    const from = Number(process.env.LEAVE_SEED ?? 40), many = Number(process.env.LEAVE_RUNS ?? 30), count: Record<string, number> = {};
     for (let seed = from; seed < from + many; seed++) {
       let z = seed * 7919 + 13; const rnd = () => (z = (z * 48271) % 2147483647) / 2147483647; for (let i = 0; i < 5; i++) rnd(); const long = rnd() < 0.5, one = <T>(...x: T[]) => x[Math.floor(rnd() * x.length)];
       const holds = one("all", "half", "none"), a = await world("user", long, holds === "none"); if (holds === "half") await other(a.s, !long, buy.qty / 2n); const money = one(null, null, 0n, 2n, 5n); if (money !== null) poolMoney(a, money * U);
