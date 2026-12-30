@@ -108,10 +108,11 @@ export function portfolioHealth(p: Portfolio, markets: Markets, slot: bigint): P
 
 /**
  * The first price of `market` (other prices as they are, no funding) at which the position could be taken over or the
- * portfolio would be broke. Null: no such price, no position there, or a market that is not ACTIVE (its price does not move any more).
- * The present price, if that is already so.
+ * portfolio would be broke, or, with `lineBps`, would have less than this margin. Null: no such price, no position there, or a market that is not ACTIVE (its price does not move any more).
+ * The present price, if that is already so. With positions in several markets (the open dex) this is about the one in `market`: another one can be taken over earlier, for the refresh serves
+ * them in the order of their markets. `portfolioHealth(..).legs` says of each whether it can be now.
  */
-export function liquidationPrice(p: Portfolio, markets: Markets, slot: bigint, market: PublicKey): bigint | null {
+export function liquidationPrice(p: Portfolio, markets: Markets, slot: bigint, market: PublicKey, lineBps?: (m: Market) => bigint): bigint | null {
   const m = marketOf(markets, market), leg = p.legs.find((l) => l.market.equals(market));
   if (!leg || leg.side === SIDE.FLAT || m.status !== STATUS.ACTIVE || m.markPrice === 0n) return null;
   const long = leg.side === SIDE.LONG;
@@ -128,6 +129,7 @@ export function liquidationPrice(p: Portfolio, markets: Markets, slot: bigint, m
     const now = r.portfolio.legs.find((x) => x.market.equals(market));
     if (!now || now.side === SIDE.FLAT) return true;
     if (M.worth(sideOfMarket(next, now.side), now.rawBasis) === 0n) return false;
+    if (lineBps && portfolioHealth(p, all, slot).equity < M.marginFor(termsOf(next), sideOfMarket(next, leg.side), leg.rawBasis, legEffQty(next, leg), lineBps(next))) return true;
     const gains = r.portfolio.legs.reduce((s, l) => {
       const x = marketOf(r.markets, l.market);
       return x.status === STATUS.ACTIVE && isYoung(x, slot) ? plus(s, l.posPnl) : s;

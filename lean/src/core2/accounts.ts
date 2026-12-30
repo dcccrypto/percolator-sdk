@@ -11,11 +11,11 @@ import {
   DexOff, MktOff, PflOff, LegOff, AdapterOff, STATUS_NAMES, SIDE_NAMES,
 } from "./constants.js";
 
-export interface Dex { vaultBump: number; decimals: number; allowFreeze: number; quoteMint: PublicKey; vault: PublicKey; nextMarketId: bigint }
+export interface Dex { vaultBump: number; decimals: number; allowFreeze: number; /** only the pools and seats of the RiskController have trading accounts here, no wallet has one of its own */ closed: boolean; quoteMint: PublicKey; vault: PublicKey; nextMarketId: bigint }
 export function parseDex(b: Uint8Array): Dex {
   expectAccount(b, MAGIC.DEX, DEX_SIZE, "Dex");
   return {
-    vaultBump: u8(b, DexOff.vaultBump), decimals: u8(b, DexOff.decimals), allowFreeze: u8(b, DexOff.allowFreeze),
+    vaultBump: u8(b, DexOff.vaultBump), decimals: u8(b, DexOff.decimals), allowFreeze: u8(b, DexOff.allowFreeze), closed: u8(b, DexOff.closed) !== 0,
     quoteMint: pk(b, DexOff.quoteMint), vault: pk(b, DexOff.vaultPda), nextMarketId: u64(b, DexOff.nextMarketId),
   };
 }

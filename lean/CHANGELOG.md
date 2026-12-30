@@ -10,6 +10,31 @@ PropAmm, Launcher, FeedRelay, PushFeed, RiskController with the open gate. The o
 **Not in this package**: BetaGate, BufferTranche, PositionCustody and position NFTs, LongTailVault, the Reward module, EarnTranche, PercolatorVault, OracleAmm, keeper helpers
 (`clearWorthless`), `COMPANION_OPS` and the instruction decoders. Their clients stay beside their programs. `companions.<add-on>` offers the names that `src/companions/public/` lists, no more.
 
+**Pools that take signed orders** (RiskController cfg version 8: every pool that is made from now on). New: `companions.poolOrders`: the trader's seat (`newSeatIxs`, `readSeat`, `findSeats`), the order that a
+wallet or a trading key signs, `OrderServers` (`connect`, `look`, `send`: to the three price servers of `manifest.orderServers`, with the chain's answer), and what a wallet or a keeper sends
+itself. `companions.orderErrorText`: errors 1040 to 1055 and the servers' words as sentences. `parseRiskCfg` reads version 8. On such a pool `riskExit.buildTrade`, `orderIxs` and `priceGate` throw,
+and `buildExit` throws where it would need the program's Trade. `orderIxs` now wants the pool's parsed cfg (`riskCfg`) for every pool. Version 7 pools work as before.
+`poolOrders.closeLine(market)` is the margin under which anybody may close a seat against its pool (on a user's market more than Core's maintenance margin): give it to
+`getLiquidationPrice` as the third argument for the trading account of a seat. `poolOrders.seatWithdrawable(connection, seat)` is what a seat can take out now: with an open
+position its margin at the pool's leverage stays in, not only Core's, else the program refuses (1025). `Seat.forced`: the pool itself closes the position, and its owner cannot take that back for `PUSH_LIFE` slots, only close by an order
+of their own before, or ask for all of it too (`askClose`; controller c33). Then `Seat.askQty` is what the owner asked for, 0 if nothing.
+`fundingCfg(cap)` lets the premium fade over 3,600 slots; Core also takes a decay of 0, with which one small trade sets the funding until the next one, and `fundingCfg` refuses that.
+`sendIxs` asks for the outcome over HTTP, so it is right on a node without a websocket too. Every question to a node ends after 20 seconds (a list of accounts after 60), with a throw, or is asked again; `OrderServers.send` ends within about a minute.
+Getting out while the price servers are away is not in this package yet. The raw calls are, and the README says what the program does with each: `askClose`, `settleClose`, `dropClose`, `look` with `feedRelay.crank`, and `riskExit.buildExit`. `closeWinner` and `closeUnder` are a keeper's; the program's own page has the rules.
+`closeStep` and `endWait` of earlier builds of this branch are gone. The README names the calls of a trade one by one; a program that runs them all is not part of this package yet.
+
+**Controller and FeedRelay c40** (percolator-lean#103). `feedRelay.crank` takes `pool` (`{ cfg, lpPortfolio }`, any pool of `getRiskPool` fits): in a user market with positions the relay refuses a crank without it (984, `noPool`); the relays
+of before take it too, so always pass it. The market's price goes to the pushers' price at its own speed: only a new agreement of theirs pays for a move, once (`feedRelay.paceRoom(cfg, mark, feed, slot)`: 0 says that a crank does not move it; an old market needs one all the same), and waits while the pool has lost too much (`poolOrders.markWaits`), until the seats that win against the pool are closed. A relay root holds 55 sources (`ROOT_MAX`), not 56.
+Put `poolOrders.look(pool)` right before every `crank` of such a market, in the same transaction: when Core has cut the pool's position, the price waits both ways until somebody has looked (`needsLook`), so that the loss is not forgotten. `position` of `lossBook` is `contractsOf(units, oi, raw)`, rounded down.
+`closeWinner` and `settleClose` with nothing to do land and change nothing (1042, 1052 and 1055 before):
+read the seat, not the transaction. The pool's own close waits for nothing and takes a price of up to 150 slots. The switch in place: PushFeed, every feed posts once, RiskController, FeedRelay, then its `SetControl`, once, by the registrar.
+
+**Fees in four parts** (Launcher of percolator-lean#101). `launcher.distribute` pays a market's fees: 13 accounts for a record of three parts, and `liquidity: { cfg, portfolio }` for one with `liquidityBps` above 0 (`portfolio` once the pool is there). `launcher.feeParts`
+says who gets what, for both kinds; `launcher.isOurBufferPool` whether the loss buffer is this market's own. `parseMarketRecord` and `parseLauncherCfg` read the new words, 0 in what an older Launcher wrote. `MarketRecord` and cfg keep their sizes.
+
+**Closed dex** (Core with byte 7 of the dex). Pools of users' markets are made in a dex in which only the RiskController opens trading accounts: pools and seats. `Dex.closed` says so; `createPortfolio` and
+`takeover` throw there with the reason. A manifest and a `LeanClient` stand for one dex: a network with two has two manifests.
+
 **Reading**
 - One way to read: `readTogether` (accounts and the clock out of one call) and `readSnapshot` (portfolios with all of their markets). Every account is checked for its program, size,
   marker, dex and market number before its bytes mean anything; answers that contradict each other are read again and then refused.

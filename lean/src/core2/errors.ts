@@ -54,7 +54,7 @@ export const errorHelp = (code: number): string => HELP[code] ?? "";
 /** the same numbers when the transaction trades against a maker */
 const TRADE_HELP: Readonly<Record<number, string>> = {
   106: "a market in this trade has no young price: the one traded, or another one in which you or the maker have a position. Crank its price and retry, or wind that market down, which ends it for everybody",
-  107: "one side of the trade, you or the maker, has not enough margin: try a smaller size, or preview the trade to see whose",
+  107: "one side of the trade, you or the maker, has not enough margin. Opening: try a smaller size, or preview the trade to see whose. Closing a part more than 10 % from the market's price: what stays open would need the opening margin, so close all of it",
   108: "one side of the trade, you or the maker, has not enough money: try a smaller size, or preview the trade to see whose",
 };
 const TRADE_NO_NUMBER = "the price moved past your limit, the order would do more than reduce, or the maker does not take it: look at the price and order again";

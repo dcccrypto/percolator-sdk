@@ -40,7 +40,8 @@ export class World {
   readonly payer = Keypair.generate();
   readonly admin = Keypair.generate();
   readonly mint = Keypair.generate();
-  readonly dex = Keypair.generate();
+  /** an open one; the LaunchWorld puts a closed one in its place for users' markets */
+  dex: { publicKey: PublicKey } = Keypair.generate();
   vault!: PublicKey;
   readonly markets: TestMarket[] = [];
   maker: { trader: Trader; ctx: Keypair } | null = null;
@@ -56,7 +57,7 @@ export class World {
     this.fund(this.payer.publicKey);
     this.fund(this.admin.publicKey);
     this.createMint(this.mint);
-    this.send(createDexIxs(this.programs.percolator, { dex: this.dex.publicKey, payer: this.payer.publicKey, mint: this.mint.publicKey }), [this.dex]).must();
+    this.send(createDexIxs(this.programs.percolator, { dex: this.dex.publicKey, payer: this.payer.publicKey, mint: this.mint.publicKey }), [this.dex as Keypair]).must();
     this.vault = deriveDexVault(this.programs.percolator, this.dex.publicKey)[0];
   }
 

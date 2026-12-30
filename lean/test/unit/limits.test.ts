@@ -10,7 +10,7 @@ const key = () => Keypair.generate().publicKey;
 const U = 1_000_000n;
 
 describe("an order against a RiskController pool", () => {
-  const a = { program: key(), cfg: key(), percolator: key(), dex: key(), market: key(), lpPortfolio: key(), rcPda: key(), takerPortfolio: key(), takerOwner: key(), qty: U,
+  const a = { program: key(), cfg: key(), percolator: key(), dex: key(), market: key(), lpPortfolio: key(), rcPda: key(), takerPortfolio: key(), takerOwner: key(), qty: U, riskCfg: { version: rc.RC_CFG_VERSION },
     m: { marketId: 1n } as never, taker: { legs: [] } as never, rec: null, buys: true, feedProof: { relayCfg: key(), feed: key() } };
   const build = (o: object) => riskExit.orderIxs({ ...a, ...o });
   const limitWord = (ixs: { data: Buffer }[]) => ixs.at(-1)!.data.readBigUInt64LE(16);

@@ -3,7 +3,7 @@
 TypeScript SDK for the **rewritten Percolator Core** (`coreRules: "rewrite-v1"`), for its programs OracleAdapter, InsuranceModule and PropAmm, and for the
 add-ons Launcher, FeedRelay, PushFeed and RiskController. The older Core rules are served by the SDK on the main branch, not by this one.
 
-> Beta. Not audited. Nothing here has run on mainnet. The tests run every part against the real program builds on a local machine (LiteSVM);
+> Users' markets only; Pyth markets are not covered yet. Beta. Not audited. Nothing here has run on mainnet. The tests run every part against the real program builds on a local machine (LiteSVM);
 > CI runs only the offline ones.
 
 ```
@@ -12,143 +12,95 @@ npm install @percolator/lean@beta @solana/web3.js@1 @solana/spl-token@0.3
 
 ESM only, Node >= 20.19, browser safe (a browser bundle needs a `buffer` polyfill).
 
-## From nothing to a closed trade
+## A trade, call by call
 
-You need: the address of an RPC node, the network's manifest (one JSON file with the public addresses), and a wallet file with some SOL and 100 of the
-network's USDC. The manifest names the programs and, under `markets`, each market by a symbol (`{ "COIN": { "market": "<address>", "marketId": "7" } }`); only the
-calls that take a symbol need that entry, `getRiskPool`, `priceGate`, `buildTrade`, `buildExit` and the pool calls take a market's address. This is `examples/quickstart.mjs`; run it with `node quickstart.mjs <rpc url> <manifest.json> <wallet.json> [symbol] [trading account]`.
+You need the address of an RPC node and the network's manifest: one JSON file with the public addresses. It names the programs, the three price servers (`orderServers`) and, under `markets`, each market by a symbol
+(`{ "COIN": { "market": "<address>", "marketId": "7" } }`); only the calls that take a symbol need that entry. `poolOrders`, `feedRelay`, `riskExit` and `riskExitFallback` are parts of `companions`.
 
-```js
-// node quickstart.mjs <rpc url> <manifest.json> <wallet.json> [symbol] [trading account]
-// Reads a market, puts 100 USDC in, buys for about 20, closes, and takes the money out again. The wallet needs some SOL for fees and 100 of the network's USDC.
-// If it stops half way, it says why and which trading account the money is in. Run it again with that address at the end: it closes what is open and takes the money out.
-import { readFileSync } from "node:fs";
-import { Connection, Keypair, PublicKey } from "@solana/web3.js";
-import { getAssociatedTokenAddressSync } from "@solana/spl-token";
-import { CompanionClient, LeanClient, companions, companionsFromManifest, customErrorCode, deploymentFromManifest, explainLeanError, sendIxs } from "@percolator/lean";
+| What | Calls |
+|---|---|
+| connect | `client = new LeanClient(connection, deploymentFromManifest(manifest))`, `addons = new CompanionClient(connection, companionsFromManifest(manifest))` |
+| read the market and its pool | `client.getMarket(symbol)`: `address` and `market` (`markPrice`, `statusName`, ..). `pool = await addons.getRiskPool(address, client.coreKeys)`: the pool that takes the other side, or null |
+| find your seat in it | `poolOrders.findSeats(connection, addons.programs.riskController, wallet)`. A seat owns a trading account (`seat.portfolio`); only your wallet can take money out of it |
+| make a seat and pay in | `poolOrders.newSeatIxs(pool, { wallet, portfolio })` and behind it `client.deposit({ portfolio, depositor, sourceToken, amount })`, in one transaction that the wallet and the new account sign: `sendIxs(connection, wallet, ixs, [portfolioKey])` |
+| reach the price servers | `servers = await poolOrders.OrderServers.connect(addons.deployment.orderServers, pool)`. `servers.look()`: their `prices` and the smallest order they take, `minUsd`. `servers.close()` at the end |
+| open | `servers.send(connection, { wallet, key, buys, qty, worst })` |
+| see it | `client.getPositions(portfolio)`, `client.getHealth(portfolio)` |
+| close | the same `send` the other way round (`buys: false` for a long, `buys: true` for a short), with `reduceOnly: true`, `qty: poolOrders.ALL` and a `worst` for that side |
+| take the money out | `poolOrders.seatWithdrawable(connection, seat)` says how much and, when nothing is free, why; `poolOrders.seatWithdraw(pool, { ...(await client.vaultAccounts()), wallet, portfolio, holds, dest, tokenProgram, amount })` pays it (`holds`: does the account still have a place in a market) |
+| give an empty seat back | `poolOrders.closeSeat(pool, { wallet, portfolio })`. It is refused while a gain is still owed to the seat: take out what is free and come again later |
 
-const { riskExit, riskController, describeCompanionError } = companions;
-// What a pool may ask on top of the price is chosen by whoever made the pool. Above 5 % this program does not trade
-const MAX_COST_BPS = 500n;
-/** a refusal of the chain in words: a number of an add-on, or of Core */
-const why = (e) => {
-  const code = customErrorCode(e), name = code === null ? null : describeCompanionError(code)?.name;
-  return code === null ? e.message : name ? `refused: ${name} (${code})` : explainLeanError({}, null, e).line;
-};
+**What `worst` to sign.** To buy: `markPrice * (10_000n + ORDER_GAP) * (10_000n + costBps) / 100_000_000n`, the most you pay. To sell: `markPrice * (10_000n - ORDER_GAP) * (10_000n - costBps) / 100_000_000n`, the least you take.
+`ORDER_GAP` is in `poolOrders`, `costBps` is what the pool may ask (next paragraph). A close goes at the worse one of the market's price and the servers', so count its limit from that one. An order whose limit cannot be met does not fill.
+One of the servers can lie and so can a node: do not take a limit from a single one of them.
 
-export async function quickstart(connection, manifest, wallet, symbol, log = console.log, account = null) {
-  const me = wallet.publicKey, send = (ixs, ...signers) => sendIxs(connection, wallet, ixs, signers), usd = (x) => Number(x) / 1e6;
+**What it costs.** `costBps = pool.riskCfg.spreadBps + pool.riskCfg.utilMaxBps` is the most that the pool may ask on top of the price, chosen by whoever made it. Show it, and the worst price, before the
+user signs, and stop above what is fair. Closing what was opened with the pool pays none of it. Core's trade fee, at most `market.tradeFeeBps` of the trade's worth at the market's price, comes on top of both.
 
-  // connect: which programs and accounts there are comes from the manifest
-  const client = new LeanClient(connection, deploymentFromManifest(manifest)), usdc = getAssociatedTokenAddressSync(client.deployment.quoteMint, me);
-  const addons = new CompanionClient(connection, companionsFromManifest(manifest));
+**What became of an order.** You sign 96 bytes with `worst` in them. Two of the three servers put a price to them and send one transaction. `send` says `filled: true` only for a transaction that is on the chain. After any other answer, and when it throws,
+read the seat's position before you order again.
 
-  // read a market, and the pool that takes the other side of every trade in it
-  const { address, market } = await client.getMarket(symbol);
-  const pool = await addons.getRiskPool(address, client.coreKeys);
-  if (!pool) throw new Error(`${symbol} has no pool`);
-  log(`${symbol}: price ${usd(market.markPrice)}, open interest ${usd(market.oiLong)} contracts`);
+**Other orders.** Close a part with `reduceOnly: true` and a `qty`. To turn a position round, close it first.
 
-  // an order for about 20 USDC. The worst price taken is the price of now, what the pool may ask on top of it, and 1 % for a price that moves
-  const newOrder = async () => {
-    const gate = await riskExit.priceGate(connection, pool), percent = Number(gate.maxCostBps) / 100;
-    if (gate.refusal) throw new Error(gate.text); // for example: the price is catching up, try again in a few seconds
-    if (gate.maxCostBps > MAX_COST_BPS) throw new Error(`this pool may ask up to ${percent} % on top of the price: too much`);
-    const qty = (20_000_000n * 1_000_000n) / gate.mark, limitPx = (gate.mark * (10_000n + gate.maxCostBps + 100n)) / 10_000n + 1n; // 1 USDC, 1 contract and a price of 1 are all 1_000_000n
-    log(`buying ${usd(qty)} contracts at ${usd(gate.mark)}: the pool asks at most ${percent} % on top, the worst price taken is ${usd(limitPx)}`);
-    return { buys: true, qty, limitPx };
-  };
+**On a web page** the wallet signs once: `poolOrders.newSeatIxs(pool, { wallet, portfolio, key, keyEnd })` gives a key that lives in the browser the right to trade until slot `keyEnd`, never to withdraw.
+Pass `servers.send` that key, `{ publicKey, sign(bytes) }` with a WebCrypto Ed25519 key. `poolOrders.setKey(pool, { wallet, place, key, keyEnd })` adds a device, and without `key` and `keyEnd` it takes the one at `place` away (the key of `newSeatIxs` is at place 0).
 
-  let refused = null; // why the order was not filled
-  if (!account) {
-    let order = await newOrder(); // before any money moves
+## Without the price servers
 
-    // an account for trading, and money in it
-    const fresh = Keypair.generate();
-    await send([
-      ...(await client.createPortfolio({ owner: me, portfolio: fresh.publicKey })),
-      ...(await client.deposit({ portfolio: fresh.publicKey, depositor: me, sourceToken: usdc, amount: 100_000_000n })),
-    ], fresh);
-    account = fresh.publicKey;
-    log(`your trading account: ${account.toBase58()}, with 100 USDC in it`); // client.findPortfolios({ owner: me }) finds it again
+Getting out while the price servers are away is not in this library yet. Nothing can be opened without them. The raw calls are here, and this is what the programs do with each:
 
-    // open. Refused because the price moved past the limit = nothing was bought: look at the price again, twice at most
-    for (let tries = 3; tries > 0; tries--) try {
-      order ??= await newOrder();
-      await send(await riskExit.buildTrade(connection, { ...pool, takerPortfolio: account, takerOwner: me, ...order }));
-      refused = null;
-      break;
-    } catch (e) {
-      refused = e; order = null;
-      if (customErrorCode(e) !== riskController.RERR.limitPrice) break;
-    }
-  }
+| Call | What the program does |
+|---|---|
+| `poolOrders.askClose(pool, { seat, signer, qty, worst })` | writes on the seat (`seat`: its address) that `qty` contracts are to be closed at `worst` or better, or at any price when `worst` is left out. The wallet or a trading key signs. It closes nothing by itself, and while it stands the seat can be refused orders and withdrawals |
+| `poolOrders.settleClose(pool, { seat, portfolio, relayCfg, price })` | closes what was asked for, or a part of it, at the worse one of the market's price and the one in the account `price`. Anybody can send it. The program decides which price it takes for which wish, and refuses the others. It can land and close nothing: when the worse one is past `worst`, or when the pool would have to take the position over at a price that Core refuses. Then the wish is over |
+| `poolOrders.dropClose(pool, { seat, signer })` | takes the wish off the seat; refused while the wish is too young |
+| `feedRelay.crank(addons.programs.feedRelay, { cfg, market, source, relayPda, percolator, pool })`, behind `poolOrders.look(pool)` | can move the market's price towards the one in the account `source`. Anybody can send it. When the price moves, every open position gains or loses by it at once |
+| `riskExit.buildExit(connection, { ...pool, holderPortfolio, holderOwner })` | gives the steps that take a position out at the market's last price where the market is ending, or where nobody has priced it for more than `maxStaleness` slots: then they end the market for everybody first. Anywhere else it throws for a position that an order can close |
 
-  let amount;
-  try {
-    const position = (await client.getPositions(account)).find((p) => p.market.equals(address));
-    if (position) log(`open: ${position.side} ${usd(position.size)} contracts, worth ${usd(position.notional)}`);
+`relayCfg` and `cfg` are `pool.feedProof.relayCfg`, `price` and `source` are `pool.feedProof.feed`; `feedProof` comes with the pool of `getRiskPool`, not with that of `findSeats`. `relayPda` is `market.oracleAuth`, `percolator` is `pool.percolator`.
+The rules, the waiting times and the numbers of a refusal are on the program's own page: [pool-orders.md](https://github.com/dcccrypto/percolator-lean/blob/rw/launch/companions/docs/pool-orders.md).
 
-    // close all of it. `rest` above 0 = one more order is needed for what did not go in this one
-    for (let rest = 1n; rest > 0n; ) {
-      const exit = await riskExit.buildExit(connection, { ...pool, holderPortfolio: account, holderOwner: me });
-      if (exit.steps.some((step) => step.op === "windDown")) throw new Error("the price is too old: closing now would end this market for everybody. Wait for a new price");
-      if (exit.ixs.length) await send(exit.ixs);
-      rest = exit.rest;
-    }
+## Your money and your position
 
-    // take out all that is free now. A gain is paid out of what the losing side has paid in, so a part of it can come later
-    ({ amount } = await client.getWithdrawable(account));
-    await send(await client.withdraw({ portfolio: account, owner: me, destToken: usdc }));
-    log(`${usd(amount)} USDC back in the wallet`);
-  } catch (e) {
-    throw new Error(`${why(e)}. Your money is in the trading account ${account.toBase58()}: run this program again with that address at the end`, { cause: e });
-  }
-  if (refused) throw new Error(`the order was not filled, and the money is back in the wallet: ${why(refused)}`, { cause: refused });
-  return { account, amount };
-}
+**Where is my money?** `poolOrders.findSeats(connection, addons.programs.riskController, wallet)` gives every seat of a wallet: `address`, `portfolio` (its trading account), `pool`, `riskCfg` (what the pool may ask). It also finds
+them when the market has ended and was closed: enough for `seatWithdraw`, which needs no price server.
 
-if (process.argv[1]?.endsWith("quickstart.mjs")) {
-  const [rpc, manifest, wallet, symbol, account] = process.argv.slice(2), json = (f) => JSON.parse(readFileSync(f, "utf8")), m = json(manifest);
-  await quickstart(new Connection(rpc, "confirmed"), m, Keypair.fromSecretKey(Uint8Array.from(json(wallet))), symbol ?? Object.keys(m.markets)[0], console.log, account ? new PublicKey(account) : null);
-}
-```
+**A market that is ending** (`statusName` is not "Active"): open nothing there. To leave it takes no order: `riskExit.buildExit(connection, { ...pool, holderPortfolio, holderOwner })` gives the `ixs` that take a position out (`holderPortfolio`: the seat's `portfolio`, `holderOwner`: its `address`). Core refuses that for an account that has lost more than it has.
+A gain can still be owed then. When everybody's position is out, the pool's too (anybody can send that: the same `riskExit.buildExit` with `holderPortfolio: pool.lpPortfolio` and `holderOwner: pool.creator`), anybody can send `client.resolveMarket({ market })`. Once `statusName` is "Resolved", `client.claimResolved({ portfolio, market })` pays it into the trading account; then `seatWithdraw`.
 
-**What it costs.** `gate.maxCostBps` is chosen by whoever made the pool, up to most of the order. Show it, and the worst price, before the user signs, and stop above what is fair.
+**How am I doing?** `client.getHealth(portfolio)` gives `equity` (what the account is worth now, the locked margin in it), `maintenanceMargin`, `free` and `state` (by Core's own line, not by `closeLine`); `client.getPositions(portfolio)` size, side and worth.
+`client.getLiquidationPrice(portfolio, symbol, poolOrders.closeLine)` is the price at which a seat gets too little, or null. For what a seat pays out ask `poolOrders.seatWithdrawable`, not `client.getWithdrawable`: that one does not know the pool's own margin.
 
-**Other orders.** Sell short with `buys: false`; `limitPx` is then the least you take: `gate.mark * (10_000n - gate.maxCostBps - 100n) / 10_000n`. Close a part with
-`buildExit(connection, keys, qty)`. Closing a short is a purchase, so there `limitPx` is the most you pay. To turn a position round, close it with
-`buildExit` first: in one order the closing part, which is free by itself, pays the pool's spread too.
+**One dex, one client.** A manifest names one dex: one vault and the markets in it. Where a network has two, it has two manifests, and you make one `LeanClient` and one `CompanionClient` for each. The dex of users' markets is closed (`(await client.getDex()).closed`): only pools and their seats have trading accounts there, and
+`client.createPortfolio` and `client.takeover` throw there before anything is sent.
 
-All money, prices and sizes are whole numbers (bigint) with six decimals. Nothing here signs or sends except `sendIxs`: every other function gives back
-instructions, and `signersOf(ixs)` names who must sign them.
+**Older pools** (`riskCfg.version` 7) take the order as a transaction: `riskExit.priceGate` (is it open, and what may it ask), `riskExit.buildTrade`, `riskExit.buildExit`, and `riskExitFallback.exitWithSplitFallback`, which goes on in parts when the whole is refused. `priceGate` and `buildTrade` throw for a pool of signed orders.
+
+All money, prices and sizes are whole numbers (bigint) with six decimals. Two functions sign and send: `sendIxs` a transaction, and `send` of `OrderServers` an order.
+The others that change something give back one instruction or a list of them. `sendIxs` and `signersOf(ixs)`, which names who must sign, take a list.
 
 ## What can go wrong, and how you see it
 
-- **Most refusals come before anything is sent.** Trades against the PropAmm, deposits, withdrawals and exits are worked out as the program would, from what the node shows now, and throw with the
-  reason as a sentence. For an order against a pool `priceGate` knows the price, the state of the market and its cap; whether the pool is large enough (1024, 1025, 1031, 1035) and your money
-  suffices (107, 108) is said by the simulation in `sendIxs`, before anything lands. Reads throw when an account is not what the manifest says, or when a node's answers do not fit together: read again.
-- **The chain refuses**, because something changed until the block. `sendIxs` throws the node's error; `customErrorCode(e)` is the number, `explainLeanError` says what a number of Core or the
-  InsuranceModule means, `describeCompanionError` names one of the other add-ons.
-- **The price moves between your click and the block.** Every order that opens names its worst price, and `buildTrade` throws without one (`gate.maxCostBps` = what the pool may ask on top of the
-  mark). `buildExit` takes `limitPx` too, for every order of the exit; without it a part that was not opened with the pool closes at any price. For trades against the PropAmm, sign what was shown:
-  `openPosition({ ...preview, taker })`. A pool deposit and withdrawal name the least they accept in the same way.
-- **New positions are shut for a moment.** The pool takes them only while the market's price is young and close to the public one (errors 1034 and 106). `priceGate` says so before, with a text for the
-  user. None of these states stops a close of what was opened with the pool.
-- **A whole position can be too much at once.** After a large move the pool may lack the money to take all of it back (errors 107, 108, 1031, 1035). `riskExitFallback.exitWithSplitFallback`
-  closes in pieces and says what stays; it never ends a market unless called with `windDown: true` (it stops with `"needs-wind-down"`). So do not promise that everybody can close everything at any time.
-- **An exit can end a market.** When the price is too old, what was opened with the pool still leaves at the mark, as much as the pool can close. For the rest `buildExit` winds the market
-  down, for everybody: `steps` contains `windDown`. Say so before the user signs.
-- **A node can be behind.** After `sendIxs`, nothing that is read over the same connection is older than that transaction. For a transaction that was sent another way (a wallet that sends by
+- **An order is refused.** `send` gives `{ filled: false, code }`: a word, or the program's number. `orderErrorText(code)` (in `companions`) is the sentence for the user, or null for a number that it does not know: `describeCompanionError(number)` has the name of an add-on's, `leanErrorName(number)` that of Core's.
+- **Most other refusals come before anything is sent**: they throw with the reason as a sentence. Reads throw when an account is not what the manifest says, or when a node's answers do not fit together: read again.
+- **The chain refuses a transaction.** `sendIxs` throws the node's error `e`. `customErrorCode(e)` is the number, or null; `describeCompanionError(number)` gives the `name` that an add-on has for it, or null; `explainLeanError({}, null, e).line` says what a number of
+  Core or the InsuranceModule means.
+- **A position gets smaller or goes without an order of yours.** Under `poolOrders.closeLine(market)` it can be closed by anybody; `client.deposit` into the trading account adds margin. A user's market can also close or cut positions to protect its pool, and when an account on the other side goes broke, Core cuts
+  positions or ends the market. So read the position before each order, and close with `reduceOnly: true` and `qty: poolOrders.ALL`: that never turns it round.
+- **A position is cut down to nothing** (`getPositions`: `closeSize` 0). No order can close it; `riskExit.buildExit` clears it away.
+- **A close can be refused, or close only a part.** Do not promise that everybody can close everything at any time. The known limits stand on the program's page.
+- **An exit can end a market.** When nobody has priced it for more than `maxStaleness` slots, `riskExit.buildExit` can wind the market down, for everybody: its `steps` contain `windDown` then. Say so before the user signs.
+- **A node can be behind.** After `sendIxs`, and after a fill that `send` reports, nothing that this package reads over the same connection is older than that transaction. For a transaction that was sent another way (a wallet that sends by
   itself), call `noOlderThan(connection, slot)` with the slot it landed in.
+- **You trust your node.** One that lies can hide a fill or show you a position that is not there, so use one that you or somebody you trust runs.
 
 ## The pool behind a market
 
-Every market of the Launcher has a `buffer` pool. It pays first when a loser cannot, and gets a part of the fees once at least $1 (1,000,000 shares) is in it. Anybody can put money in and
+A `buffer` pool pays first when a loser cannot, and can get a part of the fees. Anybody can put money in and
 can lose it.
 
 ```js
-// Puts 5 USDC into the pool behind a market and asks for it back. Called with what quickstart.mjs sets up: the connection, the client and the wallet.
+// Puts 5 USDC into the pool behind a market and asks for it back. `client` is a LeanClient.
 import { Keypair } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { readSlotMs, sendIxs, slotsToText } from "@percolator/lean";
@@ -165,8 +117,8 @@ export async function stake(connection, client, wallet, symbol, log = console.lo
   // out: ask, wait, take. The wait begins when you ask, and the last deposit has a waiting time of its own
   await send(await client.poolRequestWithdraw({ receipt: receipt.publicKey, owner }));
   const { worth, request, cooldownUntil, pool } = await client.getStake(receipt.publicKey), until = request.unlockSlot > cooldownUntil ? request.unlockSlot : cooldownUntil;
-  log(`worth ${Number(worth) / 1e6} USDC, to be taken in ${slotsToText(until - pool.slot, await readSlotMs(connection))}`);
-  return receipt.publicKey; // then: send(await client.poolWithdraw({ receipt, owner, destToken: usdc })), and poolClose({ receipt, owner }) for the rent
+  log(`worth ${Number(worth) / 1e6} USDC, to be taken in ${slotsToText(until - pool.slot, await readSlotMs(connection).catch(() => 400))}`); // a node that has just begun has no samples of its slot time
+  return receipt.publicKey; // then: send(await client.poolWithdraw({ receipt, owner, destToken: usdc })) (with `minPayout`, the least you take, if the pool has gained since), and poolClose({ receipt, owner }) for the rent
 }
 ```
 
@@ -174,7 +126,7 @@ What is asked for can never pay more than it was worth when it was asked, and pa
 
 ## Which markets are ours
 
-`CompanionClient.findMarketRecord(market)` reads the Launcher's records of a market (one row each) and everything they rest on. A row's `kind` is `"verified"` (a Pyth feed, checked by the program), `"user"`
+`addons.findMarketRecord(address)` reads the Launcher's records of a market (one row each) and everything they rest on. A row's `kind` is `"user"`
 (any token, priced by our own pushers; nobody has verified it, and the page has to say so), or `null` with `why`.
 
 ## Layout
@@ -192,5 +144,6 @@ A transaction lists ALL markets that a call touches, in ascending market number:
 ```
 pnpm lint && pnpm build && pnpm test                      # offline
 LEAN_ELF_DIR=<Core's *.so> LEAN_ADDON_ELF_DIR=<the add-ons' *.so> pnpm test:e2e
+                                                          # pools of signed orders: LEAN_ORDERS_ELF_DIR=<add-ons' *.so with that RiskController>
 pnpm release:dryrun                                       # pack, install, ESM / tsc / browser bundle smoke; never publishes
 ```

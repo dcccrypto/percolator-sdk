@@ -59,7 +59,7 @@ describe.skipIf(!haveAddons)("open and close", () => {
   }
   for (const kind of KINDS) it(`${kind}: an order that can open is not built without the price accounts; a covered close is`, async () => {
     const w = new LaunchWorld(), x = make(w, kind), [a] = await people(w, 1), { feedProof: _, ...bare } = x.keys;
-    const ask = { ...bare, takerPortfolio: a.portfolio, takerOwner: a.kp.publicKey, buys: true, qty: U, limitPx: rc.NO_LIMIT as companions.riskController.LimitPx };
+    const ask = { ...bare, riskCfg: rc.parseRiskCfg(w.data(x.keys.cfg)), takerPortfolio: a.portfolio, takerOwner: a.kp.publicKey, buys: true, qty: U, limitPx: rc.NO_LIMIT as companions.riskController.LimitPx };
     await expect(riskExit.buildTrade(w.connection(), ask)).rejects.toThrow(/feedProof/);
     const read = () => ({ m: w.market(x.market), taker: w.portfolio(a.portfolio), rec: null });
     expect(() => riskExit.orderIxs({ ...ask, ...read() })).toThrow(/feedProof/);

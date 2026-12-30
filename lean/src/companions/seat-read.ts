@@ -1,0 +1,105 @@
+/** The seat of a wallet in a pool that takes signed orders: making it, and reading it the one way. */
+import type { Connection, PublicKey, TransactionInstruction } from "@solana/web3.js";
+import bs58 from "bs58";
+import type { Market } from "../core2/accounts.js";
+import { PORTFOLIO_SIZE } from "../core2/constants.js";
+import { createProgramAccount, rentExempt } from "../core2/create.js";
+import { withdrawable, type Withdrawable } from "../core2/health.js";
+import { marginFor } from "../core2/math.js";
+import { sideOfMarket, simulateRefresh, termsOf } from "../core2/simulate.js";
+import { MAX_ONE_READ, listAccounts, readSnapshot, readTogether, type Reader } from "../core2/snapshot.js";
+import { baseImr, deriveRcPda, effCeil, isUserMarket, parseRiskCfg, type RiskCfg } from "./risk.js";
+import { PUSH_LIFE, SEAT_MAGIC, SEAT_SIZE, closeLineBps, deriveSeat, openSeat, parseSeat, prepareSeatIxs, seatFields, seatRecord, type Pool, type Seat } from "./orders.js";
+
+export type FoundSeat = Seat & { address: PublicKey; /** all that a withdrawal, a close or `buildExit` names, out of the pool's own cfg */ pool: Pool; riskCfg: RiskCfg };
+/**
+ * Every seat of a wallet, with its pool: where its money is. It asks nothing of the market, so it also finds what lies in the pool of a market that has ended and
+ * was closed. `skipped`: a seat that cannot be read, and why.
+ */
+export async function findSeats(conn: Connection, program: PublicKey, wallet: PublicKey, skipped?: (address: PublicKey, why: string) => void): Promise<FoundSeat[]> {
+  const magic = Buffer.alloc(4); magic.writeUInt32LE(SEAT_MAGIC);
+  const rows = await listAccounts(conn, program, [{ dataSize: SEAT_SIZE }, { memcmp: { offset: 0, bytes: bs58.encode(magic) } }, { memcmp: { offset: 16, bytes: wallet.toBase58() } }]), out: FoundSeat[] = [];
+  for (let i = 0; i < rows.length; i += MAX_ONE_READ) {
+    const part = rows.slice(i, i + MAX_ONE_READ).flatMap(({ pubkey: address, account }) => {
+      try {
+        const s = seatFields(program, account);
+        if (!s.wallet.equals(wallet) || !deriveSeat(program, s.rcfg, wallet)[0].equals(address)) throw new Error("not a seat of this wallet");
+        return [{ ...s, address }];
+      } catch (e) { skipped?.(address, (e as Error).message); return []; }
+    });
+    const r = await readTogether(conn, part.map((s) => s.rcfg));
+    for (const s of part) try {
+      const a = r.account(s.rcfg);
+      if (!a?.owner.equals(program)) throw new Error("its pool is gone");
+      const riskCfg = parseRiskCfg(a.data), { percolator, dex, market, lpPortfolio } = riskCfg;
+      out.push({ ...s, riskCfg, pool: { program, cfg: s.rcfg, percolator, dex, market, lpPortfolio, rcPda: deriveRcPda(program, s.rcfg)[0] } });
+    } catch (e) { skipped?.(s.address, (e as Error).message); }
+  }
+  return out;
+}
+
+/** The margin, in bps of the position's worth, under which anybody may close a seat against its pool: on a user's market a quarter of the way from the maintenance to the initial margin. There a seat with Core's maintenance margin is left alone while the pushers' price is more than 1 % from the market's. */
+export const closeLine = (m: Pick<Market, "imBps" | "mmBps" | "maxMoveBps">): bigint => closeLineBps({ book: isUserMarket(m), imBps: m.imBps, mmBps: m.mmBps });
+
+/**
+ * Null when the wallet has no seat in this pool (also while only its empty account is being prepared). Throws when what is there is not this wallet's
+ * seat of this pool. `slot`: of the read, to judge how long a trading key lasts (`mayTrade`).
+ */
+export async function readSeat(conn: Reader, pool: Pick<Pool, "program" | "cfg">, wallet: PublicKey): Promise<(Seat & { address: PublicKey; slot: bigint }) | null> {
+  const [address] = deriveSeat(pool.program, pool.cfg, wallet);
+  const r = await readTogether(conn, [address]), a = r.account(address);
+  // before OpenSeat the address holds nothing, somebody's lamports, or the zeros of PrepareSeat
+  if (!a || !a.owner.equals(pool.program) || a.data.every((b) => b === 0)) return null;
+  return { ...parseSeat(pool as Pool, wallet, address, a), address, slot: r.slot };
+}
+
+/**
+ * A seat for `wallet`, with its trading account at the new address `portfolio` and the pool's record of it: one transaction, signed by both, with room for
+ * the first deposit. `key`: a trading key that may trade until slot `keyEnd` and can never withdraw; without one the wallet signs every order.
+ */
+export const newSeatIxs = (pool: Pool, a: { wallet: PublicKey; portfolio: PublicKey; key?: PublicKey; keyEnd?: bigint }): TransactionInstruction[] => [
+  ...prepareSeatIxs(pool, { wallet: a.wallet, payer: a.wallet, lamports: rentExempt(SEAT_SIZE) }),
+  createProgramAccount({ payer: a.wallet, account: a.portfolio, programId: pool.percolator, space: PORTFOLIO_SIZE }),
+  openSeat(pool, a), seatRecord(pool, { payer: a.wallet, portfolio: a.portfolio }),
+];
+
+/** The leverage (x100) that a pool allows at `slot`: its own ceiling, or that of a risk report that still holds (Lean `lInForce`). */
+export function leverageInForce(c: Pick<RiskCfg, "ceilX100" | "repSlot" | "reportTtl" | "repLCap" | "lTier">, slot: bigint): bigint {
+  const holds = c.repSlot !== 0n && slot >= c.repSlot && slot - c.repSlot <= c.reportTtl && c.repLCap !== 0n;
+  if (!holds) return c.ceilX100;
+  const floor = c.lTier < 200n ? c.lTier : 200n, cap = c.repLCap < floor ? floor : c.repLCap;
+  return cap < c.ceilX100 ? cap : c.ceilX100;
+}
+type SeatRef = Pick<FoundSeat, "pool" | "portfolio" | "address">;
+/** the seat, its trading account and its pool out of one read. The market only if there is a position: an empty one may be closed */
+async function readWithMoney(conn: Reader, { pool, portfolio, address }: SeatRef) {
+  const s = await readSnapshot(conn, { core: pool.percolator, dex: pool.dex }, { portfolios: [portfolio], also: [pool.cfg, address] });
+  const cfg = s.account(pool.cfg), record = s.account(address);
+  if (!cfg?.owner.equals(pool.program) || !record) throw new Error("no such seat in this pool");
+  const own = seatFields(pool.program, record);
+  if (!own.rcfg.equals(pool.cfg) || !own.portfolio.equals(portfolio)) throw new Error("the trading account, the seat and the pool do not belong together: take them from findSeats");
+  return { s, cfg, own };
+}
+/** controller c30 writes this into a seat that the pool closes, for "as much as the pool holds". It pays nothing out meanwhile */
+const OLD_FORCED = (1n << 63n) - 1n;
+/**
+ * What SeatWithdraw pays at most now, after the refresh in front of it. An open position keeps its margin at the pool's leverage, which is more than Core asks
+ * (`client.getWithdrawable` knows only Core). Without a position it is everything.
+ */
+export async function seatWithdrawable(conn: Reader, seat: SeatRef): Promise<Withdrawable> {
+  const { pool, portfolio } = seat, { s, cfg, own } = await readWithMoney(conn, seat);
+  /** the pool's close pays out meanwhile. After its time an own wish that came later stands alone, and holds the money like any other */
+  const pays = own.forced && own.askQty !== OLD_FORCED && (s.slot - own.askSlot <= PUSH_LIFE || s.slot - own.ownSlot > PUSH_LIFE);
+  if (own.asked && !pays) return { amount: 0n, reason: own.askQty === OLD_FORCED
+    ? "the pool closes this position at the next price: wait for that, or close it yourself (a reduce-only order)"
+    : "you asked for a close: wait until it is filled, or take it back (dropClose) after ASK_LIFE seconds" };
+  const p = s.portfolio(portfolio), core = withdrawable(p, s.markets, s.slot), r = simulateRefresh(p, s.markets, s.slot);
+  const leg = r.ok ? r.portfolio.legs.find((l) => l.market.equals(pool.market) && l.rawBasis > 0n) : undefined;
+  if (!r.ok || !leg) return core;
+  const m = r.markets.get(pool.market.toBase58())!, long = leg.sideName === "long";
+  const contracts = effCeil(leg.rawBasis, long ? m.oiLong : m.oiShort, long ? m.rawBasisLong : m.rawBasisShort);
+  const need = marginFor(termsOf(m), sideOfMarket(m, leg.side), leg.rawBasis, contracts, baseImr(m.imBps, leverageInForce(parseRiskCfg(cfg.data), s.slot)));
+  const has = r.portfolio.capital + r.portfolio.totalLockedMm, free = has > need ? has - need : 0n;
+  if (free >= core.amount) return core;
+  return { amount: free, reason: free === 0n ? "nothing is free above the margin that the pool asks for the open position" : null };
+}

@@ -114,7 +114,10 @@ describe.skipIf(!haveElfs)("LeanClient's protections reach the program", () => {
     w.send(createMarketIxs(core, { dex: dex2.publicKey, payer: w.payer.publicKey, market: kp.publicKey, mint: w.mint.publicKey, oracleAuth: thief.publicKey, terms: w.terms() }), [kp]).must();
     w.price({ ...old, oracle: thief }, 7n * U);
     expect(w.market(kp.publicKey).marketId).toBe(old.id);
-    for (const f of [() => client.getMarket("SOL"), () => client.getMarkets(), () => client.previewTrade(order), () => client.openPosition(order)]) await expect(f()).rejects.toThrow(/belongs to another dex/);
+    for (const f of [() => client.getMarket("SOL"), () => client.previewTrade(order), () => client.openPosition(order)]) await expect(f()).rejects.toThrow(/belongs to another dex/);
+    const skipped: string[] = [];
+    expect(await client.getMarkets((symbol, why) => skipped.push(`${symbol}: ${why}`))).toEqual({});
+    expect(skipped).toEqual([expect.stringMatching(/^SOL: .*belongs to another dex/)]);
   });
 
   it("an account that only looks like a portfolio, a market or a dex is not shown", async () => {

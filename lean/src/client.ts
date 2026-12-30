@@ -12,7 +12,7 @@ import {
 } from "./core2/ix.js";
 import { errorHelp } from "./core2/errors.js";
 import { Refused } from "./core2/u64.js";
-import { createProgramAccount } from "./core2/create.js";
+import { createProgramAccount, rentAt } from "./core2/create.js";
 import { marketsOf, openMarketsOf, passedMarkets } from "./core2/markets.js";
 import { discoverPortfolios, loadMarkets, type Row } from "./core2/reads.js";
 import {
@@ -138,10 +138,13 @@ export class LeanClient {
     const s = await this.snapshot([portfolio]);
     return portfolioHealth(s.portfolio(portfolio), s.markets, s.slot);
   }
-  /** null: no price does it, no position there, or the market does not take prices any more */
-  async getLiquidationPrice(portfolio: PublicKey, symbol: string): Promise<bigint | null> {
+  /**
+   * null: no price does it, no position there, or the market does not take prices any more. `lineBps`: for the trading account of a seat give
+   * `companions.poolOrders.closeLine`, because a pool closes a seat of a user's market before Core would.
+   */
+  async getLiquidationPrice(portfolio: PublicKey, symbol: string, lineBps?: (m: Market) => bigint): Promise<bigint | null> {
     const s = await this.snapshot([portfolio], [symbol]);
-    return liquidationPrice(s.portfolio(portfolio), s.markets, s.slot, this.ref(symbol).market);
+    return liquidationPrice(s.portfolio(portfolio), s.markets, s.slot, this.ref(symbol).market, lineBps);
   }
   async getWithdrawable(portfolio: PublicKey): Promise<Withdrawable> {
     const s = await this.snapshot([portfolio]);
@@ -149,9 +152,14 @@ export class LeanClient {
   }
 
   // ------------------------------------------------------------ accounts and money
-  /** `portfolio` is a fresh keypair's public key: it signs. The rent is what the chain asks, unless `rentLamports` is given. */
+  /** In a closed dex a wallet has no trading account of its own, only the seat of a pool (`companions.poolOrders`). The chain refuses the rest; this says it before. */
+  private async onlySeatsIn(what: string): Promise<void> {
+    if ((await this.getDex()).closed) throw new Error(`${what}: not on this dex. It is closed: you trade here from a seat in a market's pool (companions.poolOrders.newSeatIxs), not from an account of your own`);
+  }
+  /** `portfolio` is a fresh keypair's public key: it signs. The rent is what the chain asks, unless `rentLamports` is given. Throws on a closed dex. */
   async createPortfolio(a: { owner: PublicKey; portfolio: PublicKey; payer?: PublicKey; rentLamports?: number }): Promise<TransactionInstruction[]> {
-    const lamports = a.rentLamports ?? (await this.conn.getMinimumBalanceForRentExemption(PORTFOLIO_SIZE));
+    await this.onlySeatsIn("a trading account of a wallet");
+    const lamports = a.rentLamports ?? (await rentAt(this.conn, PORTFOLIO_SIZE));
     return [
       createProgramAccount({ payer: a.payer ?? a.owner, account: a.portfolio, programId: this.programs.percolator, space: PORTFOLIO_SIZE, lamports }),
       initPortfolio(this.programs.percolator, { dex: this.deployment.dex, portfolio: a.portfolio, owner: a.owner }),
@@ -204,11 +212,11 @@ export class LeanClient {
   // ------------------------------------------------------------ trading against the PropAmm
   private makerOf(symbol: string): LeanMakerRef {
     const m = this.ref(symbol).maker ?? this.deployment.maker;
-    if (!m) throw new Error(`no maker for ${symbol} in this deployment`);
+    if (!m) throw new Error(`${symbol} has no PropAmm maker: it trades against its pool (companions.poolOrders, or riskExit.buildTrade for a pool of version 7)`);
     return m;
   }
   private get propAmm(): PublicKey {
-    if (!this.programs.propAmm) throw new Error("this deployment has no PropAmm: markets of the Launcher trade against their pool (riskExit.buildTrade)");
+    if (!this.programs.propAmm) throw new Error("this deployment has no PropAmm: markets of the Launcher trade against their pool (companions.poolOrders, or riskExit.buildTrade for a pool of version 7)");
     return this.programs.propAmm;
   }
   /** the maker's settings: an account of this deployment's PropAmm */
@@ -303,15 +311,15 @@ export class LeanClient {
   async getPool(a: { market: PublicKey; kind: PoolKind }): Promise<PoolView> { return (await readPool(this.conn, this.poolPrograms, a)).pool; }
   /** One holder's receipt with its pool: what it is worth, what is asked for, from which slot it can be taken. */
   async getStake(receipt: PublicKey): Promise<StakeView> { return (await readStake(this.conn, this.poolPrograms, receipt)).stake; }
-  /** all receipts of a holder; `market` and `kind`: only those. A receipt stays in the list when its market is gone */
-  findStakes(a: { owner: PublicKey; market?: PublicKey; kind?: PoolKind }): Promise<StakeView[]> { return findStakes(this.conn, this.poolPrograms, a); }
+  /** all receipts of a holder; `market` and `kind`: only those. A receipt stays in the list when its market is gone. `skipped`: one that cannot be read, and why */
+  findStakes(a: { owner: PublicKey; market?: PublicKey; kind?: PoolKind }, skipped?: (receipt: PublicKey, why: string) => void): Promise<StakeView[]> { return findStakes(this.conn, this.poolPrograms, a, skipped); }
   /** What a deposit gives now, and the fewest shares taken. It is also the order to sign: `poolDeposit({ ...quote, owner, sourceToken, receipt })`. */
   async previewPoolDeposit(a: { market: PublicKey; kind: PoolKind; amount: bigint; maxSlippageBps?: bigint }): Promise<DepositQuote> {
     return quoteDeposit(await this.getPool(a), a.amount, a.maxSlippageBps);
   }
   /** Put money into the pool of a market. `receipt`: the holder's own in this pool, or a new key pair's public key, which then signs. */
   poolDeposit(a: PoolDepositArgs): Promise<TransactionInstruction[]> {
-    return poolDepositIxs(this.conn, this.poolPrograms, a, () => this.conn.getMinimumBalanceForRentExemption(MODULE_INS_RECEIPT_SIZE));
+    return poolDepositIxs(this.conn, this.poolPrograms, a, () => rentAt(this.conn, MODULE_INS_RECEIPT_SIZE));
   }
   /** Ask for shares (default all). What they can pay at most is fixed now; losses until the withdrawal still count. */
   poolRequestWithdraw(a: { receipt: PublicKey; owner: PublicKey; shares?: bigint }): Promise<TransactionInstruction[]> { return poolRequestIxs(this.conn, this.poolPrograms, a); }
@@ -327,8 +335,9 @@ export class LeanClient {
     if (!r.ok) throw new Error(r.code === 116 ? "the portfolio can pay what it owes: nothing to close" : `the program would refuse this now: ${r.reason}`);
     return [liquidatePortfolio(this.programs.percolator, { dex: this.deployment.dex, portfolio: a.portfolio, markets: marketsOf(p).map((x) => x.market) })];
   }
-  /** refresh both, then take over up to `contracts` of the loser's position in `market` */
+  /** refresh both, then take over up to `contracts` of the loser's position in `market`. Throws on a closed dex */
   async takeover(a: { loser: PublicKey; takerPortfolio: PublicKey; taker: PublicKey; market: PublicKey; contracts: bigint }): Promise<TransactionInstruction[]> {
+    await this.onlySeatsIn("taking over a position");
     const s = await this.snapshot([a.loser, a.takerPortfolio]), l = s.portfolio(a.loser), t = s.portfolio(a.takerPortfolio);
     return [
       ...this.refreshIx(a.loser, l),

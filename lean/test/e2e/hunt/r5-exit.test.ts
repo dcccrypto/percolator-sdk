@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { legacySize, trade, type Market } from "../../../src/index.js";
 import { U, PRICE, LaunchWorld, people, order, gate, exit, send, p2p, leg, manifest, node, newcomer, rc, riskExit, riskExitFallback } from "./addon-kit.js";
 // @ts-expect-error plain js
-import { quickstart as run } from "../../../examples/quickstart.mjs";
+import { quickstart as run } from "../older-pool.mjs";
 const say = (...a: unknown[]) => { if (process.env.SHOW) console.log(...a); };
 
 it("quickstart: the price gets old while the position is open: does it say that it ends the market?", async () => {

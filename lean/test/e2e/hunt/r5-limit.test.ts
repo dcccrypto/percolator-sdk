@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { U, PRICE, LaunchWorld, people, order, manifest, node, newcomer } from "./addon-kit.js";
 // @ts-expect-error plain js
-import { quickstart as run } from "../../../examples/quickstart.mjs";
+import { quickstart as run } from "../older-pool.mjs";
 const say = (...a: unknown[]) => { if (process.env.SHOW) console.log(...a); };
 const spread = (w: LaunchWorld, cfg: Parameters<LaunchWorld["data"]>[0], owner: typeof cfg, bps: bigint) => { const d = w.data(cfg); d.writeBigUInt64LE(bps, 264); w.setData(cfg, owner, d); };
 for (const bps of [100n, 150n, 300n]) it(`quickstart on a user market whose pool has a spread of ${bps} bps (the app offers 100 to 300)`, async () => {

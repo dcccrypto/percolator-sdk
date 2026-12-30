@@ -32,11 +32,19 @@ export interface MarketTerms {
   /** who gets the market account's lamports when it is closed; required */
   rentTo: PublicKey;
 }
-/** `capBpsPer8h`: 0 (no funding) to MAX_FUND_8H_BPS; `premiumDecaySlots`: 0 (none) to 65,535 */
-export const fundingCfg = (capBpsPer8h: bigint, premiumDecaySlots = 0n): bigint => {
+/** without a trade the premium of a market falls to about a third in this many slots, if its creator names no other number */
+export const PREMIUM_DECAY_SLOTS = 3_600n;
+/**
+ * The funding terms, which a market keeps for ever. `capBpsPer8h`: 0 (no funding) to MAX_FUND_8H_BPS.
+ * `premiumDecaySlots`: 1 to 65,535. Each new price takes (slots since the last one) / this off the premium. Core also
+ * takes 0, but then the premium of the last trade never fades: one small trade makes one side pay the other for as long
+ * as nobody trades.
+ */
+export const fundingCfg = (capBpsPer8h: bigint, premiumDecaySlots = capBpsPer8h === 0n ? 0n : PREMIUM_DECAY_SLOTS): bigint => {
   if (capBpsPer8h < 0n || capBpsPer8h > MAX_FUND_8H_BPS) throw new RangeError(`fundingCfg: the cap is 0 to ${MAX_FUND_8H_BPS} bps in 8 h, got ${capBpsPer8h}`);
   if (premiumDecaySlots < 0n || premiumDecaySlots > 0xffffn) throw new RangeError(`fundingCfg: the premium decays in 0 to 65535 slots, got ${premiumDecaySlots}`);
   if (capBpsPer8h === 0n && premiumDecaySlots !== 0n) throw new RangeError("fundingCfg: a premium without funding (cap 0) does nothing");
+  if (capBpsPer8h !== 0n && premiumDecaySlots === 0n) throw new RangeError("fundingCfg: a premium that never fades (0 slots) lets one trade set the funding for ever");
   return (premiumDecaySlots << 48n) | (capBpsPer8h << 32n);
 };
 

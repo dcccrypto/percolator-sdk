@@ -1,38 +1,44 @@
 {
   "launcher.ts": {
-    "branch": "rw/launch-clients",
-    "commit": "074ac7628cfd7b19bc15dc797883fb48594abb33",
+    "branch": "HEAD",
+    "commit": "e76f1a4c5388350e25e36bb8449084157d9a3236",
     "uncommitted": false,
-    "sha256": "504cabcd710ee030615f9a661ec36a5cf0da2eaff499e990f40b9a2390088f7f"
+    "sha256": "80365917193a2cd167b117638f15f698a78ed93d24ef01fa8898be0a43db2e39"
   },
   "feedrelay.ts": {
-    "branch": "rw/launch-clients",
-    "commit": "c1fc64dc857c7962f19f7aac29b901018b3103f7",
+    "branch": "HEAD",
+    "commit": "e04c50fdfd8d83b92aaa381f7f58ef477a0f70a2",
     "uncommitted": false,
-    "sha256": "689dba7d9ad35904ec802e307c5cd66b2b7aaca278b381a879f59a9290ac06a4"
+    "sha256": "2f86b6214a818c618fd8a28b75c711ebd62bc085773032bf85a92259c06873e2"
   },
   "pushfeed.ts": {
-    "branch": "rw/launch-clients",
-    "commit": "689827399007ab94e7b57e100bc319505c98387b",
+    "branch": "HEAD",
+    "commit": "0b9e9e672758a516417b5ca35cfcb3a23d957d36",
     "uncommitted": false,
-    "sha256": "019d890f2c639b7c96b7a104e5f9a3c56863ea6597bd18ff53c44070855b5ba7"
+    "sha256": "a7a8949975fad6c62de9da69f1aaec699e94ceae3fbdae2c7a94e59f49e69fa6"
   },
   "risk.ts": {
-    "branch": "rw/launch-clients",
-    "commit": "5038264d78ce876273754655bd3352e1682e0894",
+    "branch": "HEAD",
+    "commit": "9867724b6ddc6fa773e2e4e8b90aef4e11653de5",
     "uncommitted": false,
-    "sha256": "df684f38a16fac9df343f50d6fc1805e220623cf90f40b9322dbd6263b44b757"
+    "sha256": "d6875af24e731e6ff6f702b99d34b176c7f7a9fb1c13ef42ded0eb48edf90267"
   },
   "risk-exit.ts": {
-    "branch": "rw/launch-clients",
-    "commit": "5038264d78ce876273754655bd3352e1682e0894",
+    "branch": "HEAD",
+    "commit": "85f1ffac97a89e72206268e123265697672350d3",
     "uncommitted": false,
-    "sha256": "ae84a2bcd0b74b2bdf4b8106290035888910f38f717358f53848ccaebf48d765"
+    "sha256": "e3078c806b24cfc1b102c21a0e42f10ead2605bcdf98288fb1da93b3b5bafbb4"
   },
   "risk-exit-fallback.ts": {
-    "branch": "rw/launch-clients",
+    "branch": "HEAD",
     "commit": "5038264d78ce876273754655bd3352e1682e0894",
     "uncommitted": false,
     "sha256": "96120cc175e4de9e9a57a0a7294ddd3158ddc9f3a4e455486872f6353edb994f"
+  },
+  "orders.ts": {
+    "branch": "HEAD",
+    "commit": "e04c50fdfd8d83b92aaa381f7f58ef477a0f70a2",
+    "uncommitted": false,
+    "sha256": "ef576a217ded25679f68d428e86bb59783e9953f46bb872da4754a7d64855a24"
   }
 }
