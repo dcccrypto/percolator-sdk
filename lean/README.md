@@ -96,7 +96,7 @@ The others that change something give back one instruction or a list of them. `s
 
 ## The pool behind a market
 
-Every market of the Launcher that is active has a `buffer` pool. It pays first when a loser cannot, and can get a part of the fees. Anybody can put money in and
+A `buffer` pool pays first when a loser cannot, and can get a part of the fees. Anybody can put money in and
 can lose it.
 
 ```js
