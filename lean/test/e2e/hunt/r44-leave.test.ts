@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PflOff, companions } from "../../../src/index.js";
 import { haveOrders } from "../launch-world.js";
 import { PRICE, U, buy, other, sides, stale, world } from "./r40-kit.js";
+import { jump } from "./jump.js";
 import { clock, leave, pct, type W } from "./leave-kit.js";
 const reset = () => { vi.unstubAllGlobals(); vi.restoreAllMocks(); }; afterEach(reset);
 const po = companions.poolOrders;
@@ -23,8 +24,8 @@ describe.skipIf(!haveOrders)("leaveWithoutServers, round 10", () => {
     }
   }, 60_000);
   for (const [who, long] of sides) for (const money of [0n, 5n, 25n]) it(`F1 ${who}, no price for more than maxStaleness, the pool holds nothing of the seat's other side and has ${money} USDC: out, or the exit at the last price is still there`, async () => {
-    for (const off of [0n, 60n, 120n]) {
-      const a = await world("user", long, false, U); await other(a.s, !long, U, 300n); a.w.send([po.fresh(a.pool, a.t.account)]).must(); poolMoney(a, money * U); const mark = a.w.mark(a.x); stale(a); clock(a, { every: () => 5, px: () => pct(long, off) }).pass(3_000);
+    for (const off of [0n, 60n, 120n, -30n]) {
+      const a = await world("user", long, false, U); await other(a.s, !long, U, 300n); a.w.send([po.fresh(a.pool, a.t.account)]).must(); poolMoney(a, money * U); const mark = a.w.mark(a.x); stale(a); clock(a, { every: () => 5, px: () => (off < 0n ? pct(!long, -off) : pct(long, off)) }).pass(3_000);
       const r = await leave(a, { ms: 60_000 }); if (!r.out) expect(r.why).toMatch(off < 100n ? /pool has not the money.*endMarket: true/ : /too far from the last one.*endMarket: true/); await outOrUntouched(a, r, mark, `${who} ${money} ${off}`);
     }
   }, 60_000);
@@ -34,15 +35,28 @@ describe.skipIf(!haveOrders)("leaveWithoutServers, round 10", () => {
       if (!r.out) { expect(a.w.mark(a.x), r.lines.join("\n")).toBe(mark); expect(r).toMatchObject({ asked: false, why: expect.stringMatching(/has not the money for this close now/) }); } else expect(half).toBe(true); reset();
     }
   }, 60_000);
+  for (const [who, long] of sides) it(`F1 ${who}, a market with prices, the pool holds nothing, the token 15 % worse and a limit 12 % away: the market's price is not moved towards a close that the limit forbids`, async () => {
+    const a = await world("user", long, true), mark = a.w.mark(a.x); clock(a, { every: () => 5, px: () => pct(long, 150n) }); expect(await leave(a, { ms: 60_000, worst: pct(long, 120n) })).toMatchObject({ out: false, asked: false, why: expect.stringMatching(/past your limit/) }); expect(a.w.mark(a.x)).toBe(mark);
+  });
+  for (const [who, long] of sides) it(`F1 ${who}, no price for more than maxStaleness, and the new one jumps past the limit of the wish itself, then silence: the exit at the last price is still there`, async () => {
+    for (const silentFrom of [4, 5, 6, 1e9]) { const a = await world("user", long); stale(a); let n = 0; const mark = a.w.mark(a.x); clock(a, { every: (i) => (i >= silentFrom ? 1e9 : 5), px: () => pct(long, n++ < 2 ? 5n : 95n) }).pass(5_000); const r = await leave(a, { ms: 60_000 }); if (silentFrom > 100) expect(r).toMatchObject({ out: true }); const left = await outOrUntouched(a, r, mark, `${silentFrom}`); if (left !== "out") left.must(); }
+  }, 60_000);
+  for (const [who, long] of sides) for (const by of ["a wish of before", "a close by the pool"]) it(`F1 ${who}, no price for more than maxStaleness, the pool holds half and has no money, and ${by} stands: the market's price is not moved for a part`, async () => {
+    const a = await world("user", long), k = a.pool; await other(a.s, !long, buy.qty / 2n); poolMoney(a, 0n); stale(a); const mark = a.w.mark(a.x);
+    if (by === "a wish of before") a.ask().must(); else { const d = a.w.data(k.cfg); d.writeBigUInt64LE(40_000n * U, 392); d.writeBigUInt64LE(mark, 400); d.writeBigUInt64LE(a.w.slot, 408); a.w.setData(k.cfg, k.program, d); a.w.send([po.closeWinner(k, { seat: a.mine.seat, portfolio: a.t.account })]).must(); expect((await a.t.seat()).forced).toBe(true); }
+    clock(a, { every: () => 5, px: () => pct(long, 30n) }).pass(5_000); const r = await leave(a, { ms: 60_000 }), told = `${r.why}\n${r.lines.join("\n")}`; if (!r.out) expect(a.w.mark(a.x), told).toBe(mark); else expect(a.t.size(), told).toBe(0n);
+  });
   for (const [who, long] of sides) it(`endMarket, ${who}: left at the last price when nobody prices the market or the new price is worse; with a price that is no worse, a last price past the limit, or a market that is not old, it does not end the market`, async () => {
     for (const [off, worst, old, ends, out] of [[null, undefined, true, true, true], [90n, undefined, true, true, true], [90n, pct(long, 20n), true, true, true], [0n, undefined, true, false, true], [-30n, undefined, true, false, true], [90n, undefined, false, false, true], [null, pct(!long, 20n), true, false, false]] as const) {
       const a = await world("user", long), mark = a.w.mark(a.x); if (old) stale(a); const c = clock(a, { every: () => (off === null ? 1e9 : 5), px: () => (off === null ? PRICE : off < 0n ? pct(!long, -off) : pct(long, off)) }); if (off !== null) c.pass(5_000);
       const r = await leave(a, { endMarket: true, worst, ms: 60_000 }), told = `${off} ${worst} ${old}: ${r.why}\n${r.lines.join("\n")}`; expect(r, told).toMatchObject({ out, asked: false }); expect(a.w.market(a.x.market).statusName !== "Active", told).toBe(ends); if (ends) { expect(a.w.mark(a.x)).toBe(mark); expect(c.s()).toBeLessThan(15); } reset();
     }
   }, 60_000);
-  it("endMarket for a seat that is broke at the last price: refused, nothing is ended, and the call goes on", async () => {
-    for (const [, long] of sides) { const a = await world("user", long, true), d = a.w.data(a.t.account); d.writeBigUInt64LE(0n, PflOff.capital); a.w.setData(a.t.account, a.pool.percolator, d); poolMoney(a, 0n); stale(a); clock(a, { every: () => 1e9, px: () => PRICE }); const r = await leave(a, { endMarket: true, ms: 30_000 }); if (!r.out) { expect(a.w.market(a.x.market).statusName).toBe("Active"); expect(r.why).toBeTruthy(); } reset(); }
-  });
+  for (const [who, long] of sides) it(`endMarket, ${who} that is broke at the last price: refused once, the market goes on, and the call says why and ends; in a market that is ending already it is the ordinary exit`, async () => {
+    const a = await world("user", long, false, (U * 9n) / 10n); (await a.take((await po.seatWithdrawable(a.conn, await a.found())).amount)).must(); jump(a.s, long ? PRICE / 2n : PRICE * 2n); stale(a); const c = clock(a, { every: () => 1e9, px: () => PRICE });
+    const r = await leave(a, { endMarket: true, ms: 30_000 }), told = `${r.why}\n${r.lines.join("\n")}`; expect(r, told).toMatchObject({ out: false, asked: false, code: 107 }); expect(r.lines.filter((l) => /left at the last price/.test(l)), told).toHaveLength(1); expect(a.w.market(a.x.market).statusName).toBe("Active"); expect(c.s()).toBeLessThan(75); reset();
+    const b = await world("user", long); stale(b); b.w.send(b.client.startWindDown({ market: b.x.market })).must(); clock(b, { every: () => 1e9, px: () => PRICE }); const e = await leave(b, { endMarket: true, ms: 30_000 }); expect(e).toMatchObject({ out: true }); expect(e.lines).toEqual(["left at the market's last price", "out"]);
+  }, 60_000);
   for (const [who, long] of sides) for (const every of [5, 13, 30, 45]) it(`F2 ${who}, a limit 4 % away and a price 3 and 6 % away by turns, every ${every} s: out at the good one, never past the limit, and the market's price is not moved`, async () => {
     const a = await world("user", long), mark = a.w.mark(a.x), worst = pct(long, 40n); let n = 0; const c = clock(a, { every: () => every, px: () => pct(long, n++ % 2 ? 30n : 60n) }), r = await leave(a, { worst }); expect(r, r.lines.join("\n")).toMatchObject({ out: true, asked: false }); expect(c.s()).toBeLessThan(200);
     expect(a.w.mark(a.x)).toBe(mark); expect(r.lines.filter((l) => /sent the fill, at about/.test(l)).every((l) => l.includes(` ${Number(pct(long, 30n)) / 1e6}`)), r.lines.join("\n")).toBe(true);
@@ -51,7 +65,7 @@ describe.skipIf(!haveOrders)("leaveWithoutServers, round 10", () => {
   const plain = async (a: W, c: ReturnType<typeof clock>) => { let askAt = -1e9; while (c.s() < 600 && a.t.size()) { c.pass(2_000); a.w.crank(a.x); await a.settle(); if (c.s() - askAt > 21) { a.drop(); a.ask(); askAt = c.s(); } } expect(a.t.size()).toBe(0n); return c.s(); };
   for (const [who, long] of sides) for (const [every, off] of [[20, 150n], [20, 300n], [45, 150n], [60, 150n]] as const) it(`F3 ${who}, the pool holds nothing, the token ${Number(off) / 10} % worse, a price every ${every} s: out as soon as the plain calls of the program with a crank every 2 s, or a price later`, async () => {
     for (const lag of [0, 6_000, 14_000]) {
-      const a = await world("user", long, true), c = clock(a, { every: () => every, px: () => pct(long, off) }); c.pass(lag); const r = await leave(a, { ms: 900_000 }); expect(r, `${lag} ${r.why}\n${r.lines.join("\n")}`).toMatchObject({ out: true, asked: false }); const mine = c.s(); reset();
+      const a = await world("user", long, true), c = clock(a, { every: () => every, px: () => pct(long, off) }); c.pass(lag); const r = await leave(a, { ms: 900_000 }); expect(r, `${lag} ${r.why}\n${r.lines.join("\n")}`).toMatchObject({ out: true, asked: false }); const mine = c.s(); expect(r.lines.filter((l) => /sent the fill/.test(l)).length, r.lines.join("\n")).toBeLessThanOrEqual(2); reset();
       const b = await world("user", long, true), d = clock(b, { every: () => every, px: () => pct(long, off) }); d.pass(lag); const least = await plain(b, d); expect(mine, `${lag}: ${mine} s against ${least} s`).toBeLessThanOrEqual(least + every + 8); reset();
     }
   }, 60_000);

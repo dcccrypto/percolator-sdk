@@ -148,11 +148,12 @@ export async function leaveWithoutServers(conn: Connection, a: LeaveArgs): Promi
     const worst = ((w: bigint) => (limit !== undefined && worse(w, limit) ? limit : w > 0n ? w : 1n))((base * (long ? BPS - gapBps : BPS + gapBps)) / BPS);
     const may = !late && !short && !hold && (!dead || (back && whole)), ask = may && (!past || (wish && !loose)) ? [askClose(pool, { ...who, qty: ALL, worst })] : [], asking = `asked to close ${usd(open)} contracts at ${usd(worst)} or better`;
     if (!wish) { if (ask.length) await send(asking, () => ask); continue; }
-    const done = loose || slot > seat.ownSlot + PUSH_LIFE;
+    /** the price is past the wish's own limit: a fill would only end it. In a market without a price for long that would leave the step of the market's price behind, so the wish is written anew as soon as the program lets it */
+    const passed = seat.askWorst !== 0n && worse(base, seat.askWorst), done = loose || (dead && passed) || slot > seat.ownSlot + PUSH_LIFE;
     if (done && free) { await send(ask.length ? `the old wish is taken back, ${asking}` : "the wish is taken back", () => [drop(), ...ask]); continue; }
-    // A fill past your limit is not sent: it would end the wish, and a new one is too young for the next good price. One past the wish's own limit is: then the program ends it, and the next wish is written nearer to the price
-    const passed = seat.askWorst !== 0n && worse(base, seat.askWorst), goes = dead ? whole && !passed : near || x.ours > 0n;
-    if (!loose && !hold && !forced && !past && goes && !(short && dead) && silent <= PUSH_AGE && feed.publishSlot >= seat.ownSlot + PUSH_DELAY && (await settle())) { filled = open; continue; }
+    // A fill past your limit is not sent: it would end the wish, and a new one is too young for the next good price. One past the wish's own limit is, in a market with prices: then the program ends it at once, and the next wish is written nearer to the price
+    const goes = dead ? whole && !passed : near || x.ours > 0n;
+    if (!loose && !hold && !forced && !past && goes && silent <= PUSH_AGE && feed.publishSlot >= seat.ownSlot + PUSH_DELAY && (await settle())) { filled = open; continue; }
     if (late && free) await send("the wish is taken back", () => [drop()]);
   }
 }
