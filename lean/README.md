@@ -47,7 +47,34 @@ Pass `servers.send` that key, `{ publicKey, sign(bytes) }` with a WebCrypto Ed25
 
 ## Without the price servers
 
-Getting out while the price servers are away is not in this library yet. Nothing can be opened without them. The raw calls are here, and this is what the programs do with each:
+Nothing can be opened without them, and a position can still be closed. One call closes all of it:
+`left = await poolOrders.leaveWithoutServers(connection, { wallet, pool, ms: 300_000, gapBps: 500n, worst, endMarket: false, log })`.
+It writes your wish to close on the chain, fills it itself at a price that the market's pushers make after that, and does so again until the position is gone.
+**You can stop it at any time and start it again: it goes on from what is on the chain.**
+
+| Argument | What it is |
+|---|---|
+| `wallet` | the `Keypair` that owns the seat. It signs and pays the fees of the transactions |
+| `pool` | from `addons.getRiskPool`; the one of `findSeats` does not name the accounts of the price |
+| `ms` | how long it tries. When the pushers' price is better for you than the market's, it waits for the market's to come nearer, but only for the first part of that time; after it, it closes at the market's price, though that still lags. At the end it takes its wish back, and that takes as long as the program and the node make it wait |
+| `gapBps` | how much worse than the price at that moment a wish may be filled, in bps. It is counted anew for each wish, so it is not a limit for the whole call |
+| `worst` | your limit for the whole call: the least a long takes for a contract, the most a short pays. It does not hold for what the pool closes itself, nor in a market that is ending already, which is left at its last price. A wish of before with a looser limit is taken back first; until the program lets that, somebody else can still fill it |
+| `endMarket` | true: a market that nobody has priced for more than `maxStaleness` slots is left at its last price, and that ends it for everybody. The call does so when the pushers are silent or their price is worse for you. False: it never ends a market |
+| `log` | is called with every step in words |
+
+Only `wallet` and `pool` must be given. The numbers above and `endMarket: false` are what it takes then, and without `worst` there is no limit.
+
+| Result | What it says |
+|---|---|
+| `out` | true: there is no position any more. What is free is in the seat, take it out with `seatWithdraw`; a gain can still be owed to it. False: look at `why`, and call it again |
+| `open` | the contracts that are still open |
+| `asked` | true: a wish of yours still stands on the chain and can hold up orders and withdrawals. The next call goes on with it or takes it back. After an error of the node one can also land a little later: when a withdrawal is refused, call it again |
+| `why`, `code` | what it is waiting for, in words, and the number of the program's last refusal; null when it is out or there was none |
+
+A close goes at the worse one of the market's price and the pushers'. When theirs is too far away for a close, the call moves the market's price towards it, also when that costs you: only while the pool has the money to take your position, and not past `worst`. When the time is over before the two are near enough, you are still in, at the price that the market has then: call it again.
+It throws when the wallet has no seat in this pool, and when the node does not answer, at the beginning or to the end, or stands still.
+
+A keeper, and a page whose wallet is not a `Keypair`, sends the raw calls. This is what the programs do with each:
 
 | Call | What the program does |
 |---|---|
@@ -89,7 +116,7 @@ The others that change something give back one instruction or a list of them. `s
   positions or ends the market. So read the position before each order, and close with `reduceOnly: true` and `qty: poolOrders.ALL`: that never turns it round.
 - **A position is cut down to nothing** (`getPositions`: `closeSize` 0). No order can close it; `riskExit.buildExit` clears it away.
 - **A close can be refused, or close only a part.** Do not promise that everybody can close everything at any time. The known limits stand on the program's page.
-- **An exit can end a market.** When nobody has priced it for more than `maxStaleness` slots, `riskExit.buildExit` can wind the market down, for everybody: its `steps` contain `windDown` then. Say so before the user signs.
+- **An exit can end a market.** When nobody has priced it for more than `maxStaleness` slots, `riskExit.buildExit` can wind the market down, for everybody: its `steps` contain `windDown` then, and `poolOrders.leaveWithoutServers` does the same with `endMarket: true`. Say so before the user signs.
 - **A node can be behind.** After `sendIxs`, and after a fill that `send` reports, nothing that this package reads over the same connection is older than that transaction. For a transaction that was sent another way (a wallet that sends by
   itself), call `noOlderThan(connection, slot)` with the slot it landed in.
 - **You trust your node.** One that lies can hide a fill or show you a position that is not there, so use one that you or somebody you trust runs.
@@ -97,7 +124,7 @@ The others that change something give back one instruction or a list of them. `s
 ## The pool behind a market
 
 A `buffer` pool pays first when a loser cannot, and can get a part of the fees. Anybody can put money in and
-can lose it.
+can lose it. A users' market can have none yet, or an empty one, or be ending: then it takes no money, and the calls below throw where there is no pool or the market is ending.
 
 ```js
 // Puts 5 USDC into the pool behind a market and asks for it back. `client` is a LeanClient.

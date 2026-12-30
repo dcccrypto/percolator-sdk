@@ -1,6 +1,6 @@
 /** Rows by a reader who had not seen the work, for README's sentences, on both kinds of market. Each title says what the programs do. `LEAN_ROWS_RED=1` leaves out or changes the step that a closing row rests on: then it has to fail. */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Keypair } from "@solana/web3.js";
+import { Keypair, type PublicKey } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, getAccount } from "@solana/spl-token";
 import { PRICE, U, buy, companions, kinds, other, po, sides, stale, world } from "./r40-kit.js";
 import { failed, setUp, still } from "./r7-kit.js";
@@ -125,4 +125,10 @@ it.skipIf(!haveOrders)("one wallet with a seat in each of a network's two dexes:
 });
 it.skipIf(!haveOrders)("a market of the Launcher whose creator stopped after LaunchMarket has no buffer pool yet", async () => {
   let h!: Launched; const s = setUp("user", ORDERS_DIR, (w) => { h = w.userMarket({ relay: false }); }), c = new LeanClient(s.conn, deploymentFromManifest(s.manifest)); expect(await failed(c.previewPoolDeposit({ market: h.market, kind: "buffer", amount: 5n * U }))).toMatch(/account not found/);
+});
+it.skipIf(!haveOrders)("a users' market has no pool, an empty one, or is ending: a deposit throws where there is none or it is ending, and nothing is sent; an empty one takes it", async () => {
+  let h!: Launched; const s = setUp("user", ORDERS_DIR, (w) => { h = w.userMarket({ relay: false }); }), c = new LeanClient(s.conn, deploymentFromManifest(s.manifest)), n = s.sent.length, put = (market: PublicKey) => { const r = Keypair.generate(); return c.poolDeposit({ market, kind: "buffer", amount: 5n * U, owner: s.me, sourceToken: s.ata, receipt: r.publicKey }).then((ixs) => s.w.send(ixs, [s.wallet, r])); };
+  expect(await failed(c.getPool({ market: h.market, kind: "buffer" }))).toMatch(/account not found/); expect(await failed(put(h.market))).toMatch(/account not found/);
+  const at = { market: s.x.market, kind: "buffer" } as const; expect((await c.getPool(at)).pool.totalShares).toBe(0n); (await put(s.x.market)).must(); expect((await c.getPool(at)).pool.totalShares).toBe(5n * U);
+  s.w.warp(s.w.market(s.x.market).maxStaleness + 10n); s.w.send(c.startWindDown({ market: s.x.market })).must(); expect(await failed(put(s.x.market))).toMatch(/market is ending/); expect(await failed(c.previewPoolDeposit({ ...at, amount: 5n * U }))).toMatch(/market is ending/); expect(s.sent.length).toBe(n);
 });

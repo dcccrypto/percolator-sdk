@@ -20,16 +20,24 @@ it("its limits: 1 % and the pool's part above the price for a buyer, below it fo
   const sums = spansOf(all).filter((s) => s.startsWith("markPrice *")), of = (s: string) => new Function("markPrice", "ORDER_GAP", "costBps", `return ${s}`)(200_000_000n, companions.poolOrders.ORDER_GAP, 200n) as bigint;
   expect(sums.map(of)).toEqual([206_040_000n, 194_040_000n]); expect(ORDER_SIZE).toBe(96); expect(prose).toContain("You sign 96 bytes"); expect(prose).toContain(`(\`riskCfg.version\` ${RC_CFG_ORDERS - 1})`);
 });
+it("leaveWithoutServers: the numbers are the ones that it takes, the two tables name every argument and every result, and nothing else", () => {
+  const src = read("src/companions/leave.ts"), call = spansOf(all).find((s) => s.startsWith("left = "))!, keys = (type: string) => [...new RegExp(`export type ${type} = \\{([\\s\\S]*?)\\n\\};`).exec(src)![1].matchAll(/\*\/ (\w+)\??:/g)].map((m) => m[1]);
+  const table = (head: string) => prose.split(`| ${head} |`)[1].split("\n\n")[0].split("\n").slice(2).flatMap((l) => [...l.split("|")[1].matchAll(/`(\w+)`/g)].map((m) => m[1]));
+  expect([/ms = ([\d_]+)/.exec(src)![1], /gapBps = (\d+n)/.exec(src)![1]]).toEqual([/ms: ([\d_]+)/.exec(call)![1], /gapBps: (\d+n)/.exec(call)![1]]);
+  expect(table("Argument | What it is")).toEqual(keys("LeaveArgs")); expect(table("Result | What it says")).toEqual(keys("LeaveResult")); expect(keys("LeaveArgs").filter((k) => new RegExp(`\\*/ ${k}:`).test(src))).toEqual(["wallet", "pool"]);
+});
 // two addresses or two sides in the wrong places compile all the same. These words are what the named rows run on the programs: who changes one changes the other
 it.each([
   ["poolOrders.findSeats(connection, addons.programs.riskController, wallet)", "r40-kit, `found`"], ["`buys: false` for a long, `buys: true` for a short", "r39: closing"], ["To buy: `markPrice * (10_000n + ORDER_GAP)", "r39: the price is at most"], ["To sell: `markPrice * (10_000n - ORDER_GAP)", "r39: the price is at most"],
   ["`holderPortfolio`: the seat's `portfolio`, `holderOwner`: its `address`", "r41: what seatWithdrawable says is paid"], ["`holderPortfolio: pool.lpPortfolio` and `holderOwner: pool.creator`", "r41: what seatWithdrawable says is paid"],
   ["Once `statusName` is \"Resolved\", `client.claimResolved({ portfolio, market })`", "r41: what seatWithdrawable says is paid"], ["`relayCfg` and `cfg` are `pool.feedProof.relayCfg`, `price` and `source` are `pool.feedProof.feed`", "r43, r40: look and crank"],
-  ["`relayPda` is `market.oracleAuth`, `percolator` is `pool.percolator`", "r40: look and crank"], ["(`seat`: its address)", "r43"], ["Getting out while the price servers are away is not in this library yet", "companions.test: the list of poolOrders"],
+  ["`relayPda` is `market.oracleAuth`, `percolator` is `pool.percolator`", "r40: look and crank"], ["(`seat`: its address)", "r43"], ["the least a long takes for a contract, the most a short pays", "r42: with a limit"], ["| true: there is no position any more.", "r42"], ["| true: a wish of yours still stands", "r42: no position, but a wish"], ["goes at the worse one of the market's price and the pushers'", "r42: better, worse"],
+  ["The call does so when the pushers are silent or their price is worse for you. False: it never ends a market", "r44: endMarket"], ["only while the pool has the money to take your position, and not past `worst`", "r44: F1, F2; r42: with a limit"], ["it waits for the market's to come nearer, but only for the first part of that time", "r42: 30 % better"], ["or stands still", "r44: F5"],
+  ["A users' market can have none yet, or an empty one, or be ending", "r40-reader: no pool, an empty one, or ending"],
   ["at the worse one of the market's price and the one in the account `price`. Anybody can send it.", "r43: settleClose"], ["It can land and close nothing: when the worse one is past `worst`, or when the pool would have to take the position over at a price that Core refuses. Then the wish is over", "r43: past `worst`; r40: a fill landed and closed nothing"], ["then they end the market for everybody first. Anywhere else it throws for a position that an order can close", "r43: buildExit"],
 ])("%s (%s)", (words) => { expect(prose).toContain(words); });
 it("README is, word for word, the text whose sentences were held against their rows; the raw calls are r43-calls, line by line: who changes a sentence looks for its row first, then changes the number here", () => {
-  expect(all.split("\n").filter((l) => /^\| `(poolOrders\.(ask|settle|drop)Close|feedRelay\.crank|riskExit\.buildExit)\(/.test(l)).length).toBe(5); expect(createHash("sha256").update(all).digest("hex").slice(0, 16)).toBe("b34a7b282ea396ef");
+  expect(all.split("\n").filter((l) => /^\| `(poolOrders\.(ask|settle|drop)Close|feedRelay\.crank|riskExit\.buildExit)\(/.test(l)).length).toBe(5); expect(createHash("sha256").update(all).digest("hex").slice(0, 16)).toBe("7434c9605912ee32");
 });
 it("users' markets only: no clause about another kind", () => { expect(prose.match(/[^.\n]*(pyth|public feed|verified"|both kinds)[^.\n]*/gi)).toEqual(["> Users' markets only; Pyth markets are not covered yet"]); });
 it("no waiting time and no distance of a price: they differ from market to market, and the program's page has them", () => {

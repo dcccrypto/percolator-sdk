@@ -20,7 +20,9 @@ position its margin at the pool's leverage stays in, not only Core's, else the p
 of their own before, or ask for all of it too (`askClose`; controller c33). Then `Seat.askQty` is what the owner asked for, 0 if nothing.
 `fundingCfg(cap)` lets the premium fade over 3,600 slots; Core also takes a decay of 0, with which one small trade sets the funding until the next one, and `fundingCfg` refuses that.
 `sendIxs` asks for the outcome over HTTP, so it is right on a node without a websocket too. Every question to a node ends after 20 seconds (a list of accounts after 60), with a throw, or is asked again; `OrderServers.send` ends within about a minute.
-Getting out while the price servers are away is not in this package yet. The raw calls are, and the README says what the program does with each: `askClose`, `settleClose`, `dropClose`, `look` with `feedRelay.crank`, and `riskExit.buildExit`. `closeWinner` and `closeUnder` are a keeper's; the program's own page has the rules.
+Without the price servers `poolOrders.leaveWithoutServers(connection, { wallet, pool })` closes a whole position on a users' market: it writes the wish to close on the chain, fills it, brings the market the pushers' price where a close needs that, takes an old wish back, and says what came of it.
+It can be stopped and started again at any time, and ends a market only with `endMarket: true`. The raw calls stay for keepers and for wallets that are not a `Keypair`: `askClose`, `settleClose`, `dropClose`, `look` with `feedRelay.crank`, `closeWinner`, `closeUnder`; the README says what the program does with each.
+`orderErrorText` gives null for a word that is only the name of something every object has (`constructor`).
 `closeStep` and `endWait` of earlier builds of this branch are gone. The README names the calls of a trade one by one; a program that runs them all is not part of this package yet.
 
 **Controller and FeedRelay c40** (percolator-lean#103). `feedRelay.crank` takes `pool` (`{ cfg, lpPortfolio }`, any pool of `getRiskPool` fits): in a user market with positions the relay refuses a crank without it (984, `noPool`); the relays

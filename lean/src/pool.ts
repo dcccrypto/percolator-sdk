@@ -108,7 +108,7 @@ async function stakeAt(conn: Reader, k: PoolPrograms, address: PublicKey, bad?: 
   }
   throw new Error("the node's answers do not fit together: read again");
 }
-/** All receipts of a holder with this Core and dex, each with its pool, also where the market is gone. `market`, `kind`: only those. `skipped`: a receipt that cannot be read, and why */
+/** All receipts of a holder with this Core and dex, each with its pool, also where the market is gone. `market`, `kind`: only those. `skipped`: is told of each receipt that cannot be read, and why; without it such receipts are left out of the list and nothing says so */
 export async function findStakes(conn: Connection, k: PoolPrograms, a: { owner: PublicKey; market?: PublicKey; kind?: PoolKind }, skipped?: (receipt: PublicKey, why: string) => void): Promise<StakeView[]> {
   const out: StakeView[] = [];
   for (const row of await discoverReceipts(conn, k.insuranceModule, { owner: a.owner })) {
