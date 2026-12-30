@@ -25,6 +25,7 @@ it("leaveWithoutServers: the numbers are the ones that it takes, the two tables 
   const table = (head: string) => prose.split(`| ${head} |`)[1].split("\n\n")[0].split("\n").slice(2).flatMap((l) => [...l.split("|")[1].matchAll(/`(\w+)`/g)].map((m) => m[1]));
   expect([/ms = ([\d_]+)/.exec(src)![1], /gapBps = (\d+n)/.exec(src)![1]]).toEqual([/ms: ([\d_]+)/.exec(call)![1], /gapBps: (\d+n)/.exec(call)![1]]);
   expect(table("Argument | What it is")).toEqual(keys("LeaveArgs")); expect(table("Result | What it says")).toEqual(keys("LeaveResult")); expect(keys("LeaveArgs").filter((k) => new RegExp(`\\*/ ${k}:`).test(src))).toEqual(["wallet", "pool"]);
+  expect(/endMarket = (\w+)/.exec(src)![1]).toBe(/endMarket: (\w+)/.exec(call)![1]); expect(prose).toContain("Only `wallet` and `pool` must be given. The numbers above and `endMarket: false` are what it takes then");
 });
 // two addresses or two sides in the wrong places compile all the same. These words are what the named rows run on the programs: who changes one changes the other
 it.each([
