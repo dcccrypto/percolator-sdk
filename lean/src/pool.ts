@@ -22,6 +22,7 @@ export interface PoolView {
   /** what all shares together own now. `cash`: what of it can be paid out now (the insurance of a market can be lent to winners) */
   money: bigint; cash: bigint;
   /** why nobody can put money in now, or null */ closed: string | null;
+  /** the market is resolved (STATUS.RESOLVED, not winding down): a withdrawal request's limit does not count any more. false when the market is closed */ resolved: boolean;
   /** a withdrawal has to be asked for this many slots before; and that long after the last deposit nothing leaves */
   withdrawDelaySlots: bigint; cooldownSlots: bigint;
   /** the slot of this read */ slot: bigint;
@@ -31,13 +32,13 @@ export interface StakeView {
   /** what the shares are worth now, rounded down */ worth: bigint;
   /** the first slot in which money can leave, because of the last deposit. Every deposit into the same receipt starts this time again for all of it */
   cooldownUntil: bigint;
-  /** what was asked for: the shares, the most that they can pay (fixed when it was asked), the first slot in which they can be taken */
+  /** what was asked for: the shares, the most that they can pay (fixed when it was asked; no limit in a resolved market), the first slot in which they can be taken */
   request: { shares: bigint; most: bigint; unlockSlot: bigint } | null;
 }
 export interface DepositQuote { market: PublicKey; kind: PoolKind; amount: bigint; /** shares for it now */ shares: bigint; /** the fewest shares taken */ minShares: bigint; /** what the shares are worth right after the deposit */ worth: bigint;
   /** the waiting times of the pool, chosen by whoever made it: a withdrawal has to be asked for so many slots before, and so long after a deposit nothing leaves */
   withdrawDelaySlots: bigint; cooldownSlots: bigint; maxSlippageBps: bigint }
-/** `payout`: what is paid now. `worth`: what the shares are a claim on. The payout is less when a part of the insurance is lent to winners, or when fees came in after the request: the shares are gone all the same */
+/** `payout`: what is paid now. `worth`: what the shares are a claim on. The payout is less than the worth when a part of the insurance is lent to winners, or when fees came in after the request and the market is not resolved (the request's limit holds then): the shares are gone all the same */
 export interface PayoutQuote { shares: bigint; payout: bigint; worth: bigint; /** the least money taken */ minPayout: bigint }
 
 export const DEFAULT_POOL_SLIPPAGE_BPS = 100n;
@@ -65,7 +66,7 @@ function view(r: OneRead, address: PublicKey, k: PoolPrograms, at: { pool: InsPo
   const { pool, kind } = at, cash = !m ? 0n : kind === "buffer" ? m.buffer : m.insurance, money = m && kind === "insurance" ? cash + m.insFronted : cash;
   const closed = !m ? "the market is closed" : m.status !== STATUS.ACTIVE ? "the market is ending" : kind === "insurance" && m.insFronted > 0n ? "part of the insurance is lent to winners"
     : pool.totalShares > 0n && cash === 0n ? "the pool has lost everything" : null;
-  return { address, kind, market: pool.market, marketId: pool.marketId, pool, money, cash, closed, withdrawDelaySlots: pool.withdrawDelaySlots, cooldownSlots: pool.cooldownSlots, slot: r.slot };
+  return { address, kind, market: pool.market, marketId: pool.marketId, pool, money, cash, closed, resolved: !!m && m.status === STATUS.RESOLVED, withdrawDelaySlots: pool.withdrawDelaySlots, cooldownSlots: pool.cooldownSlots, slot: r.slot };
 }
 const TRIES = 4;
 /** The pool that the market names. Throws when it names none, or something that is no pool of this module. `also`: further accounts out of the same read. */
@@ -155,7 +156,7 @@ export function quotePayout(s: StakeView, shares?: bigint, maxSlippageBps?: bigi
   if (s.cooldownUntil > p.slot) throw new Error(`the last deposit has to stay ${wait(s.cooldownUntil)}`);
   if (asked && q > s.request!.shares) throw new Error(`${s.request!.shares} shares were asked for, not ${q}`);
   if (asked && s.request!.unlockSlot > p.slot) throw new Error(`the withdrawal opens in ${wait(s.request!.unlockSlot)}`);
-  const part = (q * p.cash) / p.pool.totalShares, most = asked ? (q * s.request!.most) / s.request!.shares : part, payout = part < most ? part : most;
+  const part = (q * p.cash) / p.pool.totalShares, most = asked && !p.resolved ? (q * s.request!.most) / s.request!.shares : part, payout = part < most ? part : most;
   if (payout === 0n) throw new Error(p.money === 0n ? "the shares are worth nothing: poolClose gives them up and returns the rent" : "nothing can be paid out for these shares now");
   return { shares: q, payout, worth: worthOf(p, q), minPayout: less(payout, maxSlippageBps) };
 }
