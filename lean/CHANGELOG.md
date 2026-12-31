@@ -14,6 +14,9 @@ PropAmm, Launcher, FeedRelay, PushFeed, RiskController with the open gate. The o
 with what makes it. Use it instead of the associated account: a creator who gave that one to another key, or whose account is frozen, made `distribute` refuse (908) every time. With it
 `canTakeFees` and `OTHER_FEE_ACCOUNTS`.
 
+**A balance below nothing is refused.** `creatorFeeAccount`, `recordFirst` (behind `riskExit.orderIxs`) and the relay's `initRootIxs` send an account the rent less what it holds. They now throw
+("ask another node") for a balance below nothing, which would have made that transfer larger than the rent.
+
 **Pools that take signed orders** (RiskController cfg version 8: every pool that is made from now on). New: `companions.poolOrders`: the trader's seat (`newSeatIxs`, `readSeat`, `findSeats`), the order that a
 wallet or a trading key signs, `OrderServers` (`connect`, `look`, `send`: to the three price servers of `manifest.orderServers`, with the chain's answer), and what a wallet or a keeper sends
 itself. `companions.orderErrorText`: errors 1040 to 1055 and the servers' words as sentences. `parseRiskCfg` reads version 8. On such a pool `riskExit.buildTrade`, `orderIxs` and `priceGate` throw,

@@ -6,10 +6,10 @@
     "sha256": "80365917193a2cd167b117638f15f698a78ed93d24ef01fa8898be0a43db2e39"
   },
   "feedrelay.ts": {
-    "branch": "HEAD",
-    "commit": "e04c50fdfd8d83b92aaa381f7f58ef477a0f70a2",
+    "branch": "fix/negative-balance",
+    "commit": "a4869ad82a2cadb1ed553933a7fda228d5cde5ae",
     "uncommitted": false,
-    "sha256": "2f86b6214a818c618fd8a28b75c711ebd62bc085773032bf85a92259c06873e2"
+    "sha256": "eedb3c6e86d18a620534a1ad484ee1f6cc3ce15f20c4d12f1d48c3f1e74d2c36"
   },
   "pushfeed.ts": {
     "branch": "HEAD",
@@ -18,10 +18,10 @@
     "sha256": "a7a8949975fad6c62de9da69f1aaec699e94ceae3fbdae2c7a94e59f49e69fa6"
   },
   "risk.ts": {
-    "branch": "HEAD",
-    "commit": "9867724b6ddc6fa773e2e4e8b90aef4e11653de5",
+    "branch": "fix/negative-balance",
+    "commit": "a4869ad82a2cadb1ed553933a7fda228d5cde5ae",
     "uncommitted": false,
-    "sha256": "d6875af24e731e6ff6f702b99d34b176c7f7a9fb1c13ef42ded0eb48edf90267"
+    "sha256": "8b6e95ca71ddca44e26ccaada4b2ef85f1209196addcc3a4ad96b911de9c2fde"
   },
   "risk-exit.ts": {
     "branch": "HEAD",

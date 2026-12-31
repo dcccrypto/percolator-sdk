@@ -12,6 +12,7 @@ import { DEFAULT_PARAMS, ROOT_SIZE as PUSH_ROOT, SET_SIZE, FEED_SIZE as PUSH_FEE
 import { ROOT_SIZE as RELAY_ROOT, initRelay, parseRelayRoot, pricePlan } from "../../src/companions/feedrelay.js";
 import { FEED_REGISTRY_SIZE, activate, parseFeedRegistry, pythPriceE6 } from "../../src/companions/launcher.js";
 import { REC_SIZE, assertCfgBound, openRefusal, parseTakerRec, recordFirst } from "../../src/companions/risk.js";
+import { initRootIxs } from "../../src/companions/feedrelay.js";
 import { isZero, pack } from "../../src/core2/bytes.js";
 
 const key = () => Keypair.generate().publicKey;
@@ -219,6 +220,9 @@ describe("what the RiskController client refuses before the program does", () =>
   it("without a price there is no opening", () => { expect(openRefusal({ price: 0n, old: false, halted: false }, 100n, 30n)).toBe("no-price"); });
   it("an address without lamports needs no record first", () => {
     expect(recordFirst(key(), { cfg: key(), payer: key(), takerPortfolio: key() }, { owner: key(), lamports: 0 })).toEqual([]);
+    // a balance below nothing is a node's untruth: the rent minus it would be more than the rent
+    for (const lamports of [-1, -5_000_000_000]) expect(() => recordFirst(key(), { cfg: key(), payer: key(), takerPortfolio: key() }, { owner: key(), lamports })).toThrow(/ask another node/);
+    expect(() => initRootIxs(key(), { authority: key(), registrar: key(), pythPushProg: key(), ownerPyth: key() }, -5_000_000_000n)).toThrow(/ask another node/);
   });
   it("bytes that are no record are not read as one", () => { expect(() => parseTakerRec(Buffer.alloc(REC_SIZE))).toThrow(/not a TakerRec/); });
 });
