@@ -1,0 +1,52 @@
+/** Which account takes the creator's part, held against the program's rule (Launcher.lean `checkDestTok`). No programs here: e2e/payout-account.test.ts pays on them. */
+import { describe, expect, it } from "vitest";
+import { PublicKey, SystemInstruction, SystemProgram } from "@solana/web3.js";
+import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { OTHER_FEE_ACCOUNTS, canTakeFees, creatorFeeAccount } from "../../src/companions/public/launcher.js";
+
+const key = (n: number) => new PublicKey(Uint8Array.from({ length: 32 }, () => n));
+const payer = key(1), creator = key(2), mint = key(3), stranger = key(4), RENT = 2_039_280;
+const usual = getAssociatedTokenAddressSync(mint, creator, true);
+/** the first further account of `payer` for `creator`: the app and the keeper hold the same address against their own code */
+const FIRST = "AZTB3TkcS757WN7yefE5oA9dBp2TonmP6FJnK2P2VZMk";
+type A = { owner: PublicKey; data: Buffer; lamports: number };
+const token = (owner = creator, state = 1, of = mint): A => { const data = Buffer.alloc(165); of.toBuffer().copy(data, 0); owner.toBuffer().copy(data, 32); data[108] = state; return { owner: TOKEN_PROGRAM_ID, data, lamports: RENT }; };
+const sol = (lamports: number): A => ({ owner: SystemProgram.programId, data: Buffer.alloc(0), lamports });
+const chain = (at: Record<string, A>) => ({ getMultipleAccountsInfo: async (ks: PublicKey[]) => ks.map((k) => (at[k.toBase58()] ?? null) as never), getMinimumBalanceForRentExemption: async () => RENT });
+const further = async () => Promise.all(Array.from({ length: OTHER_FEE_ACCOUNTS }, (_, i) => PublicKey.createWithSeed(payer, `fees${i}:${creator.toBase58()}`.slice(0, 32), TOKEN_PROGRAM_ID)));
+const ask = (at: Record<string, A>) => creatorFeeAccount(chain(at), { payer, creator, mint });
+
+describe("canTakeFees", () => {
+  it("a token account of this mint and this owner that is not frozen, and nothing else", () => {
+    expect(canTakeFees(token(), mint, creator)).toBe(true);
+    for (const a of [null, undefined, token(stranger), token(creator, 2), token(creator, 0), token(creator, 1, stranger), sol(RENT), { ...token(), owner: stranger }, { ...token(), data: token().data.subarray(0, 164) }]) expect(canTakeFees(a, mint, creator)).toBe(false);
+  });
+});
+
+describe("creatorFeeAccount", () => {
+  it("the usual account when it can take them, and made first when it is not there", async () => {
+    expect(await ask({ [usual.toBase58()]: token() })).toEqual({ account: usual, setup: [] });
+    for (const at of [{}, { [usual.toBase58()]: sol(1) }] as Record<string, A>[]) { const r = (await ask(at))!; expect(r.account).toEqual(usual); expect(r.once).toBeUndefined(); expect(r.setup).toHaveLength(1); expect(r.setup[0]!.keys[1]!.pubkey).toEqual(usual); }
+  });
+  it.each([["belongs to somebody else", token(stranger)], ["is frozen", token(creator, 2)]])("the usual account %s: a further one of the creator's is made", async (_, spoiled) => {
+    const [first] = await further(), r = (await ask({ [usual.toBase58()]: spoiled }))!;
+    expect(first!.toBase58()).toBe(FIRST);
+    expect([r.account, r.once]).toEqual([first, first]); expect(r.setup).toHaveLength(3);
+    const [pays, makes, init] = r.setup;
+    expect(SystemInstruction.decodeTransfer(pays!)).toMatchObject({ fromPubkey: payer, toPubkey: first, lamports: BigInt(RENT) });
+    expect(SystemInstruction.decodeAllocateWithSeed(makes!)).toMatchObject({ accountPubkey: first, basePubkey: payer, space: 165, programId: TOKEN_PROGRAM_ID });
+    expect(init!.keys.map((k) => k.pubkey)).toEqual([first, mint]); expect(new PublicKey(init!.data.subarray(1))).toEqual(creator);
+  });
+  it("only the rent that is missing is sent", async () => {
+    const [first] = await further(), spoiled = { [usual.toBase58()]: token(stranger) };
+    expect(SystemInstruction.decodeTransfer((await ask({ ...spoiled, [first!.toBase58()]: sol(RENT - 7) }))!.setup[0]!).lamports).toBe(7n);
+    expect((await ask({ ...spoiled, [first!.toBase58()]: sol(RENT) }))!.setup).toHaveLength(2);
+  });
+  it("a further one that is there is used before any is made; one handed on leads to the next; after the last there is none", async () => {
+    const l = await further(), at: Record<string, A> = { [usual.toBase58()]: token(stranger) };
+    expect(await ask({ ...at, [l[2]!.toBase58()]: token() })).toEqual({ account: l[2], setup: [] });
+    expect((await ask({ ...at, [l[0]!.toBase58()]: token(stranger) }))!.account).toEqual(l[1]);
+    for (const k of l) at[k.toBase58()] = token(stranger);
+    expect(await ask(at)).toBeNull();
+  });
+});
