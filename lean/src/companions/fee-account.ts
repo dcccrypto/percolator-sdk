@@ -77,7 +77,8 @@ export async function creatorFeeAccount(
   if (i < 0) return null;
   const { seed, address } = others[i]!;
   // (`rentAt` refuses a node that names more than twice the known price: what is sent here goes into an account that the creator can close)
-  const short = (await rentAt(connection, TOKEN_ACCOUNT_SIZE)) - (there[i]?.lamports ?? 0);
+  // (the balance is the node's word too: what is already there only makes the sum smaller, never larger than the rent)
+  const rent = await rentAt(connection, TOKEN_ACCOUNT_SIZE), short = Math.min(rent, rent - (there[i]?.lamports ?? 0));
   return {
     account: address, once: address,
     setup: [

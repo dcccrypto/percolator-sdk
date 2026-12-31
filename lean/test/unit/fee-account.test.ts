@@ -60,6 +60,10 @@ describe("creatorFeeAccount", () => {
     const c = { ...chain({ [usual.toBase58()]: token(stranger) }), getMinimumBalanceForRentExemption: async () => 5_000_000_000 };
     await expect(creatorFeeAccount(c, { payer, creator, mint })).rejects.toThrow(/ask another node/);
   });
+  it("a node that names a balance below nothing moves no more than the rent", async () => {
+    const [first] = await further(), r = (await ask({ [usual.toBase58()]: token(stranger), [first!.toBase58()]: sol(-5_000_000_000) }))!;
+    expect(SystemInstruction.decodeTransfer(r.setup[0]!).lamports).toBe(BigInt(RENT));
+  });
   it("a list of accounts that never comes holds up nothing", async () => {
     vi.useFakeTimers();
     try {
