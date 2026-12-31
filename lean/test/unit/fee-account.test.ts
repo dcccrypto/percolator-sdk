@@ -101,7 +101,7 @@ describe("creatorFeeAccount", () => {
     try {
       const c = chain({ [usual.toBase58()]: token(stranger) });
       let asked = 0;
-      const silent = { ...c, getMultipleAccountsInfo: (ks: PublicKey[]) => (++asked === n ? new Promise<never>(() => {}) : c.getMultipleAccountsInfo(ks)) };
+      const silent = { ...c, getMultipleAccountsInfo: (ks: PublicKey[]): Promise<never[]> => (++asked === n ? new Promise<never>(() => {}) : c.getMultipleAccountsInfo(ks)) };
       let end = "still waiting";
       creatorFeeAccount(silent, { payer, creator, mint }).then(() => { end = "answered"; }, (e: Error) => { end = e.message; });
       await vi.advanceTimersByTimeAsync(20_000);
