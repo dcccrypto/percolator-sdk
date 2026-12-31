@@ -34,12 +34,14 @@ export interface CreatorFeeAccount {
   once?: PublicKey;
 }
 
+/** may only its owner close it? A stranger can make an account, name themselves as the one who may close it and hand it to the creator: the Token program keeps that, and they could close it under a payout */
+const onlyTheOwnerCloses = (d: Uint8Array, owner: PublicKey): boolean => d[129] === 0 || owner.equals(new PublicKey(d.subarray(133, 165)));
 /** an account of the creator's that takes the fees already, whoever made it (a helper, another staker, the creator): the fullest. `null` also when the node does not list them */
 async function held(connection: Pick<Connection, "getTokenAccountsByOwner">, mint: PublicKey, owner: PublicKey): Promise<PublicKey | null> {
   try {
     const amount = (d: Uint8Array) => new DataView(d.buffer, d.byteOffset + 64, 8).getBigUint64(0, true);
     const { value } = await connection.getTokenAccountsByOwner(owner, { mint }, "confirmed");
-    const best = value.filter((x) => canTakeFees(x.account, mint, owner))
+    const best = value.filter((x) => canTakeFees(x.account, mint, owner) && onlyTheOwnerCloses(x.account.data, owner))
       .sort((a, b) => { const d = amount(b.account.data) - amount(a.account.data); return d ? (d > 0n ? 1 : -1) : a.pubkey.toBase58() < b.pubkey.toBase58() ? -1 : 1; })[0];
     return best?.pubkey ?? null;
   } catch { return null; }
