@@ -17,7 +17,7 @@ and `poolClose` then says to ask for them (516). `quotePayout`, `poolWithdraw` a
 
 **The creator's part of the fees.** New: `companions.launcher.creatorFeeAccount(connection, { payer, creator, mint })`: the token account of the creator's to pass as `creatorTok` of `distribute`,
 with what makes it. Use it instead of the associated account: a creator who gave that one to another key, or whose account is frozen, made `distribute` refuse (908) every time. With it
-`canTakeFees` and `OTHER_FEE_ACCOUNTS`.
+`canTakeFees` and `OTHER_FEE_ACCOUNTS`. A node that does not say the rent (silence for 5 seconds, an error, 0): the account is funded at the known price.
 
 **A balance below nothing is refused.** `creatorFeeAccount`, `recordFirst` (behind `riskExit.orderIxs`) and the relay's `initRootIxs` send an account the rent less what it holds. They now throw
 ("ask another node") for a balance below nothing, which would have made that transfer larger than the rent.
