@@ -266,6 +266,8 @@ export const REC_RENT = 1_447_680n;
  *  Safe to send in any case: InitRec does nothing to a record that exists. */
 export function recordFirst(program: PublicKey, a: { cfg: PublicKey; payer: PublicKey; takerPortfolio: PublicKey }, rec: { owner: PublicKey; lamports: number | bigint } | null): TransactionInstruction[] {
   if (!rec || rec.owner.equals(program) || BigInt(rec.lamports) === 0n) return [];
+  // (the balance is a node's word: one below nothing is refused as `readSnapshot` does, else more than the rent would leave the payer)
+  if (BigInt(rec.lamports) < 0n) throw new Error(`the node says that the record's address holds ${rec.lamports} lamports: ask another node`);
   const missing = REC_RENT - BigInt(rec.lamports), make = initRec(program, a);
   return [...(missing > 0n ? [SystemProgram.transfer({ fromPubkey: a.payer, toPubkey: deriveTakerRec(program, a.cfg, a.takerPortfolio)[0], lamports: missing })] : []), make, make]; // Allocate, then Assign
 }

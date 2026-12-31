@@ -1,6 +1,6 @@
 /** Which account takes the creator's part, held against the program's rule (Launcher.lean `checkDestTok`). No programs here: e2e/payout-account.test.ts pays on them. */
 import { describe, expect, it, vi } from "vitest";
-import { PublicKey, SystemInstruction, SystemProgram } from "@solana/web3.js";
+import { Connection, PublicKey, SystemInstruction, SystemProgram } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { OTHER_FEE_ACCOUNTS, canTakeFees, creatorFeeAccount } from "../../src/companions/public/launcher.js";
 
@@ -19,6 +19,17 @@ const chain = (at: Record<string, A>) => ({
 });
 const further = async () => Promise.all(Array.from({ length: OTHER_FEE_ACCOUNTS }, (_, i) => PublicKey.createWithSeed(payer, `fees${i}:${creator.toBase58()}`.slice(0, 32), TOKEN_PROGRAM_ID)));
 const ask = (at: Record<string, A>) => creatorFeeAccount(chain(at), { payer, creator, mint });
+
+/** a real `Connection` whose node answers what a test says: what web3.js itself lets through */
+function node(at: Record<string, A>): Connection {
+  const value = (a?: A) => (a ? { lamports: a.lamports, owner: a.owner.toBase58(), data: [a.data.toString("base64"), "base64"], executable: false, rentEpoch: 0 } : null);
+  const fetch = async (_: unknown, init?: { body?: unknown }) => {
+    const { id, method, params } = JSON.parse(String(init!.body)) as { id: string; method: string; params: [string[]] };
+    const result = method === "getMinimumBalanceForRentExemption" ? RENT : { context: { slot: 1 }, value: method === "getMultipleAccounts" ? params[0].map((k) => value(at[k])) : [] };
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id, result }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  return new Connection("http://node.invalid", { fetch: fetch as never });
+}
 
 describe("canTakeFees", () => {
   it("a token account of this mint and this owner that is not frozen, and nothing else", () => {
@@ -60,9 +71,11 @@ describe("creatorFeeAccount", () => {
     const c = { ...chain({ [usual.toBase58()]: token(stranger) }), getMinimumBalanceForRentExemption: async () => 5_000_000_000 };
     await expect(creatorFeeAccount(c, { payer, creator, mint })).rejects.toThrow(/ask another node/);
   });
-  it("a node that names a balance below nothing moves no more than the rent", async () => {
-    const [first] = await further(), r = (await ask({ [usual.toBase58()]: token(stranger), [first!.toBase58()]: sol(-5_000_000_000) }))!;
-    expect(SystemInstruction.decodeTransfer(r.setup[0]!).lamports).toBe(BigInt(RENT));
+  it("through a real Connection: the missing rent is sent, and a balance below nothing is refused, not added to it", async () => {
+    const [first] = await further(), spoiled = { [usual.toBase58()]: token(stranger) };
+    const honest = (await creatorFeeAccount(node({ ...spoiled, [first!.toBase58()]: sol(7) }), { payer, creator, mint }))!;
+    expect(SystemInstruction.decodeTransfer(honest.setup[0]!).lamports).toBe(BigInt(RENT - 7));
+    await expect(creatorFeeAccount(node({ ...spoiled, [first!.toBase58()]: sol(-5_000_000_000) }), { payer, creator, mint })).rejects.toThrow(/ask another node/);
   });
   it("a list of accounts that never comes holds up nothing", async () => {
     vi.useFakeTimers();
