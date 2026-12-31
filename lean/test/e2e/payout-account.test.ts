@@ -32,7 +32,7 @@ describe.skipIf(!haveOrders)("the creator's usual token account belongs to someb
     return { w, x, conn, creator, mint, usual, pay, distribute, handOn, make, owner };
   }
 
-  it("the program refuses the usual account for good; the payout goes to another account of the creator's, and the next one into the same", async () => {
+  it("the program refuses the usual account; the payout goes to another account of the creator's, and the next one into the same", async () => {
     const { w, creator, usual, pay, distribute, handOn, make, owner } = stage(); make(); handOn(usual);
     expect(w.send([createAssociatedTokenAccountIdempotentInstruction(w.payer.publicKey, usual, creator, w.mint.publicKey)]).ok).toBe(false); // nor can it be made again
     const first = await pay(); expect(first.sent.ok, first.sent.logs).toBe(true); expect(first.to.account.equals(usual)).toBe(false); expect(owner(first.to.account)).toBe(creator.toBuffer().toString("hex"));
