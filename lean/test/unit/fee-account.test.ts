@@ -1,5 +1,5 @@
 /** Which account takes the creator's part, held against the program's rule (Launcher.lean `checkDestTok`). No programs here: e2e/payout-account.test.ts pays on them. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PublicKey, SystemInstruction, SystemProgram } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { OTHER_FEE_ACCOUNTS, canTakeFees, creatorFeeAccount } from "../../src/companions/public/launcher.js";
@@ -55,6 +55,18 @@ describe("creatorFeeAccount", () => {
   it("a node that does not list them: a further one is made as before", async () => {
     const c = { ...chain({ [usual.toBase58()]: token(stranger), [key(20).toBase58()]: token() }), getTokenAccountsByOwner: async () => { throw new Error("method not found"); } };
     expect((await creatorFeeAccount(c, { payer, creator, mint }))!.account.toBase58()).toBe(FIRST);
+  });
+  it("a node that names far more than the known rent moves nothing: the call is refused", async () => {
+    const c = { ...chain({ [usual.toBase58()]: token(stranger) }), getMinimumBalanceForRentExemption: async () => 5_000_000_000 };
+    await expect(creatorFeeAccount(c, { payer, creator, mint })).rejects.toThrow(/ask another node/);
+  });
+  it("a list of accounts that never comes holds up nothing", async () => {
+    vi.useFakeTimers();
+    try {
+      const c = { ...chain({ [usual.toBase58()]: token(stranger) }), getTokenAccountsByOwner: () => new Promise<never>(() => {}) };
+      const r = creatorFeeAccount(c, { payer, creator, mint }); await vi.advanceTimersByTimeAsync(5_000);
+      expect((await r)!.account.toBase58()).toBe(FIRST);
+    } finally { vi.useRealTimers(); }
   });
   it("only the rent that is missing is sent", async () => {
     const [first] = await further(), spoiled = { [usual.toBase58()]: token(stranger) };

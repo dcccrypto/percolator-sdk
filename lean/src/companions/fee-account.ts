@@ -11,10 +11,14 @@
  */
 import { PublicKey, SystemProgram, type Connection, type TransactionInstruction } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, createInitializeAccount3Instruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { rentAt } from "../core2/create.js";
+import { inTime } from "../core2/wait.js";
 
 const TOKEN_ACCOUNT_SIZE = 165;
 /** how many further accounts one payer tries for one creator */
 export const OTHER_FEE_ACCOUNTS = 4;
+/** so long the list of the creator's accounts is waited for */
+const LIST_MS = 5_000;
 
 type Info = { owner: PublicKey; data: Uint8Array; lamports: number } | null | undefined;
 
@@ -40,7 +44,7 @@ const onlyTheOwnerCloses = (d: Uint8Array, owner: PublicKey): boolean => d[129] 
 async function held(connection: Pick<Connection, "getTokenAccountsByOwner">, mint: PublicKey, owner: PublicKey): Promise<PublicKey | null> {
   try {
     const amount = (d: Uint8Array) => new DataView(d.buffer, d.byteOffset + 64, 8).getBigUint64(0, true);
-    const { value } = await connection.getTokenAccountsByOwner(owner, { mint }, "confirmed");
+    const { value } = await inTime(connection.getTokenAccountsByOwner(owner, { mint }, "confirmed"), LIST_MS);
     const best = value.filter((x) => canTakeFees(x.account, mint, owner) && onlyTheOwnerCloses(x.account.data, owner))
       .sort((a, b) => { const d = amount(b.account.data) - amount(a.account.data); return d ? (d > 0n ? 1 : -1) : a.pubkey.toBase58() < b.pubkey.toBase58() ? -1 : 1; })[0];
     return best?.pubkey ?? null;
@@ -72,7 +76,8 @@ export async function creatorFeeAccount(
   const i = there.findIndex(nothingThere);
   if (i < 0) return null;
   const { seed, address } = others[i]!;
-  const short = (await connection.getMinimumBalanceForRentExemption(TOKEN_ACCOUNT_SIZE)) - (there[i]?.lamports ?? 0);
+  // (`rentAt` refuses a node that names more than twice the known price: what is sent here goes into an account that the creator can close)
+  const short = (await rentAt(connection, TOKEN_ACCOUNT_SIZE)) - (there[i]?.lamports ?? 0);
   return {
     account: address, once: address,
     setup: [
