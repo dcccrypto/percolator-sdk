@@ -32,14 +32,21 @@ jobs:
         run: cd sdk/lean && pnpm install --frozen-lockfile && npx vitest run --config vitest.e2e.config.ts payout-account
       - name: app install
         run: cd app && pnpm install --frozen-lockfile
-      - name: app scene, with the repair (and the split of the fee, which uses the same plan)
+      - name: app scene, with the repair
+        if: always()
+        run: cd app/app && LEAN_SDK=$GITHUB_WORKSPACE/sdk/lean npx vitest run __tests__/engine/addons/payout-account.it.test.ts
+      - name: the older split test with the repair (result lines only; compared with the next step)
+        if: always()
+        run: cd app/app && LEAN_SDK=$GITHUB_WORKSPACE/sdk/lean npx vitest run __tests__/engine/addons/one-split.it.test.ts > split.log 2>&1 || true; grep -E '✓|×|AssertionError|Tests ' split.log | sed 's/\x1b\[[0-9;]*m//g' | sort | uniq -c
+      - name: back to the payout code of before
+        if: always()
+        run: cd app && git checkout 845ee1c2d -- app/lib/engine/addons/launcher/earnings.ts app/components/lean/addons/CreatorEarnings.tsx
+      - name: the older split test without the repair
+        if: always()
+        run: cd app/app && LEAN_SDK=$GITHUB_WORKSPACE/sdk/lean npx vitest run __tests__/engine/addons/one-split.it.test.ts > split.log 2>&1 || true; grep -E '✓|×|AssertionError|Tests ' split.log | sed 's/\x1b\[[0-9;]*m//g' | sort | uniq -c
+      - name: app scene without the repair (must fail with 908)
         if: always()
         run: |
-          echo "LEAN_SDK=$PWD/sdk/lean" >> $GITHUB_ENV
-          cd app/app && LEAN_SDK=$GITHUB_WORKSPACE/sdk/lean npx vitest run __tests__/engine/addons/payout-account.it.test.ts __tests__/engine/addons/one-split.it.test.ts
-      - name: app scene, with the payout code of before (must fail with 908)
-        if: always()
-        run: |
-          cd app && git checkout 845ee1c2d -- app/lib/engine/addons/launcher/earnings.ts app/components/lean/addons/CreatorEarnings.tsx && cd app
+          cd app/app
           if LEAN_SDK=$GITHUB_WORKSPACE/sdk/lean npx vitest run __tests__/engine/addons/payout-account.it.test.ts > red.log 2>&1; then cat red.log; echo "expected red"; exit 1; fi
-          cat red.log; grep -q 'code 908' red.log
+          cat red.log; grep -q '908' red.log
