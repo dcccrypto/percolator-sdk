@@ -148,7 +148,7 @@ export const MIN_BUF_COOLDOWN = 150n, MIN_BUF_DELAY = 1500n;
  *  `liquidity`: for every record with `liquidityBps` above 0: the pool's config (`deriveRiskCfg` in risk.ts) and, once the pool is there, its portfolio
  *  (`lpPfl` at byte 104 of the config). Send it in the transaction of every deposit into the buffer, before the deposit: whoever comes in has a
  *  share of what waits otherwise. */
-export const MIN_POOL_SHARES = 20_000n;
+export const MIN_POOL_SHARES = 2_000n;
 export function distribute(lp: PublicKey, a: {
   cfg: PublicKey; record: PublicKey; percolator: PublicKey; dex: PublicKey; market: PublicKey; splitPda: PublicKey;
   mint: PublicKey; dexVault: PublicKey; protocolTok: PublicKey; creatorTok: PublicKey; tokenProgram: PublicKey; bufTok: PublicKey; bufPool: PublicKey;
@@ -163,7 +163,7 @@ export function distribute(lp: PublicKey, a: {
   });
 }
 /** Who gets what of `fees`, as the program pays it (Launcher.lean `splitProtocol`, `planBuffer`, `splitLiquidity`, `splitCreator`).
- *  `buffer`: the buffer can be paid (the market is ACTIVE or WINDDOWN, its pool is its own by `isOurBufferPool` and has `MIN_POOL_SHARES` or more); `pool`: the creator's liquidity pool is there. */
+ *  `buffer`: the buffer can be paid (its pool is its own by `isOurBufferPool` and has `MIN_POOL_SHARES` or more; the market's status does not matter); `pool`: the creator's liquidity pool is there. */
 export function feeParts(rec: { protocolBps: bigint; bufferBps: bigint; liquidityBps: bigint }, fees: bigint, x: { buffer: boolean; pool: boolean }) {
   const part = (bps: bigint) => (fees * bps) / 10_000n, lb = rec.liquidityBps, buffer = x.buffer ? part(rec.bufferBps) : 0n;
   const protocol = part(rec.protocolBps) + (lb === 0n && !x.buffer ? part(rec.bufferBps) : 0n);

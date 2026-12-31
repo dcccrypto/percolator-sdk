@@ -9,7 +9,7 @@ const owner = key();
 
 /** `cash`: what can be paid now; `money`: what the shares are a claim on; `resolved`: the market is resolved (not merely winding down) */
 function pool(o: { totalShares: bigint; cash: bigint; money: bigint; resolved: boolean; kind?: "buffer" | "insurance" }): PoolView {
-  return { address: key(), kind: o.kind ?? "buffer", market: key(), marketId: 1n, pool: { totalShares: o.totalShares } as never, money: o.money, cash: o.cash,
+  return { address: key(), kind: o.kind ?? "buffer", market: key(), marketId: 1n, pool: { totalShares: o.totalShares } as never, money: o.money, cash: o.cash, rewardAccrued: 0n,
     closed: null, withdrawDelaySlots: 100n, cooldownSlots: 0n, slot: 1_000n, resolved: o.resolved };
 }
 /** a receipt with `shares`; `asked`: a withdrawal of `shares` asked for, paying at most `most`, open from `unlockSlot` */

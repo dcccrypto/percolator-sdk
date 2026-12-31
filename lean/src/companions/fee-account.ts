@@ -34,7 +34,7 @@ const nothingThere = (a: Info): boolean => !a || (a.owner.equals(SystemProgram.p
 
 export interface CreatorFeeAccount {
   account: PublicKey;
-  /** what makes the account, in front of `distribute`; empty when it is there */
+  /** what makes the account, in front of `distribute`. For the usual account it is always there and does nothing when the account is; empty when another one is there already */
   setup: TransactionInstruction[];
   /** set when `setup` makes a further account, which can be made only once: a second transaction with the same `setup` fails after the first has landed */
   once?: PublicKey;
@@ -63,8 +63,8 @@ export async function creatorFeeAccount(
 ): Promise<CreatorFeeAccount | null> {
   const usual = getAssociatedTokenAddressSync(a.mint, a.creator, true);
   const [at] = await inTime(connection.getMultipleAccountsInfo([usual], "confirmed"));
-  if (canTakeFees(at, a.mint, a.creator)) return { account: usual, setup: [] };
-  if (nothingThere(at)) return { account: usual, setup: [createAssociatedTokenAccountIdempotentInstruction(a.payer, usual, a.creator, a.mint)] };
+  // made in front also when it is there: the creator can close an empty one between this read and the payout, which the program then refuses (908)
+  if (canTakeFees(at, a.mint, a.creator) || nothingThere(at)) return { account: usual, setup: [createAssociatedTokenAccountIdempotentInstruction(a.payer, usual, a.creator, a.mint)] };
   const theirs = await held(connection, a.mint, a.creator);
   if (theirs) return { account: theirs, setup: [] };
 
