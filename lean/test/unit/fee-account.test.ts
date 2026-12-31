@@ -85,6 +85,29 @@ describe("creatorFeeAccount", () => {
       expect((await r)!.account.toBase58()).toBe(FIRST);
     } finally { vi.useRealTimers(); }
   });
+  it.each([["says 0", async () => 0], ["answers with an error", async () => { throw new Error("429"); }], ["does not answer", () => new Promise<number>(() => {})]] as const)("a node that %s when asked for the rent: the account is funded at the known price", async (_, rent) => {
+    vi.useFakeTimers();
+    try {
+      const c = { ...chain({ [usual.toBase58()]: token(stranger) }), getMinimumBalanceForRentExemption: rent };
+      const r = creatorFeeAccount(c, { payer, creator, mint }); r.catch(() => {});
+      await vi.advanceTimersByTimeAsync(5_000);
+      const got = await Promise.race([r, Promise.resolve("still waiting" as const)]);
+      expect(got).not.toBe("still waiting");
+      expect(SystemInstruction.decodeTransfer((await r)!.setup[0]!).lamports).toBe(BigInt(RENT));
+    } finally { vi.useRealTimers(); }
+  });
+  it.each([["the usual account", 1], ["the further accounts", 2]] as const)("a node that does not answer for %s: the call ends", async (_, n) => {
+    vi.useFakeTimers();
+    try {
+      const c = chain({ [usual.toBase58()]: token(stranger) });
+      let asked = 0;
+      const silent = { ...c, getMultipleAccountsInfo: (ks: PublicKey[]) => (++asked === n ? new Promise<never>(() => {}) : c.getMultipleAccountsInfo(ks)) };
+      let end = "still waiting";
+      creatorFeeAccount(silent, { payer, creator, mint }).then(() => { end = "answered"; }, (e: Error) => { end = e.message; });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(end).toMatch(/has not answered/);
+    } finally { vi.useRealTimers(); }
+  });
   it("only the rent that is missing is sent", async () => {
     const [first] = await further(), spoiled = { [usual.toBase58()]: token(stranger) };
     expect(SystemInstruction.decodeTransfer((await ask({ ...spoiled, [first!.toBase58()]: sol(RENT - 7) }))!.setup[0]!).lamports).toBe(7n);
