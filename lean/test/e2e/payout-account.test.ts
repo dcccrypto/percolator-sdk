@@ -27,9 +27,10 @@ describe.skipIf(!haveOrders)("the creator's usual token account belongs to someb
       tokenProgram: TOKEN_PROGRAM_ID, bufTok, bufPool: L.deriveBufferPool(w.programs.insuranceModule, x.market, 150n, 4_500n)[0],
     });
     const handOn = (account: PublicKey) => w.send([createSetAuthorityInstruction(account, creator, AuthorityType.AccountOwner, Keypair.generate().publicKey)], [x.creator]).must();
+    const freeze = (account: PublicKey) => { const d = Buffer.from(w.data(account)); d[108] = 2; w.setData(account, TOKEN_PROGRAM_ID, d); };
     const make = () => w.send([createAssociatedTokenAccountIdempotentInstruction(w.payer.publicKey, usual, creator, mint)]).must();
     const owner = (k: PublicKey) => w.data(k).subarray(32, 64).toString("hex");
-    return { w, x, conn, creator, mint, usual, pay, distribute, handOn, make, owner };
+    return { w, x, conn, creator, mint, usual, pay, distribute, handOn, freeze, make, owner };
   }
 
   it("the program refuses the usual account for good; the payout goes to another account of the creator's, and the next one into the same", async () => {
@@ -40,6 +41,12 @@ describe.skipIf(!haveOrders)("the creator's usual token account belongs to someb
     const second = await pay(); expect(second.sent.ok, second.sent.logs).toBe(true); expect(second.to).toEqual({ account: first.to.account, setup: [] }); expect(w.tokens(first.to.account)).toBe(2n * got);
     // the usual account itself is still refused
     const x = w.send([distribute(usual)]); expect(x.ok).toBe(false); expect(x.code).toBe(908);
+  });
+
+  it("a frozen usual account is refused; the payout goes to another account of the creator's", async () => {
+    const { w, usual, pay, distribute, freeze, make } = stage(); make(); freeze(usual);
+    const r = w.send([distribute(usual)]); expect(r.ok).toBe(false); expect(r.code).toBe(908);
+    const first = await pay(); expect(first.sent.ok, first.sent.logs).toBe(true); expect(first.to.account.equals(usual)).toBe(false); expect(w.tokens(first.to.account)).toBeGreaterThan(0n);
   });
 
   it("SOL at the address is no hindrance, a further account handed on leads to the next, and after the last there is none for this payer only", async () => {
