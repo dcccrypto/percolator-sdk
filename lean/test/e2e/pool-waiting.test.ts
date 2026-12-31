@@ -1,7 +1,7 @@
 /** A market's pool while fees wait, against the programs: what the client says and builds is what the InsuranceModule of program update 1 does (percolator-lean companions/docs/buffer-end.md). */
 import { describe, expect, it } from "vitest";
 import { Keypair, type PublicKey } from "@solana/web3.js";
-import { MktOff, deriveInsPool, insForfeit, insInitPool } from "../../src/index.js";
+import { MktOff, deriveInsPool, insForfeit, insInitPool, resolveMarket, startWindDown } from "../../src/index.js";
 import { PRICE, U, World, haveElfs } from "./world.js";
 
 function pooled() {
@@ -48,6 +48,17 @@ describe.skipIf(!haveElfs)("a market's pool while fees wait", () => {
     set(p, X, F - X); // the payout in front
     w.send(ixs, [h.kp]).must();
     expect(w.tokens(h.token) - before).toBe((shares * X) / s.pool.pool.totalShares);
+  });
+
+  it("a resolved market: a request pays the shares' full part, also what came in after it", async () => {
+    const { p, w, c, h, own, shares } = await staked(), core = w.programs.percolator;
+    w.send(await c.poolRequestWithdraw(own), [h.kp]).must(); w.warp(6_000n);
+    set(p, 150n * U, 0n);
+    w.send([startWindDown(core, { market: p.market })]).must(); w.send([resolveMarket(core, { market: p.market })]).must();
+    const s = await c.getStake(h.receipt.publicKey), full = (shares * (150n * U)) / s.pool.pool.totalShares, before = w.tokens(h.token);
+    expect(full).toBeGreaterThan(s.request!.most);
+    w.send(await c.poolWithdraw({ ...own, destToken: h.token }), [h.kp]).must();
+    expect(w.tokens(h.token) - before).toBe(full);
   });
 
   it("a part under one atom of everything that waits: the program takes the shares back", async () => {
