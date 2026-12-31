@@ -163,7 +163,7 @@ export function distribute(lp: PublicKey, a: {
   });
 }
 /** Who gets what of `fees`, as the program pays it (Launcher.lean `splitProtocol`, `planBuffer`, `splitLiquidity`, `splitCreator`).
- *  `buffer`: the buffer can be paid (also when the market is resolved; its pool is its own by `isOurBufferPool` and has `MIN_POOL_SHARES` or more); `pool`: the creator's liquidity pool is there. */
+ *  `buffer`: the buffer can be paid (its pool is its own by `isOurBufferPool` and has `MIN_POOL_SHARES` or more; the market's status does not matter); `pool`: the creator's liquidity pool is there. */
 export function feeParts(rec: { protocolBps: bigint; bufferBps: bigint; liquidityBps: bigint }, fees: bigint, x: { buffer: boolean; pool: boolean }) {
   const part = (bps: bigint) => (fees * bps) / 10_000n, lb = rec.liquidityBps, buffer = x.buffer ? part(rec.bufferBps) : 0n;
   const protocol = part(rec.protocolBps) + (lb === 0n && !x.buffer ? part(rec.bufferBps) : 0n);

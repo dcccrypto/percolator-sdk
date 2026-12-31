@@ -1,9 +1,9 @@
 {
   "launcher.ts": {
-    "branch": "HEAD",
-    "commit": "e76f1a4c5388350e25e36bb8449084157d9a3236",
+    "branch": "rw/launch",
+    "commit": "d7851813f5b523d12676e1d67070f82f1eec3570",
     "uncommitted": false,
-    "sha256": "80365917193a2cd167b117638f15f698a78ed93d24ef01fa8898be0a43db2e39"
+    "sha256": "6454b0b8263420f1b7f90577a1305488480339cd84333c766ba238bd725723ff"
   },
   "feedrelay.ts": {
     "branch": "fix/negative-balance",
