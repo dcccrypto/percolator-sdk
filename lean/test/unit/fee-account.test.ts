@@ -46,6 +46,12 @@ describe("creatorFeeAccount", () => {
     const at = { [usual.toBase58()]: token(stranger), [key(20).toBase58()]: holding(5n), [key(21).toBase58()]: holding(9n), [key(22).toBase58()]: holding(100n, token(creator, 2)), [key(23).toBase58()]: holding(100n, token(creator, 1, stranger)) };
     expect(await ask(at)).toEqual({ account: key(21), setup: [] });
   });
+  it("one that a stranger may close is not taken; one that only the creator may close is", async () => {
+    const closer = (who: PublicKey): A => { const a = token(); a.data.writeUInt32LE(1, 129); who.toBuffer().copy(a.data, 133); a.data.writeBigUInt64LE(100n, 64); return a; };
+    const at = { [usual.toBase58()]: token(stranger), [key(20).toBase58()]: closer(stranger) };
+    expect((await ask(at))!.account.toBase58()).toBe(FIRST);
+    expect(await ask({ ...at, [key(21).toBase58()]: closer(creator) })).toEqual({ account: key(21), setup: [] });
+  });
   it("a node that does not list them: a further one is made as before", async () => {
     const c = { ...chain({ [usual.toBase58()]: token(stranger), [key(20).toBase58()]: token() }), getTokenAccountsByOwner: async () => { throw new Error("method not found"); } };
     expect((await creatorFeeAccount(c, { payer, creator, mint }))!.account.toBase58()).toBe(FIRST);
