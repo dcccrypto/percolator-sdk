@@ -85,7 +85,7 @@ describe("creatorFeeAccount", () => {
       expect((await r)!.account.toBase58()).toBe(FIRST);
     } finally { vi.useRealTimers(); }
   });
-  it.each([["says 0", async () => 0], ["answers with an error", async () => { throw new Error("429"); }], ["does not answer", () => new Promise<number>(() => {})]] as const)("a node that %s when asked for the rent: the account is funded at the known price", async (_, rent) => {
+  it.each<[string, () => Promise<number>]>([["says 0", async (): Promise<number> => 0], ["answers with an error", async (): Promise<number> => { throw new Error("429"); }], ["does not answer", (): Promise<number> => new Promise<number>(() => {})]])("a node that %s when asked for the rent: the account is funded at the known price", async (_, rent) => {
     vi.useFakeTimers();
     try {
       const c = { ...chain({ [usual.toBase58()]: token(stranger) }), getMinimumBalanceForRentExemption: rent };
