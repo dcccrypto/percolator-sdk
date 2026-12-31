@@ -1,4 +1,4 @@
-/** `quotePayout` on a stake made by hand, no chain: what a withdrawal that was asked for pays while a market runs, while it winds down, and once it is resolved (buffer-end.md, row 5) */
+/** `quotePayout` on a stake made by hand, no chain: what a withdrawal that was asked for pays while a market runs and once it is resolved (buffer-end.md, row 5). `pool-resolved.test.ts`: which market is resolved */
 import { describe, expect, it } from "vitest";
 import { Keypair } from "@solana/web3.js";
 import type { ModuleInsReceipt } from "../../src/core2/accounts.js";
@@ -25,11 +25,6 @@ describe("quotePayout after fees came in following a withdrawal request", () => 
   it("a running market: the request's limit counts, as before", () => {
     const q = quotePayout(stake(pool({ totalShares: 1000n, cash: 1500n, money: 1500n, resolved: false }), { shares: 100n, asked }));
     expect(q).toMatchObject({ shares: 100n, payout: 100n, worth: 150n });
-  });
-
-  it("a market that is winding down is not resolved: the limit counts", () => {
-    const q = quotePayout(stake(pool({ totalShares: 1000n, cash: 1500n, money: 1500n, resolved: false }), { shares: 100n, asked }));
-    expect(q).toMatchObject({ payout: 100n, worth: 150n });
   });
 
   it("a resolved market: the full part, and the payout equals the worth", () => {
