@@ -4,3 +4,5 @@ export {
   deriveSplitPda, deriveBufferPool, launchMarket, activate, markHeadroomOk, distribute, feeParts, FEE_SPLIT, MIN_POOL_SHARES, isOurBufferPool, parseLauncherCfg, parseMarketRecord, pythPriceE6, registryIndex,
 } from "../launcher.js";
 export type { LaunchParams } from "../launcher.js";
+export { OTHER_FEE_ACCOUNTS, canTakeFees, creatorFeeAccount } from "../fee-account.js";
+export type { CreatorFeeAccount } from "../fee-account.js";

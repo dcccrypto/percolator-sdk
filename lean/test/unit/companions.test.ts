@@ -22,7 +22,7 @@ const names = (s: string) => s.split(" ").sort();
 describe("what the package offers of the add-ons", () => {
   // a new name is a decision: it is added here on purpose
   const offered: [string, object, string][] = [
-    ["launcher", launcher, "CANON CANON_MARK FEED_REGISTRY_SIZE FEE_SPLIT LAUNCHER_CFG_SIZE MARKET_RECORD_SIZE MIN_POOL_SHARES ORACLE_CLASS PYTH_PUSH_PROGRAM activate deriveBufferPool deriveSplitPda distribute feeParts isOurBufferPool launchMarket markHeadroomOk parseLauncherCfg parseMarketRecord pythPriceE6 registryIndex"],
+    ["launcher", launcher, "CANON CANON_MARK FEED_REGISTRY_SIZE FEE_SPLIT LAUNCHER_CFG_SIZE MARKET_RECORD_SIZE MIN_POOL_SHARES ORACLE_CLASS OTHER_FEE_ACCOUNTS canTakeFees creatorFeeAccount PYTH_PUSH_PROGRAM activate deriveBufferPool deriveSplitPda distribute feeParts isOurBufferPool launchMarket markHeadroomOk parseLauncherCfg parseMarketRecord pythPriceE6 registryIndex"],
     ["feedrelay", feedRelay, "DEFAULT_MIN_FUND_DT FUND_CARRY_DEN RELAY_CFG_SIZE RELAY_VERSION RERR ROOT_SIZE SOURCE_PUSH SOURCE_PYTH_V2 USER_MARKET crank crankLanded deriveRelayPda deriveRelayRoot fundingGapSlots fundingRegime holdSlots initRelay maxMinFundDt paceRoom parseRelayCfg parseRelayRoot userMaxOi userTermsOk"],
     ["pushfeed", pushFeed, "FEED_SIZE KEYS_MAX LIMIT ROOT_SIZE SET_SIZE deriveRoot initFeed limitPrice parseFeed parseRoot parseSet"],
     ["risk", risk, "MAX_OTHERS NO_LIMIT PAD_MAX PAD_MIN RC_CFG_ORDERS RC_CFG_SIZE RC_CFG_VERSION REC_SIZE REFUSAL_TEXT RERR assertCfgBound baseImr crank deriveRcPda deriveRiskCfg deriveTakerRec dynImr effCeil feedCheck gapBps initRisk isUserMarket lpModel lpWithdraw lpWithdrawLocked nCap openRefusal parseRiskCfg parseTakerRec prepareCfg prepareCfgIxs tieOk tierOf utilFee wOf"],

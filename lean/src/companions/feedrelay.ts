@@ -216,6 +216,8 @@ export function initRoot(rp: PublicKey, a: { authority: PublicKey; registrar: Pu
  *  `ROOT_RENT`, then two `initRoot` calls (Allocate; Assign and initialise). `rootLamports` = what the address holds now, if known: only the
  *  rest is transferred. With the default 0 the full rent is transferred, so it also lands when lamports arrive before it does. */
 export function initRootIxs(rp: PublicKey, a: Parameters<typeof initRoot>[1], rootLamports = 0n): TransactionInstruction[] {
+  // (the balance is a node's word: one below nothing is refused, else more than the rent would leave the authority)
+  if (rootLamports < 0n) throw new Error(`the node says that the relay root's address holds ${rootLamports} lamports: ask another node`);
   const ix = initRoot(rp, a), missing = ROOT_RENT - rootLamports;
   return [...(missing > 0n ? [SystemProgram.transfer({ fromPubkey: a.authority, toPubkey: a.root ?? deriveRelayRoot(rp)[0], lamports: Number(missing) })] : []), ix, ix];
 }
