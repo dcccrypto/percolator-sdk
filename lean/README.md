@@ -122,7 +122,7 @@ export async function stake(connection, client, wallet, symbol, log = console.lo
 }
 ```
 
-What is asked for can never pay more than it was worth when it was asked, and pays less after a loss. `slotsToText(slots, await readSlotMs(connection))` turns a wait into words.
+While the market runs or winds down, what is asked for can never pay more than it was worth when it was asked, and pays less after a loss; once the market is resolved it pays its full part. `slotsToText(slots, await readSlotMs(connection))` turns a wait into words.
 
 ## Which markets are ours
 
