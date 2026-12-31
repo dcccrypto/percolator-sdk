@@ -40,8 +40,8 @@ describe("canTakeFees", () => {
 
 describe("creatorFeeAccount", () => {
   it("the usual account when it can take them, and made first when it is not there", async () => {
-    expect(await ask({ [usual.toBase58()]: token() })).toEqual({ account: usual, setup: [] });
-    for (const at of [{}, { [usual.toBase58()]: sol(1) }] as Record<string, A>[]) { const r = (await ask(at))!; expect(r.account).toEqual(usual); expect(r.once).toBeUndefined(); expect(r.setup).toHaveLength(1); expect(r.setup[0]!.keys[1]!.pubkey).toEqual(usual); }
+    // also when it is there: the instruction does nothing then, and makes it again when the creator closed it after the read
+    for (const at of [{ [usual.toBase58()]: token() }, {}, { [usual.toBase58()]: sol(1) }] as Record<string, A>[]) { const r = (await ask(at))!; expect(r.account).toEqual(usual); expect(r.once).toBeUndefined(); expect(r.setup).toHaveLength(1); expect(r.setup[0]!.keys[1]!.pubkey).toEqual(usual); }
   });
   it.each([["belongs to somebody else", token(stranger)], ["is frozen", token(creator, 2)]])("the usual account %s: a further one of the creator's is made", async (_, spoiled) => {
     const [first] = await further(), r = (await ask({ [usual.toBase58()]: spoiled }))!;

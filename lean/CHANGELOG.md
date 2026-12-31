@@ -10,6 +10,11 @@ PropAmm, Launcher, FeedRelay, PushFeed, RiskController with the open gate. The o
 **Not in this package**: BetaGate, BufferTranche, PositionCustody and position NFTs, LongTailVault, the Reward module, EarnTranche, PercolatorVault, OracleAmm, keeper helpers
 (`clearWorthless`), `COMPANION_OPS` and the instruction decoders. Their clients stay beside their programs. `companions.<add-on>` offers the names that `src/companions/public/` lists, no more.
 
+**Stakes in a market's pool, as program update 1 counts them** (percolator-lean `companions/docs/buffer-end.md`). A pool with more than 1,000 shares for each atom is `closed` to deposits (508).
+`PoolView.rewardAccrued`: the fees that wait; for a buffer they count when a withdrawal is asked for and when shares are given up, so `poolRequestWithdraw` works on an empty buffer while fees wait
+and `poolClose` then says to ask for them (516). `quotePayout`, `poolWithdraw` and `poolClose` take `paidInFront`: what a payout (`distribute`) in front of them puts into the buffer.
+`MIN_POOL_SHARES` is 2,000. In a resolved market a withdrawal request has no limit (`PoolView.resolved`). `creatorFeeAccount` makes the usual account in front of the payout also when it is there.
+
 **The creator's part of the fees.** New: `companions.launcher.creatorFeeAccount(connection, { payer, creator, mint })`: the token account of the creator's to pass as `creatorTok` of `distribute`,
 with what makes it. Use it instead of the associated account: a creator who gave that one to another key, or whose account is frozen, made `distribute` refuse (908) every time. With it
 `canTakeFees` and `OTHER_FEE_ACCOUNTS`.

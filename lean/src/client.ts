@@ -325,9 +325,9 @@ export class LeanClient {
   poolRequestWithdraw(a: { receipt: PublicKey; owner: PublicKey; shares?: bigint }): Promise<TransactionInstruction[]> { return poolRequestIxs(this.conn, this.poolPrograms, a); }
   poolCancelRequest(a: { receipt: PublicKey; owner: PublicKey }): Promise<TransactionInstruction[]> { return poolCancelIxs(this.conn, this.poolPrograms, a); }
   /** Take out what was asked for (default all of it), once the waiting times are over. Throws with the reason and the slots that are left. */
-  poolWithdraw(a: { receipt: PublicKey; owner: PublicKey; destToken: PublicKey; shares?: bigint; minPayout?: bigint; maxSlippageBps?: bigint }): Promise<TransactionInstruction[]> { return poolWithdrawIxs(this.conn, this.poolPrograms, a); }
+  poolWithdraw(a: { receipt: PublicKey; owner: PublicKey; destToken: PublicKey; shares?: bigint; minPayout?: bigint; maxSlippageBps?: bigint; paidInFront?: bigint }): Promise<TransactionInstruction[]> { return poolWithdrawIxs(this.conn, this.poolPrograms, a); }
   /** Close a receipt that is empty or worth nothing; its rent goes to the owner. */
-  poolClose(a: { receipt: PublicKey; owner: PublicKey }): Promise<TransactionInstruction[]> { return poolCloseIxs(this.conn, this.poolPrograms, a); }
+  poolClose(a: { receipt: PublicKey; owner: PublicKey; paidInFront?: bigint }): Promise<TransactionInstruction[]> { return poolCloseIxs(this.conn, this.poolPrograms, a); }
 
   // ------------------------------------------------------------ keeper calls
   async liquidate(a: { portfolio: PublicKey }): Promise<TransactionInstruction[]> {

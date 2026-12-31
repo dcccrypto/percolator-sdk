@@ -21,6 +21,8 @@ export interface PoolView {
   /** the program's record: shares, waiting times */ pool: InsPool;
   /** what all shares together own now. `cash`: what of it can be paid out now (the insurance of a market can be lent to winners) */
   money: bigint; cash: bigint;
+  /** the fees that wait in the market until Launcher's `distribute` pays them out; a part of them goes to the buffer. 0 when the market is gone */
+  rewardAccrued: bigint;
   /** why nobody can put money in now, or null */ closed: string | null;
   /** the market is resolved (STATUS.RESOLVED, not winding down): a withdrawal request's limit does not count any more. false when the market is closed */ resolved: boolean;
   /** a withdrawal has to be asked for this many slots before; and that long after the last deposit nothing leaves */
@@ -65,8 +67,9 @@ function checkedPool(r: OneRead, address: PublicKey, k: PoolPrograms): { pool: I
 function view(r: OneRead, address: PublicKey, k: PoolPrograms, at: { pool: InsPool; kind: PoolKind }, m: Market | null): PoolView {
   const { pool, kind } = at, cash = !m ? 0n : kind === "buffer" ? m.buffer : m.insurance, money = m && kind === "insurance" ? cash + m.insFronted : cash;
   const closed = !m ? "the market is closed" : m.status !== STATUS.ACTIVE ? "the market is ending" : kind === "insurance" && m.insFronted > 0n ? "part of the insurance is lent to winners"
-    : pool.totalShares > 0n && cash === 0n ? "the pool has lost everything" : null;
-  return { address, kind, market: pool.market, marketId: pool.marketId, pool, money, cash, closed, resolved: !!m && m.status === STATUS.RESOLVED, withdrawDelaySlots: pool.withdrawDelaySlots, cooldownSlots: pool.cooldownSlots, slot: r.slot };
+    // the program takes no deposit into a pool with more than 1,000 shares for each atom of its money (508)
+    : pool.totalShares > DEAD_INS_SHARES * cash ? (cash === 0n ? "the pool has lost everything" : "the pool has lost nearly everything, and takes money again once it holds more") : null;
+  return { address, kind, market: pool.market, marketId: pool.marketId, pool, money, cash, rewardAccrued: m?.rewardAccrued ?? 0n, closed, resolved: !!m && m.status === STATUS.RESOLVED, withdrawDelaySlots: pool.withdrawDelaySlots, cooldownSlots: pool.cooldownSlots, slot: r.slot };
 }
 const TRIES = 4;
 /** The pool that the market names. Throws when it names none, or something that is no pool of this module. `also`: further accounts out of the same read. */
@@ -132,6 +135,16 @@ export function stakeOf(address: PublicKey, receipt: ModuleInsReceipt, pool: Poo
 }
 const worthOf = (p: PoolView, shares: bigint): bigint => (p.pool.totalShares === 0n ? 0n : (shares * p.money) / p.pool.totalShares);
 
+/**
+ * What all shares together are a claim on when the program takes a request or a give-up: for a buffer all the fees that wait count too, whatever
+ * part of them the buffer gets later. `paidInFront`: a payout stands in front, in the same transaction, and puts this much into the buffer: then nothing waits.
+ */
+const claimOf = (p: PoolView, shares: bigint, paidInFront?: bigint): bigint => {
+  const waiting = p.kind === "buffer" ? p.rewardAccrued : 0n;
+  if (paidInFront !== undefined && (paidInFront < 0n || paidInFront > waiting)) throw new RangeError(`paidInFront must be 0..${waiting}, the fees that wait for this pool, got ${paidInFront}`);
+  return p.pool.totalShares === 0n ? 0n : (shares * (p.money + (paidInFront ?? waiting))) / p.pool.totalShares;
+};
+
 /** What a deposit gives now. The first deposit of a pool leaves 1,000 shares behind for good. Throws with the reason when the program would refuse it. */
 export function quoteDeposit(p: PoolView, amount: bigint, maxSlippageBps?: bigint): DepositQuote {
   above0(amount, "amount");
@@ -146,8 +159,11 @@ export function quoteDeposit(p: PoolView, amount: bigint, maxSlippageBps?: bigin
   if (total > 0n && worth < less(amount, maxSlippageBps)) throw new Error(`one share costs ${ceilDiv(p.cash, total)}, and shares are whole: ${amount} would give ${shares} of them, worth ${worth}. Put in a multiple of that price`);
   return { market: p.market, kind: p.kind, amount, shares, minShares: less(shares, maxSlippageBps), worth, withdrawDelaySlots: p.withdrawDelaySlots, cooldownSlots: p.cooldownSlots, maxSlippageBps: maxSlippageBps ?? DEFAULT_POOL_SLIPPAGE_BPS };
 }
-/** What `shares` (default: all that can be taken) pay now. Throws with the reason when the program would refuse it. */
-export function quotePayout(s: StakeView, shares?: bigint, maxSlippageBps?: bigint): PayoutQuote {
+/**
+ * What `shares` (default: all that can be taken) pay now. Throws with the reason when the program would refuse it.
+ * `paidInFront`: what a payout in front of the withdrawal, in the same transaction, puts into the buffer (`feeParts(...).buffer` of the fees that wait).
+ */
+export function quotePayout(s: StakeView, shares?: bigint, maxSlippageBps?: bigint, paidInFront?: bigint): PayoutQuote {
   const p = s.pool, asked = p.withdrawDelaySlots > 0n, q = shares ?? (asked ? s.request?.shares ?? 0n : s.receipt.shares), wait = (until: bigint) => `${until - p.slot} more slots (until slot ${until})`;
   if (s.receipt.shares === 0n) throw new Error("this receipt holds no shares");
   if (asked && !s.request) throw new Error(`a withdrawal from this pool must be asked for ${p.withdrawDelaySlots} slots before: poolRequestWithdraw`);
@@ -156,9 +172,12 @@ export function quotePayout(s: StakeView, shares?: bigint, maxSlippageBps?: bigi
   if (s.cooldownUntil > p.slot) throw new Error(`the last deposit has to stay ${wait(s.cooldownUntil)}`);
   if (asked && q > s.request!.shares) throw new Error(`${s.request!.shares} shares were asked for, not ${q}`);
   if (asked && s.request!.unlockSlot > p.slot) throw new Error(`the withdrawal opens in ${wait(s.request!.unlockSlot)}`);
-  const part = (q * p.cash) / p.pool.totalShares, most = asked && !p.resolved ? (q * s.request!.most) / s.request!.shares : part, payout = part < most ? part : most;
-  if (payout === 0n) throw new Error(p.money === 0n ? "the shares are worth nothing: poolClose gives them up and returns the rent" : "nothing can be paid out for these shares now");
-  return { shares: q, payout, worth: worthOf(p, q), minPayout: less(payout, maxSlippageBps) };
+  const claim = claimOf(p, q, paidInFront), in_ = paidInFront ?? 0n;
+  const part = (q * (p.cash + in_)) / p.pool.totalShares, most = asked && !p.resolved ? (q * s.request!.most) / s.request!.shares : part, payout = part < most ? part : most;
+  if (payout === 0n) throw new Error(p.money + in_ > 0n ? "nothing can be paid out for these shares now"
+    : claim > 0n ? "the buffer holds nothing for these shares until the fees that wait are paid out: put Launcher's distribute in front, in the same transaction, and give what it puts into the buffer as paidInFront"
+    : "the shares are worth nothing: poolClose gives them up and returns the rent");
+  return { shares: q, payout, worth: (q * (p.money + in_)) / p.pool.totalShares, minPayout: less(payout, maxSlippageBps) };
 }
 
 // ---------------------------------------------------------------- instructions
@@ -194,7 +213,8 @@ export async function poolRequestIxs(conn: Reader, k: PoolPrograms, a: { receipt
   if (s.request) throw new Error("a withdrawal is asked for already: take it, or cancel it first");
   above0(shares, "shares");
   if (shares > s.receipt.shares) throw new Error(`the receipt holds ${s.receipt.shares} shares, not ${shares}`);
-  if (worthOf(s.pool, shares) === 0n) throw new Error(s.pool.money === 0n ? "the shares are worth nothing: poolClose gives them up and returns the rent" : "so few shares are worth nothing: ask for more");
+  // as the program counts them: the fees that wait for a buffer count, so an empty buffer can be asked for while they wait
+  if (claimOf(s.pool, shares) === 0n) throw new Error(claimOf(s.pool, s.receipt.shares) === 0n ? "the shares are worth nothing: poolClose gives them up and returns the rent" : "so few shares are worth nothing: ask for more");
   return [insRequestWithdraw(k.insuranceModule, { pool: s.pool.address, receipt: a.receipt, owner: a.owner, market: s.pool.market, shares })];
 }
 export async function poolCancelIxs(conn: Reader, k: PoolPrograms, a: { receipt: PublicKey; owner: PublicKey }): Promise<TransactionInstruction[]> {
@@ -203,20 +223,26 @@ export async function poolCancelIxs(conn: Reader, k: PoolPrograms, a: { receipt:
   if (!s.request) throw new Error("no withdrawal is asked for");
   return [insCancelWithdraw(k.insuranceModule, a)];
 }
-export async function poolWithdrawIxs(conn: Reader, k: PoolPrograms, a: { receipt: PublicKey; owner: PublicKey; destToken: PublicKey; shares?: bigint; minPayout?: bigint; maxSlippageBps?: bigint }): Promise<TransactionInstruction[]> {
+/** `paidInFront`: as in `quotePayout`. The caller puts that payout in front of the returned instructions, in the same transaction */
+export async function poolWithdrawIxs(conn: Reader, k: PoolPrograms, a: { receipt: PublicKey; owner: PublicKey; destToken: PublicKey; shares?: bigint; minPayout?: bigint; maxSlippageBps?: bigint; paidInFront?: bigint }): Promise<TransactionInstruction[]> {
   const { stake: s, read } = await readStake(conn, k, a.receipt);
   mine(s, a.owner);
-  const q = quotePayout(s, a.shares, a.maxSlippageBps);
+  const q = quotePayout(s, a.shares, a.maxSlippageBps, a.paidInFront);
   if (a.minPayout !== undefined && q.payout < a.minPayout) throw new Error(`${q.shares} shares pay ${q.payout} now, less than the ${a.minPayout} asked for`);
   if (a.minPayout === undefined && q.payout < less(q.worth, a.maxSlippageBps))
     throw new Error(`${q.shares} shares are worth ${q.worth}, but only ${q.payout} is paid for them now: ${s.pool.cash < s.pool.money ? "part of the insurance is lent to winners and comes back" : "the pool gained after the withdrawal was asked for, and the payout was fixed then. poolCancelRequest and a new request count the gain"}. To take the smaller sum all the same, give minPayout`);
   return [insWithdraw(k.insuranceModule, { ...accounts(k, s.pool, moneyOf(read, k), a.receipt, a.owner), destToken: a.destToken, shares: q.shares, minPayout: a.minPayout ?? q.minPayout, poolKind: kindNo(s.pool.kind) })];
 }
-/** Close an empty receipt; the rent goes to the owner. Shares that are worth nothing are given up first; shares that are worth something throw. */
-export async function poolCloseIxs(conn: Reader, k: PoolPrograms, a: { receipt: PublicKey; owner: PublicKey }): Promise<TransactionInstruction[]> {
+/**
+ * Close an empty receipt; the rent goes to the owner. Shares that are worth nothing are given up first; shares that are worth something throw,
+ * also when only fees that wait make them so (the program answers 516). `paidInFront`: as in `quotePayout`, when the caller puts a payout in front.
+ */
+export async function poolCloseIxs(conn: Reader, k: PoolPrograms, a: { receipt: PublicKey; owner: PublicKey; paidInFront?: bigint }): Promise<TransactionInstruction[]> {
   const { stake: s } = await readStake(conn, k, a.receipt), close = insCloseReceipt(k.insuranceModule, a);
   mine(s, a.owner);
   if (s.receipt.shares === 0n) return [close];
+  const due = claimOf(s.pool, s.receipt.shares, a.paidInFront);
   if (s.worth > 0n) throw new Error(`the receipt still holds ${s.receipt.shares} shares worth ${s.worth}: withdraw them first`);
+  if (due > 0n) throw new Error(`the receipt's ${s.receipt.shares} shares have a part of the fees that wait in the market (${due}), so they cannot be given up: ${s.pool.withdrawDelaySlots > 0n ? "ask for them (poolRequestWithdraw)" : "withdraw them with a payout in front (paidInFront)"}`);
   return [insForfeit(k.insuranceModule, { pool: s.pool.address, receipt: a.receipt, owner: a.owner, market: s.pool.market }), close];
 }
