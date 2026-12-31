@@ -11,7 +11,7 @@
  */
 import { PublicKey, SystemProgram, type Connection, type TransactionInstruction } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, createInitializeAccount3Instruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
-import { rentAt } from "../core2/create.js";
+import { rentAt, rentExempt } from "../core2/create.js";
 import { inTime } from "../core2/wait.js";
 
 const TOKEN_ACCOUNT_SIZE = 165;
@@ -19,6 +19,8 @@ const TOKEN_ACCOUNT_SIZE = 165;
 export const OTHER_FEE_ACCOUNTS = 4;
 /** so long the list of the creator's accounts is waited for */
 const LIST_MS = 5_000;
+/** so long the rent is waited for: the known price does as well */
+const RENT_MS = 5_000;
 
 type Info = { owner: PublicKey; data: Uint8Array; lamports: number } | null | undefined;
 
@@ -60,7 +62,7 @@ export async function creatorFeeAccount(
   a: { payer: PublicKey; creator: PublicKey; mint: PublicKey },
 ): Promise<CreatorFeeAccount | null> {
   const usual = getAssociatedTokenAddressSync(a.mint, a.creator, true);
-  const [at] = await connection.getMultipleAccountsInfo([usual], "confirmed");
+  const [at] = await inTime(connection.getMultipleAccountsInfo([usual], "confirmed"));
   if (canTakeFees(at, a.mint, a.creator)) return { account: usual, setup: [] };
   if (nothingThere(at)) return { account: usual, setup: [createAssociatedTokenAccountIdempotentInstruction(a.payer, usual, a.creator, a.mint)] };
   const theirs = await held(connection, a.mint, a.creator);
@@ -70,17 +72,19 @@ export async function creatorFeeAccount(
     const seed = `fees${i}:${a.creator.toBase58()}`.slice(0, 32);
     return { seed, address: await PublicKey.createWithSeed(a.payer, seed, TOKEN_PROGRAM_ID) };
   }));
-  const there = await connection.getMultipleAccountsInfo(others.map((x) => x.address), "confirmed");
+  const there = await inTime(connection.getMultipleAccountsInfo(others.map((x) => x.address), "confirmed"));
   const ready = others.find((_, i) => canTakeFees(there[i], a.mint, a.creator));
   if (ready) return { account: ready.address, setup: [] };
   const i = there.findIndex(nothingThere);
   if (i < 0) return null;
   const { seed, address } = others[i]!;
-  // (`rentAt` refuses a node that names more than twice the known price: what is sent here goes into an account that the creator can close)
+  // (`rentAt` refuses a node that names more than twice the known price: what is sent here goes into an account that the creator can close.
+  // No answer, an error (web3.js says 0 then) or 0: the known price, or the account would be left without its rent and the transaction refused)
   // (the balance is the node's word too: one below nothing is refused as `readSnapshot` does; what is there only makes the sum smaller than the rent)
   const has = there[i]?.lamports ?? 0;
   if (!(has >= 0)) throw new Error(`the node says that ${address.toBase58()} holds ${has} lamports: ask another node`);
-  const short = (await rentAt(connection, TOKEN_ACCOUNT_SIZE)) - Math.max(0, has);
+  const said = await rentAt({ getMinimumBalanceForRentExemption: (size: number) => inTime(connection.getMinimumBalanceForRentExemption(size), RENT_MS).catch(() => 0) }, TOKEN_ACCOUNT_SIZE);
+  const short = (said || rentExempt(TOKEN_ACCOUNT_SIZE)) - Math.max(0, has);
   return {
     account: address, once: address,
     setup: [
