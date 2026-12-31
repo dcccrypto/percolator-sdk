@@ -12,7 +12,11 @@ const FIRST = "AZTB3TkcS757WN7yefE5oA9dBp2TonmP6FJnK2P2VZMk";
 type A = { owner: PublicKey; data: Buffer; lamports: number };
 const token = (owner = creator, state = 1, of = mint): A => { const data = Buffer.alloc(165); of.toBuffer().copy(data, 0); owner.toBuffer().copy(data, 32); data[108] = state; return { owner: TOKEN_PROGRAM_ID, data, lamports: RENT }; };
 const sol = (lamports: number): A => ({ owner: SystemProgram.programId, data: Buffer.alloc(0), lamports });
-const chain = (at: Record<string, A>) => ({ getMultipleAccountsInfo: async (ks: PublicKey[]) => ks.map((k) => (at[k.toBase58()] ?? null) as never), getMinimumBalanceForRentExemption: async () => RENT });
+const chain = (at: Record<string, A>) => ({
+  getMultipleAccountsInfo: async (ks: PublicKey[]) => ks.map((k) => (at[k.toBase58()] ?? null) as never), getMinimumBalanceForRentExemption: async () => RENT,
+  // the token accounts that the node lists for an owner
+  getTokenAccountsByOwner: async (owner: PublicKey) => ({ value: Object.entries(at).filter(([, a]) => a.owner.equals(TOKEN_PROGRAM_ID) && a.data.subarray(32, 64).equals(owner.toBuffer())).map(([k, account]) => ({ pubkey: new PublicKey(k), account })) }) as never,
+});
 const further = async () => Promise.all(Array.from({ length: OTHER_FEE_ACCOUNTS }, (_, i) => PublicKey.createWithSeed(payer, `fees${i}:${creator.toBase58()}`.slice(0, 32), TOKEN_PROGRAM_ID)));
 const ask = (at: Record<string, A>) => creatorFeeAccount(chain(at), { payer, creator, mint });
 
@@ -36,6 +40,15 @@ describe("creatorFeeAccount", () => {
     expect(SystemInstruction.decodeTransfer(pays!)).toMatchObject({ fromPubkey: payer, toPubkey: first, lamports: BigInt(RENT) });
     expect(SystemInstruction.decodeAllocateWithSeed(makes!)).toMatchObject({ accountPubkey: first, basePubkey: payer, space: 165, programId: TOKEN_PROGRAM_ID });
     expect(init!.keys.map((k) => k.pubkey)).toEqual([first, mint]); expect(new PublicKey(init!.data.subarray(1))).toEqual(creator);
+  });
+  it("an account of the creator's that takes them already is used, whoever made it: the fullest, and none is made", async () => {
+    const holding = (n: bigint, a = token()): A => { a.data.writeBigUInt64LE(n, 64); return a; };
+    const at = { [usual.toBase58()]: token(stranger), [key(20).toBase58()]: holding(5n), [key(21).toBase58()]: holding(9n), [key(22).toBase58()]: holding(100n, token(creator, 2)), [key(23).toBase58()]: holding(100n, token(creator, 1, stranger)) };
+    expect(await ask(at)).toEqual({ account: key(21), setup: [] });
+  });
+  it("a node that does not list them: a further one is made as before", async () => {
+    const c = { ...chain({ [usual.toBase58()]: token(stranger), [key(20).toBase58()]: token() }), getTokenAccountsByOwner: async () => { throw new Error("method not found"); } };
+    expect((await creatorFeeAccount(c, { payer, creator, mint }))!.account.toBase58()).toBe(FIRST);
   });
   it("only the rent that is missing is sent", async () => {
     const [first] = await further(), spoiled = { [usual.toBase58()]: token(stranger) };

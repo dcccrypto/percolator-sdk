@@ -34,18 +34,31 @@ export interface CreatorFeeAccount {
   once?: PublicKey;
 }
 
+/** an account of the creator's that takes the fees already, whoever made it (a helper, another staker, the creator): the fullest. `null` also when the node does not list them */
+async function held(connection: Pick<Connection, "getTokenAccountsByOwner">, mint: PublicKey, owner: PublicKey): Promise<PublicKey | null> {
+  try {
+    const amount = (d: Uint8Array) => new DataView(d.buffer, d.byteOffset + 64, 8).getBigUint64(0, true);
+    const { value } = await connection.getTokenAccountsByOwner(owner, { mint }, "confirmed");
+    const best = value.filter((x) => canTakeFees(x.account, mint, owner))
+      .sort((a, b) => { const d = amount(b.account.data) - amount(a.account.data); return d ? (d > 0n ? 1 : -1) : a.pubkey.toBase58() < b.pubkey.toBase58() ? -1 : 1; })[0];
+    return best?.pubkey ?? null;
+  } catch { return null; }
+}
+
 /**
- * The creator's usual account when it can take the fees or is not there yet, else one of `payer`'s further ones for this creator: the first
- * that can take them, else the first that can be made. `null`: none of them can; the fees wait, and another payer can still pay them out.
+ * The creator's usual account when it can take the fees or is not there yet, else another of theirs that can take them, else the first of
+ * `payer`'s further ones for this creator that can be made. `null`: none of them can; the fees wait, and another payer can still pay them out.
  */
 export async function creatorFeeAccount(
-  connection: Pick<Connection, "getMultipleAccountsInfo" | "getMinimumBalanceForRentExemption">,
+  connection: Pick<Connection, "getMultipleAccountsInfo" | "getMinimumBalanceForRentExemption" | "getTokenAccountsByOwner">,
   a: { payer: PublicKey; creator: PublicKey; mint: PublicKey },
 ): Promise<CreatorFeeAccount | null> {
   const usual = getAssociatedTokenAddressSync(a.mint, a.creator, true);
   const [at] = await connection.getMultipleAccountsInfo([usual], "confirmed");
   if (canTakeFees(at, a.mint, a.creator)) return { account: usual, setup: [] };
   if (nothingThere(at)) return { account: usual, setup: [createAssociatedTokenAccountIdempotentInstruction(a.payer, usual, a.creator, a.mint)] };
+  const theirs = await held(connection, a.mint, a.creator);
+  if (theirs) return { account: theirs, setup: [] };
 
   const others = await Promise.all(Array.from({ length: OTHER_FEE_ACCOUNTS }, async (_, i) => {
     const seed = `fees${i}:${a.creator.toBase58()}`.slice(0, 32);
