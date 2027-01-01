@@ -1,5 +1,8 @@
 # @percolatorct/sdk
 
+> **devnet.percolator.trade does not run on this package.** For what devnet runs, use `@percolator/lean` on the branch
+> [`rw/core-rewrite`](https://github.com/dcccrypto/percolator-sdk/tree/rw/core-rewrite/lean). The `lean/` folder on *this* branch is an earlier client.
+
 TypeScript SDK for [Percolator](https://github.com/dcccrypto/percolator), a perpetual futures protocol on Solana. It builds instruction data and account metas, derives PDAs, parses slab accounts, discovers markets, and has a few math and oracle helpers.
 
 Not audited. Do not use it with funds you cannot lose.
