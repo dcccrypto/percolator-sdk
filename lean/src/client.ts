@@ -307,11 +307,11 @@ export class LeanClient {
 
   // ------------------------------------------------------------ the pool behind a market (InsuranceModule)
   private get poolPrograms(): PoolPrograms { return { ...this.coreKeys, insuranceModule: this.programs.insuranceModule }; }
-  /** The pool that the market names: money, shares, waiting times. A Launcher market has a `buffer` pool. */
+  /** The pool that the market names: money, shares, waiting times. Throws when there is none: a users' market can have no `buffer` pool yet. One without shares is empty. */
   async getPool(a: { market: PublicKey; kind: PoolKind }): Promise<PoolView> { return (await readPool(this.conn, this.poolPrograms, a)).pool; }
   /** One holder's receipt with its pool: what it is worth, what is asked for, from which slot it can be taken. */
   async getStake(receipt: PublicKey): Promise<StakeView> { return (await readStake(this.conn, this.poolPrograms, receipt)).stake; }
-  /** all receipts of a holder; `market` and `kind`: only those. A receipt stays in the list when its market is gone. `skipped`: one that cannot be read, and why */
+  /** all receipts of a holder; `market` and `kind`: only those. A receipt stays in the list when its market is gone. `skipped`: is told of each receipt that cannot be read, and why; without it such receipts are left out of the list and nothing says so */
   findStakes(a: { owner: PublicKey; market?: PublicKey; kind?: PoolKind }, skipped?: (receipt: PublicKey, why: string) => void): Promise<StakeView[]> { return findStakes(this.conn, this.poolPrograms, a, skipped); }
   /** What a deposit gives now, and the fewest shares taken. It is also the order to sign: `poolDeposit({ ...quote, owner, sourceToken, receipt })`. */
   async previewPoolDeposit(a: { market: PublicKey; kind: PoolKind; amount: bigint; maxSlippageBps?: bigint }): Promise<DepositQuote> {
