@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { Keypair, Connection, TransactionInstruction, PublicKey, ComputeBudgetProgram } from "@solana/web3.js";
 import { simulateOrSend, buildIx, formatResult, TxResult } from "../src/runtime/tx.js";
+import recorded from "./fixtures/tx-v1-devnet.json";
 
 const dummyIx = new TransactionInstruction({
   programId: PublicKey.unique(),
@@ -430,5 +431,43 @@ describe("formatResult", () => {
     const simResult: TxResult = { ...okResult, signature: "(simulated)" };
     const text = formatResult(simResult, false);
     expect(text).not.toContain("explorer");
+  });
+});
+
+// `tx-v1-devnet.json`: one version 1 answer of getTransaction and the refusal for a lower maximum (-32015), recorded on devnet.
+describe("reading back a version 1 transaction", () => {
+  const node = new Connection("http://127.0.0.1:1", {
+    fetch: (async (_url: unknown, init: { body: string }) => {
+      const { id, params } = JSON.parse(init.body);
+      const max = params[1].maxSupportedTransactionVersion;
+      const body = max >= 1 ? { result: recorded.result } : { error: recorded.refusedAt0 };
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id, ...body }), { status: 200 });
+    }) as never,
+  });
+  const send = (overrides: Record<string, unknown> = {}) =>
+    simulateOrSend({
+      connection: makeMockConnection({ getTransaction: node.getTransaction.bind(node), ...overrides }),
+      ix: dummyIx,
+      signers: [Keypair.generate()],
+      simulate: false,
+    });
+
+  it("gives its slot and logs after the confirmation", async () => {
+    const result = await send();
+    expect(result.err).toBeNull();
+    expect(result.slot).toBe(recorded.result.slot);
+    expect(result.logs).toEqual(recorded.result.meta.logMessages);
+  });
+
+  it("gives them too when only the status says that it landed", async () => {
+    const result = await send({
+      confirmTransaction: vi.fn().mockRejectedValue(new Error("TransactionExpiredBlockheightExceededError")),
+      getSignatureStatus: vi.fn().mockResolvedValue({
+        context: { slot: 999 },
+        value: { slot: recorded.result.slot, confirmations: null, err: null, confirmationStatus: "finalized" },
+      }),
+    });
+    expect(result.err).toBeNull();
+    expect(result.logs).toEqual(recorded.result.meta.logMessages);
   });
 });

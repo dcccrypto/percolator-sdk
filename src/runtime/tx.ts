@@ -118,6 +118,9 @@ export interface SimulateOrSendParams {
  * Simulate or send a transaction.
  * Returns consistent output for both modes.
  */
+/** The highest transaction version a read asks the node for: legacy, 0 and 1. */
+const MAX_TX_VERSION = 1;
+
 /** Solana per-transaction compute unit ceiling (Compute Budget program). */
 const MAX_COMPUTE_UNIT_LIMIT = 1_400_000;
 
@@ -280,7 +283,7 @@ export async function simulateOrSend(
 
     const txInfo = await connection.getTransaction(signature, {
       commitment: txFinality,
-      maxSupportedTransactionVersion: 0,
+      maxSupportedTransactionVersion: MAX_TX_VERSION,
     });
 
     const logs = txInfo?.meta?.logMessages ?? [];
@@ -327,7 +330,7 @@ export async function simulateOrSend(
       if (status.value && meetsCommitment(status.value.confirmationStatus, effectiveCommitment)) {
         const txInfo = await connection.getTransaction(signature, {
           commitment: txFinality,
-          maxSupportedTransactionVersion: 0,
+          maxSupportedTransactionVersion: MAX_TX_VERSION,
         });
         const logs = txInfo?.meta?.logMessages ?? [];
         let err: string | null = null;
