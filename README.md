@@ -1,68 +1,49 @@
-# @percolatorct/sdk
+# Percolator TypeScript clients
 
-TypeScript SDK for [Percolator](https://github.com/dcccrypto/percolator), a perpetual futures protocol on Solana. It builds instruction data and account metas, derives PDAs, parses slab accounts, discovers markets, and has a few math and oracle helpers.
+Client code for [Percolator](https://devnet.percolator.trade), an exchange for perpetual futures on Solana, written in [Lean](https://lean-lang.org) around [Toly's Percolator engine](https://github.com/aeyakovenko/percolator-lean).
 
-Not audited. Do not use it with funds you cannot lose.
+**Not audited. It runs on devnet with test money only.**
 
-## Install
+## Which package do I want?
 
-```bash
-pnpm add @percolatorct/sdk
-```
+| Package | Folder | For |
+|---|---|---|
+| **`@percolator/lean`** | [`lean/`](lean) on this branch, `rw/core-rewrite` | **What devnet runs today.** Not on npm yet. [How to use it](lean/README.md) |
+| `@percolatorct/sdk` | [`src/`](src) | The earlier programs, not the ones devnet.percolator.trade uses. Published on npm from `main` |
 
-Requires Node 20 or newer. `@solana/web3.js` and `@solana/spl-token` are regular dependencies.
+Program ids: [devnet.percolator.trade/developers](https://devnet.percolator.trade/developers).
 
-## What is in it
+## Try it
 
-| Path | Contents |
-|------|----------|
-| `src/abi/` | Instruction encoders, account-meta templates, error codes, NFT instructions |
-| `src/solana/` | PDA derivation, slab parsing, market discovery, stake program helpers, ATA and RPC utilities |
-| `src/math/` | PnL, liquidation price, trading and warmup helpers |
-| `src/oracle/` | Price router |
-| `src/runtime/` | Transaction helpers (`simulateOrSend` and friends) |
-| `src/config/program-ids.ts` | Program IDs per network |
-| `specs/` | Wire-format fixtures used by the parity checks |
-
-Everything is re-exported from the package root (`src/index.ts`).
-
-## Example
-
-```typescript
-import { getProgramId, deriveVaultAuthority, parseHeader, detectSlabLayout, parseConfig } from "@percolatorct/sdk";
-
-const programId = getProgramId("devnet");
-const [vaultAuth] = deriveVaultAuthority(programId, slabPubkey);
-
-const info = await connection.getAccountInfo(slabPubkey);
-const data = new Uint8Array(info!.data);
-const header = parseHeader(data);
-const layout = detectSlabLayout(data.length);
-const config = parseConfig(data, layout!);
-```
-
-## Program IDs
-
-IDs change when programs are redeployed, so they are not repeated here. The SDK's defaults live in [`src/config/program-ids.ts`](src/config/program-ids.ts); check that file and the [CHANGELOG](CHANGELOG.md) for the set a given release targets. Pass your own IDs where the helpers accept a program ID if you are pointing at a different deployment.
-
-## Build and test
+Needs Node 20.19 or newer, pnpm and git. No keys.
 
 ```bash
-pnpm install --frozen-lockfile
-pnpm lint      # tsc --noEmit
-pnpm build     # tsup + type declarations
-pnpm test
+git clone -b rw/core-rewrite https://github.com/dcccrypto/percolator-sdk
+cd percolator-sdk/lean
+pnpm install --frozen-lockfile && pnpm lint && pnpm build && pnpm test
 ```
 
-`pnpm parity:check` compares the encoders against the fixtures in `specs/`. `pnpm update-parity-fixtures` regenerates them.
+These are the offline tests. The tests against the real program files need builds of those files; see [`lean/README.md`](lean/README.md#tests).
 
-## Related repositories
+## The other repositories
 
-- [percolator](https://github.com/dcccrypto/percolator): risk engine
-- [percolator-prog](https://github.com/dcccrypto/percolator-prog): on-chain wrapper program
-- [percolator-stake](https://github.com/dcccrypto/percolator-stake), [percolator-nft](https://github.com/dcccrypto/percolator-nft), [percolator-vault](https://github.com/dcccrypto/percolator-vault): companion programs
-- [percolator-shared](https://github.com/dcccrypto/percolator-shared): shared backend utilities
+| Repository | What it is | Branch devnet runs |
+|---|---|---|
+| [percolator-lean](https://github.com/dcccrypto/percolator-lean/tree/rw/launch) | Programs and proofs | `rw/launch` |
+| [percolator-launch](https://github.com/dcccrypto/percolator-launch/tree/longtail/ux-1226) | The website | `longtail/ux-1226` |
+| **percolator-sdk** (here) | TypeScript client (`lean/`) | `rw/core-rewrite` |
+| [percolator-oracle-keeper](https://github.com/dcccrypto/percolator-oracle-keeper/tree/rw/longtail-keeper) | Keeper, and [price robots](https://github.com/dcccrypto/percolator-oracle-keeper/tree/rw/feed-room-devnet) | `rw/longtail-keeper`, `rw/feed-room-devnet` |
+| [percolator-indexer](https://github.com/dcccrypto/percolator-indexer/tree/idx/pool-closes) | Trade history and public data | `idx/pool-closes` |
+| [percolator-infra](https://github.com/dcccrypto/percolator-infra) | Hosting | `main` |
 
-## License
+Devnet's servers run pinned commits of these branches (named in percolator-infra's [`images.yml`](https://github.com/dcccrypto/percolator-infra/blob/main/.github/workflows/images.yml)), so a branch can be ahead of what runs.
 
-Apache-2.0, see [LICENSE](LICENSE).
+## Found a bug?
+
+Thank you, please tell us. [Open an issue](https://github.com/dcccrypto/percolator-sdk/issues) with what you did, what you expected and what you saw; a transaction signature helps a lot.
+
+If it could lose someone money, or let someone do what they should not, please **report it privately** instead: [report a vulnerability](https://github.com/dcccrypto/percolator-launch/security/advisories/new). That one form covers the website, the programs and the servers.
+
+## Licence
+
+[Apache-2.0](LICENSE).

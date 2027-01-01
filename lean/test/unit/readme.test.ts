@@ -29,7 +29,7 @@ it.each([
   ["at the worse one of the market's price and the one in the account `price`. Anybody can send it.", "r43: settleClose"], ["It can land and close nothing: when the worse one is past `worst`, or when the pool would have to take the position over at a price that Core refuses. Then the wish is over", "r43: past `worst`; r40: a fill landed and closed nothing"], ["then they end the market for everybody first. Anywhere else it throws for a position that an order can close", "r43: buildExit"],
 ])("%s (%s)", (words) => { expect(prose).toContain(words); });
 it("README is, word for word, the text whose sentences were held against their rows; the raw calls are r43-calls, line by line: who changes a sentence looks for its row first, then changes the number here", () => {
-  expect(all.split("\n").filter((l) => /^\| `(poolOrders\.(ask|settle|drop)Close|feedRelay\.crank|riskExit\.buildExit)\(/.test(l)).length).toBe(5); expect(createHash("sha256").update(all).digest("hex").slice(0, 16)).toBe("a7dc501bc9b3fa6e");
+  expect(all.split("\n").filter((l) => /^\| `(poolOrders\.(ask|settle|drop)Close|feedRelay\.crank|riskExit\.buildExit)\(/.test(l)).length).toBe(5); expect(createHash("sha256").update(all).digest("hex").slice(0, 16)).toBe("66ca1a4983577a41");
 });
 it("users' markets only: no clause about another kind", () => { expect(prose.match(/[^.\n]*(pyth|public feed|verified"|both kinds)[^.\n]*/gi)).toEqual(["> Users' markets only; Pyth markets are not covered yet"]); });
 it("no waiting time and no distance of a price: they differ from market to market, and the program's page has them", () => {
