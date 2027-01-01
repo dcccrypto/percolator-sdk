@@ -12,6 +12,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 `package.json` was bumped to 5.0.0 by `3704dfd` without a changelog section;
 this collects that change and everything since.
 
+### Changed
+
+- `simulateOrSend` reads its transaction back with `maxSupportedTransactionVersion: 1`.
+- `@solana/web3.js` is `^1.99.0`, which decodes version 1 messages.
+
 ### Fixed
 
 - **`ACCOUNTS_NFT_BURN` / `ACCOUNTS_NFT_EMERGENCY_BURN`: the NFT holder is now
