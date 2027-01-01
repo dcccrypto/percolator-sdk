@@ -19,7 +19,7 @@ and `poolClose` then says to ask for them (516). `quotePayout`, `poolWithdraw` a
 with what makes it. Use it instead of the associated account: a creator who gave that one to another key, or whose account is frozen, made `distribute` refuse (908) every time. With it
 `canTakeFees` and `OTHER_FEE_ACCOUNTS`. A node that does not say the rent (silence for 5 seconds, an error, 0): the account is funded at the known price.
 
-**A balance below nothing is refused.** `creatorFeeAccount`, `recordFirst` (behind `riskExit.orderIxs`) and the relay's `initRootIxs` send an account the rent less what it holds. They now throw
+**A balance below nothing is refused.** `creatorFeeAccount` and `recordFirst` (behind `riskExit.orderIxs`) send an account the rent less what it holds. They now throw
 ("ask another node") for a balance below nothing, which would have made that transfer larger than the rent.
 
 **Pools that take signed orders** (RiskController cfg version 8: every pool that is made from now on). New: `companions.poolOrders`: the trader's seat (`newSeatIxs`, `readSeat`, `findSeats`), the order that a
