@@ -53,6 +53,7 @@ describe("errors of signed orders", () => {
     for (const code of [1042, 1052]) expect(orderErrorText(code)).toContain(`after ${po.ASK_LIFE} seconds`);
     expect(orderErrorText("twice")).toMatch(/may still fill/); expect(orderErrorText("flat")).toMatch(/no position/);
     expect(orderErrorText(1049)).toBe("The price passed your limit. Nothing happened.");
+    for (const word of ["__proto__", "constructor", "toString", "hasOwnProperty", "nothing"]) expect(orderErrorText(word), word).toBeNull(); // only what stands in the two tables has a sentence
   });
 });
 

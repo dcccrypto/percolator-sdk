@@ -55,4 +55,7 @@ const SERVER_TEXT: Readonly<Record<string, string>> = {
   spoil: "The price servers take no more orders from you for a while, because too many of them failed by your own doing. You can still close on the chain.",
 };
 /** What to tell a trader for an error of `companions.poolOrders` (1040 to 1055) or a refusal of the price servers, or null: another number (1022 to 1039: `describeCompanionError`). */
-export const orderErrorText = (code: number | string): string | null => (ORDER_TEXT as Readonly<Record<number, string>>)[code as number] ?? (Object.hasOwn(SERVER_TEXT, code) ? SERVER_TEXT[code] : null);
+export const orderErrorText = (code: number | string): string | null => {
+  for (const words of [ORDER_TEXT, SERVER_TEXT] as Readonly<Record<number | string, string>>[]) if (Object.hasOwn(words, code)) return words[code]!;
+  return null;
+};

@@ -33,6 +33,7 @@ of their own before, or ask for all of it too (`askClose`; controller c33). Then
 `fundingCfg(cap)` lets the premium fade over 3,600 slots; Core also takes a decay of 0, with which one small trade sets the funding until the next one, and `fundingCfg` refuses that.
 `sendIxs` asks for the outcome over HTTP, so it is right on a node without a websocket too. Every question to a node ends after 20 seconds (a list of accounts after 60), with a throw, or is asked again; `OrderServers.send` ends within about a minute.
 Getting out while the price servers are away is not in this package yet. The raw calls are, and the README says what the program does with each: `askClose`, `settleClose`, `dropClose`, `look` with `feedRelay.crank`, and `riskExit.buildExit`. `closeWinner` and `closeUnder` are a keeper's; the program's own page has the rules.
+`orderErrorText` reads its two tables by their own keys only.
 `closeStep` and `endWait` of earlier builds of this branch are gone. The README names the calls of a trade one by one; a program that runs them all is not part of this package yet.
 
 **A resolved market pays a withdrawal request in full.** In a resolved market the limit of a withdrawal request does not count: `quotePayout` gives the shares their full part of `cash`, and `PoolView.resolved` says so. While the market runs or winds down, the limit counts as before.
