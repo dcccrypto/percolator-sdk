@@ -6,8 +6,13 @@ add-ons Launcher, FeedRelay, PushFeed and RiskController. The older Core rules a
 > Users' markets only; Pyth markets are not covered yet. Beta. Not audited. Nothing here has run on mainnet. The tests run every part against the real program builds on a local machine (LiteSVM);
 > CI runs only the offline ones.
 
-```
-npm install @percolator/lean@beta @solana/web3.js@1 @solana/spl-token@0.3
+It is not on npm yet. Build the package from this folder and install the file it writes:
+
+```bash
+git clone -b rw/core-rewrite https://github.com/dcccrypto/percolator-sdk
+cd percolator-sdk/lean && pnpm install --frozen-lockfile && pnpm build && pnpm pack
+# then, in your project
+npm install /path/to/percolator-sdk/lean/percolator-lean-*.tgz @solana/web3.js@1 @solana/spl-token@0.3
 ```
 
 ESM only, Node >= 20.19, browser safe (a browser bundle needs a `buffer` polyfill).
