@@ -1,208 +1,154 @@
 # @percolator/lean
 
-TypeScript SDK for Toly's **Lean Core** and its companion programs (oracle adapter, reward module, insurance module,
-OracleAmm matcher, PercolatorVault). It is **not** a new encoder: it vendors the ABI that
-[`aeyakovenko/percolator-cli`](https://github.com/aeyakovenko/percolator-cli) (`src/lean`) ships for the deployed build and puts a
-thin, typed client on top, so the package tracks upstream instead of forking it.
+TypeScript SDK for the **rewritten Percolator Core** (`coreRules: "rewrite-v1"`), for its programs OracleAdapter, InsuranceModule and PropAmm, and for the
+add-ons Launcher, FeedRelay, PushFeed and RiskController. The older Core rules are served by the SDK on the main branch, not by this one.
 
-* Pin: percolator-cli `e522b980f80628d49658a2a9d148f01bb2f65491` (`vendor/percolator-cli/UPSTREAM.json`), speaking percolator-lean
-  `d8dee78` (`LEAN_REV`) whose six ELFs are fixed by `LEAN_CODE` (len + sha256, `abi.ts:59-66`).
-* Status: see the box below.
+> Users' markets only; Pyth markets are not covered yet. Beta. Not audited. Nothing here has run on mainnet. The tests run every part against the real program builds on a local machine (LiteSVM);
+> CI runs only the offline ones.
 
-> **Status: beta, not audited.** `0.1.0-beta.0`, published (when it is) under the npm dist-tag `beta` only, never `latest`.
-> * Not audited: neither this package nor the companion programs it builds instructions for have had an external audit. Toly's Lean Core is his code, pinned here as-is.
-> * Networks: tested against fixtures and a local validator (surfpool); the companion programs run on devnet. **Nothing here has been run on mainnet.** A mainnet beta is planned but not launched; do not point this at mainnet funds you cannot lose.
-> * The API may change between beta releases. The program set (below) is not final: the client version tells you which builds it was written for.
+It is not on npm yet. Build the package from this folder and install the file it writes:
 
-## Install
-
-```
-npm install @percolator/lean@beta @solana/web3.js
+```bash
+git clone -b rw/core-rewrite https://github.com/dcccrypto/percolator-sdk
+cd percolator-sdk/lean && pnpm install --frozen-lockfile && pnpm build && pnpm pack
+# then, in your project
+npm install /path/to/percolator-sdk/lean/percolator-lean-*.tgz @solana/web3.js@1 @solana/spl-token@0.3
 ```
 
-ESM-only package (`"type": "module"`). Node >= 20.19 (`require()` of the package works on those versions; older Node 20 needs `import`). TypeScript: `moduleResolution` `node16`/`nodenext`/`bundler` (not `node10`). Entries: `@percolator/lean` is browser-safe;
-`@percolator/lean/node` adds the Node-only upstream modules (Hermes/Pyth posting, keeper, spend budget, secret files). Deep imports are not exported.
-Runtime requirements: `@solana/web3.js` ^1.95 (a regular dependency, installed with the package) and, in a browser bundle, a `buffer` polyfill. API docs: `pnpm docs:api` (typedoc, output `docs/api`, not committed).
+ESM only, Node >= 20.19, browser safe (a browser bundle needs a `buffer` polyfill).
 
-## Compatibility pin (what this client matches)
+## A trade, call by call
 
-Read from the files, not from memory; re-check them when you bump the vendor:
-* **Core**: vendored `aeyakovenko/percolator-cli` `e522b980` speaking percolator-lean `d8dee78` (`vendor/percolator-cli/UPSTREAM.json`, `LEAN_REV`/`LEAN_CODE` in `abi.ts`). The Beta Core build is a653dcf, whose ABI (Layout.lean) is byte-identical to d8dee78 but whose ELFs differ; `src/code-pin.ts` (`codePinFromJson`, `codeMatches`) lets a deployment name its own ELF table, and nothing in the client enforces `LEAN_CODE` against a cluster.
-* **Companions**: clients vendored from `dcccrypto/percolator-lean` `6d01bec8` (`vendor/companions/UPSTREAM.json`). The certified ELF sha256 at that commit (`companions/ci/*elf-hashes.txt`, `companions/earn-tranche/ci/elf-hashes.txt`): Launcher `f8089e56`, BetaGate `5ea86b11`, FeedRelay `a9397645`, BufferTranche v6 `b12eb1bc`, PositionCustody `df831cf6`, LongTailVault `ad3be625`, EarnTranche `1798d50e`, RiskController `54f02ed6` (first 8 hex digits; full values are in those files). A deployed program whose hash differs is not covered by this client's goldens.
+You need the address of an RPC node and the network's manifest: one JSON file with the public addresses. It names the programs, the three price servers (`orderServers`) and, under `markets`, each market by a symbol
+(`{ "COIN": { "market": "<address>", "marketId": "7" } }`); only the calls that take a symbol need that entry. `poolOrders`, `feedRelay`, `riskExit` and `riskExitFallback` are parts of `companions`.
 
-## Versioning
+| What | Calls |
+|---|---|
+| connect | `client = new LeanClient(connection, deploymentFromManifest(manifest))`, `addons = new CompanionClient(connection, companionsFromManifest(manifest))` |
+| read the market and its pool | `client.getMarket(symbol)`: `address` and `market` (`markPrice`, `statusName`, ..). `pool = await addons.getRiskPool(address, client.coreKeys)`: the pool that takes the other side, or null |
+| find your seat in it | `poolOrders.findSeats(connection, addons.programs.riskController, wallet)`. A seat owns a trading account (`seat.portfolio`); only your wallet can take money out of it |
+| make a seat and pay in | `poolOrders.newSeatIxs(pool, { wallet, portfolio })` and behind it `client.deposit({ portfolio, depositor, sourceToken, amount })`, in one transaction that the wallet and the new account sign: `sendIxs(connection, wallet, ixs, [portfolioKey])` |
+| reach the price servers | `servers = await poolOrders.OrderServers.connect(addons.deployment.orderServers, pool)`. `servers.look()`: their `prices` and the smallest order they take, `minUsd`. `servers.close()` at the end |
+| open | `servers.send(connection, { wallet, key, buys, qty, worst })` |
+| see it | `client.getPositions(portfolio)`, `client.getHealth(portfolio)` |
+| close | the same `send` the other way round (`buys: false` for a long, `buys: true` for a short), with `reduceOnly: true`, `qty: poolOrders.ALL` and a `worst` for that side |
+| take the money out | `poolOrders.seatWithdrawable(connection, seat)` says how much and, when nothing is free, why; `poolOrders.seatWithdraw(pool, { ...(await client.vaultAccounts()), wallet, portfolio, holds, dest, tokenProgram, amount })` pays it (`holds`: does the account still have a place in a market) |
+| give an empty seat back | `poolOrders.closeSeat(pool, { wallet, portfolio })`. It is refused while a gain is still owed to the seat: take out what is free and come again later |
 
-`0.x` while in beta: a minor bump may break the API; a prerelease bump (`beta.N`) changes the vendor pin or adds API. Each release states in its CHANGELOG/release notes the Core rev and companion commit above. A change to the program set or to any ELF hash is a new client version; the client version is the only link between a client and a program set, so check `vendor/*/UPSTREAM.json` in the installed package. Release steps: `release-checklist.md`; local check without publishing: `pnpm release:dryrun`.
+**What `worst` to sign.** To buy: `markPrice * (10_000n + ORDER_GAP) * (10_000n + costBps) / 100_000_000n`, the most you pay. To sell: `markPrice * (10_000n - ORDER_GAP) * (10_000n - costBps) / 100_000_000n`, the least you take.
+`ORDER_GAP` is in `poolOrders`, `costBps` is what the pool may ask (next paragraph). A close goes at the worse one of the market's price and the servers', so count its limit from that one. An order whose limit cannot be met does not fill.
+One of the servers can lie and so can a node: do not take a limit from a single one of them.
+
+**What it costs.** `costBps = pool.riskCfg.spreadBps + pool.riskCfg.utilMaxBps` is the most that the pool may ask on top of the price, chosen by whoever made it. Show it, and the worst price, before the
+user signs, and stop above what is fair. Closing what was opened with the pool pays none of it. Core's trade fee, at most `market.tradeFeeBps` of the trade's worth at the market's price, comes on top of both.
+
+**What became of an order.** You sign 96 bytes with `worst` in them. Two of the three servers put a price to them and send one transaction. `send` says `filled: true` only for a transaction that is on the chain. After any other answer, and when it throws,
+read the seat's position before you order again.
+
+**Other orders.** Close a part with `reduceOnly: true` and a `qty`. To turn a position round, close it first.
+
+**On a web page** the wallet signs once: `poolOrders.newSeatIxs(pool, { wallet, portfolio, key, keyEnd })` gives a key that lives in the browser the right to trade until slot `keyEnd`, never to withdraw.
+Pass `servers.send` that key, `{ publicKey, sign(bytes) }` with a WebCrypto Ed25519 key. `poolOrders.setKey(pool, { wallet, place, key, keyEnd })` adds a device, and without `key` and `keyEnd` it takes the one at `place` away (the key of `newSeatIxs` is at place 0).
+
+## Without the price servers
+
+Getting out while the price servers are away is not in this library yet. Nothing can be opened without them. The raw calls are here, and this is what the programs do with each:
+
+| Call | What the program does |
+|---|---|
+| `poolOrders.askClose(pool, { seat, signer, qty, worst })` | writes on the seat (`seat`: its address) that `qty` contracts are to be closed at `worst` or better, or at any price when `worst` is left out. The wallet or a trading key signs. It closes nothing by itself, and while it stands the seat can be refused orders and withdrawals |
+| `poolOrders.settleClose(pool, { seat, portfolio, relayCfg, price })` | closes what was asked for, or a part of it, at the worse one of the market's price and the one in the account `price`. Anybody can send it. The program decides which price it takes for which wish, and refuses the others. It can land and close nothing: when the worse one is past `worst`, or when the pool would have to take the position over at a price that Core refuses. Then the wish is over |
+| `poolOrders.dropClose(pool, { seat, signer })` | takes the wish off the seat; refused while the wish is too young |
+| `feedRelay.crank(addons.programs.feedRelay, { cfg, market, source, relayPda, percolator, pool })`, behind `poolOrders.look(pool)` | can move the market's price towards the one in the account `source`. Anybody can send it. When the price moves, every open position gains or loses by it at once |
+| `riskExit.buildExit(connection, { ...pool, holderPortfolio, holderOwner })` | gives the steps that take a position out at the market's last price where the market is ending, or where nobody has priced it for more than `maxStaleness` slots: then they end the market for everybody first. Anywhere else it throws for a position that an order can close |
+
+`relayCfg` and `cfg` are `pool.feedProof.relayCfg`, `price` and `source` are `pool.feedProof.feed`; `feedProof` comes with the pool of `getRiskPool`, not with that of `findSeats`. `relayPda` is `market.oracleAuth`, `percolator` is `pool.percolator`.
+The rules, the waiting times and the numbers of a refusal are on the program's own page: [pool-orders.md](https://github.com/dcccrypto/percolator-lean/blob/rw/launch/companions/docs/pool-orders.md).
+
+## Your money and your position
+
+**Where is my money?** `poolOrders.findSeats(connection, addons.programs.riskController, wallet)` gives every seat of a wallet: `address`, `portfolio` (its trading account), `pool`, `riskCfg` (what the pool may ask). It also finds
+them when the market has ended and was closed: enough for `seatWithdraw`, which needs no price server.
+
+**A market that is ending** (`statusName` is not "Active"): open nothing there. To leave it takes no order: `riskExit.buildExit(connection, { ...pool, holderPortfolio, holderOwner })` gives the `ixs` that take a position out (`holderPortfolio`: the seat's `portfolio`, `holderOwner`: its `address`). Core refuses that for an account that has lost more than it has.
+A gain can still be owed then. When everybody's position is out, the pool's too (anybody can send that: the same `riskExit.buildExit` with `holderPortfolio: pool.lpPortfolio` and `holderOwner: pool.creator`), anybody can send `client.resolveMarket({ market })`. Once `statusName` is "Resolved", `client.claimResolved({ portfolio, market })` pays it into the trading account; then `seatWithdraw`.
+
+**How am I doing?** `client.getHealth(portfolio)` gives `equity` (what the account is worth now, the locked margin in it), `maintenanceMargin`, `free` and `state` (by Core's own line, not by `closeLine`); `client.getPositions(portfolio)` size, side and worth.
+`client.getLiquidationPrice(portfolio, symbol, poolOrders.closeLine)` is the price at which a seat gets too little, or null. For what a seat pays out ask `poolOrders.seatWithdrawable`, not `client.getWithdrawable`: that one does not know the pool's own margin.
+
+**One dex, one client.** A manifest names one dex: one vault and the markets in it. Where a network has two, it has two manifests, and you make one `LeanClient` and one `CompanionClient` for each. The dex of users' markets is closed (`(await client.getDex()).closed`): only pools and their seats have trading accounts there, and
+`client.createPortfolio` and `client.takeover` throw there before anything is sent.
+
+**Older pools** (`riskCfg.version` 7) take the order as a transaction: `riskExit.priceGate` (is it open, and what may it ask), `riskExit.buildTrade`, `riskExit.buildExit`, and `riskExitFallback.exitWithSplitFallback`, which goes on in parts when the whole is refused. `priceGate` and `buildTrade` throw for a pool of signed orders.
+
+All money, prices and sizes are whole numbers (bigint) with six decimals. Two functions sign and send: `sendIxs` a transaction, and `send` of `OrderServers` an order.
+The others that change something give back one instruction or a list of them. `sendIxs` and `signersOf(ixs)`, which names who must sign, take a list.
+
+## What can go wrong, and how you see it
+
+- **An order is refused.** `send` gives `{ filled: false, code }`: a word, or the program's number. `orderErrorText(code)` (in `companions`) is the sentence for the user, or null for a number that it does not know: `describeCompanionError(number)` has the name of an add-on's, `leanErrorName(number)` that of Core's.
+- **Most other refusals come before anything is sent**: they throw with the reason as a sentence. Reads throw when an account is not what the manifest says, or when a node's answers do not fit together: read again.
+- **The chain refuses a transaction.** `sendIxs` throws the node's error `e`. `customErrorCode(e)` is the number, or null; `describeCompanionError(number)` gives the `name` that an add-on has for it, or null; `explainLeanError({}, null, e).line` says what a number of
+  Core or the InsuranceModule means.
+- **A position gets smaller or goes without an order of yours.** Under `poolOrders.closeLine(market)` it can be closed by anybody; `client.deposit` into the trading account adds margin. A user's market can also close or cut positions to protect its pool, and when an account on the other side goes broke, Core cuts
+  positions or ends the market. So read the position before each order, and close with `reduceOnly: true` and `qty: poolOrders.ALL`: that never turns it round.
+- **A position is cut down to nothing** (`getPositions`: `closeSize` 0). No order can close it; `riskExit.buildExit` clears it away.
+- **A close can be refused, or close only a part.** Do not promise that everybody can close everything at any time. The known limits stand on the program's page.
+- **An exit can end a market.** When nobody has priced it for more than `maxStaleness` slots, `riskExit.buildExit` can wind the market down, for everybody: its `steps` contain `windDown` then. Say so before the user signs.
+- **A node can be behind.** After `sendIxs`, and after a fill that `send` reports, nothing that this package reads over the same connection is older than that transaction. For a transaction that was sent another way (a wallet that sends by
+  itself), call `noOlderThan(connection, slot)` with the slot it landed in.
+- **You trust your node.** One that lies can hide a fill or show you a position that is not there, so use one that you or somebody you trust runs.
+
+## The pool behind a market
+
+A `buffer` pool pays first when a loser cannot, and can get a part of the fees. Anybody can put money in and
+can lose it.
+
+```js
+// Puts 5 USDC into the pool behind a market and asks for it back. `client` is a LeanClient.
+import { Keypair } from "@solana/web3.js";
+import { getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { readSlotMs, sendIxs, slotsToText } from "@percolator/lean";
+
+export async function stake(connection, client, wallet, symbol, log = console.log) {
+  const owner = wallet.publicKey, usdc = getAssociatedTokenAddressSync(client.deployment.quoteMint, owner), send = (ixs, ...signers) => sendIxs(connection, wallet, ixs, signers);
+  const { address: market } = await client.getMarket(symbol);
+
+  // what it gives now ({ shares, minShares, worth, withdrawDelaySlots, .. }), and the same order signed. The receipt is a new account that signs once
+  const quote = await client.previewPoolDeposit({ market, kind: "buffer", amount: 5_000_000n }), receipt = Keypair.generate();
+  await send(await client.poolDeposit({ ...quote, owner, sourceToken: usdc, receipt: receipt.publicKey }), receipt);
+  log(`your receipt: ${receipt.publicKey.toBase58()}`); // keep it; client.findStakes({ owner }) finds all receipts of a wallet without it
+
+  // out: ask, wait, take. The wait begins when you ask, and the last deposit has a waiting time of its own
+  await send(await client.poolRequestWithdraw({ receipt: receipt.publicKey, owner }));
+  const { worth, request, cooldownUntil, pool } = await client.getStake(receipt.publicKey), until = request.unlockSlot > cooldownUntil ? request.unlockSlot : cooldownUntil;
+  log(`worth ${Number(worth) / 1e6} USDC, to be taken in ${slotsToText(until - pool.slot, await readSlotMs(connection).catch(() => 400))}`); // a node that has just begun has no samples of its slot time
+  return receipt.publicKey; // then: send(await client.poolWithdraw({ receipt, owner, destToken: usdc })) (with `minPayout`, the least you take, if the pool has gained since), and poolClose({ receipt, owner }) for the rent
+}
+```
+
+While the market runs or winds down, what is asked for can never pay more than it was worth when it was asked, and pays less after a loss; once the market is resolved it pays its full part. `slotsToText(slots, await readSlotMs(connection))` turns a wait into words.
+
+## Which markets are ours
+
+`addons.findMarketRecord(address)` reads the Launcher's records of a market (one row each) and everything they rest on. A row's `kind` is `"user"`
+(any token, priced by our own pushers; nobody has verified it, and the page has to say so), or `null` with `why`.
 
 ## Layout
 
 | path | what |
 |---|---|
-| `vendor/percolator-cli/lean/*.ts` | upstream `src/lean`, byte-identical (31 files, sha256sum lines in `UPSTREAM.json`). **Never edit**; `pnpm vendor:check` fails on any difference. |
-| `src/deployment.ts` | `deploymentFromManifest()` – program ids, dex, markets, pools, feeds, vault from the manifest format of his runbooks (mainnet `lean-mainnet-v9.json`, devnet, local e2e). |
-| `src/decode.ts` | `decodeAccount(bytes)` – one entry point for Dex / Market / Portfolio / OracleAmm ctx / adapter cfg / reward cfg+epoch+bid / insurance pool+receipt / vault+receipt / Pyth PriceUpdateV2. |
-| `src/client.ts` | `LeanClient`: typed reads and instruction bundles (below). |
-| `src/tx.ts` | `sendIxs`, `buildLegacyTx`, `customErrorCode`, `describeLeanError` (his tooling keeps these in scripts/, not in `src/lean`). |
-| `src/coverage.ts` | `CORE_OPS`: the 21 Core opcodes → encoder → client method. |
+| `src/core2/` | Core and its programs: constants, errors, parsers, addresses, instruction builders, the money math in bigint; `snapshot.ts` is the one way to read accounts |
+| `src/client.ts`, `pool.ts`, `deployment.ts`, `tx.ts` | `LeanClient` (reads and instruction bundles), the InsuranceModule's pools, the manifest, sending |
+| `src/companions/` | the add-ons: their clients, copied unchanged from beside the programs (`PINS.json`; `pnpm vendor:check`), `public/` = the names that this package offers of them, `CompanionClient` |
 
-Everything upstream exports is re-exported flat from `@percolator/lean` **and** under `upstream`.
-
-## Use
-
-```ts
-import { Connection, Keypair } from "@solana/web3.js";
-import { LeanClient, deploymentFromManifest, sendIxs, signersOf } from "@percolator/lean";
-
-const d = deploymentFromManifest(JSON.parse(fs.readFileSync("lean-mainnet-v9.json", "utf8")));  // public keys only
-const c = new LeanClient(new Connection(rpc, "confirmed"), d);
-
-const mkts = await c.getMarkets();                     // { BTC: {market, ref}, ETH: ... }
-const pfls = await c.findPortfolios({ owner });        // decoded Portfolio rows
-const pos  = await c.getPositions(pfls[0].address);    // [{symbol, side, rawBasis, ...}]
-const orc  = await c.getOracle("BTC");                 // mark, staleness, adapter cfg, feed price
-const vault = await c.getVault();                      // state, LP portfolio, NAV
-const pool  = await c.getPool("BTC", "buffer");        // bad-debt buffer pool (insurance: "insurance")
-
-// writes return instructions; you sign. signersOf(ixs) lists every key that must sign (fresh accounts included).
-const pfl = Keypair.generate();
-const ixs = [
-  ...(await c.createPortfolio({ owner: user.publicKey, portfolio: pfl.publicKey })),
-  ...(await c.deposit({ portfolio: pfl.publicKey, depositor: user.publicKey, sourceToken: ata, amount: 100_000_000n })),
-];
-await sendIxs(conn, user, ixs, [pfl]);
-await sendIxs(conn, user, await c.openPosition({ portfolio: pfl.publicKey, taker: user.publicKey, symbol: "ETH", side: "long", qty: 40_000n }));
-```
-
-Behaviour you must know (all from upstream's own docs, verified by the integration test):
-* `openPosition` / `closePosition` build **one fill** (NETTED, `Core op 23`) against the OracleAmm; the matcher clamps each fill to its
-  `maxFillQty`, so a large position needs a loop. A close can leave a flat leg with PnL: use upstream `realizeFlatLegs`.
-  `closePosition` sends the leg's **effective close cap** (Core `legCloseCapU64`, = the raw basis on an unreduced side), never the raw basis, so a close cannot open a position the other way after ADL. While ADL is active and the AMM's own leg is the opposite one, the OracleAmm refuses a NETTED fill (600), so the close goes as `TRADE_MODE.CLOSE` with qty = min(your cap, the AMM leg's cap). A leg with cap 0 (ADL dust) cannot be traded off; Core `ClearDeadLeg` (op 13) removes it.
-* **Slippage floors are on by default.** `vaultDeposit` (`minSharesOut`), `poolDeposit` (`minShares`) and `poolWithdraw` (`minPayout`) derive a floor from the
-  vault / pool state they read (the program's own share formula, less `maxSlippageBps`, default 100 = 1%; helpers `defaultMinSharesOut`, `defaultPoolMinShares`,
-  `defaultPoolMinPayout`) instead of sending 0. A vault / pool that holds shares but no value makes the builder throw. Pass `minSharesOut: 0n` / `minShares: 0n` /
-  `minPayout: 0n` for no floor; an explicit floor is sent unchanged. A pool withdraw on a pool with a withdraw delay reads the receipt (its queued request caps the payout)
-  and throws without a pending request. Flows with no floor in the ABI (`WithdrawVault`, `CompleteExit`, `ExecRedeem`) are not covered: show a simulated payout.
-* The oracle must be fresh (`maxStaleness`). Vault deposits/requests also put the adapter `Crank` of every open leg into the transaction (LIVE MARK rule),
-  so the adapter's persistent feed account must be fresh; `126 oracleSameSlot` / `106 oracleStale` / `122 stalePortfolioLeg` are transient: rebuild and resend (the integration test shows the pattern).
-* A **fresh receipt** (vault, pool) is a fresh account whose key must sign (`signersOf`).
-* Withdrawals from vault and pools with a delay need a queued request that matured (`300` slots on the local deploy).
-
-## Core op coverage (21 opcodes of the deployed ABI)
-
-`CORE_OPS` in `src/coverage.ts` (test: `test/unit/coverage.test.ts`). **encoder**: all 21 are exported (vendored). **client** = a `LeanClient`
-bundle. **golden** = an instruction of that op that his tooling sent in the GREEN local e2e and the deployed program accepted is rebuilt
-byte-identical (`test/unit/golden-txs.test.ts`). **live** = landed through this package in `test/integration/e2e-subset.test.ts`.
-
-| op | name | encoder | client | golden | live |
-|---|---|---|---|---|---|
-| 0 | InitDex | ✓ | – (deployer) | – | – |
-| 2 | CreateMarket | ✓ | – (deployer) | – | – |
-| 4 | UpdateOracle | ✓ | – (oracle authority; adapter CPI) | – | – (via adapter Crank in vault bundles) |
-| 5 | InitPortfolio | ✓ | `createPortfolio` | ✓ | ✓ |
-| 6 | DepositCollateral | ✓ | `deposit` | ✓ | ✓ |
-| 7 | WithdrawCollateral | ✓ | `withdraw` | ✓ | ✓ |
-| 8 | DepositInsurance | ✓ | `poolDeposit` (module CPI) | – | – (buffer pool live; insurance pool = same builder, kind 0) |
-| 9 | WithdrawInsurance | ✓ | `poolWithdraw` (module CPI) | – | – (same) |
-| 10 | RefreshLeg | ✓ | inside `withdraw`/`openPosition`/`closePosition`/`vault*` | ✓ | ✓ |
-| 11 | Trade (bilateral) | ✓ | – | – | – |
-| 12 | Liquidate | ✓ | – (keeper: upstream `liquidator.ts`) | ✓ | – |
-| 13 | ClearDeadLeg | ✓ | – (keeper) | – | – |
-| 14 | StartWindDown | ✓ | – (keeper) | – | – |
-| 16 | ResolveMarket | ✓ | – (keeper) | – | – |
-| 17 | ClaimResolved | ✓ | – (keeper; `realizeFlatLegs`) | – | – |
-| 19 | CloseAccount | ✓ | `closePortfolio` | ✓ | ✓ |
-| 21 | ClaimReward | ✓ | – (reward module CPI) | – | – |
-| 22 | SetPortfolioMatcher | ✓ | – (deployer) | – | – |
-| 23 | TradeWithMatcher | ✓ | `openPosition`, `closePosition` | ✓ | ✓ |
-| 24 | DepositBuffer | ✓ | `poolDeposit` (module CPI) | – | ✓ (buffer pool) |
-| 25 | WithdrawBuffer | ✓ | `poolWithdraw` (module CPI) | – | ✓ (buffer pool) |
-
-Companions: PercolatorVault ops 2 DepositVault, 3 WithdrawVault, 5 RequestWithdrawVault, 6 CancelWithdrawVault (client + golden + live for 2/3/5; 6 golden + unit);
-InsuranceModule Deposit / RequestWithdraw / Withdraw / CancelWithdraw / CloseReceipt (client; Deposit/RequestWithdraw/Withdraw live on the buffer pool);
-adapter Crank (golden, inside vault bundles). Reward module, governance, incentives and keeper tooling are vendored and re-exported but have no thin API.
+A transaction lists ALL markets that a call touches, in ascending market number: `marketsOf`, `openMarketsOf`, `passedMarkets` collect them. `LeanClient` and `riskExit` do it for you.
 
 ## Tests
 
 ```
-pnpm install --frozen-lockfile
-pnpm vendor:check   # vendor/ == pinned upstream, byte for byte
-pnpm lint && pnpm build
-pnpm test           # unit: fixtures + golden bytes from the GREEN local e2e (test/fixtures/e2e-local)
-pnpm test:integration   # needs a live stack, skipped without LEAN_IT_RPC / LEAN_IT_MANIFEST / LEAN_IT_FUNDER
+pnpm lint && pnpm build && pnpm test                      # offline
+LEAN_ELF_DIR=<Core's *.so> LEAN_ADDON_ELF_DIR=<the add-ons' *.so> pnpm test:e2e
+                                                          # pools of signed orders: LEAN_ORDERS_ELF_DIR=<add-ons' *.so with that RiskController>
+pnpm release:dryrun                                       # pack, install, ESM / tsc / browser bundle smoke; never publishes
 ```
-
-Fixtures (`test/fixtures/e2e-local/*.json`) are raw account bytes (base64) of the six programs after deploy / open / move+liquidate / final,
-plus every Lean instruction (data + accounts) of the journey; they hold public keys and account data only. Regenerate with
-`scripts/capture-fixtures.mjs` and `scripts/capture-txs.mjs` against a running stack.
-
-Integration stack (local, no devnet/mainnet): surfpool 1.10.0 with feature `5cC3foj7…` active + Agave CLI ≥ 4.4 + the six ELFs built from percolator-lean
-`d8dee78`/lean-svm `4adb202`, deployed and price-driven by his own scripts (`scripts/_ub-deploy.ts`, `_r9-liq9-drive.ts`). Then:
-
-```
-LEAN_IT_RPC=http://127.0.0.1:18950 LEAN_IT_MANIFEST=<deploy manifest.json> LEAN_IT_FUNDER=<mint-authority keypair file> pnpm test:integration
-```
-
-## Companion programs (add-ons)
-
-The Percolator product on top of Toly's unmodified Core lives in companion programs (specs: `orch-lab/kb/lean/specs/`). This package
-exposes **typed builders and decoders for each of them**, by vendoring the companions' own TypeScript clients (not rewriting them):
-
-| companion | namespace | program (our code) | error band |
-|---|---|---|---|
-| Launcher + fee splitter (v5) | `companions.launcher` | yes | 900-919 |
-| BetaGate (creator allowlist, launch caps) | `companions.betaGate` | yes | 920-939 |
-| FeedRelay (oracle relay, premium funding) | `companions.feedRelay` | yes | 960-979 |
-| PositionCustody (position NFTs) | `companions.positionCustody` | yes | 980-999 |
-| EarnTranche (senior/junior over PercolatorVault) | `companions.earnTranche` | yes | 1000-1019 |
-| RiskController (v2.2 growth controller) | `companions.riskController` | yes | 1020-1039 |
-| LongTailVault (creator-junior waterfall) | `companions.longTailVault` | yes | 1040-1059 |
-| BufferTranche (creator first loss inside the buffer) | `companions.bufferTranche` | yes | 1060-1090 (spec band 1060-1079; v7 `priceGuard` is 1090, shared with Launcher `oracleTerms`: name it with the program given) |
-| Stake (first-loss staking) | `companions.stake` | **no**: Toly's InsuranceModule kind-1 buffer pool | (his codes) |
-
-* `vendor/companions/*.ts`: the clients of `~/leanmig/companions` at the commit in `vendor/companions/UPSTREAM.json`, read from **git objects** (never a
-  working tree). The only transformation is the import path of percolator-cli (`../../work/percolator-cli-local/src/lean/` -> `../percolator-cli/lean/`);
-  the sha256 of every source and every vendored file is recorded and `pnpm vendor:check` fails on any edit. Re-pin: `COMPANIONS_DIR=<repo> COMPANIONS_REV=<sha> pnpm vendor:sync:companions` (for dcccrypto/percolator-lean, where the tree lives in `companions/`, add `COMPANIONS_SUBDIR=companions/`; current pin = percolator-lean int/lean-1217 `6d01bec8`)
-  (then regenerate the fixtures, below).
-* `src/companions/`: `CompanionClient` (program ids bound into the builders, reads: `findMarketRecord` with the `isOurMarket` verdict, `getLauncherCfg`, `getGateCfg`, `getPermit`,
-  `findCustodyRecords`, `getRiskCfg`, `getLtvCfg`, `getEarnTrancheCfg`, `getBufferTrancheCfg`, `readBufferTranche`, `readStake`), `decodeCompanionAccount` (magic + exact size, optional owner check),
-  `COMPANION_OPS` + `classifyCompanionInstruction` (program id + opcode -> name), `describeCompanionError` / `describeError` (bands above, then Toly's table), `companionDeploymentFromJson`.
-
-```ts
-import { CompanionClient, companionDeploymentFromJson, companions, describeError, customErrorCode } from "@percolator/lean";
-const cc = new CompanionClient(conn, companionDeploymentFromJson({ launcher: "<id>", betaGate: "<id>", launcherCfgs: ["<canonical LauncherCfg>"], gateCfg: "<GateCfg>" }));
-const [r] = await cc.findMarketRecord(market);          // { record, verdict: { ours, verified } }  (label a market "verified" only if verdict says so)
-const ix = cc.launcher.activate({ cfg, record, market, adapterCfg, bufPool });   // program id bound; the same builder is companions.launcher.activate(programId, args)
-try { await sendIxs(conn, payer, [ix]); } catch (e) { console.log(describeError(customErrorCode(e)!)); }   // "launcher.alreadyActive"
-```
-
-Not covered: instruction **decoders** exist only as `classifyCompanionInstruction` (name by opcode); there is no per-argument instruction parser. Builders that carry the program id inside an argument
-(`bufferTranche.initTranche/depositSenior/depositJunior/sync/requestExit/completeExit/juniorRequest/juniorComplete`) stay unbound on `CompanionClient`.
-
-### Companion tests
-
-* **Unit (CI)**: `test/unit/companions-*.test.ts` on `test/fixtures/companions/*.json`, captured from each companion's own committed, GREEN e2e on a local validator
-  (`scripts/companions-capture`: the e2e script of the companions repo, unchanged apart from port / QUIC flag / a capture preload; the client files of a throw-away snapshot are wrapped to record every builder call).
-  Golden = every recorded call (393 builder calls over 9 runs) replayed through the vendored client must reproduce the recorded instruction byte for byte; the opcode of each is checked against `COMPANION_OPS`;
-  captured accounts decode through `decodeCompanionAccount` with the owner check; every refusal code in the runs maps to a name. The coverage table is `test/fixtures/companions/COVERAGE.md` (regenerated by `WRITE_COVERAGE=1 pnpm test`, and the test fails if it is stale).
-* **Integration (local validator, not in CI)**: `test/integration/companions-live.test.ts` (launcher + stake: InitLauncher, LaunchMarket, Activate, record read-back, refusals, a staker deposit/request/cancel through Toly's IM).
-  `scripts/companions-capture/it-launcher.sh <port> <snapshot> <captures>` builds Toly's stack + the launcher ELF with the companions' own harness and runs it.
-* Regenerate fixtures: `prep-snapshot.sh <companions repo> <sha> <snap>`, then `run-capture.sh <name> <port> <snap> <captures>` for launcher|betagate|feedrelay|custody|risk|earn|btranche|ltv|stake, then
-  `node scripts/companions-capture/pack.mjs <captures> test/fixtures/companions <sha>`. Fixtures hold public keys, account bytes and instruction data only.
-
-## Updating the vendor
-
-```
-git -C <percolator-cli clone> checkout <sha>
-PERCOLATOR_CLI_DIR=<clone> pnpm vendor:sync     # refuses a clone with local changes under src/
-pnpm vendor:check && pnpm test
-```
-A changed `LEAN_CODE` (new deployed build) must be re-checked against the golden fixtures: regenerate them from a stack built from that revision.
-
-## Entries, companion revision, stale fixtures (Dec 2026 re-vendor)
-
-- `@percolator/lean` is the browser-safe entry (no `node:*`, `fs`, `crypto`, `path` anywhere in its import graph, vendor included; `test/unit/browser-safety.test.ts`). It needs `buffer >= 6` in a browser bundle (the vendored clients use `Buffer.readBig*`/`writeBig*`; the guard ratchets their count).
-- `@percolator/lean/node` adds Toly's Node-only modules (Hermes/Pyth posting, pyth-keeper, spend budget, secret files).
-- Companion clients are vendored from the companions repo branch `int/lean-1217` (see `vendor/companions/UPSTREAM.json` for the commit); `pnpm vendor:sync:companions` rewrites them.
-- Golden fixtures captured against older clients are marked stale (`test/unit/companions-stale-fixtures.test.ts`) and are not replayed until they are recaptured against the real ELFs.
-- `companions.feedRelay.fundingGapBound(lossyLandings, startCarryUnits)` is gone on purpose: the companions repo removed it in 934478cc (audit-pin text fixes, r13 #1); it returned `lossyLandings + startCarryUnits` as a bound on "units the relay may leave unpaid". The only related export now is `fundingHeartbeatLandings(slots, maxStaleness)` = `floor(slots / holdSlots)`, a different, narrower quantity (a count of heartbeat landings, theorem `holdover_count_le`), not an unpaid-units bound. The SDK adds no alias: the vendored client is byte-checked and an alias would resurrect the deleted claim. `test/unit/companions-feedrelay-api.test.ts` pins both facts.
-- `src/code-pin.ts`: configurable expected-ELF table for a Core build other than the vendored `LEAN_REV`.

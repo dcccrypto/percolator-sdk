@@ -5,14 +5,14 @@ Never publish from a laptop and never with a long-lived token. Nothing below is 
 ## Before (decisions and access)
 - [ ] Scope owner: the `@percolator` npm scope/org exists and is owned by an account Khubair controls (as of 2026-12-21 `npm view @percolator/lean` is 404 and the scope could not be confirmed either way without logging in). Org name squatted or owned by someone else = rename the package before anything else.
 - [ ] Every maintainer has npm 2FA (auth-and-writes) on.
-- [ ] Trusted publishing: on npmjs.com, package settings, add a trusted publisher: GitHub `dcccrypto/percolator-sdk`, workflow file name of the release workflow. (A package must exist once before a trusted publisher can be added: either publish `0.1.0-beta.0` once by hand from a 2FA account, or use a granular token limited to that package for the first publish and delete it afterwards.) The release job needs `permissions: id-token: write`; `publishConfig.provenance` is already true.
-- [ ] Final program set and ELF hashes decided; `vendor/companions/UPSTREAM.json` and README "Compatibility pin" match them.
-- [ ] License decision confirmed (Apache-2.0, plus the vendored Toly Apache-2.0 text and NOTICE).
+- [ ] Trusted publishing: on npmjs.com, package settings, add a trusted publisher: GitHub `dcccrypto/percolator-sdk`, workflow file name of the release workflow (there is none for `lean/` yet: write it first). (A package must exist once before a trusted publisher can be added: either publish the first version once by hand from a 2FA account, or use a granular token limited to that package for the first publish and delete it afterwards.) The release job needs `permissions: id-token: write`; `publishConfig.provenance` is already true.
+- [ ] Final program set and ELF hashes decided; the tests on the real programs (`pnpm test:e2e`, README "Tests") ran on exactly those files; `src/companions/PINS.json` names the companion commits (`pnpm vendor:check`), and the CHANGELOG entry the Core revision.
+- [ ] License decision confirmed (Apache-2.0; LICENSE and NOTICE are in the package).
 
 ## Release
 - [ ] Branch from main. `cd lean && pnpm install --frozen-lockfile && pnpm vendor:check && pnpm lint && pnpm build && pnpm test`.
 - [ ] `pnpm release:dryrun` is green (all checks PASS; it publishes nothing).
-- [ ] Bump `lean/package.json` version (`0.1.0-beta.N`); update the README pin section if the vendor moved. PR, CI green, merge.
+- [ ] Bump `lean/package.json` version (`0.2.0-beta.N`); re-run `pnpm sync:companions` if the add-on clients moved. PR, CI green, merge.
 - [ ] Tag the merge commit `lean-v<version>` (annotated, signed if possible) and push the tag.
 - [ ] Export `PERCOLATOR_LEAN_RELEASE=<version>` (only for an approved release; `scripts/prepublish-guard.mjs` refuses any other `npm publish`; dry runs are not blocked). Per the ops rule, releases go through the /deploy flow (unused semver check, dist + full vitest, git tag, lockstep repin of consumers, entry in ledger/releases.md).
 - [ ] Publish from CI (trusted publishing, provenance) with the beta tag: `npm publish --tag beta --provenance --access public` inside `lean/`. The `publishConfig.tag` is `beta`, but still pass `--tag beta`. Never `latest`.

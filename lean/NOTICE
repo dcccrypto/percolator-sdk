@@ -1,11 +1,4 @@
 @percolator/lean
 Copyright dcccrypto contributors. Licensed under the Apache License 2.0 (see LICENSE).
 
-This package vendors, byte-identical and pinned, the client sources of
-aeyakovenko/percolator-cli (src/lean), copyright held by its authors (see vendor/percolator-cli/LICENSE and the upstream repository),
-licensed under the Apache License 2.0 (see vendor/percolator-cli/LICENSE).
-The compiled copy is under dist/vendor/percolator-cli/lean. The pinned commit and the sha256 of
-every vendored file are in vendor/percolator-cli/UPSTREAM.json.
-
-It also vendors the TypeScript clients of the Percolator companion programs (dcccrypto/percolator-lean,
-companions/), under dist/vendor/companions; pin in vendor/companions/UPSTREAM.json.
+The account layouts, instruction data and money math follow the published Lean sources of aeyakovenko/percolator-meta.

@@ -1,0 +1,44 @@
+{
+  "launcher.ts": {
+    "branch": "rw/launch",
+    "commit": "d7851813f5b523d12676e1d67070f82f1eec3570",
+    "uncommitted": false,
+    "sha256": "6454b0b8263420f1b7f90577a1305488480339cd84333c766ba238bd725723ff"
+  },
+  "feedrelay.ts": {
+    "branch": "fix/negative-balance",
+    "commit": "a4869ad82a2cadb1ed553933a7fda228d5cde5ae",
+    "uncommitted": false,
+    "sha256": "eedb3c6e86d18a620534a1ad484ee1f6cc3ce15f20c4d12f1d48c3f1e74d2c36"
+  },
+  "pushfeed.ts": {
+    "branch": "HEAD",
+    "commit": "0b9e9e672758a516417b5ca35cfcb3a23d957d36",
+    "uncommitted": false,
+    "sha256": "a7a8949975fad6c62de9da69f1aaec699e94ceae3fbdae2c7a94e59f49e69fa6"
+  },
+  "risk.ts": {
+    "branch": "fix/negative-balance",
+    "commit": "a4869ad82a2cadb1ed553933a7fda228d5cde5ae",
+    "uncommitted": false,
+    "sha256": "8b6e95ca71ddca44e26ccaada4b2ef85f1209196addcc3a4ad96b911de9c2fde"
+  },
+  "risk-exit.ts": {
+    "branch": "HEAD",
+    "commit": "85f1ffac97a89e72206268e123265697672350d3",
+    "uncommitted": false,
+    "sha256": "e3078c806b24cfc1b102c21a0e42f10ead2605bcdf98288fb1da93b3b5bafbb4"
+  },
+  "risk-exit-fallback.ts": {
+    "branch": "HEAD",
+    "commit": "5038264d78ce876273754655bd3352e1682e0894",
+    "uncommitted": false,
+    "sha256": "96120cc175e4de9e9a57a0a7294ddd3158ddc9f3a4e455486872f6353edb994f"
+  },
+  "orders.ts": {
+    "branch": "HEAD",
+    "commit": "e04c50fdfd8d83b92aaa381f7f58ef477a0f70a2",
+    "uncommitted": false,
+    "sha256": "ef576a217ded25679f68d428e86bb59783e9953f46bb872da4754a7d64855a24"
+  }
+}
