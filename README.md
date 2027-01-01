@@ -2,7 +2,7 @@
 
 Client code for [Percolator](https://devnet.percolator.trade), an exchange for perpetual futures on Solana, written in [Lean](https://lean-lang.org) around [Toly's Percolator engine](https://github.com/aeyakovenko/percolator-lean).
 
-**Not audited. It runs on devnet with test money only. Do not use it with money you cannot lose.**
+**Not audited. It runs on devnet with test money only.**
 
 ## Which package do I want?
 
@@ -35,6 +35,8 @@ These are the offline tests. The tests against the real program files need build
 | [percolator-oracle-keeper](https://github.com/dcccrypto/percolator-oracle-keeper/tree/rw/longtail-keeper) | Keeper, and [price robots](https://github.com/dcccrypto/percolator-oracle-keeper/tree/rw/feed-room-devnet) | `rw/longtail-keeper`, `rw/feed-room-devnet` |
 | [percolator-indexer](https://github.com/dcccrypto/percolator-indexer/tree/idx/pool-closes) | Trade history and public data | `idx/pool-closes` |
 | [percolator-infra](https://github.com/dcccrypto/percolator-infra) | Hosting | `main` |
+
+Devnet's servers run pinned commits of these branches (named in percolator-infra's [`images.yml`](https://github.com/dcccrypto/percolator-infra/blob/main/.github/workflows/images.yml)), so a branch can be ahead of what runs.
 
 ## Found a bug?
 
