@@ -47,6 +47,9 @@ read the seat, not the transaction. The pool's own close waits for nothing and t
 **Fees in four parts** (Launcher of percolator-lean#101). `launcher.distribute` pays a market's fees: 13 accounts for a record of three parts, and `liquidity: { cfg, portfolio }` for one with `liquidityBps` above 0 (`portfolio` once the pool is there). `launcher.feeParts`
 says who gets what, for both kinds; `launcher.isOurBufferPool` whether the loss buffer is this market's own. `parseMarketRecord` and `parseLauncherCfg` read the new words, 0 in what an older Launcher wrote. `MarketRecord` and cfg keep their sizes.
 
+**A second launcher cfg** (`singletons.launcherCfgBuffer`, optional): markets launched under it send the creator's share of the fees to the market's loss buffer. `companionsFromManifest` takes it by its exact
+name into `launcherCfgs`; without it nothing changes.
+
 **Closed dex** (Core with byte 7 of the dex). Pools of users' markets are made in a dex in which only the RiskController opens trading accounts: pools and seats. `Dex.closed` says so; `createPortfolio` and
 `takeover` throw there with the reason. A manifest and a `LeanClient` stand for one dex: a network with two has two manifests.
 

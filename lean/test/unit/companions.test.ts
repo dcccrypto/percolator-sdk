@@ -99,6 +99,13 @@ describe("the add-ons of a stack manifest", () => {
     expect(companionsFromManifest(manifest(all, { launcherCfg: String(key(5)) }))).toEqual({ programs: { launcher: key(1), feedRelay: key(2), pushFeed: key(3), riskController: key(4) }, launcherCfgs: [key(5)], orderServers: [] });
     expect(companionsFromManifest(manifest({ risk_controller: all.risk_controller }))).toEqual({ programs: { riskController: key(4) }, launcherCfgs: [], orderServers: [] });
   });
+  it("a second launcher cfg by its exact name, and no other: an older cfg that the manifest keeps is not ours", () => {
+    const of = (more: object) => companionsFromManifest(manifest(all, { launcherCfg: String(key(5)), ...more })).launcherCfgs;
+    expect(of({ launcherCfgBuffer: String(key(6)), launcherCfgFirst: String(key(7)), launcherCfgDelay300: String(key(8)) })).toEqual([key(5), key(6)]);
+    expect(of({ launcherCfgFirst: String(key(7)) })).toEqual([key(5)]);
+    expect(of({ launcherCfgBuffer: null })).toEqual([key(5)]);
+    for (const bad of ["", "x", 5, String(key(5))]) expect(() => of({ launcherCfgBuffer: bad }), String(bad)).toThrow(/launcherCfgBuffer/);
+  });
   it("refuses what would give a deployment that recognises nothing", () => {
     for (const cfg of [undefined, "", "x"]) expect(() => companionsFromManifest(manifest(all, { launcherCfg: cfg })), `cfg ${cfg}`).toThrow(/launcherCfg/);
     expect(() => companionsFromManifest(manifest({ push_feed: { id: "x" } }))).toThrow(/push_feed/);

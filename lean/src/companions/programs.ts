@@ -23,7 +23,7 @@ function serversOf(v: unknown): string[] {
   });
   return out.length === 3 && new Set(out).size === 3 ? out : bad();
 }
-/** The add-ons of a stack manifest (schema percolator-lean-stack/1: `programs.<name>.id`, `singletons.launcherCfg`, `orderServers`). The rest of it: `deploymentFromManifest`. */
+/** The add-ons of a stack manifest (schema percolator-lean-stack/1: `programs.<name>.id`, `singletons.launcherCfg` and, for markets whose creator gives the fees to the loss buffer, `singletons.launcherCfgBuffer`; `orderServers`). The rest of it: `deploymentFromManifest`. */
 export function companionsFromManifest(m: unknown): CompanionDeployment {
   const o = m as { schema?: unknown; programs?: Record<string, { id?: unknown }>; singletons?: Record<string, unknown> } | null;
   if (typeof o?.schema !== "string" || !o.schema.startsWith("percolator-lean-stack/")) throw new Error("companionsFromManifest: not a stack manifest (percolator-lean-stack/1)");
@@ -32,5 +32,8 @@ export function companionsFromManifest(m: unknown): CompanionDeployment {
   for (const [name, stack] of Object.entries(NAMES) as [CompanionName, string][]) if (o.programs?.[stack]) programs[name] = key(o.programs[stack].id, `programs.${stack}.id`);
   const cfg = o.singletons?.launcherCfg;
   if (programs.launcher && !cfg) throw new Error("manifest: it names a launcher, but no singletons.launcherCfg: no market could be recognised");
-  return { programs, launcherCfgs: cfg ? [key(cfg, "singletons.launcherCfg")] : [], orderServers: serversOf((m as { orderServers?: unknown }).orderServers) };
+  // the second cfg by its exact name: a manifest may keep older cfgs under other launcherCfg... names, and those are not of this dex
+  const all = [["launcherCfg", cfg], ["launcherCfgBuffer", o.singletons?.launcherCfgBuffer]].flatMap(([name, v]) => (v === undefined || v === null || (name === "launcherCfg" && !v) ? [] : [key(v, `singletons.${name}`)]));
+  if (all.length === 2 && all[0]!.equals(all[1]!)) throw new Error("manifest.singletons.launcherCfgBuffer: the same as launcherCfg");
+  return { programs, launcherCfgs: all, orderServers: serversOf((m as { orderServers?: unknown }).orderServers) };
 }
